@@ -211,7 +211,11 @@ export default function App() {
           {message.result && <><ResultDetails result={message.result} />{message.result.sources.length > 0 && <Button onClick={() => openSources(message.result!.sources)}>引用来源（{message.result.sources.length}）</Button>}</>}
         </>} /></div>)}
     </main>
-    <footer className="live-composer">{!allowed && capabilities && <Alert type="warning" message={compatible ? '当前服务未开放此模式，请检查服务引擎配置。' : '工作台与后端接口版本不匹配，需要部署匹配版本后使用。'} />}
+    <footer className="live-composer">{!allowed && capabilities && <Alert type="warning" message={compatible
+      ? capabilities.engine === 'postgres' && capabilities.agentic_orchestration === false
+        ? 'OpenCode SDK runtime 未就绪：引用问答与增强检索暂不可用。资料入库和原文查看仍可使用；基础向量查询需调用 /api/v1/query。'
+        : '当前服务未开放此模式，请检查服务引擎配置。'
+      : '工作台与后端接口版本不匹配，需要部署匹配版本后使用。'} />}
       <Sender value={input} onChange={setInput} onSubmit={text => void ask(text)} loading={busy} readOnly={busy}
         actions={(original, { components }) => busy ? <components.LoadingButton aria-label="停止接收" title="停止接收" /> : original}
         disabled={!allowed || !legalComplete} onCancel={() => abort.current?.abort()} placeholder="描述要核对的问题，Shift+Enter 换行" />

@@ -5,7 +5,7 @@ import QualityReview from '../src/QualityReview'
 import * as api from '../src/api'
 import type { Result } from '../src/api'
 vi.mock('../src/api', async importOriginal => ({ ...(await importOriginal<typeof api>()), getCapabilities: vi.fn(), answer: vi.fn(), retrieve: vi.fn(), getContent: vi.fn(), getDocuments: vi.fn(), withdrawDocument: vi.fn(), getQuality: vi.fn(), reviewQuality: vi.fn(), recheckQuality: vi.fn() }))
-const caps = { workbench_contract_version: 1, engine: 'postgres', retrieval: true, answer_generation: true, enhanced_retrieval: true, external_law_mcp: true, document_ingestion: true, supported_scopes: ['law', 'business_rules', 'project_design'], max_upload_bytes: 1000, supported_file_extensions: ['.txt'] }
+const caps = { workbench_contract_version: 1, agentic_orchestration: true, engine: 'postgres', retrieval: true, answer_generation: true, enhanced_retrieval: true, external_law_mcp: true, document_ingestion: true, supported_scopes: ['law', 'business_rules', 'project_design'], max_upload_bytes: 1000, supported_file_extensions: ['.txt'] }
 const result = (name: string): Result => ({ query: name, answer: `${name}须核对[1]。`, sources: [{ citation: 1, document_id: name, document_name: name, content: `${name}原文<script>bad()</script>`, source_url: 'javascript:bad()', metadata: {} }], warnings: [], missing: [], source_status: { knowledge_base: 'ok' }, rerank_status: 'disabled', legal_applicability: { status: 'reference_only' }, retrieval_rounds: 1, stop_reason: 'sufficient', grounding: 'cited' })
 beforeEach(() => { vi.mocked(api.getCapabilities).mockResolvedValue(caps); vi.mocked(api.answer).mockReset(); vi.mocked(api.retrieve).mockReset() })
 
@@ -134,6 +134,15 @@ it('calls evidence-only mode without answer generation', async () => {
   await submit('只查证据')
   expect(await screen.findByText('缺少完整附件')).toBeTruthy()
   expect(api.retrieve).toHaveBeenCalled(); expect(api.answer).not.toHaveBeenCalled()
+})
+it('explains when the database is ready but the agent runtime is not', async () => {
+  vi.mocked(api.getCapabilities).mockResolvedValue({ ...caps, agentic_orchestration: false, answer_generation: false, enhanced_retrieval: false })
+  const { container } = render(<App />)
+  expect(await screen.findByText(/OpenCode SDK runtime 未就绪/)).toBeTruthy()
+  expect((container.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(true)
+  const upload = Array.from(container.querySelectorAll('button')).find(node => node.textContent?.trim() === '资料入库')
+  expect(upload?.disabled).toBe(false)
+  expect(api.answer).not.toHaveBeenCalled(); expect(api.retrieve).not.toHaveBeenCalled()
 })
 it('does not call new endpoints against an older backend contract', async () => {
   vi.mocked(api.getCapabilities).mockResolvedValue({ ...caps, workbench_contract_version: 0 })

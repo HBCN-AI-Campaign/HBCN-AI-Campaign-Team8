@@ -5,6 +5,7 @@ export type Purpose = 'reference' | 'case_assessment'
 export interface LegalContext { business_date: string; jurisdiction: string; subject_type: string; business_type: string }
 export interface Capabilities {
   workbench_contract_version: number
+  agentic_orchestration: boolean
   engine: string; retrieval: boolean; answer_generation: boolean; enhanced_retrieval: boolean
   external_law_mcp: boolean; document_ingestion: boolean; supported_scopes: string[]
   max_upload_bytes: number; supported_file_extensions: string[]
