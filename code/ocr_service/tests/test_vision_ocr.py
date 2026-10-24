@@ -82,13 +82,16 @@ class VisionOcrTests(unittest.TestCase):
         self.assertEqual(parsed["method"], "vision_ocr")
 
     def test_parse_error_exposes_type_without_logging_exception_content(self):
-        with patch("ocr_service.parser.parse_pdf_detailed", side_effect=RuntimeError("private document detail")):
+        local_path = r"C:\private\customer-document.pdf"
+        downstream_body = f"private document detail: {local_path}; account=123456"
+        with patch("ocr_service.parser.parse_pdf_detailed", side_effect=RuntimeError(downstream_body)):
             with self.assertLogs("ocr_service.parser", level="ERROR") as captured:
                 parsed = parse_file(Path("document.pdf"), detailed=True)
 
         self.assertEqual(parsed["error_type"], "RuntimeError")
         self.assertIn("RuntimeError", captured.output[0])
-        self.assertNotIn("private document detail", captured.output[0])
+        self.assertNotIn(local_path, captured.output[0])
+        self.assertNotIn(downstream_body, captured.output[0])
 
 
 if __name__ == "__main__":

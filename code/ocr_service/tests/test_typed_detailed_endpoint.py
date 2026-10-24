@@ -43,8 +43,10 @@ class TypedDetailedEndpointTests(unittest.TestCase):
         parse_file.assert_not_called()
 
     def test_parse_failure_exposes_type_without_exception_details(self):
+        local_path = r"C:\private\customer-document.pdf"
+        downstream_body = f"private document detail: {local_path}; account=123456"
         parsed = {
-            "error": "RuntimeError: private document detail",
+            "error": f"RuntimeError: {downstream_body}",
             "error_type": "RuntimeError",
         }
         client = TestClient(app)
@@ -58,12 +60,18 @@ class TypedDetailedEndpointTests(unittest.TestCase):
                 data={"type_code": "PAYMENT_INSTRUCTION"},
                 files={"file": ("payment.pdf", b"pdf-content", "application/pdf")},
             )
+            analyze = client.post(
+                "/analyze",
+                data={"id": "page-1"},
+                files={"file": ("page-1.png", b"png-content", "image/png")},
+            )
 
-        for response in (detailed, extract):
+        for response in (detailed, extract, analyze):
             self.assertEqual(response.status_code, 500)
             self.assertEqual(response.json()["error_type"], "RuntimeError")
             self.assertEqual(response.json()["error"], "文档解析失败")
-            self.assertNotIn("private document detail", response.text)
+            self.assertNotIn(local_path, response.text)
+            self.assertNotIn(downstream_body, response.text)
 
 
 if __name__ == "__main__":
