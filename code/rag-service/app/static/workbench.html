@@ -120,7 +120,10 @@
           const run = String(doc.run || '').toUpperCase();
           const failed = ['4','FAIL','FAILED'].includes(run);
           const pending = run && !['3','DONE','COMPLETED'].includes(run) && !failed;
-          const status = failed ? ['解析失败','failed','!'] : pending ? ['处理中','pending','…'] : ['可检索','','✓'];
+          const status = doc.state === 'quality_review' ? ['已保存，质量待核验（不可检索）','pending','…']
+            : doc.state === 'quarantined' ? ['已隔离，不可检索','failed','!']
+              : doc.state === 'ready' ? ['可检索','','✓']
+                : failed ? ['解析失败','failed','!'] : pending ? ['处理中','pending','…'] : ['可检索','','✓'];
           const extension = (String(doc.name || '').split('.').pop() || 'FILE').slice(0,5);
           return `<tr><td><div class="file-name"><span class="file-type">${escapeHtml(extension)}</span><span>${escapeHtml(doc.name || '未命名文件')}</span></div></td><td><span class="scope-label">${escapeHtml(scopeLabels[doc.scope] || doc.scope || '未分类')}</span></td><td>${doc.chunk_count == null ? '—' : escapeHtml(doc.chunk_count)}</td><td><span class="status-label ${status[1]}"><span aria-hidden="true">${status[2]}</span>${status[0]}</span></td></tr>`;
         }).join('');
