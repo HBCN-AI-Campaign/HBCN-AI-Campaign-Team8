@@ -104,38 +104,33 @@ def _local_documents(
         shutil.copyfile(source, target)
         uploads.append({"filename": source.name, "pdf_url": relative.as_posix()})
 
-    ocr_metrics = []
-    original_ocr = parse_agent._ocr_detailed
+    parsed = parse_agent.parse_files(uploads)
 
-    def measured_ocr(abs_path: str, type_code: str | None = None):
-        started = time.perf_counter()
-        text, blocks, extracted_fields = original_ocr(abs_path, type_code)
-        ocr_metrics.append({
-            "type_code": type_code,
-            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-            "ocr_chars": len(text),
-            "ocr_blocks": len(blocks),
-        })
-        return text, blocks, extracted_fields
-
-    parse_agent._ocr_detailed = measured_ocr
-    try:
-        parsed = parse_agent.parse_files(uploads)
-    finally:
-        parse_agent._ocr_detailed = original_ocr
-
-    metrics_by_type = {}
-    for document, metric in zip(parsed["documents"], ocr_metrics):
+    parse_by_type = []
+    for document in parsed["documents"]:
         fields = document["fields"]
         values_count = sum(
             field.get("value") not in (None, "") for field in fields
         )
         located_count = sum(_has_source_location(field) for field in fields)
-        if metric["ocr_chars"] == 0 or metric["ocr_blocks"] == 0:
-            if metric["duration_ms"] >= settings.OCR_REQUEST_TIMEOUT_SECONDS * 950:
-                failure_class = "ocr_request_timeout"
-            else:
-                failure_class = "ocr_empty_or_service_error"
+        pages = document.get("page_diagnostics", [])
+        ocr_required = sum(page.get("ocr_required", False) for page in pages)
+        ocr_completed = sum(page.get("ocr_status") == "completed" for page in pages)
+        ocr_chars = sum(page.get("recognized_character_count", 0) for page in pages)
+        ocr_blocks = sum(page.get("block_count", 0) for page in pages)
+        error_codes = {
+            issue.get("code") if isinstance(issue, dict) else issue
+            for issue in document.get("issues", [])
+        }
+        error_codes.update(
+            code for page in pages for code in page.get("error_codes", [])
+        )
+        if any(code in {"OCR_REQUEST_FAILED", "OCR_NO_TEXT", "OCR_INVALID_RESPONSE"} for code in error_codes):
+            failure_class = "ocr_empty_or_service_error"
+        elif "SEMANTIC_MODEL_NOT_CONFIGURED" in error_codes:
+            failure_class = "semantic_model_not_configured"
+        elif ocr_completed < ocr_required:
+            failure_class = "ocr_incomplete"
         elif values_count == 0:
             failure_class = "field_extraction_empty"
         elif located_count < values_count:
@@ -144,18 +139,21 @@ def _local_documents(
             failure_class = "partial_field_coverage_with_locations"
         else:
             failure_class = "parsed_with_source_location"
-        metrics_by_type.setdefault(document["type_code"], []).append({
-            **metric,
+        parse_by_type.append({
             "field_slots": len(fields),
             "fields_with_values": values_count,
             "fields_with_locations": located_count,
+            "document_status": document.get("status"),
+            "page_count": document.get("page_count"),
+            "ocr_required_pages": ocr_required,
+            "ocr_completed_pages": ocr_completed,
+            "ocr_chars": ocr_chars,
+            "ocr_blocks": ocr_blocks,
+            "error_codes": sorted(code for code in error_codes if isinstance(code, str)),
             "failure_class": failure_class,
+            "duration_ms": round(document.get("seconds", 0) * 1000, 1),
+            "type_code": document["type_code"],
         })
-    parse_by_type = [
-        {"type_code": type_code, **metric}
-        for type_code, metrics in sorted(metrics_by_type.items())
-        for metric in metrics
-    ]
     return parsed["documents"], len(pdfs), len(selected), parse_by_type
 
 
@@ -305,12 +303,14 @@ def main() -> int:
     finally:
         parse_agent.UPLOAD_DIR = old_upload_dir
 
+    acceptance_passed = bool(results) and all(item["target_hit"] for item in results)
     print(json.dumps({
         "duration_ms": round((time.perf_counter() - total_started) * 1000, 1),
         "ocr_request_timeout_seconds": settings.OCR_REQUEST_TIMEOUT_SECONDS,
+        "acceptance_passed": acceptance_passed,
         "results": results,
     }, ensure_ascii=False, indent=2))
-    return 0
+    return 0 if acceptance_passed else 1
 
 
 if __name__ == "__main__":
