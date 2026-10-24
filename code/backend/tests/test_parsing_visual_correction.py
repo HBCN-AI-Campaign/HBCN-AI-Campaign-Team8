@@ -8,7 +8,7 @@ from PIL import Image
 from app.parsing.config import ParserSettings
 from app.parsing.contracts import Block,Page,ParseError
 from app.parsing.pipeline import ParsingPipeline,validate_candidate,resolve
-from app.parsing.providers import HSBCSemanticProvider
+from app.parsing.providers import OpenAICompatibleVisionProvider
 from app.parsing.registry import A,QUNIT,spec
 from app.parsing.visual_correction import correction_crop,validate_transcription
 
@@ -66,7 +66,7 @@ class VisualCorrectionTests(unittest.TestCase):
         p,c=self.setup_case();crop,_=correction_crop(c,A,[p],16000000)
         response=Mock();response.json.return_value={'choices':[{'finish_reason':'stop','message':{'content':'{"raw_text":"440,593.46","visual_state":"clear"}'}}]}
         client=Mock();client.post.return_value=response
-        provider=HSBCSemanticProvider(ParserSettings(vision_base_url='https://example.invalid/v1',vision_api_key='test',vision_model='test-model'),client)
+        provider=OpenAICompatibleVisionProvider(ParserSettings(vision_base_url='https://example.invalid/v1',vision_api_key='test',vision_model='test-model',vision_image_enabled=True),client)
         self.assertEqual(provider.transcribe_region(crop,A)['raw_text'],'440,593.46')
         payload=client.post.call_args.kwargs['json']
         instructions=json.dumps(payload['messages'],ensure_ascii=False)

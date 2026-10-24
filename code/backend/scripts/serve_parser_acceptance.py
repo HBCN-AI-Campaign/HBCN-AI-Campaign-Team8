@@ -35,7 +35,7 @@ def main():
     from app.parsing import jobs
     from app.parsing.pipeline import ParsingPipeline
     from app.parsing.config import ParserSettings
-    from app.parsing.providers import PaddleHttpProvider,HSBCSemanticProvider
+    from app.parsing.providers import PaddleHttpProvider,OpenAICompatibleVisionProvider
     from evaluate_parser import CachedOcr,CachedSemantic,env_file
     jobs.DATA_DIR=private/'runs'
     Base.metadata.create_all(engine)
@@ -56,7 +56,7 @@ def main():
         parser.error('run evaluate_parser.py first to populate the private real-response cache')
     def factory(progress=None):
         return ParsingPipeline(cfg,ocr=CachedOcr(PaddleHttpProvider(cfg),cache/'ocr',True),
-            semantic=CachedSemantic(HSBCSemanticProvider(cfg),cache/'semantic',True),progress=progress)
+            semantic=CachedSemantic(OpenAICompatibleVisionProvider(cfg),cache/'semantic',True),progress=progress)
     jobs.ParsingPipeline=factory
     import uvicorn
     uvicorn.run(app,host='127.0.0.1',port=args.port,access_log=False)

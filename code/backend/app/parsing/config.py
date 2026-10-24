@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,9 +9,18 @@ class ParserSettings(BaseSettings):
 
     ocr_base_url: str = ""  # e.g. http://127.0.0.1:7888 or an SSH tunnel
     ocr_token: SecretStr = SecretStr("")
+    # Production scanning path is the verified HSBC ECS PaddleOCR endpoint.
+    # TextIn remains an explicit provider for controlled comparison or rollout.
+    ocr_provider: Literal["textin", "paddle"] = "paddle"
+    # Uploading a document to TextIn is a separate data-processing decision.
+    # Keep it fail-closed even when TextIn credentials are present.
+    textin_upload_authorized: bool = False
     vision_base_url: str = ""
     vision_api_key: SecretStr = SecretStr("")
     vision_model: str = ""
+    # Image input is a separately authorized capability. Keep it fail-closed
+    # until the selected Bailian model and Team8 key pass a visual smoke test.
+    vision_image_enabled: bool = False
     request_timeout: float = Field(default=120, gt=0, le=600)
     max_file_bytes: int = Field(default=30 * 1024 * 1024, gt=0)
     max_batch_bytes: int = Field(default=100 * 1024 * 1024, gt=0)

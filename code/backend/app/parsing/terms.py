@@ -47,6 +47,9 @@ def clause_scopes(pages):
     for page in sorted(pages,key=lambda p:p.number):
         for block in page.blocks:
             if block.method.endswith('_region'):continue
+            if not isinstance(block.bbox,list) or len(block.bbox)!=4:
+                ordered.append((page,block))
+                continue
             center=(block.bbox[0]+block.bbox[2])/2
             if block.bbox[1]>=.82 and (compact(block.text)=='internal' or
                     (.35<=center<=.65 and re.fullmatch(r'\d{1,3}',block.text.strip()))):

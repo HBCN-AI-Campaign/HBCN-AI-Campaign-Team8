@@ -30,6 +30,7 @@ def correction_crop(candidate,spec,pages,max_pixels):
     if len(anchors)!=1:return None
     page,block=anchors[0]
     box=block.bbox
+    if not isinstance(box,list) or len(box)!=4:return None
     if (box[2]-box[0])*(box[3]-box[1])>.1:return None
     prepared=crop_page(page,box,max_pixels)
     if prepared is None:return None

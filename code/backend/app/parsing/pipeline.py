@@ -10,7 +10,7 @@ from .config import ParserSettings, get_settings
 from .contracts import ParseError
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
 from .preprocess import prepare
-from .providers import HSBCSemanticProvider, PaddleHttpProvider
+from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
 from .registry import FIELDS, SCHEMA_VERSION, TYPE_LABELS, guess_type
 from .regional import crop_page,remap_blocks,upscale_page
 from .visual_correction import correction_crop,validate_transcription
@@ -40,10 +40,18 @@ def page_quality(page):
     elif page.errors:status='failed'
     elif page.blocks:status='completed'
     else:status='empty'
+    checkbox_objects=[item for item in page.inline_objects if item.type=='checkbox']
+    missing_boxes=sum(b.bbox_issue=='EVIDENCE_BBOX_MISSING' or (b.bbox is None and not b.bbox_issue) for b in page.blocks)
+    invalid_boxes=sum(b.bbox_issue=='INVALID_EVIDENCE_COORDINATES' or
+        (b.bbox is not None and not _valid_bbox(b.bbox)) for b in page.blocks)
     return dict(page=page.number,width=page.width,height=page.height,ocr_required=page.needs_ocr,
         ocr_status=status,block_count=len(page.blocks),recognized_character_count=sum(len(b.text.strip()) for b in page.blocks),
-        valid_box_count=valid_boxes,invalid_box_count=len(page.blocks)-valid_boxes,score_bins=bins,
-        error_codes=list(page.errors))
+        valid_box_count=valid_boxes,invalid_box_count=len(page.blocks)-valid_boxes,
+        missing_box_count=missing_boxes,invalid_geometry_count=invalid_boxes,score_bins=bins,
+        checkbox_object_count=len(checkbox_objects),
+        checkbox_object_valid_box_count=sum(_valid_bbox(item.bbox) for item in checkbox_objects),
+        inline_object_warning_codes=list(page.inline_object_warnings),
+        error_codes=list(page.errors),ocr_provider_attempts=list(page.ocr_provider_attempts))
 
 
 def field_quality(field,regional_attempts=()):
@@ -98,9 +106,13 @@ def validate_candidate(candidate,spec,pages,method):
         ids=[]
     result["block_ids"]=ids
     source_pages={by_id[i][0].number for i in ids}
-    invalid_coordinates=any(not _valid_bbox(by_id[i][1].bbox) for i in ids)
-    if invalid_coordinates:
+    coordinate_issues={by_id[i][1].bbox_issue for i in ids if by_id[i][1].bbox_issue}
+    if any(by_id[i][1].bbox_issue=='EVIDENCE_BBOX_MISSING' or
+        (by_id[i][1].bbox is None and not by_id[i][1].bbox_issue) for i in ids):
+        result["issues"].append("EVIDENCE_BBOX_MISSING")
+    if any(by_id[i][1].bbox is not None and not _valid_bbox(by_id[i][1].bbox) for i in ids) or "INVALID_EVIDENCE_COORDINATES" in coordinate_issues:
         result["issues"].append("INVALID_EVIDENCE_COORDINATES")
+    invalid_coordinates=any(not _valid_bbox(by_id[i][1].bbox) for i in ids)
     if spec["data_type"]!="rows" and len(source_pages)>1:
         result["issues"].append("EVIDENCE_SPANS_MULTIPLE_PAGES")
     state=result.get("visual_state","not_checked")
@@ -226,8 +238,8 @@ def resolve(spec,candidates):
 class ParsingPipeline:
     def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None):
         self.cfg=cfg or get_settings()
-        self.ocr=ocr or PaddleHttpProvider(self.cfg)
-        self.semantic=semantic or HSBCSemanticProvider(self.cfg)
+        self.ocr=ocr or RoutedOcrProvider(self.cfg)
+        self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
         self.progress=progress or (lambda **kwargs:None)
 
     def close(self):
@@ -331,11 +343,23 @@ class ParsingPipeline:
         candidates=defaultdict(list)
         errors=[]
         for page in pages:
-            self.progress(stage="ocr",filename=filename,page=page.number,total_pages=len(pages))
             if page.needs_ocr:
-                try: page.blocks=self.ocr.analyze(page)
-                except ParseError as exc:
-                    page.errors.append(str(exc)); errors.append(dict(page=page.number,code=str(exc)))
+                self.progress(stage="ocr",filename=filename,page=page.number,total_pages=len(pages))
+        if hasattr(self.ocr,"analyze_pages"):
+            outcomes=self.ocr.analyze_pages(path,pages)
+            for page in pages:
+                if not page.needs_ocr:continue
+                outcome=outcomes.get(page.number,ParseError("OCR_RESULT_MISSING"))
+                if isinstance(outcome,ParseError):
+                    page.errors.append(str(outcome));errors.append(dict(page=page.number,code=str(outcome)))
+                else:
+                    page.blocks=outcome
+        else:
+            for page in pages:
+                if page.needs_ocr:
+                    try: page.blocks=self.ocr.analyze(page)
+                    except ParseError as exc:
+                        page.errors.append(str(exc)); errors.append(dict(page=page.number,code=str(exc)))
         goods_scope=None
         if tcode in {'COMMERCIAL_CONTRACT','COMMERCIAL_ORDER'} and len(pages)>1:
             from .goods_tables import native_goods_scope

@@ -23,7 +23,7 @@ from app.database import Base,get_db
 from app.parsing import jobs
 from app.parsing.config import ParserSettings
 from app.parsing.pipeline import ParsingPipeline
-from app.parsing.providers import HSBCSemanticProvider,PaddleHttpProvider
+from app.parsing.providers import OpenAICompatibleVisionProvider,PaddleHttpProvider
 from app.security import create_access_token
 from evaluate_parser import CachedOcr,CachedSemantic,env_file,implementation_hash
 
@@ -42,7 +42,7 @@ def main():
     providers=[]
     def factory(progress=None):
         ocr=CachedOcr(PaddleHttpProvider(cfg),cache/'ocr',True)
-        semantic=CachedSemantic(HSBCSemanticProvider(cfg),cache/'semantic',True)
+        semantic=CachedSemantic(OpenAICompatibleVisionProvider(cfg),cache/'semantic',True)
         providers.append((ocr,semantic))
         return ParsingPipeline(cfg,ocr=ocr,semantic=semantic,progress=progress)
     start=implementation_hash()

@@ -10,9 +10,20 @@ class ParseError(RuntimeError):
 class Block:
     id: str
     text: str
-    bbox: list[float]
+    bbox: list[float] | None
     score: float
     method: str
+    bbox_issue: str | None = None
+
+
+@dataclass
+class InlineObject:
+    id: str
+    type: str
+    bbox: list[float]
+    parent_block_id: str | None = None
+    text_range: list[int] | None = None
+    method: str = "textin_sdk"
 
 
 @dataclass
@@ -24,6 +35,9 @@ class Page:
     blocks: list[Block] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     needs_ocr: bool = True
+    ocr_provider_attempts: list[dict] = field(default_factory=list)
+    inline_objects: list[InlineObject] = field(default_factory=list)
+    inline_object_warnings: list[str] = field(default_factory=list)
 
 
 class OcrProvider(Protocol):
