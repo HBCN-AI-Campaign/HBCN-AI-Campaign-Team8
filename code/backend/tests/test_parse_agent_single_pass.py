@@ -1,3 +1,13 @@
+"""Single-pass parsing guarantees, asserted on the post-refactor pipeline.
+
+The pre-refactor ``app.parse_agent`` internals (``_find_with_source``,
+``_from_ocr_field``, ``_ocr_detailed``, ``_ocr_extract``) were replaced by the
+``app.parsing`` pipeline. These cases keep the original assertions - unlocated
+fields are never trusted, a document is OCR'd once and its blocks feed field
+evidence, and an OCR failure never leaks a provider body or a local path - and
+point them at the new public surface.
+"""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,87 +15,113 @@ from unittest.mock import patch
 
 import httpx
 
-from app import parse_agent
+from app.parsing.config import ParserSettings
+from app.parsing.contracts import Block, Page, ParseError
+from app.parsing.normalization import normalize
+from app.parsing.pipeline import ParsingPipeline, resolve, validate_candidate
+from app.parsing.providers import PaddleHttpProvider
+from app.parsing.registry import A
 
 
-class ParseAgentSinglePassTests(unittest.TestCase):
-    def test_payment_fields_reuse_detailed_ocr_response(self):
-        requests = []
-        payload = {
-            "text": "金额：100",
-            "blocks": [{"text": "金额：100", "score": 0.92, "box": [1, 2, 3, 4], "page": 1}],
-            "fields": [
-                {"key": "amount", "label": "金额", "value": "100", "found": True, "confidence": 0.9}
-            ],
-        }
+def page(number=1, text="100.00"):
+    return Page(number, 1000, 1000, b"png",
+                [Block(f"p{number}b0", text, [.1, .2, .5, .25], .99, "paddle_http")])
 
-        def respond(request):
-            requests.append(request)
-            return httpx.Response(200, json=payload)
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            upload_dir = root / "app" / "uploads"
-            pdf_path = upload_dir / "set_8" / "payment.pdf"
-            pdf_path.parent.mkdir(parents=True)
-            pdf_path.write_bytes(b"pdf-content")
-            transport = httpx.MockTransport(respond)
-            with httpx.Client(transport=transport) as client, patch(
-                "app.parse_agent.httpx.post", side_effect=client.post
-            ) as post, patch("app.parse_agent.UPLOAD_DIR", upload_dir), patch(
-                "app.parse_agent.settings.OCR_BASE_URL", "http://ocr-service"
-            ), patch("app.parse_agent.settings.OCR_REQUEST_TIMEOUT_SECONDS", 1200.0):
-                result = parse_agent.parse_files(
-                    [{"filename": "payment.pdf", "pdf_url": "uploads/set_8/payment.pdf"}]
-                )
+def amount(ids=None, value="100.00", raw="100.00", state="clear"):
+    return dict(key="amount", value=value, raw_value=raw, visual_state=state,
+                block_ids=["p1b0"] if ids is None else ids)
 
-        self.assertEqual(len(requests), 1)
-        self.assertEqual(post.call_args.kwargs["timeout"], 1200.0)
-        self.assertIn(b"PAYMENT_INSTRUCTION", requests[0].read())
-        fields = {field["key"]: field for field in result["documents"][0]["fields"]}
-        self.assertEqual(fields["amount"]["value"], "100")
-        self.assertEqual(fields["amount"]["source"]["page"], 1)
 
+class UnlocatedEvidenceTests(unittest.TestCase):
     def test_fields_without_matching_text_blocks_do_not_get_high_confidence(self):
-        value, confidence, source = parse_agent._find_with_source("借款人：Borrower Ltd", ["借款人"], [])
-        self.assertEqual(value, "Borrower Ltd")
-        self.assertEqual(confidence, 0.0)
-        self.assertIsNone(source["page"])
-        self.assertIsNone(source["bbox"])
+        # A provider value that cites no block is never trusted with a score.
+        no_evidence = validate_candidate(amount(ids=[]), A, [page()], "ocr_semantic")
+        self.assertIn("EVIDENCE_MISSING_OR_UNKNOWN", no_evidence["issues"])
+        self.assertIsNone(no_evidence["source"])
+        resolved = resolve(A, [no_evidence])
+        self.assertEqual(resolved["confidence"], 0.0)
+        self.assertIsNone(resolved["value"])
 
-        field = parse_agent._from_ocr_field({
-            "key": "amount", "label": "金额", "value": "100", "found": True, "confidence": 0.99,
-        }, [])
-        self.assertEqual(field["confidence"], 0.0)
-        self.assertIsNone(field["source"])
+        # A cited id the page does not contain is equally unlocated.
+        unknown = validate_candidate(amount(ids=["p9b9"]), A, [page()], "ocr_semantic")
+        self.assertIn("EVIDENCE_MISSING_OR_UNKNOWN", unknown["issues"])
+        self.assertIsNone(unknown["source"])
+        self.assertEqual(resolve(A, [unknown])["confidence"], 0.0)
 
+
+class SinglePassOcrTests(unittest.TestCase):
+    def test_document_ocr_runs_once_and_blocks_feed_field_source(self):
+        calls = []
+
+        class OCR:
+            def analyze(self, p):
+                calls.append(p.number)
+                return p.blocks
+
+        class Model:
+            def extract(self, pages, tcode, specs, *, visual):
+                return [amount()]
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "payment.pdf"
+            path.write_bytes(b"test")
+            with patch("app.parsing.pipeline.prepare", return_value=[page()]):
+                doc = ParsingPipeline(ParserSettings(), ocr=OCR(), semantic=Model()).parse_document(
+                    path, "payment.pdf", type_code="PAYMENT_INSTRUCTION")
+
+        self.assertEqual(calls, [1])  # one OCR pass, reused by text and vision stages
+        field = next(f for f in doc["fields"] if f["key"] == "amount")
+        self.assertEqual(field["value"], normalize("100.00", "money"))
+        self.assertEqual(field["source"], dict(page=1, bbox=[.1, .2, .5, .25]))
+
+
+class OcrErrorLeakTests(unittest.TestCase):
     def test_ocr_error_logs_exclude_response_body_and_local_path(self):
         with tempfile.TemporaryDirectory(prefix="private-ocr-log-") as directory:
-            pdf_path = Path(directory) / "sensitive-document.pdf"
-            pdf_path.write_bytes(b"test pdf")
-            response_body = f"private OCR response with customer data at {pdf_path}"
-            transport = httpx.MockTransport(lambda request: httpx.Response(500, text=response_body))
-            with httpx.Client(transport=transport) as client, patch(
-                "app.parse_agent.httpx.post", side_effect=client.post
-            ), self.assertLogs("app.parse_agent", level="INFO") as captured:
-                self.assertEqual(parse_agent._ocr_detailed(str(pdf_path)), ("", [], []))
-                self.assertEqual(parse_agent._ocr_extract(str(pdf_path), "PAYMENT_INSTRUCTION"), [])
+            local_path = Path(directory) / "sensitive-document.pdf"
+            response_body = f"private OCR response with customer data at {local_path}"
+            settings = ParserSettings(ocr_base_url="http://127.0.0.1:7888")
 
-            non_200_logs = "\n".join(captured.output)
-            self.assertIn("status=500", non_200_logs)
-            self.assertNotIn(response_body, non_200_logs)
-            self.assertNotIn(str(pdf_path), non_200_logs)
+            def assert_opaque(raised):
+                message = str(raised.exception)
+                self.assertEqual(message, "OCR_REQUEST_FAILED")
+                self.assertNotIn(response_body, message)
+                self.assertNotIn(str(local_path), message)
 
-            with patch("app.parse_agent.httpx.post", side_effect=RuntimeError(f"private failure {pdf_path}")), self.assertLogs(
-                "app.parse_agent", level="WARNING"
-            ) as captured:
-                self.assertEqual(parse_agent._ocr_detailed(str(pdf_path)), ("", [], []))
-                self.assertEqual(parse_agent._ocr_extract(str(pdf_path), "PAYMENT_INSTRUCTION"), [])
+            # 500 whose body embeds a local path.
+            with httpx.Client(transport=httpx.MockTransport(
+                    lambda request: httpx.Response(500, text=response_body))) as client:
+                with self.assertRaises(ParseError) as raised:
+                    PaddleHttpProvider(settings, client).analyze(page())
+            assert_opaque(raised)
 
-            exception_logs = "\n".join(captured.output)
-            self.assertIn("error_type=RuntimeError", exception_logs)
-            self.assertNotIn("private failure", exception_logs)
-            self.assertNotIn(str(pdf_path), exception_logs)
+            # Transport failure carrying the same sensitive text.
+            def boom(request):
+                raise httpx.ConnectError(response_body)
+            with httpx.Client(transport=httpx.MockTransport(boom)) as client:
+                with self.assertRaises(ParseError) as raised:
+                    PaddleHttpProvider(settings, client).analyze(page())
+            assert_opaque(raised)
+
+    def test_ocr_failure_report_carries_only_the_code(self):
+        class OCR:
+            def analyze(self, p):
+                raise ParseError("OCR_REQUEST_FAILED")
+
+        class Model:
+            def extract(self, pages, tcode, specs, *, visual):
+                return [amount()]
+
+        with tempfile.TemporaryDirectory(prefix="private-ocr-log-") as directory:
+            path = Path(directory) / "sensitive-document.pdf"
+            path.write_bytes(b"test")
+            with patch("app.parsing.pipeline.prepare", return_value=[page()]):
+                doc = ParsingPipeline(ParserSettings(), ocr=OCR(), semantic=Model()).parse_document(
+                    path, "sensitive-document.pdf", type_code="PAYMENT_INSTRUCTION")
+
+        self.assertEqual(doc["issues"], [{"page": 1, "code": "OCR_REQUEST_FAILED"}])
+        self.assertNotIn(str(path), json.dumps(doc, ensure_ascii=False))
 
 
 if __name__ == "__main__":
