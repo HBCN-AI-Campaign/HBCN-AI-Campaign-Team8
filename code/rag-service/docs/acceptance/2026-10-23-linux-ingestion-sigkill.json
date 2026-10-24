@@ -1,0 +1,56 @@
+{
+  "candidate_version": "0.5.6",
+  "http_contract": "1.4.0",
+  "scope": "Linux nonroot single-writer ingestion child SIGKILL before index publication, synthetic fixtures only",
+  "scenario_checks": {"total": 41, "passed": 41},
+  "isolation_control_checks": {"total": 4, "passed": 4},
+  "fault": {
+    "actual_process_exit_code": -9,
+    "checkpoint": "real vectors written with searchable=false, before publication transaction",
+    "queued_control": true,
+    "same_storage_restart": true,
+    "unfinished_marked_failed_interrupted": true,
+    "original_and_parsed_snapshots_preserved": true,
+    "pending_and_withdrawn_controls_preserved": true,
+    "automatic_embedding_replay": false
+  },
+  "explicit_retry": {
+    "http_202": true,
+    "duplicate_http_503": true,
+    "old_vector_ids_replaced": true,
+    "vector_and_lexical_rows_each": 1,
+    "hybrid_hit": true,
+    "withdrawal_source_404_and_zero_retrieval": true
+  },
+  "calls": {
+    "embedding_method_invocations": 5,
+    "items_per_invocation": 1,
+    "ceiling_enforced_before_invocation": true,
+    "provider_http_and_billing_separately_metered": false,
+    "ocr": 0,
+    "answer_model": 0,
+    "mcp": 0,
+    "dedicated_reranker": 0
+  },
+  "duration_seconds": {"driver": 5.787, "remote_setup_scenario_and_cleanup": 41.376},
+  "production_latency_or_rto_benchmark": false,
+  "cleanup": {
+    "own_service_stopped": true,
+    "own_schema_absent": true,
+    "own_state_absent": true,
+    "own_candidate_directory_removed": true,
+    "shared_preview_pid_and_bundle_unchanged": true
+  },
+  "product_or_ui_changed": false,
+  "default_suite_or_browser_rerun": false,
+  "not_covered": [
+    "host power failure or database commit interruption",
+    "approved OCR snapshot interruption boundary",
+    "multi-instance coordination or durable task queue",
+    "independent business and OCR quality labels",
+    "actual dedicated reranking and paired quality evaluation",
+    "main-site identity, UI and MCP joint acceptance",
+    "permanent HSBC deployment and operational sign-off"
+  ],
+  "goal_complete": false
+}

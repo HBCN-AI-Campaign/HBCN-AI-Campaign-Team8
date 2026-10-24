@@ -1,0 +1,86 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "scope": "actual authorized vision OCR in a private directory, not an upload/DB readiness test",
+  "summary": {
+    "date": "2026-10-23",
+    "state": "stopped_on_first_failure",
+    "source_documents": 4,
+    "completed_documents": 3,
+    "document_states": {
+      "quality_review": 3,
+      "failed": 1
+    },
+    "pages_attempted": 25,
+    "pages_returned": 24,
+    "parsed_units": 18,
+    "seconds": 389.703,
+    "vision_http_attempts": 25,
+    "vision_http_statuses": {
+      "200": 24,
+      "none": 1
+    },
+    "vision_finish_reasons": {
+      "stop": 24,
+      "none": 1
+    },
+    "reported_vision_usage": {
+      "prompt_tokens": 28344,
+      "completion_tokens": 7884,
+      "total_tokens": 36228
+    },
+    "usage_limit": "provider reported token totals, not a monetary bill or OCR accuracy metric",
+    "local_ocr_http_attempts": 25,
+    "local_ocr_failed_attempts": 25,
+    "local_ocr_error_types": {
+      "ConnectError": 25
+    },
+    "new_source_documents_relative_to_checked_prior_snapshot": 3,
+    "known_previously_ocr_source_documents": 1,
+    "known_repeated_ocr_pages": 3,
+    "new_source_ocr_pages_relative_to_checked_prior_snapshot": 22,
+    "duplicate_scope": "only one frozen prior pending snapshot checked; not a claim of global history deduplication",
+    "duplicate_error": "one-off OCR diagnostic bypassed document registry and checked prior source hashes after requests began; extra 3-page run recorded, not counted as new coverage",
+    "production_dedup": "existing DocumentStore.create unique(scope, source SHA, embedding_model); do not bypass registration for actual import",
+    "visual_check": "first-page contact sheet of four PDFs viewed; not all-page source comparison or approval",
+    "checks": {
+      "sources_unchanged": true,
+      "requests_within_frozen_26_page_budget": true,
+      "each_source_page_attempted_at_most_once": true,
+      "allowed_provider_http_no_retries": true,
+      "no_approval_embedding_database_or_shared_change": true,
+      "parsed_quality_digests_recompute": true,
+      "parsed_text_matches_checkpointed_ocr": true
+    },
+    "ocr_accuracy_verified": false,
+    "independent_ocr_gold": false,
+    "legal_or_business_correctness_verified": false,
+    "database_calls": 0,
+    "embedding_calls": 0,
+    "approvals": 0,
+    "knowledge_ready_documents": 0,
+    "shared_services_changed": false
+  },
+  "evidence_sha256": {
+    "plan-private.json": "83a9511fdc24c702c94803eecdc96406ad1661c3739bdde16d53bc558bd5694b",
+    "run-private.json": "afff6a023a44692f064bc3c7957305bc0504e06ae1b51f293bb33ce8fdf9d629",
+    "verification.json": "691c2169276563dd8b79c72f6930fed86e1455b42d5b67b26700cd2650491dd1"
+  },
+  "helper_sha256": "ccb6bfb3bcbd21ccd91e0ddad08c5d8e5e2dd04a2837a3432d2f8613a2ec4e13",
+  "verifier_sha256": "939a8577bd8f196b144eaed6896231701d0a35076dddfebd46d2b2c0f414aa07",
+  "privacy": "raw scans/preview images, paths, per-source hashes, OCR text and per-unit reports stay gitignored; no endpoint/token published",
+  "not_changed": [
+    "product code",
+    "dependencies",
+    "quality policy",
+    "source originals",
+    "shared config",
+    "database",
+    "main",
+    "Git remotes"
+  ]
+}

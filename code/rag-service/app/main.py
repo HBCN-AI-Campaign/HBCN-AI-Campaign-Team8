@@ -27,6 +27,8 @@ from .schemas import Capabilities, Evidence, IndexResponse, QueryRequest, QueryR
 from .database import ResourceError
 from .runtime_client import RuntimeErrorResponse, SDKRuntime
 from .version import API_CONTRACT_VERSION, SERVICE_VERSION
+from .rerank import reranker_configured
+from .evidence_validation import EvidenceValidationBoundary
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi.responses import JSONResponse
 
@@ -163,6 +165,7 @@ class ContractIdentityMiddleware:
         await self.app(scope, receive, versioned_send)
 
 
+app.add_middleware(EvidenceValidationBoundary)
 app.add_middleware(ContractIdentityMiddleware)
 
 
@@ -216,10 +219,12 @@ def capabilities(request: Request = None):
         document_source=kind == "postgres",
         enhanced_retrieval=runtime_ready,
         external_law_mcp=kind == "postgres" and settings.PKULAW_MCP_ENABLED and bool(settings.PKULAW_MCP_TOKEN.get_secret_value()),
-        dedicated_reranking=kind == "postgres" and settings.RAG_RERANK_PROVIDER != "disabled" and bool(settings.RAG_RERANK_URL and settings.RAG_RERANK_MODEL),
+        dedicated_reranking=kind == "postgres" and reranker_configured(),
         web_context=kind == "postgres" and settings.RAG_WEB_CONTEXT_ENABLED and bool(settings.RAG_WEB_CONTEXT_PRINCIPALS_FILE and settings.RAG_WEB_CONTEXT_ALLOWED_HOSTS),
         document_quality_review_scopes=review_scopes,
         document_quality_review_subject=review_subject,
+        document_text_correction=bool(review_scopes),
+        evidence_validation=kind == "postgres",
         supported_scopes=configured_scopes,
         max_upload_bytes=settings.MAX_UPLOAD_BYTES,
         upload_timeout_seconds=settings.UPLOAD_TIMEOUT_SECONDS,
@@ -275,6 +280,8 @@ def query(payload: QueryRequest):
         for chunk in chunks
     ]
     warnings = [] if evidence else ["没有检索到证据；不应据此生成确定性审核结论"]
+    from .source_coverage import coverage_warnings
+    warnings.extend(coverage_warnings(chunks))
     return QueryResponse(query=payload.query, scope=payload.scope, evidence=evidence, warnings=warnings)
 
 

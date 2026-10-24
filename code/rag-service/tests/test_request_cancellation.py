@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import httpx
+from pydantic import SecretStr
 
 from app.answer_graph import build_answer_graph
 from app.config import settings
@@ -161,7 +162,7 @@ class CancellationTests(unittest.TestCase):
 
     def test_embedding_and_rerank_cancel_pending_http_response(self):
         original_client = httpx.AsyncClient
-        for provider in ("embedding", "rerank"):
+        for provider in ("embedding", "rerank", "dashscope", "vllm"):
             with self.subTest(provider=provider):
                 started, closed = threading.Event(), threading.Event()
                 control, outcomes = RequestControl(), []
@@ -190,7 +191,8 @@ class CancellationTests(unittest.TestCase):
 
                 with patch.object(settings, "BAILIAN_BASE_URL", "http://synthetic"), \
                         patch.object(settings, "BAILIAN_API_KEY", "synthetic"), \
-                        patch.object(settings, "RAG_RERANK_PROVIDER", "cohere_compatible"), \
+                        patch.object(settings, "RAG_RERANK_PROVIDER", provider if provider in {"dashscope", "vllm"} else "cohere_compatible"), \
+                        patch.object(settings, "RAG_RERANK_TOKEN", SecretStr('test-only')), \
                         patch.object(settings, "RAG_RERANK_URL", "http://127.0.0.1/rerank"), \
                         patch.object(settings, "RAG_RERANK_MODEL", "synthetic"), \
                         patch("app.embedding.httpx.AsyncClient", side_effect=factory):

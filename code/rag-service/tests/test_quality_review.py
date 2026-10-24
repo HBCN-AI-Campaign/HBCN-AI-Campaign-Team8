@@ -27,6 +27,7 @@ class QualityReviewPostgresTests(unittest.TestCase):
     setUp = lifecycle.DocumentLifecyclePostgresTests.setUp
     drop_schema = lifecycle.DocumentLifecyclePostgresTests.drop_schema
     create = lifecycle.DocumentLifecyclePostgresTests.create
+    add_chunk = lifecycle.DocumentLifecyclePostgresTests.add_chunk
 
     def pending(self):
         row = self.create()
@@ -100,6 +101,51 @@ class QualityReviewPostgresTests(unittest.TestCase):
         self.service.withdraw(pending["id"], expected_sha256=pending["sha256"], reason="incorrect")
         with self.assertRaises(DocumentConflict):
             self.store.review_quality(pending["id"], self.action(pending), REVIEWER)
+
+    def test_previous_policy_approved_retry_reparses_and_does_not_replay_approval(self):
+        row = self.pending()
+        self.store.review_quality(row["id"], self.action(row), REVIEWER)
+        approved = self.store.get(row["id"])
+        provenance = {**approved["provenance"],
+            "quality_report": {**approved["provenance"]["quality_report"], "policy_version": "document-quality-v1"},
+            "quality_approval": {**approved["provenance"]["quality_approval"], "policy_version": "document-quality-v1"}}
+        self.store.set_stage(row["id"], "failed", "synthetic previous-policy failure", state="failed", provenance=provenance)
+        reparsed = [{"page": 1, "text": "重新提取的页眉：5000 USD 不得直接办理。",
+            "extraction": {"method": "ocr_service"}}]
+        with patch("app.postgres_engine.extract_pages", return_value=reparsed) as parser:
+            self.service.process(row["id"])
+        parser.assert_called_once_with(row["name"], self.store.original_path(row["id"]).read_bytes())
+        current = self.store.get(row["id"])
+        self.assertEqual(current["state"], "quality_review")
+        self.assertEqual(current["pages"], reparsed)
+        self.assertNotIn("quality_approval", current["provenance"])
+        self.assertEqual(current["provenance"]["quality_report"]["policy_version"], "document-quality-v2")
+        self.service.vectors.add_documents.assert_not_called()
+
+    def test_previous_policy_ready_is_filtered_until_reprocessing_and_old_review_is_conflicted(self):
+        from app.document_quality import assess_pages
+        row = self.create()
+        evidence = self.add_chunk(row["id"])
+        self.store.set_stage(row["id"], "ready", "synthetic", state="ready")
+        self.assertEqual(len(self.service.retrieve(query="金额", scope="all", top_k=5)), 1)
+        current = self.store.get(row["id"])
+        report = {**current["provenance"]["quality_report"], "policy_version": "document-quality-v1"}
+        self.store.set_stage(row["id"], "ready", "previous policy",
+            provenance={**current["provenance"], "quality_report": report})
+        self.assertEqual(self.store.public(self.store.get(row["id"]))["quality"]["review_status"], "recheck_required")
+        self.assertEqual(self.service.retrieve(query="金额", scope="all", top_k=5), [])
+        self.assertEqual(self.service.current_evidence([evidence]), [])
+        # A current report restored by actual reprocessing can pass the same SQL gate.
+        self.store.set_stage(row["id"], "ready", "synthetic current recheck",
+            provenance={**current["provenance"], "quality_report": assess_pages(current["pages"])})
+        self.assertEqual(len(self.service.retrieve(query="金额", scope="all", top_k=5)), 1)
+        pending = self.pending()
+        old = self.action(pending)
+        legacy = {**pending["provenance"]["quality_report"], "policy_version": "document-quality-v1"}
+        self.store.set_stage(pending["id"], "quality_review", "previous policy",
+            provenance={**pending["provenance"], "quality_report": legacy})
+        with self.assertRaises(DocumentConflict):
+            self.store.review_quality(pending["id"], old, REVIEWER)
 
     def test_http_review_requires_separate_live_scope_bound_key_and_rejects_forged_identity(self):
         row = self.pending()

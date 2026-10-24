@@ -7,6 +7,7 @@ import threading
 from contextlib import closing
 
 from .request_control import RequestCancelled, RequestControl, request_scope
+from .runtime_client import RuntimeErrorResponse
 
 
 class GraphRun:
@@ -52,6 +53,12 @@ class GraphRun:
                     self._put(("result", result))
         except RequestCancelled:
             pass
+        except RuntimeErrorResponse as exc:
+            if not self.control.cancelled.is_set():
+                try:
+                    self._put(("error", {"message": exc.public_message}))
+                except RequestCancelled:
+                    pass
         except Exception:
             # No exception object, provider body, credential or evidence enters
             # this transport error. Existing clients receive only a safe error.

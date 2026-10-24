@@ -6,13 +6,14 @@ deletion remove its lexical derivative in the same database transaction.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import re
 import unicodedata
 from functools import lru_cache
 
 import jieba
-from sqlalchemy import Column, ForeignKey, Index, String, Table, func, literal_column, select
+from sqlalchemy import Boolean, Column, ForeignKey, Index, MetaData, String, Table, Text, func, inspect, literal_column, select, text
 from sqlalchemy.dialects.postgresql import TSVECTOR, UUID, insert
 
 from .database import ResourceError
@@ -95,19 +96,71 @@ def backfill(engine, chunks, *, batch_size=200):
             count += len(rows)
 
 
+def existing_chunks(engine, *, schema, table_name):
+    """Describe the columns this migration needs, without initializing vectors."""
+    if not all(isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,48}", value)
+               for value in (schema, table_name)):
+        raise ResourceError("schema 或向量表配置无效")
+    if not inspect(engine).has_table(table_name, schema=schema):
+        raise ResourceError("目标向量表不存在；词法命令不会创建源表，请先核对目标 schema")
+    return Table(table_name, MetaData(schema=schema),
+                 Column("langchain_id", UUID(as_uuid=True), primary_key=True),
+                 Column("content", Text, nullable=False),
+                 Column("searchable", Boolean, nullable=False),
+                 Column("embedding_model", String, nullable=False))
+
+
+def lexical_status(engine, chunks, *, embedding_model):
+    """Read-only derivative readiness; never claims document/model readiness."""
+    table = lexical_table(chunks)
+    inspector = inspect(engine)
+    exists = inspector.has_table(table.name, schema=chunks.schema)
+    gin = exists and any(index["name"] == chunks.name + "_lex_gin"
+                         and index.get("dialect_options", {}).get("postgresql_using") == "gin"
+                         for index in inspector.get_indexes(table.name, schema=chunks.schema))
+    with engine.begin() as connection:
+        connection.execute(text("SET TRANSACTION READ ONLY"))
+        connection.execute(text("SELECT set_config('statement_timeout', '10000', true)"))
+        total = connection.execute(select(func.count()).select_from(chunks)).scalar_one()
+        active = select(chunks.c.langchain_id).where(chunks.c.searchable.is_(True),
+                                                    chunks.c.embedding_model == embedding_model)
+        active_count = connection.execute(select(func.count()).select_from(active.subquery())).scalar_one()
+        if exists:
+            pending = pending_chunks(chunks, table).where(chunks.c.searchable.is_(True),
+                                                         chunks.c.embedding_model == embedding_model)
+            missing = connection.execute(select(func.count()).select_from(pending.subquery())).scalar_one()
+        else:
+            missing = active_count
+    return {"schema": chunks.schema, "vector_table": chunks.name, "lexical_table": table.name,
+            "tokenizer": TOKENIZER_VERSION, "source_chunks": total,
+            "searchable_current_model_chunks": active_count, "pending_searchable_chunks": missing,
+            "lexical_table_exists": exists, "gin_index_exists": gin,
+            "lexical_derivative_ready": bool(exists and gin and missing == 0),
+            "scope": "lexical derivative only; not document quality, model or full RAG readiness"}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Create/backfill lexical derivatives; source vectors are unchanged")
-    parser.add_argument("--apply", action="store_true", help="Explicitly allow derivative table/index creation and backfill")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--status", action="store_true", help="Read-only status; no table/index/model initialization")
+    action.add_argument("--apply", action="store_true", help="Explicitly allow derivative table/index creation and backfill")
+    parser.add_argument("--schema", help="Target existing schema; required for --apply, status defaults to configuration")
     args = parser.parse_args()
-    if not args.apply:
-        parser.error("use --apply to explicitly run the migration")
-    # Construct the existing vector engine in vector mode, never a half-ready hybrid.
     from .config import settings
-    from .postgres_engine import PostgresEngine
-    settings.RAG_SEARCH_MODE = "vector"
-    engine = PostgresEngine()
-    count = backfill(engine.documents.engine, engine.chunks)
-    print(f"Lexical backfill complete: {count} chunks, tokenizer={TOKENIZER_VERSION}")
+    from .database import sql_engine
+    if args.apply and not args.schema:
+        parser.error("--apply requires --schema to explicitly select the target; use --status first")
+    schema = args.schema or settings.RAG_DATABASE_SCHEMA
+    if not all(re.fullmatch(r"[a-z][a-z0-9_]{0,48}", value) for value in (schema, settings.RAG_VECTOR_TABLE)):
+        parser.error("invalid schema or vector table")
+    engine = sql_engine()
+    chunks = existing_chunks(engine, schema=schema, table_name=settings.RAG_VECTOR_TABLE)
+    report = lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)
+    print(json.dumps({"action": "preflight" if args.apply else "status", **report}), flush=True)
+    if args.apply:
+        count = backfill(engine, chunks)
+        print(json.dumps({"action": "applied", "backfilled_chunks": count,
+                          **lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)}), flush=True)
 
 
 if __name__ == "__main__":

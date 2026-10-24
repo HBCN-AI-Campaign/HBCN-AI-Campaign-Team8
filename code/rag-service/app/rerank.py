@@ -1,4 +1,4 @@
-"""Adapter for the documented Cohere-compatible dedicated rerank API.
+"""Explicit adapters for Cohere, DashScope and vLLM dedicated rerank APIs.
 
 No LLM approximation or silent fallback. A configured, failed reranker is
 reported to the graph; scores never represent approval or legal applicability.
@@ -18,6 +18,10 @@ from .request_control import check_cancelled, run_async
 
 class RerankError(RuntimeError):
     pass
+
+
+QA_INSTRUCTION = "Given a web search query, retrieve relevant passages that answer the query."
+MAX_REQUEST_BYTES = 2_097_152
 
 
 class RankedItem(BaseModel):
@@ -41,6 +45,19 @@ def validate_endpoint(value):
         raise RerankError("重排地址无效，仅支持 HTTPS 或本机 HTTP，凭证须放在服务端请求头") from None
 
 
+def reranker_configured():
+    """Static configuration only, never proof of provider access or quality."""
+    if settings.RAG_RERANK_PROVIDER == "disabled" or not settings.RAG_RERANK_MODEL or not settings.RAG_RERANK_URL:
+        return False
+    if settings.RAG_RERANK_PROVIDER == "dashscope" and not settings.RAG_RERANK_TOKEN.get_secret_value():
+        return False
+    try:
+        validate_endpoint(settings.RAG_RERANK_URL)
+        return True
+    except RerankError:
+        return False
+
+
 class HTTPReranker:
     def __init__(self, *, client_factory=httpx.AsyncClient):
         self.client_factory = client_factory
@@ -58,12 +75,35 @@ class HTTPReranker:
         if duration <= 0:
             raise RerankError("重排调用预算已耗尽")
         token = settings.RAG_RERANK_TOKEN.get_secret_value()
+        dashscope = settings.RAG_RERANK_PROVIDER == "dashscope"
+        vllm = settings.RAG_RERANK_PROVIDER == "vllm"
+        if dashscope and not token:
+            raise RerankError("DashScope重排凭证尚未显式配置")
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        request = {"model": settings.RAG_RERANK_MODEL, "query": query,
-                   "documents": [item["content"] for item in evidence], "top_n": len(evidence), "max_tokens_per_doc": 4096}
+        documents = [item["content"] for item in evidence]
+        if dashscope:
+            request = {"model": settings.RAG_RERANK_MODEL, "input": {"query": query, "documents": documents},
+                       "parameters": {"top_n": len(evidence), "return_documents": False, "instruct": QA_INSTRUCTION}}
+        elif vllm:
+            # vLLM 0.32.0 scoring/base protocols: zero disables per-input
+            # truncation; null disables combined-prompt truncation. Capacity
+            # failures must reject, never silently drop a tail exception.
+            request = {"model": settings.RAG_RERANK_MODEL, "query": query, "documents": documents,
+                       "top_n": len(evidence), "max_tokens_per_query": 0, "max_tokens_per_doc": 0,
+                       "truncate_prompt_tokens": None, "use_activation": True, "instruction": QA_INSTRUCTION}
+        else:
+            request = {"model": settings.RAG_RERANK_MODEL, "query": query, "documents": documents,
+                       "top_n": len(evidence), "max_tokens_per_doc": 4096}
+        if len(json.dumps(request, ensure_ascii=True).encode("utf-8")) > MAX_REQUEST_BYTES:
+            raise RerankError("重排请求超过字节预算，未截断原文或发送请求")
         payload = run_async(lambda: self._request(endpoint, request, headers, duration))
         try:
-            results = [RankedItem.model_validate(row) for row in payload["results"]]
+            if not isinstance(payload, dict):
+                raise ValueError("invalid_payload")
+            if dashscope and payload.get("code"):
+                raise ValueError("provider_error")
+            rows = payload["output"]["results"] if dashscope else payload["results"]
+            results = [RankedItem.model_validate(row) for row in rows]
             if len(results) != len(evidence) or {row.index for row in results} != set(range(len(evidence))):
                 raise ValueError("invalid candidate mapping")
         except RerankError:
@@ -77,7 +117,16 @@ class HTTPReranker:
             metadata["rerank"] = {"provider": settings.RAG_RERANK_PROVIDER, "model": settings.RAG_RERANK_MODEL,
                                   "model_revision": settings.RAG_RERANK_REVISION or "unverified", "score_type": "relevance_score",
                                   "score": row.relevance_score, "input_chars": len(item["content"]),
-                                  "max_tokens_per_doc": 4096, "truncation_status": "not_verified"}
+                                  "truncation_status": "not_verified"}
+            if dashscope:
+                metadata["rerank"].update(task="question_answer_retrieval", local_truncation=False,
+                    token_limit_handling="provider_specific_rejection; token_count_not_verified")
+            elif vllm:
+                metadata["rerank"].update(task="question_answer_retrieval", local_truncation=False,
+                    max_tokens_per_query=0, max_tokens_per_doc=0, truncate_prompt_tokens=None,
+                    use_activation=True, token_limit_handling="rejection_requested; server_behavior_not_verified")
+            else:
+                metadata["rerank"]["max_tokens_per_doc"] = 4096
             item.update(metadata=metadata, similarity=None)
             ranked.append(item)
         return ranked, "ok"

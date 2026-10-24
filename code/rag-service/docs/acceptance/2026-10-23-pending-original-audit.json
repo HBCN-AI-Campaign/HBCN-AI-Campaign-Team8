@@ -1,0 +1,191 @@
+{
+  "kind": "pending_original_read_only_audit",
+  "date": "2026-10-23",
+  "service_source_version": "0.5.5",
+  "api_contract_version": "1.3.2",
+  "quality_policy": "document-quality-v2",
+  "working_tree_only": true,
+  "production_switched": false,
+  "database_transaction": "READ ONLY",
+  "database_rows_unchanged": true,
+  "database_rows": 7,
+  "ready_documents": 3,
+  "ready_chunk_count": 48,
+  "pending_documents": 4,
+  "pending_chunks": 0,
+  "pdf_pages_rendered_and_agent_viewed": 8,
+  "docx_visual_layout_verified": false,
+  "ocr_requests": 0,
+  "embedding_requests": 0,
+  "model_requests": 0,
+  "approval_requests": 0,
+  "publish_requests": 0,
+  "documents": [
+    {
+      "id": "3fe9dbb9-bc7c-4875-b5a8-270993ba5e2d",
+      "name": "《国家外汇管理局关于进一步推进外汇管理改革完善真实合规性审核的通知》（汇发〔2017〕3号）政策问答（第一期）.pdf",
+      "sha256": "c4a12418c4c15953a30049a8e68715dfcdbbe56ae64284b32ba80e251f535924",
+      "state": "quality_review",
+      "chunk_count": 0,
+      "parsed_units": 3,
+      "source_pages": 3,
+      "native_pages": [
+        {
+          "page": 1,
+          "characters": 0,
+          "image_count": 35,
+          "parsed_characters": 578,
+          "parsed_exactly_native_stripped": null,
+          "nfkc_affected_codepoints": 0,
+          "render_sha256": "d2af09fe66dc2f2800425c1d153b8b5636d1e112db79c641d2cdcef949a087dd"
+        },
+        {
+          "page": 2,
+          "characters": 0,
+          "image_count": 34,
+          "parsed_characters": 560,
+          "parsed_exactly_native_stripped": null,
+          "nfkc_affected_codepoints": 0,
+          "render_sha256": "6b297d6396df2c812d3291c560b6ac7857a69fa132a6dab717357ed3f7d503d4"
+        },
+        {
+          "page": 3,
+          "characters": 0,
+          "image_count": 17,
+          "parsed_characters": 236,
+          "parsed_exactly_native_stripped": null,
+          "nfkc_affected_codepoints": 0,
+          "render_sha256": "6463729ff5bf985b2c22a792d374f9f6248b142f9baa91a409238c5463061411"
+        }
+      ],
+      "parsed_sha256": "89511c22af0835fc2f7c10570f9ffed1692a306450425e9d5c944d86d0c798d0",
+      "report_sha256": "ebade23da428c47af2ec4e08747594674d839e09f11b9501137f9febe956bc72",
+      "review_reasons": [
+        "ocr_requires_source_comparison"
+      ],
+      "approval_present": false,
+      "embedded_attachment_count": 0,
+      "visual_review": "agent page-image/parsed-text comparison; not credentialed human approval or independent OCR gold",
+      "visible_attachment_labels_without_attachment_bodies": 0,
+      "source_integrity_limit": "Local frozen original only; no live source validity verification or external link fetch"
+    },
+    {
+      "id": "60c4eeab-2511-4ae8-85ca-2418d07b1211",
+      "name": "cn-overseas-loan-banks-2022.pdf",
+      "sha256": "0bd45491e8d15ebce8f42a25683360af1439f14a3b17509b5617166cc148e92a",
+      "state": "quality_review",
+      "chunk_count": 0,
+      "parsed_units": 3,
+      "source_pages": 3,
+      "native_pages": [
+        {
+          "page": 1,
+          "characters": 1044,
+          "image_count": 6,
+          "parsed_characters": 1044,
+          "parsed_exactly_native_stripped": true,
+          "nfkc_affected_codepoints": 98,
+          "render_sha256": "f7b8beb4bc8ba673bf99b45f1fe77d8855a3d68add1fc278f3f51cdfa92b17ba"
+        },
+        {
+          "page": 2,
+          "characters": 1357,
+          "image_count": 0,
+          "parsed_characters": 1357,
+          "parsed_exactly_native_stripped": true,
+          "nfkc_affected_codepoints": 156,
+          "render_sha256": "dbd73a5e38344524960b3d4c1e3b19f00b209f8b9965786f16636d211922ec74"
+        },
+        {
+          "page": 3,
+          "characters": 522,
+          "image_count": 7,
+          "parsed_characters": 522,
+          "parsed_exactly_native_stripped": true,
+          "nfkc_affected_codepoints": 48,
+          "render_sha256": "cf7c3a8ea9071fe44874798d5ab916d5e3d944beeabab9c5528d378ec16e0065"
+        }
+      ],
+      "parsed_sha256": "e35f19211825e0da20ff21257c0fd098d64e2e179c517c581910cf4155bb0ef9",
+      "report_sha256": "fc496f8f243faaa52e9641077a564487d6c18ddb3a530ae2d7aa4bed7966f3aa",
+      "review_reasons": [
+        "pdf_images_or_ocr_layer_unverified"
+      ],
+      "approval_present": false,
+      "embedded_attachment_count": 0,
+      "visual_review": "agent page-image/parsed-text comparison; not credentialed human approval or independent OCR gold",
+      "visible_attachment_labels_without_attachment_bodies": 2,
+      "source_integrity_limit": "Local frozen original only; no live source validity verification or external link fetch"
+    },
+    {
+      "id": "76b258a9-c063-48c4-ad4d-88b744692284",
+      "name": "cn-overseas-loan-banks-2026-72.pdf",
+      "sha256": "50a86469ae132b8c124ad89e6fdfe64f1c3571ba3e0037df788fe11e7c33850a",
+      "state": "quality_review",
+      "chunk_count": 0,
+      "parsed_units": 2,
+      "source_pages": 2,
+      "native_pages": [
+        {
+          "page": 1,
+          "characters": 853,
+          "image_count": 9,
+          "parsed_characters": 853,
+          "parsed_exactly_native_stripped": true,
+          "nfkc_affected_codepoints": 91,
+          "render_sha256": "c0b243e6d60ffef725a21d9594c578986457f18412b4cfd0ddd7e780c35693ff"
+        },
+        {
+          "page": 2,
+          "characters": 195,
+          "image_count": 6,
+          "parsed_characters": 195,
+          "parsed_exactly_native_stripped": true,
+          "nfkc_affected_codepoints": 0,
+          "render_sha256": "3620912b0cd28cbc6eac077efbf35e9a3e1ea0b1dd4adafb1829d0deee51e5c5"
+        }
+      ],
+      "parsed_sha256": "dd14b24e468711f9dd94830a8cccda5ebe01559b54951e43402fcd4a2cf44a5e",
+      "report_sha256": "6b2a07db3640d32362111e378e3103c2c0f92dd17d0f4e8bbe72343b57b4ea7e",
+      "review_reasons": [
+        "pdf_images_or_ocr_layer_unverified"
+      ],
+      "approval_present": false,
+      "embedded_attachment_count": 0,
+      "visual_review": "agent page-image/parsed-text comparison; not credentialed human approval or independent OCR gold",
+      "visible_attachment_labels_without_attachment_bodies": 0,
+      "source_integrity_limit": "Local frozen original only; no live source validity verification or external link fetch"
+    },
+    {
+      "id": "8ab85dc9-881f-4387-92a3-bd01726cf963",
+      "name": "FOL 贷款用途（流贷+固贷）.docx",
+      "sha256": "cc405c0750f415856a459a0c8987db044484e26c62b4ea50be0d9131069e82ef",
+      "state": "quality_review",
+      "chunk_count": 0,
+      "parsed_units": 3,
+      "parsed_sha256": "b2e0c4e6213d7d7646622a387fa5128ef0eeb3f8d9cc6dde5c3b689ce50318f9",
+      "report_sha256": "06f32e73a50577526deb6fdc62f8d6bc8a2b1204eeeb58156d75ce55d3f5a248",
+      "review_reasons": [
+        "drawing_objects_not_transcribed",
+        "textboxes_not_transcribed"
+      ],
+      "approval_present": false,
+      "comparison_scope_this_run": "metadata_only; source XML comparison remains prior section 14; no rendered DOCX check"
+    }
+  ],
+  "conclusions": [
+    "Three-page image-only policy file has OCR text on all pages; no independent character-level ground truth or human approval.",
+    "Both native PDFs preserve their native text exactly after stripping; visual non-body images explain the broad existing quality gate, not an absence of OCR capability.",
+    "2022 printout visibly links two attachments but contains no attachment bodies/embedded files; no assertion that other local downloads do not contain them.",
+    "Kangxi/compatibility codepoints and webpage chrome/order remain in native source; lexical NFKC already exists, embedding/raw citation text is unchanged.",
+    "FOL active-footer candidates remain pending; no new visual-layout or compatibility-branch approval this run.",
+    "No automatic decorative-image exemption, silent normalization, approval, repair, or reindexing."
+  ],
+  "limits": [
+    "not OCR accuracy",
+    "not legal applicability",
+    "not business gold acceptance",
+    "not cloud deployment",
+    "no end-to-end ingestion rerun"
+  ]
+}

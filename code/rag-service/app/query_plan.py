@@ -229,7 +229,7 @@ def plan_question(query, conversation, runtime, *, max_queries=4):
         '"needs_clarification":false,"clarification_question":""}。'
         "intent和family必须选单个枚举值，queries最多6项；若需澄清给简短具体问题。"
     )
-    response = runtime.complete(message=query, instructions=instructions, evidence=[], conversation=conversation)
+    response = runtime.complete(message=query, instructions=instructions, evidence=[], conversation=conversation, stage="plan")
     try:
         raw_plan = json_object(response)
         extraction_present = "user_statements" in raw_plan and "unknown_slots" in raw_plan

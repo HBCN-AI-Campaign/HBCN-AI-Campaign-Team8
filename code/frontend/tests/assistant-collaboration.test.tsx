@@ -26,6 +26,17 @@ const mount = (canManage = true) => {
 }
 
 describe('reviewer collaboration with Ant Design components', () => {
+  it('E01 browses and searches experts before a conversation exists without enabling invites', async () => {
+    render(<ConfigProvider theme={{ token: { motion: false } }}><App><CollaborationPanel open onClose={() => undefined} onChanged={async () => undefined} context="" session={undefined} /></App></ConfigProvider>)
+    await screen.findByText('核验贸易材料')
+    expect(collaborationApi.experts).toHaveBeenCalledWith(undefined, '')
+    expect(collaborationApi.members).not.toHaveBeenCalled()
+    expect((screen.getByRole('button', { name: /邀请加入/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/邀请前请在顶部关联审核任务/)).toBeTruthy()
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索专家' }), { target: { value: '提单' } })
+    await waitFor(() => expect(collaborationApi.experts).toHaveBeenCalledWith(undefined, '提单'))
+  })
+
   it('shows real expert descriptions, searches, confirms history sharing before inviting', async () => {
     const changed = mount()
     await screen.findByText('核验贸易材料')
@@ -115,6 +126,16 @@ describe('reviewer collaboration with Ant Design components', () => {
     fireEvent.click(screen.getByRole('tab', { name: /会话成员/ }))
     await screen.findByText('参与审核讨论 · 可向 AI 提问')
     expect(screen.queryByRole('button', { name: /撤销访问/ })).toBeNull()
+  })
+
+  it('guides an owner from an empty roster to the expert directory', async () => {
+    vi.mocked(collaborationApi.members).mockResolvedValueOnce([members[0]])
+    mount()
+    await screen.findByText('核验贸易材料')
+    fireEvent.click(screen.getByRole('tab', { name: /会话成员/ }))
+    await screen.findByText('当前只有你一位审核人员')
+    fireEvent.click(screen.getByRole('button', { name: /浏览专家库/ }))
+    expect(await screen.findByRole('searchbox', { name: '搜索专家' })).toBeTruthy()
   })
 
   it('reconstructs public progress and excludes reasoning events', () => {

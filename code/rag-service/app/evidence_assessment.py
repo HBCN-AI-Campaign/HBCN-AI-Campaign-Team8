@@ -69,6 +69,14 @@ def assess_context(*, complete, query, candidates, conversation, progress=None):
         assessment = Assessment(relevant=bool(selected), sufficient=False, missing=missing)
         return ContextAssessment(assessment, selected, coverage, reason, [*warnings, message])
 
+    def unavailable(exc, message):
+        if exc.code == "source_changed":
+            selected.clear()
+            gaps.clear()
+            return incomplete("source_withdrawn", exc.public_message)
+        warnings.append(str(exc))
+        return incomplete("assessment_unavailable", message)
+
     try:
         batches = pack_batches(windows, message=query, instructions=INSTRUCTIONS, conversation=conversation)
     except ContextBudgetError as exc:
@@ -78,10 +86,9 @@ def assess_context(*, complete, query, candidates, conversation, progress=None):
         if progress:
             progress(coverage["batch_count"] + 1, min(len(batches), settings.RAG_MAX_CONTEXT_BATCHES))
         try:
-            response = complete(message=query, instructions=INSTRUCTIONS, evidence=batch, conversation=conversation)
+            response = complete(message=query, instructions=INSTRUCTIONS, evidence=batch, conversation=conversation, stage="assessment")
         except RuntimeErrorResponse as exc:
-            warnings.append(str(exc))
-            return incomplete("assessment_unavailable", "原文分批核对未完成，不能确认全部候选依据覆盖")
+            return unavailable(exc, "原文分批核对未完成，不能确认全部候选依据覆盖")
         coverage["presented_windows"] += len(batch)
         coverage["batch_count"] += 1
         assessment, support = _parse(response, batch)
@@ -117,10 +124,9 @@ def assess_context(*, complete, query, candidates, conversation, progress=None):
     if len(joint) != 1:
         return incomplete("context_budget", "联合依据超过单次可核对范围，不能将分批相关性当作整体充分性")
     try:
-        response = complete(message=query, instructions=joint_instructions, evidence=selected, conversation=conversation)
+        response = complete(message=query, instructions=joint_instructions, evidence=selected, conversation=conversation, stage="assessment")
     except RuntimeErrorResponse as exc:
-        warnings.append(str(exc))
-        return incomplete("assessment_unavailable", "跨批联合覆盖检查未完成")
+        return unavailable(exc, "跨批联合覆盖检查未完成")
     assessment, support = _parse(response, selected)
     coverage["selection_checked"] = True
     return ContextAssessment(assessment, support, coverage)

@@ -1,0 +1,21 @@
+{
+  "date": "2026-10-23",
+  "scope": "native_html_cell_boundaries",
+  "synthetic_files_parsed": 3,
+  "mechanically_checked_files": 2,
+  "quality_review_files": 1,
+  "new_parsing_tests": 4,
+  "default_tests": {"total": 295, "passed": 272, "skipped": 23, "test_seconds": 8.792},
+  "ui_reason_tests_passed": 1,
+  "types_build_openapi_isolated_http_passed": true,
+  "full_ui_browser_retested": false,
+  "simple_cells_delimited": true,
+  "merged_or_nested_grid_reconstructed": false,
+  "scan_table_ocr_verified": false,
+  "real_documents_modified_or_approved": false,
+  "model_embedding_ocr_mcp_rerank_database_requests": 0,
+  "local_ui_build_updated": true,
+  "shared_backend_restarted": false,
+  "git_mutation": false,
+  "remaining": ["scan_orientation_and_table_structure", "independent_business_quality", "actual_reranker", "target_deployment"]
+}

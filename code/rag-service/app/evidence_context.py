@@ -23,8 +23,9 @@ def utf16_units(text):
 
 
 def evidence_source(item):
+    from .source_coverage import runtime_scope_note
     metadata = item.get("metadata") or {}
-    parts = [item["document_keyword"][:120]]
+    parts = [runtime_scope_note(item), item["document_keyword"][:120]]
     if metadata.get("source_type") == "web_context":
         parts.insert(0, "未核实网页上下文；不是已确认事实、法规或审批依据")
     excerpt = metadata.get("excerpt")

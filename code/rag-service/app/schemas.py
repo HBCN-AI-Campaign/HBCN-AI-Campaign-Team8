@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .query_plan import QueryContext
+from .evidence_context import MAX_RUNTIME_ITEMS
 
 
 KnowledgeScope = Literal["business_rules", "project_design", "task_documents", "law", "all"]
@@ -52,10 +53,13 @@ class Capabilities(BaseModel):
     document_source: bool = False
     external_law_mcp: bool = False
     enhanced_retrieval: bool = False
+    max_enhanced_top_k: int = Field(default=MAX_RUNTIME_ITEMS, ge=1, le=MAX_RUNTIME_ITEMS)
     dedicated_reranking: bool = False
     web_context: bool = False
     document_quality_review_scopes: list[str] = Field(default_factory=list)
     document_quality_review_subject: str | None = None
+    document_text_correction: bool = False
+    evidence_validation: bool = False
     supported_scopes: list[str]
     max_upload_bytes: int = 50 * 1024 * 1024
     upload_timeout_seconds: int = 900

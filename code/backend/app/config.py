@@ -92,5 +92,9 @@ class Settings(BaseSettings):
     RULE_CHECK_TIMEOUT: float = 30.0          # 单次核对超时（秒）
     RULE_CHECK_HEALTH_TIMEOUT: float = 3.0    # health 探测超时（秒），探测要快
 
+    # Approved decision-model release; credentials are never exposed in repr.
+    BUSINESS_REVIEW_DECISION_RELEASE: str = ""
+    BUSINESS_REVIEW_DECISION_API_KEY: SecretStr = SecretStr("")
+
 
 settings = Settings()

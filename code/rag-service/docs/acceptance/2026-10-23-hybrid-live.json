@@ -1,0 +1,813 @@
+{
+  "state": "finished",
+  "kind": "real_embedding_and_postgres_read_only_paired_retrieval",
+  "schema": "hbcn_rag_release_v050",
+  "search_mode_before": "vector",
+  "index": {
+    "tokenizer": "jieba-0.42.1-search-hmm0-nfkc-casefold-v1",
+    "backfilled_rows": 0,
+    "reranker_configured": false
+  },
+  "duration_seconds": 96.438,
+  "queries": [
+    {
+      "query_id": 1,
+      "scope": "business_rules",
+      "query_family": "english",
+      "vector": {
+        "seconds_excluding_embedding": 9.235,
+        "count": 20,
+        "results": [
+          {
+            "rank": 1,
+            "evidence_id": "9b2bd7c1ca47dbdf7516f8d9356c49121fd93f788fcd4962b6559b6934a65413",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 2,
+            "evidence_id": "2f17b572a70ea47f5fc8aad8c3e65743a5d5a1f8c2a3605b36b6a2b40d5f2736",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 3,
+            "evidence_id": "751f7ae820641fce583ebb272ecae06abf4b498333a8103db553aa9c2b39c98f",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 4,
+            "evidence_id": "78f563c9b181391dfbb132b2ac32a1046da0e0edeffb59e7884471654ab6626e",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 5,
+            "evidence_id": "3a14a2482c8dd02a34d0cdd3d479cb42fbb9afecf9596d911d88ec412ca737c7",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 6,
+            "evidence_id": "68a3fb774e2d1cedf7016cc57cd6a2c818753000e4b827006f6263e769e2a350",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 7,
+            "evidence_id": "7461fdfb98abecd5184735e23249b0ad80e605c6895be158becc3d799d4ce517",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 8,
+            "evidence_id": "e308988d5494e98b00e7e450d023a4134cba106956b36912eec62308fb41dc85",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 9,
+            "evidence_id": "a3c2a5bcf64703aa527b6ea6b1acc17dfde117c7a5ac3e654168002f1434e613",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 10,
+            "evidence_id": "29dc3e212814d1dd46f4de3cb856adf3420515863195daedbe94fdeea1bd2286",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 11,
+            "evidence_id": "d045f21e9618014a721fe7b9cc7f7509f95fac6ad22c8f0008302bbf32d25438",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 12,
+            "evidence_id": "adbee4c77731ced0a18c4709349dfe1250e3551aa0da47f7265e4a5e2243174a",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 13,
+            "evidence_id": "948577d6f037b7db376fb7d774b288ab2aa924e7dda3fba761a672440d43803d",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 14,
+            "evidence_id": "51fbec272c450196ca3aeec95a5d16f6c694580f5bad0282fcd9fc95cfbde540",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 15,
+            "evidence_id": "1bed8579d532f52549c08c33fa016f79fe29f937c80931558efcc3b1c6595710",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 16,
+            "evidence_id": "283d65296d520723714aae1a07faa9241c0e6c8e5d80a31c9672be8edaeb15c6",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 17,
+            "evidence_id": "67646260135fef2c297bf0fa706abf1cdac0413d715c6806de7fa000c5f0b95a",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 18,
+            "evidence_id": "a9693b70b3b6e6f7c7d18b7961577112396def1c247ff8c9fe13e010ef20c8db",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 19,
+            "evidence_id": "4fab45b09ea39484af749f89dc6e2a459c0803c29e42dbd7329005342fe35dea",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 20,
+            "evidence_id": "86014ae1013c8c28d4c17027329df6ba948cfff4cf6a3f9fe6b8dda575362785",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          }
+        ],
+        "all_scores_unmixed": null
+      },
+      "hybrid": {
+        "seconds_excluding_embedding": 16.515,
+        "count": 20,
+        "results": [
+          {
+            "rank": 1,
+            "evidence_id": "68a3fb774e2d1cedf7016cc57cd6a2c818753000e4b827006f6263e769e2a350",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 2,
+            "evidence_id": "3a14a2482c8dd02a34d0cdd3d479cb42fbb9afecf9596d911d88ec412ca737c7",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 3,
+            "evidence_id": "9b2bd7c1ca47dbdf7516f8d9356c49121fd93f788fcd4962b6559b6934a65413",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 4,
+            "evidence_id": "2f17b572a70ea47f5fc8aad8c3e65743a5d5a1f8c2a3605b36b6a2b40d5f2736",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 5,
+            "evidence_id": "751f7ae820641fce583ebb272ecae06abf4b498333a8103db553aa9c2b39c98f",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 6,
+            "evidence_id": "78f563c9b181391dfbb132b2ac32a1046da0e0edeffb59e7884471654ab6626e",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 7,
+            "evidence_id": "7461fdfb98abecd5184735e23249b0ad80e605c6895be158becc3d799d4ce517",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 8,
+            "evidence_id": "86014ae1013c8c28d4c17027329df6ba948cfff4cf6a3f9fe6b8dda575362785",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 9,
+            "evidence_id": "b7e674d4724a5102ff292e8f2a5d39981d6e2f29520817e84e47a7b2f84ecd89",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 10,
+            "evidence_id": "f62f128bef8cec66c517fc7d7931411fc3ec0cd897e6900774a1f8f4ea0cb3ca",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 11,
+            "evidence_id": "f657848b066d57713b0b224387d65d0ae0a0e3a332a5a2da079fc49a5af3a8a9",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 12,
+            "evidence_id": "1a0e816a0754bef6eddccef0de727e10aa2766246f050de73cec72d1b6a5ad3a",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 13,
+            "evidence_id": "dd545c01a4cb3e876f6bb3c6c1ed0abe1f5d5478a2d88868a71fd68dd590d78c",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 14,
+            "evidence_id": "e308988d5494e98b00e7e450d023a4134cba106956b36912eec62308fb41dc85",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 15,
+            "evidence_id": "4c6db399c8e45e2d0a85b80f2f5c498851c7238a58c9732d2400584a0a246ba9",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 16,
+            "evidence_id": "9ee3fba73666b2d71ebad6fda4761c18eee15d54482f5c94feb73478f9cd1414",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 17,
+            "evidence_id": "a3c2a5bcf64703aa527b6ea6b1acc17dfde117c7a5ac3e654168002f1434e613",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 18,
+            "evidence_id": "29dc3e212814d1dd46f4de3cb856adf3420515863195daedbe94fdeea1bd2286",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 19,
+            "evidence_id": "d045f21e9618014a721fe7b9cc7f7509f95fac6ad22c8f0008302bbf32d25438",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 20,
+            "evidence_id": "adbee4c77731ced0a18c4709349dfe1250e3551aa0da47f7265e4a5e2243174a",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          }
+        ],
+        "all_scores_unmixed": true
+      },
+      "comparison": {
+        "vector_only": 7,
+        "hybrid_only": 7,
+        "intersection": 13,
+        "lexical_contributed": true
+      }
+    },
+    {
+      "query_id": 2,
+      "scope": "business_rules",
+      "query_family": "mixed",
+      "vector": {
+        "seconds_excluding_embedding": 5.938,
+        "count": 18,
+        "results": [
+          {
+            "rank": 1,
+            "evidence_id": "751f7ae820641fce583ebb272ecae06abf4b498333a8103db553aa9c2b39c98f",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 2,
+            "evidence_id": "78f563c9b181391dfbb132b2ac32a1046da0e0edeffb59e7884471654ab6626e",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 3,
+            "evidence_id": "9b2bd7c1ca47dbdf7516f8d9356c49121fd93f788fcd4962b6559b6934a65413",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 4,
+            "evidence_id": "2f17b572a70ea47f5fc8aad8c3e65743a5d5a1f8c2a3605b36b6a2b40d5f2736",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 5,
+            "evidence_id": "adbee4c77731ced0a18c4709349dfe1250e3551aa0da47f7265e4a5e2243174a",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 6,
+            "evidence_id": "e308988d5494e98b00e7e450d023a4134cba106956b36912eec62308fb41dc85",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 7,
+            "evidence_id": "29dc3e212814d1dd46f4de3cb856adf3420515863195daedbe94fdeea1bd2286",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 8,
+            "evidence_id": "283d65296d520723714aae1a07faa9241c0e6c8e5d80a31c9672be8edaeb15c6",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 9,
+            "evidence_id": "73e0bd2b15b62a9ffe57ab7a288b722962166abcf398de48904c60ca908026d5",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 10,
+            "evidence_id": "7461fdfb98abecd5184735e23249b0ad80e605c6895be158becc3d799d4ce517",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 11,
+            "evidence_id": "a3c2a5bcf64703aa527b6ea6b1acc17dfde117c7a5ac3e654168002f1434e613",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 12,
+            "evidence_id": "3a14a2482c8dd02a34d0cdd3d479cb42fbb9afecf9596d911d88ec412ca737c7",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 13,
+            "evidence_id": "68a3fb774e2d1cedf7016cc57cd6a2c818753000e4b827006f6263e769e2a350",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 14,
+            "evidence_id": "d045f21e9618014a721fe7b9cc7f7509f95fac6ad22c8f0008302bbf32d25438",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 15,
+            "evidence_id": "948577d6f037b7db376fb7d774b288ab2aa924e7dda3fba761a672440d43803d",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 16,
+            "evidence_id": "4fab45b09ea39484af749f89dc6e2a459c0803c29e42dbd7329005342fe35dea",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 17,
+            "evidence_id": "b7e674d4724a5102ff292e8f2a5d39981d6e2f29520817e84e47a7b2f84ecd89",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": "business_rules",
+            "channels": []
+          },
+          {
+            "rank": 18,
+            "evidence_id": "dd545c01a4cb3e876f6bb3c6c1ed0abe1f5d5478a2d88868a71fd68dd590d78c",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": "business_rules",
+            "channels": []
+          }
+        ],
+        "all_scores_unmixed": null
+      },
+      "hybrid": {
+        "seconds_excluding_embedding": 15.609,
+        "count": 20,
+        "results": [
+          {
+            "rank": 1,
+            "evidence_id": "751f7ae820641fce583ebb272ecae06abf4b498333a8103db553aa9c2b39c98f",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 2,
+            "evidence_id": "78f563c9b181391dfbb132b2ac32a1046da0e0edeffb59e7884471654ab6626e",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 3,
+            "evidence_id": "9b2bd7c1ca47dbdf7516f8d9356c49121fd93f788fcd4962b6559b6934a65413",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 4,
+            "evidence_id": "2f17b572a70ea47f5fc8aad8c3e65743a5d5a1f8c2a3605b36b6a2b40d5f2736",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 5,
+            "evidence_id": "adbee4c77731ced0a18c4709349dfe1250e3551aa0da47f7265e4a5e2243174a",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 6,
+            "evidence_id": "e308988d5494e98b00e7e450d023a4134cba106956b36912eec62308fb41dc85",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 7,
+            "evidence_id": "29dc3e212814d1dd46f4de3cb856adf3420515863195daedbe94fdeea1bd2286",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 8,
+            "evidence_id": "283d65296d520723714aae1a07faa9241c0e6c8e5d80a31c9672be8edaeb15c6",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 9,
+            "evidence_id": "73e0bd2b15b62a9ffe57ab7a288b722962166abcf398de48904c60ca908026d5",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 10,
+            "evidence_id": "3a14a2482c8dd02a34d0cdd3d479cb42fbb9afecf9596d911d88ec412ca737c7",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 11,
+            "evidence_id": "68a3fb774e2d1cedf7016cc57cd6a2c818753000e4b827006f6263e769e2a350",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector",
+              "lexical"
+            ]
+          },
+          {
+            "rank": 12,
+            "evidence_id": "bf60adfe3e2f5db144b9f4db437f19397efbdfbed92013da9f620eb6c8512dad",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 13,
+            "evidence_id": "710f351fbcdfc734a36cb55500d8aa721570de7ba1aa7114eb7bbd223fe77788",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 14,
+            "evidence_id": "ce4259b3650c5c96191f6b86e9b8f122512dfa6497dfa282794a29d20380a2fb",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 15,
+            "evidence_id": "e332b22b8d0d8d62c759987a1ba21e46aaea9e359efa06a66d7252c9777fe8c6",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          },
+          {
+            "rank": 16,
+            "evidence_id": "7461fdfb98abecd5184735e23249b0ad80e605c6895be158becc3d799d4ce517",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 17,
+            "evidence_id": "a3c2a5bcf64703aa527b6ea6b1acc17dfde117c7a5ac3e654168002f1434e613",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 18,
+            "evidence_id": "d045f21e9618014a721fe7b9cc7f7509f95fac6ad22c8f0008302bbf32d25438",
+            "document_id": "6c92634817588a0af733ad78c1fe8cf6410c273d3e57b2f14bd8c0933e0e2d9e",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 19,
+            "evidence_id": "948577d6f037b7db376fb7d774b288ab2aa924e7dda3fba761a672440d43803d",
+            "document_id": "831f138375adf2a5c671760d24aad1e1c734920f98a186dd1fac4d30412a16b9",
+            "scope": "business_rules",
+            "channels": [
+              "vector"
+            ]
+          },
+          {
+            "rank": 20,
+            "evidence_id": "0ea9e84be65f410379f8a03dcea9fc8c3a289e323b62a181ff6b50d2a2e65868",
+            "document_id": "2954067dcd5f6d1822e45e83463ad944327b0f1d635b26777719e32d4c942f2f",
+            "scope": null,
+            "channels": [
+              "lexical"
+            ]
+          }
+        ],
+        "all_scores_unmixed": true
+      },
+      "comparison": {
+        "vector_only": 3,
+        "hybrid_only": 5,
+        "intersection": 15,
+        "lexical_contributed": true
+      }
+    },
+    {
+      "query_id": 3,
+      "scope": "law",
+      "query_family": "mixed",
+      "vector": {
+        "seconds_excluding_embedding": 3.125,
+        "count": 0,
+        "results": [],
+        "all_scores_unmixed": null
+      },
+      "hybrid": {
+        "seconds_excluding_embedding": 13.25,
+        "count": 0,
+        "results": [],
+        "all_scores_unmixed": true
+      },
+      "comparison": {
+        "vector_only": 0,
+        "hybrid_only": 0,
+        "intersection": 0,
+        "lexical_contributed": false
+      }
+    },
+    {
+      "query_id": 4,
+      "scope": "law",
+      "query_family": "english",
+      "vector": {
+        "seconds_excluding_embedding": 2.937,
+        "count": 0,
+        "results": [],
+        "all_scores_unmixed": null
+      },
+      "hybrid": {
+        "seconds_excluding_embedding": 12.86,
+        "count": 0,
+        "results": [],
+        "all_scores_unmixed": true
+      },
+      "comparison": {
+        "vector_only": 0,
+        "hybrid_only": 0,
+        "intersection": 0,
+        "lexical_contributed": false
+      }
+    }
+  ],
+  "limitations": [
+    "Only 4 retrieval queries; no business-approved relevance judgments",
+    "No answers generated",
+    "No reranker calls; only reports whether configuration exists",
+    "Small existing preview corpus; not representative quality benchmark",
+    "Embedding query text sent to the already-configured provider; no evidence text sent to a reranker",
+    "No source content, filenames, credentials or file paths in this report",
+    "Corpus and query plan were not externally frozen/version-labelled; this is a mechanism diagnostic, not a benchmark."
+  ],
+  "metadata_correction": "Raw script field rrf_scores_not_similarity checked channel trace presence, not scores; removed. Each hybrid.all_scores_unmixed directly checks similarity is None.",
+  "experiment_note": "First attempt finished lexical backfill then failed on nonexistent HTTPReranker.configured before any queries; corrected to configuration-only check. Re-run backfilled 0. Original traceback retained in execution log.",
+  "embedding_control": "One actual provider embedding per query reused by both modes through existing BailianEmbeddings adapter; 4 query embeddings in successful experiment.",
+  "preparation_writes": "Lexical derivative table/index backfilled in two existing RAG schemas; not a claim that migration itself was read-only. Source content, vectors, document state and approvals were not modified by backfill.",
+  "operator_checks": {
+    "acceptance_schema": {
+      "schema": "hbcn_rag_release_v050",
+      "source_chunks": 62,
+      "searchable_current_model_chunks": 59,
+      "pending_searchable_chunks": 0,
+      "gin_index_exists": true,
+      "explicit_apply_new_rows": 0
+    },
+    "legacy_default_schema": {
+      "schema": "hbcn_rag",
+      "source_chunks": 78,
+      "searchable_current_model_chunks": 78,
+      "pending_searchable_chunks": 0,
+      "gin_index_exists": true,
+      "valid_quality_ready_documents": 0,
+      "initial_backfill_rows": 78
+    },
+    "service_mode_not_changed": "vector"
+  },
+  "verification": {
+    "default_tests": {
+      "total": 219,
+      "passed": 206,
+      "skipped": 13,
+      "seconds": 8.818
+    },
+    "lexical_cli_tests": {
+      "passed": 4,
+      "seconds": 1.568
+    },
+    "isolated_pg_after_correction": {
+      "passed": 3,
+      "seconds": 165.815
+    },
+    "isolated_pg_failed_assertion_retained": {
+      "failed": 1,
+      "seconds": 93.82,
+      "cause": "obsolete-version pending assertion placed before version was changed; corrected test order"
+    },
+    "openapi_check": "passed",
+    "isolated_http_smoke": "passed",
+    "ui": "unchanged this iteration; previous results not counted again",
+    "git": "no branch switch, commit or push"
+  }
+}

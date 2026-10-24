@@ -44,9 +44,16 @@ let browser;
     await page.getByPlaceholder('描述要核对的问题，Shift+Enter 换行', { exact: true }).fill(text);
     await page.getByPlaceholder('描述要核对的问题，Shift+Enter 换行', { exact: true }).press('Enter');
   }
+  const firstRequest = page.waitForRequest(request => request.url().endsWith('/api/v1/answers/stream') && request.method() === 'POST');
   await ask('第一份金额问题');
+  assert((await firstRequest).postDataJSON().top_k === 5, 'Default evidence budget changed');
   await page.getByRole('button', { name: '打开引用 1', exact: true }).waitFor();
+  await page.locator('.query-controls').getByTitle('5条', { exact: true }).click();
+  assert(await page.getByTitle('21条', { exact: true }).count() === 0, 'Unsupported evidence budget offered');
+  await page.getByTitle('20条', { exact: true }).click();
+  const expandedRequest = page.waitForRequest(request => request.url().endsWith('/api/v1/answers/stream') && request.method() === 'POST');
   await ask('第二份金额问题');
+  assert((await expandedRequest).postDataJSON().top_k === 20, 'Selected evidence budget was not sent');
   await page.getByRole('button', { name: '打开引用 1', exact: true }).nth(1).waitFor();
   await page.getByRole('button', { name: '打开引用 1', exact: true }).first().click();
   await page.getByRole('heading', { name: '合成资料1.txt' }).waitFor();

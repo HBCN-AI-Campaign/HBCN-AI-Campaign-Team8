@@ -29,6 +29,7 @@ class LocalQualityUITests(unittest.TestCase):
             engine = Mock()
             engine.documents.get.return_value = row
             engine.documents.public.side_effect = lambda value: value
+            engine.documents.quality_corrections.return_value = []
             with patch.object(settings, "SERVICE_TOKEN", "synthetic-service"), \
                  patch.object(settings, "RAG_UI_DOCUMENT_REVIEW_KEY", SecretStr(key)), \
                  patch.object(settings, "RAG_DOCUMENT_REVIEW_PRINCIPALS_FILE", str(registry)), \

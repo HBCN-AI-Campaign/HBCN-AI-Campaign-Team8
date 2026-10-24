@@ -261,6 +261,34 @@ class RetrievalGraphTests(unittest.TestCase):
             self.assertIn("格式异常", result["answer"])
             self.assertNotIn("知识库没有足够证据", result["answer"])
 
+    def test_chat_prose_cannot_replace_structured_plan_or_assessment(self):
+        # Reproduce the observed runtime shape with synthetic text, not private
+        # business output. Even an embedded JSON example is not a valid result.
+        prose = "本次仅供参考。请由人工复核。以下是资料整理，不能作为审核结论。"
+        for generate_answer in (True, False):
+            for response in (prose, prose + '\n' + assess(selected=[1])):
+                with self.subTest(answer=generate_answer, embedded_json=response != prose):
+                    engine, runtime = Mock(), Mock()
+                    engine.retrieve.return_value = [evidence("A", "合成测试：金额不一致需核查")]
+                    runtime.complete.side_effect = [prose, response]
+                    state = self.state()
+                    result = build_answer_graph(engine, runtime, generate_answer=generate_answer).invoke(state)["result"]
+                    self.assertEqual(engine.retrieve.call_count, 1)
+                    self.assertEqual(engine.retrieve.call_args.kwargs["query"], state["query"])
+                    self.assertEqual(runtime.complete.call_count, 2)
+                    self.assertEqual(result["stop_reason"], "invalid_assessment")
+                    self.assertEqual(result["sources"], [])
+                    self.assertFalse(result["context_coverage"]["selection_checked"])
+                    self.assertIn("问题规划格式异常，已明确使用原始问题检索", result["warnings"])
+                    if generate_answer:
+                        self.assertEqual(result["answer_verification"]["status"], "not_run")
+                        self.assertIn("格式异常", result["answer"])
+                        self.assertNotIn("知识库没有足够证据", result["answer"])
+                        self.assertNotIn(prose, result["answer"])
+                    else:
+                        self.assertEqual(result["evidence_status"], "insufficient")
+                        self.assertNotIn("answer", result)
+
     def test_model_assessment_failure_is_not_reported_as_absent_knowledge(self):
         from app.runtime_client import RuntimeErrorResponse
         engine, runtime = Mock(), Mock()

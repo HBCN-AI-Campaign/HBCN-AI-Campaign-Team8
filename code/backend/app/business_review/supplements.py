@@ -1,0 +1,99 @@
+"""Apply real, receipt-bound supplements atomically; keep old material in audit."""
+from copy import deepcopy
+import json
+from fastapi import HTTPException
+
+from ..models import CheckResult, Document, Role, TaskStatus
+from ..parsing.jobs import verified_document
+from .service import make_snapshot
+from .adapter import document_sha256
+from .storage import BusinessReviewAudit
+
+
+def apply_supplement(db, task, payload, user):
+    from .durability import execution_lock
+    with execution_lock(db,task.id):
+        db.expire_all()
+        return apply_supplement_locked(db,task,payload,user)
+
+
+def apply_supplement_locked(db, task, payload, user):
+    if user.role!=Role.OPERATOR or task.submitted_by!=user.id:
+        raise HTTPException(403,"只能为自己提交的任务补件")
+    if task.status!=TaskStatus.NEED_SUPPLEMENT:
+        raise HTTPException(409,"仅待补件任务可以补件")
+    snapshot=make_snapshot(db,task)
+    if payload.input_digest!=snapshot.digest:
+        raise HTTPException(409,"材料版本已变化，请刷新后重新提交补件")
+    note=payload.note.strip()
+    if len(note)<10:raise HTTPException(422,"请说明本次补充或更正内容，至少10个字符")
+    if payload.added_files:raise HTTPException(422,"请上传真实文件并完成解析，不能仅登记文件名")
+    originals={d.doc_code:d for d in task.documents}
+    prepared=[];replaced=set();seen_files=set();seen_hashes=set()
+    # Validate the whole batch before changing any ORM document or task state.
+    for incoming in payload.documents:
+        if not incoming.parse_run_id:raise HTTPException(422,"补充文件必须提供服务器解析回执")
+        target=originals.get(incoming.replaces_doc_code) if incoming.replaces_doc_code else None
+        if incoming.replaces_doc_code and not target:raise HTTPException(422,"被替换单据不存在")
+        if incoming.replaces_doc_code in replaced:raise HTTPException(422,"同一单据不能重复替换")
+        if incoming.replaces_doc_code:replaced.add(incoming.replaces_doc_code)
+        if incoming.pdf_file in seen_files:raise HTTPException(422,"同一原件不能重复添加")
+        seen_files.add(incoming.pdf_file)
+        try:fields,sources=verified_document(incoming,user.id)
+        except (ValueError,FileNotFoundError,KeyError):
+            raise HTTPException(422,"原件与解析回执校验失败，请核对文件及识别结果后重新提交") from None
+        if target and getattr(target.type_code,"value",target.type_code)!=incoming.type_code:
+            raise HTTPException(422,"替换文件类别与原单据不同，请确认后作为新增材料提交")
+        digest=document_sha256(incoming.pdf_file)
+        other_hashes={document_sha256(d.pdf_file) for d in task.documents if d is not target}
+        if not digest or digest in seen_hashes or digest in other_hashes:
+            raise HTTPException(422,"原件重复或不可读取，请核对后提交，不能重复累计同一材料")
+        seen_hashes.add(digest)
+        fields["_parsing"]={**fields["_parsing"],"source_doc_code":incoming.doc_code}
+        prepared.append((incoming,target,fields,sources))
+    updates=[]
+    for item in payload.field_updates:
+        doc=originals.get(item.doc_code)
+        if not doc or item.field_key.startswith("_") or item.field_key not in doc.fields:
+            raise HTTPException(422,"补充字段不存在或为受保护的解析信息")
+        if item.doc_code in replaced:raise HTTPException(422,"替换原件时请在识别结果中更正字段，不要同时修改旧单据")
+        try:
+            encoded=json.dumps(item.value,allow_nan=False)
+            original=doc.fields[item.field_key]
+            if len(encoded)>10000:raise ValueError()
+            if isinstance(original,(list,dict,bool)) and type(item.value) is not type(original):raise ValueError()
+        except (ValueError,TypeError):raise HTTPException(422,"字段值格式或类型无效，请保留原有明细结构") from None
+        updates.append((doc,item.field_key,item.value))
+    # State compare-and-set admits one supplement; a second stale submission fails.
+    changed=db.query(type(task)).filter_by(id=task.id,status=TaskStatus.NEED_SUPPLEMENT).update(
+        {"status":TaskStatus.PENDING,"needs_recheck":True},synchronize_session=False)
+    if changed!=1:
+        db.rollback();raise HTTPException(409,"任务已更新，请刷新后再提交")
+    before=snapshot.model_dump(mode="json")
+    changes=[];codes=set(originals)
+    for incoming,target,fields,sources in prepared:
+        previous_document=deepcopy(dict(doc_code=target.doc_code,
+            type_code=getattr(target.type_code,'value',target.type_code),pdf_file=target.pdf_file,
+            fields=target.fields,field_sources=target.field_sources)) if target else None
+        if not target:
+            index=1
+            while f"{incoming.type_code}-S{index:02d}" in codes:index+=1
+            code=f"{incoming.type_code}-S{index:02d}";codes.add(code)
+            target=Document(doc_code=code,type_code=incoming.type_code,fields={})
+            task.documents.append(target)
+        changes.append({"doc_code":target.doc_code,"source_doc_code":incoming.doc_code,
+                        "replaces":incoming.replaces_doc_code,"previous_pdf":target.pdf_file,"pdf_file":incoming.pdf_file,
+                        "previous_document":previous_document})
+        target.pdf_file=incoming.pdf_file;target.fields=fields;target.field_sources=sources
+    for doc,key,value in updates:
+        previous=doc.fields[key]
+        doc.fields={**doc.fields,key:value}
+        # An operator edit is explicitly unverified until the reviewer checks it.
+        doc.field_sources={**(doc.field_sources or {}),key:{}}
+        changes.append({"doc_code":doc.doc_code,"field":key,"before":previous,"after":value})
+    task.supplement_note=note
+    db.query(CheckResult).filter_by(task_id=task.id).delete()
+    db.add(BusinessReviewAudit(task_id=task.id,user_id=user.id,kind="supplement",reason=note,
+                              data={"previous_digest":snapshot.digest,"previous_snapshot":before,"changes":changes}))
+    db.commit();db.refresh(task)
+    return task

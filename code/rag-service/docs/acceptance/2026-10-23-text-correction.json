@@ -1,0 +1,79 @@
+{
+  "date": "2026-10-23",
+  "state": "passed_with_open_release_gates",
+  "service_version": "0.5.6",
+  "http_contract_version": "1.4.0",
+  "scope": "synthetic_source_bound_text_correction_and_publication",
+  "independent_business_gold": false,
+  "real_reference_documents_corrected": 0,
+  "real_reference_approvals": 0,
+  "synthetic_documents_published_then_withdrawn": 1,
+  "browser_checks": 30,
+  "storage_checks": 7,
+  "browser_and_storage_checks_passed": true,
+  "test_observations": {
+    "source": "Observed successful tool outputs, not re-executed by this freezer",
+    "backend_default": {
+      "total": 287,
+      "passed": 265,
+      "skipped": 22,
+      "seconds": 12.286,
+      "later_transaction_case_only_targeted_not_repeated_full_suite": true
+    },
+    "postgres_initial": {
+      "total": 7,
+      "actual_pg_cases": 6,
+      "parameter_case": 1,
+      "seconds": 467.444,
+      "passed": true
+    },
+    "postgres_added_transaction_case": {
+      "total": 1,
+      "seconds": 69.462,
+      "passed": true
+    },
+    "ui_tests": {
+      "files": 4,
+      "passed": 36,
+      "seconds": 130.33
+    },
+    "typescript_passed": true,
+    "vite_passed": true,
+    "vite_seconds": 17.18,
+    "js_kilobytes": 706.25,
+    "existing_500kb_warning": true,
+    "isolated_http_startup_and_docs_passed": true,
+    "openapi_check_passed": true
+  },
+  "success_duration_seconds": 203.235,
+  "success_embedding_document_method_calls": 1,
+  "success_embedding_query_method_calls": 2,
+  "all_four_runs_embedding_document_method_calls": 1,
+  "all_four_runs_embedding_query_method_calls": 3,
+  "ocr_calls": 0,
+  "llm_answer_calls": 0,
+  "mcp_calls": 0,
+  "rerank_calls": 0,
+  "method_call_counts_are_not_provider_billing_records": true,
+  "failed_runs_retained": [
+    "fixture_import_error",
+    "new_child_ssh_connection_failed",
+    "save_response_observation_timeout_outcome_unproven"
+  ],
+  "success_mutation_seconds": [
+    7.547,
+    3.0,
+    5.765
+  ],
+  "cleanup_all_four_runs_verified": true,
+  "no_shared_backend_restart": true,
+  "no_git_mutation": true,
+  "open_gates": [
+    "actual_reference_text_and_table_corrections",
+    "independent_OCR_and_business_gold",
+    "new_audit_table_backup_restore",
+    "authorized_reranker_and_paired_quality",
+    "external_AI_MCP_identity_and_HSBC_permanent_deployment",
+    "target_environment_latency"
+  ]
+}

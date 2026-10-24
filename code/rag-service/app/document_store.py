@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,6 +58,20 @@ class DocumentStore:
             Column("created_at", DateTime(timezone=True), nullable=False),
             Column("updated_at", DateTime(timezone=True), nullable=False),
             UniqueConstraint("scope", "sha256", "embedding_model", name="document_content_version"),
+        )
+        self.corrections = Table(
+            "document_text_corrections", metadata,
+            Column("id", String(36), primary_key=True),
+            Column("document_id", String(36), nullable=False, index=True),
+            Column("source_sha256", String(64), nullable=False),
+            Column("before_parsed_sha256", String(64), nullable=False),
+            Column("after_parsed_sha256", String(64), nullable=False),
+            Column("before_report_sha256", String(64), nullable=False),
+            Column("after_report_sha256", String(64), nullable=False),
+            Column("actor", Text, nullable=False),
+            Column("reason", String(32), nullable=False),
+            Column("changes", JSONB, nullable=False),
+            Column("created_at", DateTime(timezone=True), nullable=False),
         )
         with self.engine.begin() as connection:
             connection.execute(CreateSchema(schema, if_not_exists=True))
@@ -186,19 +201,94 @@ class DocumentStore:
                 provenance=provenance, events=[*row["events"], {"stage": stage, "label": "解析质量复核已记录",
                     "actor": actor.subject, "decision": review.decision, "at": now.isoformat()}]))
 
-    def recover_interrupted(self):
+    def correct_quality(self, document_id, correction, actor, chunks):
+        """Save text and its audit record atomically; never approve or call providers."""
+        from .document_quality import assess_pages
         with self.engine.begin() as connection:
-            connection.execute(update(self.table).where(self.table.c.state.in_(["queued", "processing"])).values(
-                state="failed", stage="interrupted", error="服务重启中断了处理，请重试该文档", updated_at=utc_now(),
+            connection.execute(select(func.set_config("lock_timeout", "5000", True)))
+            connection.execute(select(func.set_config("statement_timeout", "10000", True)))
+            row = connection.execute(select(self.table).where(self.table.c.id == document_id).with_for_update()).mappings().first()
+            if not row:
+                raise LookupError("文档不存在")
+            actor.require(row["scope"], "reviewer")
+            report = assess_pages(row["pages"])
+            allowed = row["state"] == "quality_review" or (row["state"] == "failed" and row["stage"] == "quality_rejected")
+            if not allowed or report["status"] != "quality_review":
+                raise DocumentConflict("请先取得当前待复核解析，不能修改已发布或隔离版本")
+            if (row["sha256"] != correction.expected_sha256
+                or report["parsed_sha256"] != correction.expected_parsed_sha256
+                or report["report_sha256"] != correction.expected_report_sha256
+                or row["provenance"].get("quality_report") != report):
+                raise DocumentConflict("版本已变化，请重新核对")
+            try:
+                source_hash = hashlib.sha256(self.original_path(document_id).read_bytes()).hexdigest()
+            except OSError:
+                raise DocumentConflict("原件不可用，请先核对存储") from None
+            if source_hash != row["sha256"]:
+                raise DocumentConflict("原件已变化，请先核对存储")
+            count = connection.execute(select(func.count()).select_from(self.corrections).where(
+                self.corrections.c.document_id == document_id)).scalar_one()
+            if count >= 20:
+                raise DocumentConflict("已达到该文档修订上限，请核对原件与解析方案")
+            pages, changes = deepcopy(row["pages"]), []
+            for edit in correction.edits:
+                if edit.unit_index >= len(pages) or pages[edit.unit_index]["text"] == edit.text:
+                    raise DocumentConflict("单元不存在或文字没有变化")
+                before = deepcopy(pages[edit.unit_index])
+                page = pages[edit.unit_index]
+                page["text"] = edit.text
+                extraction = page.setdefault("extraction", {})
+                extraction["review_reasons"] = sorted(set([*extraction.get("review_reasons", []), "manual_text_correction"]))
+                changes.append({"unit_index": edit.unit_index, "before": before, "after": deepcopy(page)})
+            if sum(len(item[side]["text"]) for item in changes for side in ("before", "after")) > 400000:
+                raise DocumentConflict("本次修改前后文字过多，请分批核对")
+            updated_report = assess_pages(pages)
+            if updated_report["status"] != "quality_review":
+                raise DocumentConflict("修订含乱码或没有有效文字，请核对输入")
+            now, revision_id = utc_now(), str(uuid.uuid4())
+            connection.execute(self.corrections.insert().values(
+                id=revision_id, document_id=document_id, source_sha256=row["sha256"],
+                before_parsed_sha256=report["parsed_sha256"], after_parsed_sha256=updated_report["parsed_sha256"],
+                before_report_sha256=report["report_sha256"], after_report_sha256=updated_report["report_sha256"],
+                actor=actor.subject, reason=correction.reason, changes=changes, created_at=now))
+            provenance = {key: value for key, value in row["provenance"].items() if key not in {"quality_approval", "quality_review"}}
+            provenance["quality_report"] = updated_report
+            connection.execute(update(chunks).where(chunks.c.document_id == document_id).values(searchable=False))
+            connection.execute(update(self.table).where(self.table.c.id == document_id).values(
+                pages=pages, provenance=provenance, state="quality_review", stage="quality_corrected", chunk_count=0,
+                error=None, updated_at=now, events=[*row["events"], {"stage": "quality_corrected",
+                    "label": "解析文字已修订，须重新对照原件复核", "actor": actor.subject,
+                    "revision_id": revision_id, "at": now.isoformat()}]))
+            return dict(connection.execute(select(self.table).where(self.table.c.id == document_id)).mappings().one())
+
+    def quality_corrections(self, document_id):
+        # Private quality endpoint only; never add historical bodies to public()/chunk metadata.
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(self.corrections).where(self.corrections.c.document_id == document_id)
+                .order_by(self.corrections.c.created_at, self.corrections.c.id).limit(20)).mappings().all()
+        return [dict(row) for row in rows]
+
+    def recover_interrupted(self):
+        """Fail unfinished jobs on exclusive single-instance startup; never replay providers."""
+        now = utc_now()
+        event = {"stage": "interrupted", "label": "服务重启中断了处理，等待显式重试", "at": now.isoformat()}
+        with self.engine.begin() as connection:
+            result = connection.execute(update(self.table).where(self.table.c.state.in_(["queued", "processing"])).values(
+                state="failed", stage="interrupted", chunk_count=0,
+                error="服务重启中断了处理，请重试该文档", updated_at=now,
+                events=self.table.c.events.concat([event]),
             ))
+        return result.rowcount
 
     def public(self, row):
+        from .source_coverage import coverage_for_pages
         fields = ("id", "name", "scope", "sha256", "state", "stage", "size_bytes", "chunk_count", "error", "events", "provenance", "created_at", "updated_at")
         result = {key: row[key] for key in fields}
         report = row["provenance"].get("quality_report")
         if report:
-            from .document_quality import approval_matches
-            result["quality"] = {**report, "review_status": "approved" if approval_matches(row, report)
+            from .document_quality import POLICY_VERSION, approval_matches
+            result["quality"] = {**report, "review_status": "recheck_required" if report.get("policy_version") != POLICY_VERSION
+                else "approved" if approval_matches(row, report)
                 else "pending" if report["status"] == "quality_review" else "not_required"}
         else:
             result["quality"] = None
@@ -217,4 +307,5 @@ class DocumentStore:
         result["page_count"] = len(row["pages"]) if row["pages"] and all(page["page"] is not None for page in row["pages"]) else None
         result["section_count"] = len(row["pages"])
         result["source_available"] = row["state"] != "withdrawn" and self.original_path(row["id"]).is_file()
+        result["source_coverage"] = coverage_for_pages(row["pages"] or [])
         return result

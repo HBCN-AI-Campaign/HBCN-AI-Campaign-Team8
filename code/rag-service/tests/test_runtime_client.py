@@ -1,12 +1,12 @@
 """The deployed OpenCode runtime requires protocol 2 and authenticated readiness."""
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 
 from app.config import settings
-from app.runtime_client import SDKRuntime
+from app.runtime_client import FAILURE_MESSAGES, WARNING_CODES, RuntimeErrorResponse, SDKRuntime
 
 
 class RuntimeContractTests(unittest.TestCase):
@@ -60,3 +60,84 @@ class RuntimeContractTests(unittest.TestCase):
                 evidence=[{"content": "金额不符时应先核对原件。", "document_keyword": "synthetic.txt", "metadata": {}}])
         self.assertEqual(result, "已读取授权原文")
         self.assertEqual(len(received), 1)
+
+    def test_known_terminal_warning_is_preserved_for_null_missing_or_contradictory_answer(self):
+        for warning, code in WARNING_CODES.items():
+            for terminal in ([], [{"event": "assistant_result", "answer": None}],
+                             [{"event": "assistant_result", "answer": "must not accept failed run"}]):
+                with self.subTest(code=code, terminal=terminal):
+                    frames = [{"event": "warning", "message": warning}, *terminal]
+                    body = "".join("data: " + json.dumps(frame) + "\n\n" for frame in frames)
+                    response = httpx.Response(200, text=body)
+                    client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: response))
+                    with patch("app.runtime_client.httpx.AsyncClient", return_value=client), self.assertRaises(RuntimeErrorResponse) as caught:
+                        SDKRuntime().complete(message="synthetic", instructions="synthetic", evidence=[])
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertEqual(caught.exception.public_message, FAILURE_MESSAGES[code])
+                    self.assertTrue(response.is_closed)
+
+    def test_unknown_warning_and_nonobject_events_do_not_leak_or_invent_timeout(self):
+        secret = "SYNTHETIC-UPSTREAM-SECRET"
+        frames = [None, [], 7, {"event": "warning", "message": {"secret": secret}},
+                  {"event": "warning", "message": secret}, {"event": "assistant_result", "answer": None}]
+        body = "data: not-json\n\n" + "".join("data: " + json.dumps(frame) + "\n\n" for frame in frames)
+        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, text=body)))
+        with patch("app.runtime_client.httpx.AsyncClient", return_value=client), self.assertRaises(RuntimeErrorResponse) as caught:
+            SDKRuntime().complete(message="synthetic", instructions="synthetic", evidence=[])
+        self.assertEqual(caught.exception.code, "empty_answer")
+        self.assertNotIn(secret, str(caught.exception) + caught.exception.public_message)
+
+    def test_planning_failure_reaches_json_and_sse_as_safe_error_without_retrieval(self):
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        for path in ("/api/v1/retrievals", "/api/v1/answers/stream"):
+            for code in ("runtime_timeout", None):
+                with self.subTest(path=path, code=code):
+                    engine = Mock()
+                    runtime = Mock(complete=Mock(side_effect=RuntimeErrorResponse("SYNTHETIC-SECRET", code=code)))
+                    with patch.object(settings, "SERVICE_TOKEN", "test-only"), \
+                            patch("app.backend_api.postgres_engine", return_value=engine), \
+                            patch("app.answer_graph.SDKRuntime", return_value=runtime):
+                        client = TestClient(app)
+                        try:
+                            response = client.post(path, headers={"Authorization": "Bearer test-only"}, json={"query": "金额不符怎么办？"})
+                        finally:
+                            client.close()
+                    engine.retrieve.assert_not_called()
+                    expected = RuntimeErrorResponse("", code=code).public_message
+                    if path.endswith("stream"):
+                        self.assertEqual(response.status_code, 200)
+                        errors = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ") and '"message"' in line]
+                        self.assertEqual(errors, [{"message": expected}])
+                        self.assertIn("event: error", response.text)
+                        self.assertNotIn("event: result", response.text)
+                    else:
+                        self.assertEqual(response.status_code, 503)
+                        self.assertEqual(response.json()["detail"], expected)
+                    self.assertNotIn("SYNTHETIC-SECRET", response.text)
+
+    def test_runtime_timeout_during_assessment_retains_failure_not_absent_knowledge(self):
+        from app.answer_graph import build_answer_graph
+        from test_query_retrieval import encoded_plan, evidence
+
+        replies = iter([
+            {"event": "assistant_result", "answer": encoded_plan()},
+            {"event": "warning", "message": "OpenCode agent run timed out"},
+        ])
+
+        def handle(request):
+            frame = next(replies)
+            body = "data: " + json.dumps(frame) + "\n\n"
+            if frame["event"] == "warning":
+                body += 'data: {"event":"assistant_result","answer":null}\n\n'
+            return httpx.Response(200, text=body)
+
+        original_client = httpx.AsyncClient
+        engine = Mock(retrieve=Mock(return_value=[evidence("A", "合成金额核查要求")]))
+        with patch("app.runtime_client.httpx.AsyncClient", side_effect=lambda **kwargs: original_client(transport=httpx.MockTransport(handle), **kwargs)):
+            result = build_answer_graph(engine, SDKRuntime(), generate_answer=False).invoke({"query": "金额不符怎么办？", "scope": "business_rules", "top_k": 5})["result"]
+        self.assertEqual(result["stop_reason"], "assessment_unavailable")
+        self.assertEqual(result["evidence_status"], "insufficient")
+        self.assertIn(FAILURE_MESSAGES["runtime_timeout"], result["warnings"])
+        self.assertFalse(result["context_coverage"]["input_complete"])

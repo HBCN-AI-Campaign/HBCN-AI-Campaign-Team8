@@ -1,0 +1,211 @@
+{
+  "kind": "real_agentic_structured_output_failure_diagnostic",
+  "date": "2026-10-23",
+  "service_version": "0.5.3",
+  "api_contract_version": "1.3.2",
+  "quality_policy": "document-quality-v2",
+  "working_tree_only": true,
+  "production_switched": false,
+  "scope": "One real socket HTTP answers request, real existing PG/hybrid/Embedding and isolated model runtime. No document writes or approvals.",
+  "question": "支付指令里的贷款金额和借款合约里的贷款金额不一致时，应该怎么处理？",
+  "corpus": {
+    "schema": "hbcn_rag_release_v053",
+    "ready_documents": 3,
+    "quality_review_documents": 4,
+    "searchable_chunks": 48,
+    "note": "Existing v2 preview; this diagnostic did not repeat the whole inventory or test relevance gold labels."
+  },
+  "request": {
+    "purpose": "reference",
+    "sources": [
+      "knowledge_base"
+    ],
+    "scope": "business_rules",
+    "top_k": 20,
+    "search_mode": "hybrid",
+    "concurrency": 3,
+    "total_budget": 420,
+    "call_budget": 150
+  },
+  "runtime": {
+    "state": "ready",
+    "port": 37527,
+    "pid": 91437,
+    "source_pid": 73700,
+    "runtime_sha256": "3b5d1df8e4a7fdd15c5064d8d6ab9229a84b981c35c89b73ba369549aee5d3e2",
+    "timeout_ms": 120000,
+    "source_timeout_ms": 45000,
+    "model": "qwen3.8-flash",
+    "concurrency": 1
+  },
+  "initialization_seconds": 48.218,
+  "request_seconds": 115.515,
+  "http_status": 200,
+  "operations": [
+    {
+      "operation": "sdk_call",
+      "offset_seconds": 0.125,
+      "outcome": "completed",
+      "seconds": 15.468
+    },
+    {
+      "operation": "lifecycle_sql",
+      "offset_seconds": 36.39,
+      "outcome": "completed",
+      "seconds": 2.344
+    },
+    {
+      "operation": "retrieval_total",
+      "offset_seconds": 15.593,
+      "outcome": "completed",
+      "seconds": 23.141
+    },
+    {
+      "operation": "lifecycle_sql",
+      "offset_seconds": 38.734,
+      "outcome": "completed",
+      "seconds": 2.359
+    },
+    {
+      "operation": "lifecycle_sql",
+      "offset_seconds": 41.093,
+      "outcome": "completed",
+      "seconds": 2.36
+    },
+    {
+      "operation": "sdk_call",
+      "offset_seconds": 43.453,
+      "outcome": "completed",
+      "seconds": 72.047
+    }
+  ],
+  "runtime_events": [
+    {
+      "event": "assistant_result",
+      "offset_seconds": 15.593,
+      "has_answer": true
+    },
+    {
+      "event": "assistant_result",
+      "offset_seconds": 115.484,
+      "has_answer": true
+    }
+  ],
+  "structured_outputs": [
+    {
+      "phase": "plan",
+      "response_chars": 682,
+      "json_error": "JSONDecodeError",
+      "record_sha256": "b6bab53ad34276bb6e669af555c93e48250695c6aacb65adc1e7bf4dce6e383d",
+      "output_sha256": "ab438e57f791c2bd90e607b5e55bb88f4c1d431a13a3423aa57cfa538fcf1168",
+      "evidence_count": 0,
+      "evidence_text_sha256": []
+    },
+    {
+      "phase": "assessment",
+      "response_chars": 2441,
+      "json_error": "JSONDecodeError",
+      "record_sha256": "9430a76b7ad5d5029fdb766850456ec6ddd459d2f681be004fc48ac4d3e8a94c",
+      "output_sha256": "813eca57dafe5560df4ef21363d0b35436511dc92620c6f81af2f0668304f31a",
+      "evidence_count": 20,
+      "evidence_text_sha256": [
+        "87a81f574a928948a57d42b8b8de835b18e611120c1cb47bb2b8195f3768f452",
+        "87a81f574a928948a57d42b8b8de835b18e611120c1cb47bb2b8195f3768f452",
+        "6e1296bb757f4b4ace7e17f479f6fb2e523b92720ae1757196e1ab94debddf8a",
+        "6e1296bb757f4b4ace7e17f479f6fb2e523b92720ae1757196e1ab94debddf8a",
+        "a426e70780f86a6dd22b9cf416e4864c0f5de6d5242cc14935f86304f2eb5780",
+        "bfd4c75d70cf1eeef6e15408e12c2df0006adeb2caffe92287a7cf7932bd9c10",
+        "d281eedadeb97937a7ffa8a22846cfabce62fb22be5328648c689bb0ae8e52b2",
+        "dc4f1f85b61addec01c200cbe13327d767dcfc8e6ed7f552879c78026d430a88",
+        "d5bf6dc68b83f7ffb37875d0d5b76cde781454b635aa2927770dc49725f0489c",
+        "fa41c620c3fea0bd08d34b44e68f1892e07536c1342ef0bfab6d39d151fa4408",
+        "b5de8f80bbda5600f2659dab9757d77294101acb2da7b4977e7ed22ba8ece7dd",
+        "b5de8f80bbda5600f2659dab9757d77294101acb2da7b4977e7ed22ba8ece7dd",
+        "d5bf6dc68b83f7ffb37875d0d5b76cde781454b635aa2927770dc49725f0489c",
+        "575d1bb2cf007b8dfb261d10102deb0acd9f11fe3d82f46868e6a2da9e47afdf",
+        "fa77ff31ecb6916136ce5cbb504bbf74d52dc3c7a3972e00391bcad4ecce7b6d",
+        "564d854177290279a647a2609fe69a40455416ff7649dde539d3b37912f94cd6",
+        "18f2c10a71f4fb1efe0a74a9f42bfa45956c3c80eaa4d97543c686fccfaba20e",
+        "d281eedadeb97937a7ffa8a22846cfabce62fb22be5328648c689bb0ae8e52b2",
+        "66e18d9d35e0394407ee56f0d168514d0ed42c92b5ada03d2adec808f5736247",
+        "66e18d9d35e0394407ee56f0d168514d0ed42c92b5ada03d2adec808f5736247"
+      ]
+    }
+  ],
+  "result": {
+    "stop_reason": "invalid_assessment",
+    "grounding": "insufficient",
+    "answer_verification": {
+      "status": "not_run"
+    },
+    "context_coverage": {
+      "input_complete": false,
+      "selection_checked": false
+    },
+    "retrieval_rounds": 1,
+    "warnings": [
+      "问题规划格式异常，已明确使用原始问题检索",
+      "证据判断格式异常，本次未确认依据充分",
+      "本轮验证未完成，未生成业务或法律结论"
+    ],
+    "missing": [],
+    "source_status": {
+      "knowledge_base": "ok"
+    },
+    "rerank_status": "disabled",
+    "source_count": 0,
+    "answer_chars": 46,
+    "distinct_citations": 0,
+    "original_text_sha256": []
+  },
+  "finding": {
+    "observed": "Both calls returned business prose rather than one JSON object. JSON parsing failed before schema validation; retrieved evidence was present in the assessment call.",
+    "inference": "The general review-chat role is a plausible contributor. This one run does not isolate system-role effects from model compliance, and does not prove another SDK/provider supports this contract.",
+    "unchanged": "No schema loosening, prose extraction, auto repair/retry, runtime code or shared service modification."
+  },
+  "verification": {
+    "default_suite": {
+      "total": 237,
+      "passed": 222,
+      "skipped": 15,
+      "seconds": 12.358
+    },
+    "new_guard": "One test with four subcases: chat prose in planning/assessment, with or without embedded JSON, for answers and retrievals; synthetic and mocked, not live model acceptance.",
+    "initial_test_error": "New test first inspected a keyword-only retrieve argument as positional; corrected test assertion, product logic unchanged.",
+    "frozen_real_responses_reparsed": true,
+    "openapi_snapshot": "passed",
+    "isolated_http_smoke": "passed",
+    "not_run": [
+      "UI suite (no UI changes)",
+      "business gold-label assessment",
+      "PKULaw or dedicated reranker",
+      "server deployment",
+      "real full Agentic answer success"
+    ]
+  },
+  "cleanup": {
+    "state": "cleaned",
+    "temporary_process_stopped": true,
+    "temporary_directory_removed": true,
+    "source_pid_unchanged": true,
+    "local_http_stopped": true,
+    "independent_local_process_check": "diagnose-agentic-v053 Python not present; shared 8012 still PID10000"
+  },
+  "source_sha256": {
+    "app/query_plan.py": "b671e67b00b1f29f5db5ad7e658ec1c42e4e67df53ad5a642f51ab7bd957a780",
+    "app/evidence_assessment.py": "4aba2cd7cf86bb1c5f3e590d8aa6a24f8e2eb09635fd689fffb0d0189452f9bf",
+    "app/answer_graph.py": "ececafe60eac75f4e826d6bcb7306c482855c09aacda8d8988f6afecab227a4e",
+    "app/runtime_client.py": "b77ca933166750c68bdc5e1fc01160aa5956339956c2c9d990a0e08715f9575d",
+    "app/evidence_context.py": "03761bd19e52aebfa0c94b0b84eab2d86bbc61743731fa7b23020f7c747a76a7",
+    "tests/test_query_retrieval.py": "33cdd092b91c811d05663883971b118dc7bdaffeff57408e27df6b112756690c",
+    "../assistant-runtime/src/index.ts": "8ada00114e85c2eee411ba7c28c7a1d58d6484ab9079501c6cff72dd9edd1c0d",
+    "../assistant-runtime/package.json": "c6c1b94b8bedc42dedc112c5cc92a7b761f61df889482a7168d4f5597e07cdea"
+  },
+  "limitations": [
+    "Lifespan recovery disabled; not restart acceptance.",
+    "No supported answer generated.",
+    "HTTP 200 and readiness are not Agentic output acceptance.",
+    "Four pending files remain excluded.",
+    "Cross-module structured execution contract still requires implementation and real validation."
+  ]
+}

@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
-import type { SupplementFieldUpdate, TaskDetail } from '@/types'
+import type { SupplementDocumentInput, SupplementFieldUpdate, TaskDetail } from '@/types'
 
 /**
  * 补件流程（经办人）：字段回填 + 追加文件 + 提交。
@@ -15,7 +15,18 @@ export function useSupplement(
   const [suppNote, setSuppNote] = useState('')
   // doc_code → { field_key → new value }
   const [suppEdits, setSuppEdits] = useState<Record<string, Record<string, string>>>({})
-  const [suppFileList, setSuppFileList] = useState<{ name: string }[]>([])
+  const [suppDocuments, setSuppDocuments] = useState<SupplementDocumentInput[]>([])
+  const [parsing, setParsing] = useState(false)
+  const [inputDigest, setInputDigest] = useState('')
+  const generation = useRef(0)
+  useEffect(() => {
+    const current = ++generation.current
+    setSuppEdits({}); setSuppDocuments([]); setSuppNote(''); setInputDigest(''); setSupping(false); setParsing(false)
+    api.businessReview(code).then(data => {
+      if (current === generation.current) setInputDigest(data.current_input_digest ?? '')
+    }).catch(() => { if (current === generation.current) message.error('未能读取材料版本，请刷新页面后补件') })
+    return () => { generation.current++ }
+  }, [code, message])
 
   // 取字段当前显示值：优先改过的，否则原值
   const fieldVal = useCallback(
@@ -43,39 +54,45 @@ export function useSupplement(
         field_updates.push({ doc_code, field_key, value })
       }
     }
-    const added_files = suppFileList.map((f) => f.name)
-    if (!suppNote.trim() && !field_updates.length && !added_files.length) {
-      message.info('请至少填写补件说明、修改字段或追加文件其一')
+    if (!inputDigest || parsing) { message.info('请等待材料版本读取及文件识别完成'); return }
+    if (suppNote.trim().length < 10) {
+      message.info('请说明本次补充或更正内容，至少10个字符')
       return
     }
+    const current = generation.current
     setSupping(true)
     try {
       await api.supplementTask(code, {
         note: suppNote,
         field_updates,
-        added_files,
+        input_digest: inputDigest,
+        documents: suppDocuments,
       })
       // 刷新详情
       const fresh = await api.taskDetail(code)
+      if (current !== generation.current) return
       onDetailRefresh(fresh)
       setSuppEdits({})
-      setSuppFileList([])
+      setSuppDocuments([])
       setSuppNote('')
       message.success('补件已提交，任务已回到「待处理」，等待审核人重新智能审核')
     } catch {
       /* 拦截器已提示 */
     } finally {
-      setSupping(false)
+      if (current === generation.current) setSupping(false)
     }
-  }, [code, suppEdits, suppFileList, suppNote, onDetailRefresh, message])
+  }, [code, suppEdits, suppDocuments, suppNote, inputDigest, parsing, onDetailRefresh, message])
 
   return {
     supping,
     suppNote,
     setSuppNote,
     suppEdits,
-    suppFileList,
-    setSuppFileList,
+    suppDocuments,
+    setSuppDocuments,
+    parsing,
+    setParsing,
+    inputDigest,
     fieldVal,
     setField,
     doSupplement,

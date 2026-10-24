@@ -58,6 +58,7 @@ jobs:
           tests.test_assistant_evidence
           tests.test_assistant_preflight
           tests.test_assistant_timestamps
+          tests.test_assistant_skills
         working-directory: code/backend
         env:
           PYTHONPATH: ${{ github.workspace }}/code/assistant-sdk

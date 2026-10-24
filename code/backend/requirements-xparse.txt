@@ -1,0 +1,2 @@
+# Optional TextIn xParse provider dependency. Install only when enabling the adapter.
+xparse-client==0.3.0

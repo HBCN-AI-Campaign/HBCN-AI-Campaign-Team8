@@ -93,7 +93,9 @@ describe("OpenCode assistant runtime", () => {
         ...Bun.env,
         AI_API_KEY: "test-hsbc-key",
         AI_BASE_URL: `http://127.0.0.1:${model.port}/v1`,
-        AI_MODEL: "test-model",
+        // The runtime only serves approved models; the local fake provider ignores
+        // the name, so the harness must use the real one to boot at all.
+        AI_MODEL: "deepseek-v4.1-flash",
         ASSISTANT_RUNTIME_TOKEN: "runtime-test-token",
         ASSISTANT_RUNTIME_PORT: "0",
         AI_REQUEST_TIMEOUT_MS: "10000",
@@ -199,4 +201,24 @@ describe("OpenCode assistant runtime", () => {
     }
   }, 45_000)
   }
+
+  test("refuses to serve a model outside the approved release list", async () => {
+    const child = Bun.spawn([process.execPath, "run", "src/index.ts"], {
+      cwd: import.meta.dir.replace(/[\\/]src$/, ""),
+      env: {
+        ...Bun.env,
+        AI_API_KEY: "test-hsbc-key",
+        AI_BASE_URL: "http://127.0.0.1:1/v1",
+        AI_MODEL: "qwen3.8-flash",
+        ASSISTANT_RUNTIME_TOKEN: "runtime-test-token",
+        ASSISTANT_RUNTIME_PORT: "0",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const errors = await new Response(child.stderr).text()
+    expect(await child.exited).toBe(1)
+    expect(errors).toContain("not an approved model")
+    expect(errors).toContain("deepseek-v4.1-flash")
+  }, 20_000)
 })

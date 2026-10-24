@@ -53,6 +53,9 @@ const sharedToken = Bun.env.ASSISTANT_RUNTIME_TOKEN || ""
 const timeoutMs = boundedInteger(Bun.env.AI_REQUEST_TIMEOUT_MS, 40_000, 1_000, 240_000)
 const maxConcurrentRuns = boundedInteger(Bun.env.ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS, 4, 1, 32)
 const providerID = "hsbc-bailian"
+// Only the approved release model may be served. A mistyped AI_MODEL must fail
+// closed instead of routing review questions to an unapproved model.
+const APPROVED_MODELS = ["deepseek-v4.1-flash"]
 const activeRuns = new Map<string, RunInput>()
 let workspace = ""
 let hostPromise: ReturnType<typeof OpenCode.create> | undefined
@@ -64,7 +67,7 @@ const permissions = [
 ] as const
 
 function configured() {
-  return Boolean(apiKey && baseURL && modelID && sharedToken)
+  return Boolean(apiKey && baseURL && modelID && sharedToken && APPROVED_MODELS.includes(modelID))
 }
 
 function validToken(request: Request) {
@@ -366,6 +369,13 @@ await cp(join(import.meta.dir, "..", ".opencode", "skills"), join(workspace, ".o
   force: true,
 })
 
+// Fail loudly on process start rather than serving an unapproved model that the
+// page would otherwise present as a normal, configured assistant.
+if (modelID && !APPROVED_MODELS.includes(modelID)) {
+  console.error(`Refusing to serve: AI_MODEL "${modelID}" is not an approved model (${APPROVED_MODELS.join(", ")}).`)
+  process.exit(1)
+}
+
 const server = Bun.serve({
   hostname: Bun.env.ASSISTANT_RUNTIME_HOST || "127.0.0.1",
   port,
@@ -379,6 +389,7 @@ const server = Bun.serve({
         model: modelID || null,
         runtime: "@opencode/sdk@2.0.32",
         assistant_protocol: ASSISTANT_PROTOCOL,
+        request_timeout_ms: timeoutMs,
       })
     }
     if (url.pathname === "/readyz" && request.method === "GET") {
@@ -391,6 +402,7 @@ const server = Bun.serve({
         model: modelID || null,
         runtime: "@opencode/sdk@2.0.32",
         assistant_protocol: ASSISTANT_PROTOCOL,
+        request_timeout_ms: timeoutMs,
       }, { status: configured() ? 200 : 503 })
     }
     if (url.pathname === "/runs" && request.method === "POST") return handleRun(request)

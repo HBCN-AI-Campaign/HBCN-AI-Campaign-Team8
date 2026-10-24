@@ -1,0 +1,151 @@
+%% 系统整体架构图 · HBCN Team8 · 境外贷款单据智能审核平台
+%% 生成于 2026-10-24，依据 lfc 工作区当前代码实测；不是目标设计稿。
+%% 图例：实线 = 代码中已接通的调用；虚线 = 已实现但默认关闭或需显式开启；点线 = 规划或待验收。
+%% 渲染：mermaid 11.17.2；配套预览见 系统整体架构图-20261024.html
+flowchart TB
+    subgraph L0["① 使用方"]
+        ACT_OP["经办人<br/>发起任务 · 上传材料"]
+        ACT_RV["审核人员<br/>复核 · 处置 · 终审"]
+        ACT_OPS["运维 / 开发<br/>受控调试入口"]
+    end
+
+    subgraph L1["② 主站前端 · React 18 + Vite + TypeScript + Ant Design 5"]
+        FE_ROUTER["react-router<br/>受保护路由 + 角色守卫<br/>operatorOnly / reviewerOnly"]
+        V_LOGIN["LoginView<br/>/login"]
+        V_DASH["DashboardView<br/>/dashboard 审核工作台"]
+        V_CREATE["CreateTaskView<br/>/create 发起审核"]
+        V_OBJ["TaskObjectView<br/>/tasks/:code<br/>单据 · 规则结果 · 复核 · AI 会话"]
+        V_ASST["AssistantView<br/>/assistant 慧眼助手"]
+        V_PDF["PdfSourceViewer<br/>原件渲染 + 字段 BBox 定位"]
+        FE_AUTH[("Zustand auth<br/>token / role / displayName")]
+        FE_API["api.ts · axios<br/>统一 Bearer 注入"]
+        FE_AAS["assistant/api.ts · fetch<br/>/api/assistant/v1"]
+    end
+
+    subgraph L2["③ 主站后端 · FastAPI（app/main.py）"]
+        SEC["security.py<br/>JWT 鉴权 · RBAC 角色"]
+        RT_AUTH["/api/auth"]
+        RT_TASKS["/api/tasks<br/>任务 · 单据 · 规则结果"]
+        RT_BIZ["业务审核 API<br/>与 /api/tasks 共用前缀"]
+        RT_PARSE["/api/parsing"]
+        RT_FILES["files · /pdf<br/>原件与静态目录"]
+        RT_CUST["/api/customers"]
+        RT_ASST["/api/assistant<br/>并挂载 /v1"]
+        C_PARSE["parse_agent.parse_files<br/>→ parsing.ParsingPipeline"]
+        C_RULE["rule_engine.run_all<br/>29 条确定性规则<br/>PARSING_READY 前置门槛"]
+        C_BIZ["business_review<br/>三层审核编排"]
+        C_RA["review_agent<br/>专项审核编排"]
+        C_MONEY["money<br/>Decimal 金额 / 币种"]
+        A_SVC["assistant_service<br/>会话 · 上下文 · 结果校验"]
+        A_EXE["assistant_execution<br/>HTTP → runtime /runs"]
+        A_KN["assistant_knowledge<br/>→ RAG 检索适配"]
+        A_RAG["rag_service<br/>→ RAG HTTP 适配"]
+    end
+
+    subgraph L3["④ 独立服务（独立进程 · HTTP 契约）"]
+        RAG_API["RAG 服务 :8011<br/>/api/v1 · capabilities / query<br/>retrievals / documents / ready"]
+        RAG_CORE["检索内核<br/>切片 · Embedding · 混合召回<br/>LangGraph 有限补查 · 原文证据"]
+        RAG_UI["RAG /ui<br/>受控运维入口<br/>非产品入口"]
+        RT_SVC["assistant-runtime :8090<br/>Bun + OpenCode SDK<br/>外层 Agent · 工具选择"]
+    end
+
+    subgraph L4["⑤ 数据与存储"]
+        DB_MAIN[("主站数据库 · SQLAlchemy<br/>User · Customer · ReviewTask · Document<br/>CheckResult · AssistantSession · AssistantMessage<br/>本机 SQLite → 生产 PostgreSQL")]
+        DB_RAG[("RDS PostgreSQL + pgvector<br/>schema hbcn_rag · chunks_v1")]
+        FS_MAIN[("原件与上传存储<br/>sample_pdfs · uploads")]
+    end
+
+    subgraph L5["⑥ 外部服务"]
+        EXT_OCR["汇丰云 OCR · PaddleOCR<br/>POST /analyze"]
+        EXT_TI["合合 TextIn xParse<br/>备用 OCR"]
+        EXT_LLM["百炼 OpenAI 兼容端点<br/>deepseek-v4.1-flash"]
+        EXT_EMB["百炼 Embedding<br/>qwen3.7-text-embedding-flash"]
+        EXT_DEC["银行决策模型<br/>Open Inference Protocol V2"]
+        EXT_MCP["北大法宝 MCP<br/>默认关闭"]
+    end
+
+    ACT_OP --> V_CREATE
+    ACT_RV --> V_DASH
+    ACT_RV --> V_ASST
+    ACT_OPS -.-> RAG_UI
+    ACT_OPS -.-> FE_ROUTER
+
+    FE_ROUTER --> V_LOGIN
+    FE_ROUTER --> V_DASH
+    FE_ROUTER --> V_CREATE
+    FE_ROUTER --> V_OBJ
+    FE_ROUTER --> V_ASST
+    FE_AUTH -.-> FE_ROUTER
+    V_LOGIN --> FE_AUTH
+    V_DASH --> FE_API
+    V_CREATE --> FE_API
+    V_OBJ --> FE_API
+    V_OBJ --> V_PDF
+    V_ASST --> FE_AAS
+
+    FE_API --> RT_AUTH
+    FE_API --> RT_TASKS
+    FE_API --> RT_BIZ
+    FE_API --> RT_PARSE
+    FE_API --> RT_CUST
+    FE_API --> RT_FILES
+    FE_AAS --> RT_ASST
+    V_PDF -.-> RT_FILES
+
+    RT_TASKS --> SEC
+    RT_BIZ --> SEC
+    RT_ASST --> SEC
+
+    RT_PARSE --> C_PARSE
+    RT_TASKS --> C_RULE
+    RT_BIZ --> C_BIZ
+    RT_TASKS --> C_RA
+    C_BIZ --> C_RULE
+    C_BIZ --> C_MONEY
+    C_BIZ -.-> C_RA
+    RT_ASST --> A_SVC
+    A_SVC --> A_EXE
+    A_SVC --> A_KN
+    A_SVC --> A_RAG
+
+    C_PARSE --> DB_MAIN
+    C_PARSE --> FS_MAIN
+    C_RULE --> DB_MAIN
+    C_BIZ --> DB_MAIN
+    A_SVC --> DB_MAIN
+
+    A_EXE --> RT_SVC
+    A_KN --> RAG_API
+    A_RAG --> RAG_API
+    RAG_UI --> RAG_API
+    RAG_API --> RAG_CORE
+    RAG_CORE --> DB_RAG
+    RAG_CORE -.-> RT_SVC
+
+    C_PARSE --> EXT_OCR
+    C_PARSE -.-> EXT_TI
+    C_BIZ -.-> EXT_DEC
+    RT_SVC --> EXT_LLM
+    RAG_CORE --> EXT_EMB
+    RAG_CORE -.-> EXT_MCP
+
+    classDef actor fill:#eef2f7,stroke:#5b6b7c,color:#1c2833
+    classDef fe fill:#e8f3ff,stroke:#3978b8,color:#102a43
+    classDef be fill:#eaf7ee,stroke:#3f8f5c,color:#123524
+    classDef svc fill:#fff4e6,stroke:#c68a1b,color:#5b3b00
+    classDef store fill:#f0eaf9,stroke:#7a5bb8,color:#2c1b4d
+    classDef ext fill:#fdeaea,stroke:#c0504d,color:#4a1a18
+
+    class ACT_OP,ACT_RV,ACT_OPS actor
+    class FE_ROUTER,V_LOGIN,V_DASH,V_CREATE,V_OBJ,V_ASST,V_PDF,FE_AUTH,FE_API,FE_AAS fe
+    class SEC,RT_AUTH,RT_TASKS,RT_BIZ,RT_PARSE,RT_FILES,RT_CUST,RT_ASST,C_PARSE,C_RULE,C_BIZ,C_RA,C_MONEY,A_SVC,A_EXE,A_KN,A_RAG be
+    class RAG_API,RAG_CORE,RAG_UI,RT_SVC svc
+    class DB_MAIN,DB_RAG,FS_MAIN store
+    class EXT_OCR,EXT_TI,EXT_LLM,EXT_EMB,EXT_DEC,EXT_MCP ext
+
+    style L0 fill:#fcfdfe,stroke:#b8c4d0,color:#1c2833
+    style L1 fill:#fbfdff,stroke:#9dc3e6,color:#102a43
+    style L2 fill:#fafdf9,stroke:#a8d5b5,color:#123524
+    style L3 fill:#fffcf5,stroke:#e8c98a,color:#5b3b00
+    style L4 fill:#fbf9fe,stroke:#c3aee0,color:#2c1b4d
+    style L5 fill:#fffafa,stroke:#e0a9a7,color:#4a1a18

@@ -80,7 +80,7 @@ def verify_answer(*, answer, query, evidence, complete):
         if len(batches) != 1:
             report["status"] = "verification_budget"
             return report
-        response = complete(message=message, instructions=INSTRUCTIONS, evidence=evidence, conversation=[])
+        response = complete(message=message, instructions=INSTRUCTIONS, evidence=evidence, conversation=[], stage="verification")
         verification = Verification.model_validate(json_object(response))
         indexes = [check.segment for check in verification.checks]
         if len(indexes) != len(segments) or set(indexes) != set(range(1, len(segments) + 1)):
@@ -113,8 +113,8 @@ def verify_answer(*, answer, query, evidence, complete):
             checked.append({"segment": check.segment, "verdict": check.verdict, "supports": anchors,
                             "segment_sha256": hashlib.sha256(segments[check.segment - 1].encode()).hexdigest()})
         report.update(status="supported_by_model", checks=checked)
-    except RuntimeErrorResponse:
-        report["status"] = "verification_unavailable"
+    except RuntimeErrorResponse as exc:
+        report["status"] = "source_withdrawn" if exc.code == "source_changed" else "verification_unavailable"
     except ContextBudgetError:
         report["status"] = "verification_budget"
     except (ValueError, TypeError, KeyError):

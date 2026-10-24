@@ -1,6 +1,8 @@
 # 助手发布交付
 
-主站与 RAG 沿用各自发布流程。[总设计与接口](../../../docs/ai-assistant/README.md) · [当前验收](../../../docs/ai-assistant/持续优化实施规划.md)。现已在比赛云电脑部署[隔离预览](preview/README.md)，云端真实汇丰双账号 HTTP 协作验收通过；正式主站尚未切换。
+主站与 RAG 沿用各自发布流程。[总设计与接口](../../../docs/ai-assistant/README.md) · [当前验收](../../../docs/ai-assistant/核心测试集.md)。曾在比赛云电脑部署[隔离预览](preview/README.md)，历史真实汇丰双账号 HTTP 协作验收通过；正式主站尚未切换。
+
+**2026-10-23 工作区更新：** V1 契约 1.3.0 增加私人提示技能 CRUD；发布须包含 `assistant_execution.py`、Skill 路由 / 模型与 `assistant_002` 迁移，并在原业务库执行 `alembic -c assistant-alembic.ini upgrade head`。主后端 / 前端一并发布；runtime 协议仍为 2，SDK 旧问答兼容。下方固定源码包及机器实例是历史记录，不包含本轮新增功能；本轮真实模型、本机页面通过不等于比赛主站已部署。
 
 对外接入统一走[助手 V1](../../../docs/ai-assistant/对外接口V1.md)，不直接开放本 runtime。主后端 release 须包含同仓库 `code/assistant-sdk`；在 backend 安装 `requirements-assistant.txt` 会安装该包，旧 `app.assistant_client` 转为兼容导入。其他调用模块可单独安装 SDK，不需要部署主后端源码。
 
@@ -144,7 +146,7 @@ python -m app.assistant_preflight --require-rag --production
 
 失败时恢复上一版本的链接和配置并重启本项服务，保留助手新增表/历史，禁止用删库回滚。涉及主站重启由其部署负责人执行，不猜测或停止 80/8000 上的既有服务。
 
-## 6. 候选交付与切换前交接
+## 6. 历史候选交付与切换前交接
 
 本轮固定源码 **57563ed47b0bf84e2fe6c3d3e984c52c0353c249**，对外契约 **1.2.0** / SDK **1.1.2** / runtime 协议 **2**。本机生成 `huiyan-assistant-57563ed.tar.gz`，含主后端/前端源码、前端 dist、独立 SDK、runtime 源码/锁文件、模块文档和 `release-manifest.json`。清单记录 155 个源码/构建文件的 SHA-256；包另有 `.sha256` 文件。
 

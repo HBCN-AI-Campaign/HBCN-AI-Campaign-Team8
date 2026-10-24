@@ -38,6 +38,8 @@ def runtime_problem(code: str) -> str:
         'token_rejected': '助手内部服务鉴权失败，请检查后端与 runtime 的令牌是否一致',
         'contract_missing': '该地址未提供助手就绪接口，请检查 runtime 地址、端口及运行版本',
         'protocol_mismatch': '助手后端与 runtime 协议版本不一致，请使用同一发布版本并重启 runtime',
+        'probe_timeout': '助手内部服务未在预期时间内响应，请确认 runtime 进程已启动、地址与端口正确后重试；若进程正常，请检查其负载',
+        'unreachable_or_invalid': '助手内部服务不可达，请确认 runtime 进程已启动且地址、端口正确',
     }.get(code, 'OpenCode runtime 未就绪，请检查运行时地址、进程及汇丰模型配置')
 
 
@@ -57,7 +59,14 @@ async def runtime_readiness(client: httpx.AsyncClient, base_url: str, token: str
         if ready and (type(info.get('assistant_protocol')) is not int or info['assistant_protocol'] != ASSISTANT_PROTOCOL):
             return {"ready": False, "code": "protocol_mismatch", "model": None}
         return {"ready": ready, "code": "ready" if ready else "not_ready",
-                "model": info.get("model") if ready and isinstance(info.get("model"), str) else None}
+                "model": info.get("model") if ready and isinstance(info.get("model"), str) else None,
+                # The runtime owns the model budget; the caller derives its own
+                # transport budget from this so the two cannot drift apart.
+                "run_timeout_ms": info.get("request_timeout_ms") if isinstance(info.get("request_timeout_ms"), int) else None}
+    except httpx.TimeoutException:
+        # A slow but healthy runtime must not be reported as a wrong address or a
+        # missing process: the probe ran out of budget, which is not a diagnosis.
+        return {"ready": False, "code": "probe_timeout", "model": None}
     except (httpx.HTTPError, ValueError):
         return {"ready": False, "code": "unreachable_or_invalid", "model": None}
 

@@ -1,0 +1,258 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "shared_services_restarted": false,
+  "implementation": "Bounded reference observations only; no attachment fetch/extraction, no automatic linking, no new quality approval gate",
+  "limits": {
+    "entries": 100,
+    "inspections": 5000,
+    "office_relation_uncompressed_bytes_total": 2000000,
+    "target_hint": "http(s) only, remove userinfo/query/fragment; plain text only",
+    "pdf_scope": "public embedded list and page annotations; not arbitrary /AF coverage"
+  },
+  "browser_flow": {
+    "state": "passed",
+    "checks": {
+      "http_only_cookie": true,
+      "upload_202": true,
+      "native_body_ready_without_new_gate": true,
+      "public_manifest_counts": true,
+      "public_completeness_not_proven": true,
+      "coverage_warning_visible": true,
+      "duplicate_names_visible": true,
+      "sanitized_target_visible": true,
+      "no_credentials_displayed": true,
+      "no_external_active_target": true,
+      "body_preserves_amount": true,
+      "manifest_bodies_not_read": true,
+      "original_sha_unchanged": true,
+      "hybrid_body_hit": true,
+      "candidate_same_manifest": true,
+      "query_coverage_warning": true,
+      "content_same_coverage": true,
+      "withdraw_success": true,
+      "withdrawn_source_404": true,
+      "withdrawn_quality_404": true,
+      "withdrawn_query_zero": true,
+      "no_browser_errors": true
+    },
+    "duration_seconds": 175.812,
+    "cleanup": {
+      "own_service_stopped": true,
+      "own_schema_absent": true,
+      "temporary_principal_removed": true
+    },
+    "real_dependencies": [
+      "PostgreSQL/pgvector",
+      "Embedding API",
+      "hybrid retrieval",
+      "built React/Edge"
+    ],
+    "provider_calls_excluded": [
+      "LLM",
+      "OCR",
+      "MCP",
+      "dedicated rerank"
+    ],
+    "final_code_boundary": "After browser success, added Office relation-byte cap and its unit test; PDF browser not recharged/replayed after that edit"
+  },
+  "model_observations": {
+    "state": "passed",
+    "cases": [
+      {
+        "case": "body",
+        "expected_sufficient": true,
+        "actual_sufficient": true,
+        "selected_count": 1,
+        "missing_count": 0,
+        "passed": true
+      },
+      {
+        "case": "attachment",
+        "expected_sufficient": false,
+        "actual_sufficient": false,
+        "selected_count": 1,
+        "missing_count": 1,
+        "passed": true
+      }
+    ],
+    "calls": [
+      {
+        "stage": "assessment",
+        "outcome": "schema_valid",
+        "seconds": 12.969
+      },
+      {
+        "stage": "assessment",
+        "outcome": "schema_valid",
+        "seconds": 26.984
+      }
+    ],
+    "duration_seconds": 108.687,
+    "model": "qwen3.8-flash",
+    "sdk": "2.0.32",
+    "bun": "1.4.3",
+    "bundle_sha256": "a03dfb72a171e4fb2a2c5453657f36b160d27a9126a7e1b561cb93dc054d5280",
+    "shared_source_sha256": "3b5d1df8e4a7fdd15c5064d8d6ab9229a84b981c35c89b73ba369549aee5d3e2",
+    "diagnostics": [
+      {
+        "event": "rag_machine_diagnostic",
+        "stage": "assessment",
+        "outcome": "accepted",
+        "phase": "validation",
+        "contexts": 1,
+        "modelRequests": 1,
+        "providerStatus": 200,
+        "toolAttempts": 0,
+        "rawInputs": 1,
+        "candidates": 0,
+        "toolCompleted": false,
+        "toolFailed": false,
+        "retryAttempted": false,
+        "controlledStop": false,
+        "terminal": "session.execution.succeeded"
+      },
+      {
+        "event": "rag_machine_diagnostic",
+        "stage": "assessment",
+        "outcome": "accepted",
+        "phase": "validation",
+        "contexts": 1,
+        "modelRequests": 1,
+        "providerStatus": 200,
+        "toolAttempts": 0,
+        "rawInputs": 1,
+        "candidates": 0,
+        "toolCompleted": false,
+        "toolFailed": false,
+        "retryAttempted": false,
+        "controlledStop": false,
+        "terminal": "session.execution.succeeded"
+      }
+    ],
+    "cleanup": {
+      "state": "cleaned",
+      "source_pid_unchanged": true,
+      "temporary_directory_removed": true,
+      "temporary_process_stopped": true
+    },
+    "tunnel_closed": true,
+    "boundary": "Two fixed synthetic single-stage assessment cases, no business accuracy or complete answer-chain claim; no retry"
+  },
+  "frozen_real_read_only": [
+    {
+      "source_sha256": "c4a12418c4c15953a30049a8e68715dfcdbbe56ae64284b32ba80e251f535924",
+      "source_unchanged": true,
+      "parsed_units": 3,
+      "observed": {
+        "embedded_file": 0,
+        "link": 0,
+        "text_mention": 0,
+        "unexpanded_object": 0
+      },
+      "inspection": "observed"
+    },
+    {
+      "source_sha256": "0bd45491e8d15ebce8f42a25683360af1439f14a3b17509b5617166cc148e92a",
+      "source_unchanged": true,
+      "parsed_units": 3,
+      "observed": {
+        "embedded_file": 0,
+        "link": 23,
+        "text_mention": 4,
+        "unexpanded_object": 0
+      },
+      "inspection": "observed"
+    },
+    {
+      "source_sha256": "50a86469ae132b8c124ad89e6fdfe64f1c3571ba3e0037df788fe11e7c33850a",
+      "source_unchanged": true,
+      "parsed_units": 2,
+      "observed": {
+        "embedded_file": 0,
+        "link": 21,
+        "text_mention": 0,
+        "unexpanded_object": 0
+      },
+      "inspection": "observed"
+    }
+  ],
+  "regression": {
+    "python_initial": {
+      "total": 268,
+      "passed": 253,
+      "skipped": 15,
+      "seconds": 19.102
+    },
+    "python_final": {
+      "total": 269,
+      "passed": 254,
+      "skipped": 15,
+      "seconds": 17.474
+    },
+    "new_python_tests": 9,
+    "ui_full_first": {
+      "total": 30,
+      "passed": 29,
+      "failed": 1,
+      "seconds": 175.77,
+      "failure": "existing withdrawal test exceeded unchanged 30000ms timeout"
+    },
+    "ui_serial_recheck": {
+      "total": 20,
+      "passed": 20,
+      "seconds": 125.82,
+      "scope": "App and SourceCoverage files, including previously timed-out test; other ten passed first run"
+    },
+    "ui_timeout_changed": false,
+    "typecheck": "passed",
+    "vite": {
+      "passed": true,
+      "seconds": 14.51,
+      "js_kb": 701.7,
+      "existing_chunk_warning": true
+    },
+    "openapi_snapshot": "passed"
+  },
+  "source_sha256": {
+    "app/source_coverage.py": "49c3707cfdd6983d17c436e19c4730e1d7dcbd45dcf106b9ed37572f5f49cc5f",
+    "app/parsing.py": "afc3cafefe6f27be07bdfe7a211f04f050ec2fae8760ffe9b6bcd887e08363cf",
+    "app/document_store.py": "f6f544cd2c8d2800f5f9d4f0f757e19e5a83baa6a0acfbe1878becfe2ab27aad",
+    "app/postgres_engine.py": "0495521967b4b8b57ddec54329071d031af16afc5c4c9bb67b462d5a9bd16afa",
+    "app/evidence_context.py": "f21afbf0cdea41f9449319d5ed21348bf96145c4d2610df7474a77c9db48c4fe",
+    "app/answer_graph.py": "c42c08b8bdf8f2c1549dc13258634dead5bc2e140583b5015cac482dc98b5f91",
+    "app/main.py": "c5ea99e26f5edfa9b21b0e2d1f127d2c386434ca2a033ff3cf0688b5f8959dde",
+    "ui/src/SourceCoverage.tsx": "759c78c70683f7980570dbbc81d453bbba40427d5d890af5345db1142b5e29b0",
+    "ui/src/QualityReview.tsx": "d5a1b350e3543a710e838ad693402bd6371b6f2a582189f4fb55c7f883107a8f",
+    "ui/src/App.tsx": "e8250d8ccb81670b8e2474774faccda073674f10a42651c63c0f38c97228e940",
+    "ui/src/api.ts": "fae1f11833f2e3977d0a0a0cfeea51774751fb5717174270ece42fc1a29a5e10",
+    "tests/test_source_coverage.py": "5166ebe013c45eac71a82c119a75c58a0e5e5c99fe467e1ed8e0d50b57a45856",
+    "ui/tests/source-coverage.test.tsx": "04992f4f6e0cc8e9b9cd5017d6aa3f032a3c52cd1eed8e74fef6cf0e13368432"
+  },
+  "private_proof_sha256": {
+    "data/source-coverage-acceptance-20261023/flow-report.json": "8b2fdb8d8b226cb94048e8244b3659f4cd7b49f918ecddb91ee9759115fa03d0",
+    "data/source-coverage-acceptance-20261023/browser-report.json": "d1fa352da55900add8a6a4ccabfc71c504200b419ab0f5fffd987eb24ce3c12b",
+    "data/source-coverage-acceptance-20261023/references.pdf": "b9f1c4f922b22a5e8c2dde1112a8333c1aec5f8346724c877a489d92b0a00010",
+    "data/source-coverage-acceptance-20261023/actual-browser-coverage.png": "8ab3cb619bb9ff677a679f41deba20aa5b0ca1771208646774b0ee8af704bd78",
+    "data/source-coverage-acceptance-20261023/frozen-real-references-private.json": "38b73550410783696c48c57704b2f82e9979d9f18cd38fc72540df0e5a78fb36",
+    "data/source-coverage-model-20261023/report.json": "022b44bb9f16295cdcbaa7349589adae2944b8db8e29058eb2e0046931c71754",
+    "data/source-coverage-suite.log": "39ff4ac1ddd6431d049cbf76e775b05d0daf9c36307d15d9c906d62558efb990",
+    "data/source-coverage-suite-final.log": "9a768fab630d84ac4e4e892c281102e0a096bf5bf6c21292f2cee449dff989da",
+    "data/source-coverage-ui-tests.log": "d64104f6b31dcb2064a7fb8bfd4eaa8c04f3d7c7888a843b9cd9b452944b01ef",
+    "data/source-coverage-ui-recheck.log": "b35fa0f72e3ff4faa3a65d44c62a36119bd2cff4241f06923ea3a095eb42a27e",
+    "data/source-coverage-ui-build.log": "822de729e3b3c3e231dcda7fdd8ba008e280d15d3763156670c3c9be3a149376"
+  },
+  "remaining": [
+    "Independent business gold labels and complex business accuracy",
+    "Actual pending-source authorized comparison and OCR accuracy",
+    "Authorized attachment acquisition/version/withdrawal relations",
+    "PDF arbitrary associated files, visible literal URLs and full Office visual completeness",
+    "HSBC persistent target deployment, main-site identities/UI, MCP and dedicated rerank joint acceptance"
+  ],
+  "evidence_boundary": "Raw bodies, names, URLs, document IDs and connections remain in ignored local data; synthetic/readonly results do not approve any real document"
+}

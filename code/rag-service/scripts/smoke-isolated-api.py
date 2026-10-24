@@ -42,6 +42,7 @@ def main():
             assert client.get("/docs").status_code == 200
             schema = client.get("/openapi.json").json()
             assert "/api/v1/retrievals" in schema["paths"]
+            assert "/api/v1/evidence/validate" in schema["paths"]
             assert "sources" in schema["components"]["schemas"]["AnswerRequest"]["properties"]
             assert "source_status" in schema["components"]["schemas"]["RetrievalResponse"]["properties"]
             assert "rerank_status" in schema["components"]["schemas"]["RetrievalResponse"]["properties"]
@@ -54,6 +55,8 @@ def main():
             assert response.status_code == 200
             assert response.json()["external_law_mcp"] is False
             assert response.json()["dedicated_reranking"] is False
+            assert response.json()["evidence_validation"] is False
+            assert client.post("/api/v1/evidence/validate", json={}, headers={"Authorization": f"Bearer {token}"}).status_code == 422
             invalid = client.post("/api/v1/retrievals", headers={"Authorization": f"Bearer {token}"},
                 json={"query": "synthetic", "purpose": "case_assessment", "legal_context": {
                     "business_date": "2024-02-31", "jurisdiction": "CN", "subject_type": "synthetic", "business_type": "synthetic"}})

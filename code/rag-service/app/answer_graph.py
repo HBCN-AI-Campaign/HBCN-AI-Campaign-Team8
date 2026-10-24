@@ -23,6 +23,8 @@ from .legal_applicability import check_legal_applicability
 from .runtime_client import RuntimeErrorResponse, SDKRuntime
 from .request_control import check_cancelled
 from .web_context import NOTICE as WEB_NOTICE, WebContextError
+from .evidence_context import MAX_RUNTIME_ITEMS
+from .source_coverage import INSTRUCTIONS as COVERAGE_INSTRUCTIONS, coverage_warnings, source_scope
 
 
 class AnswerState(TypedDict, total=False):
@@ -83,7 +85,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         evidence = kwargs.get("evidence")
         if evidence:
             if len(current_evidence(evidence)) != len(evidence):
-                raise RuntimeErrorResponse("Evidence lifecycle changed; refresh required")
+                raise RuntimeErrorResponse("Evidence lifecycle changed; refresh required", code="source_changed")
         remaining = state["deadline"] - time.monotonic()
         if remaining <= 0:
             raise RuntimeErrorResponse("RAG request budget exhausted")
@@ -91,6 +93,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         legal_context = state.get("legal_context")
         purpose = state.get("purpose", "reference")
         kwargs["instructions"] = (kwargs.get("instructions", "")
+            + COVERAGE_INSTRUCTIONS
             + "\n请求用途及业务条件（仅用于理解，不是规则证据或授权）："
             + json.dumps({"purpose": purpose, "legal_context": legal_context}, ensure_ascii=False)
             + ("。本次仅提供资料参考，不得给出本案法律适用、合规通过或放款批准结论。" if purpose == "reference"
@@ -240,12 +243,18 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         except RerankError as exc:
             rerank_status = "unavailable"
             warnings.append(str(exc))
+            if not stop_reason:
+                stop_reason = "rerank_unavailable"
         if not stop_reason and not retrieved:
             stop_reason = "repeated_query"
         if attempt > 1 and not stop_reason and {evidence_key(item) for item in evidence} <= old_keys:
             stop_reason = "no_new_evidence"
         step("retrieve", f"归并得到 {len(evidence)} 个候选片段", "done")
-        return {"evidence": evidence, "batches": batches, "used_queries": used, "attempts": attempt,
+        failure = ({"sufficient": False, "supported_evidence": [],
+                    "missing": list(dict.fromkeys([*state.get("missing", []), "已配置的独立重排未完成，尚未核对候选原文充分性；请检查重排配置和服务授权"])),
+                    "context_coverage": {"input_complete": False, "selection_checked": False, "not_run_reason": "rerank_unavailable"}}
+                   if rerank_status == "unavailable" else {})
+        return {**failure, "evidence": evidence, "batches": batches, "used_queries": used, "attempts": attempt,
                 "rewrite": "", "stop_reason": stop_reason, "warnings": warnings, "source_status": statuses,
                 "external_batches": external_batches, "external_queries": external_queries, "rerank_status": rerank_status}
 
@@ -298,7 +307,8 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                 if len(selected) > state["top_k"]:
                     step("assess", "证据集合超过输出预算，保留部分依据并标注缺口", "done")
                     return {**updates, "sufficient": False, "stop_reason": "evidence_budget", "rewrite": "",
-                            "missing": [*missing, "完整依据超过本次证据输出预算，请扩大 top_k 或拆分问题"]}
+                            "missing": [*missing, f"本轮选中的完整依据共{len(selected)}条原文，超过当前输出上限{state['top_k']}；"
+                                        f"可提高top_k至{min(len(selected), MAX_RUNTIME_ITEMS)}（接口最多{MAX_RUNTIME_ITEMS}），或拆分问题后重查"]}
                 updates["evidence"] = selected
             step("assess", "证据覆盖检查通过" if sufficient else "证据仍有缺口", "done")
             return updates
@@ -317,7 +327,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         return "generate"
 
     def after_retrieve(state):
-        return "generate" if state.get("stop_reason") in {"no_new_evidence", "repeated_query", "time_budget"} else "assess"
+        return "generate" if state.get("rerank_status") == "unavailable" or state.get("stop_reason") in {"no_new_evidence", "repeated_query", "time_budget"} else "assess"
 
     def generate(state):
         state = dict(state)
@@ -345,6 +355,8 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
             reason = "source_withdrawn"
         step("generate", "组织检索证据与来源" if not generate_answer else "基于引用证据生成回答", "running")
         answer = clarification or "当前知识库没有足够证据回答这个问题。请补充相关资料或业务信息，不能据此给出确定性审核结论。"
+        if reason == "rerank_unavailable":
+            answer = "检索得到候选资料，但专用重排服务未完成，本轮已停止，未继续生成结论。请检查重排配置与服务授权后再试。"
         if not clarification and reason in {"assessment_unavailable", "invalid_assessment", "time_budget", "evidence_budget"}:
             answer = {
                 "assessment_unavailable": "本轮模型未完成原文覆盖核对，暂时无法确认依据是否充分。请稍后重试；这不表示知识库没有相关资料。",
@@ -364,13 +376,13 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                 else:
                     try:
                         raw_draft = complete(state, message=state["query"], evidence=evidence,
-                                             conversation=state.get("conversation"), instructions=DRAFT_INSTRUCTIONS)
+                                             conversation=state.get("conversation"), instructions=DRAFT_INSTRUCTIONS, stage="draft")
                         answer, _ = parse_draft(raw_draft, evidence)
-                    except RuntimeErrorResponse:
+                    except RuntimeErrorResponse as exc:
                         answer_verification = {"status": "generation_unavailable"}
                         warnings.append("答复生成未完成，未展示未经核验的业务结论")
                         answer = "检索到了候选资料，但本次答复生成未完成。请查看来源原文或稍后重试。"
-                        reason = "generation_unavailable"
+                        reason = "source_withdrawn" if exc.code == "source_changed" else "generation_unavailable"
                     except (ValueError, TypeError):
                         answer_verification = {"status": "invalid_draft"}
                         warnings.append("结构化答复或原文短引未通过校验，已隐藏未验证内容")
@@ -393,7 +405,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
             if any(item.get("metadata", {}).get("scope") == "law" for item in evidence):
                 warnings.append("法规效力、附件完整性及具体业务适用性仍须复核")
         evidence, changed_after = revalidate(evidence)
-        if changed or changed_after:
+        if changed or changed_after or reason == "source_withdrawn":
             state["sufficient"] = False
             grounding, reason = "insufficient", "source_withdrawn"
             answer_verification = {"status": "source_withdrawn"}
@@ -415,6 +427,8 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         result["source_status"] = state.get("source_status", {})
         result["rerank_status"] = state.get("rerank_status", "not_run")
         result["context_coverage"] = state.get("context_coverage", {})
+        result["context_coverage"] = {**result["context_coverage"], "source_documents": source_scope(evidence)}
+        result["warnings"] = list(dict.fromkeys([*result["warnings"], *coverage_warnings(evidence)]))
         result["legal_applicability"] = state.get("legal_applicability", {"status": "not_checked"})
         if generate_answer:
             result["answer"] = answer

@@ -1,0 +1,283 @@
+{
+  "kind": "docx_textbox_candidate_extraction_and_pending_review",
+  "date": "2026-10-23",
+  "service_version": "0.5.4",
+  "api_contract_version": "1.3.2",
+  "quality_policy": "document-quality-v2",
+  "working_tree_only": true,
+  "production_switched": false,
+  "decision": "Keep python-docx active-region/native-order output; reuse docx2python public per-root extraction only for review candidates; no full-document replacement or auto approval.",
+  "sources": [
+    "https://github.com/mwilliamson/python-mammoth",
+    "https://github.com/ShayHill/docx2python",
+    "https://python-docx.readthedocs.io/en/latest/api/text.html"
+  ],
+  "comparison": {
+    "baseline_version": "0.5.3",
+    "baseline_parser_sha256": "c6baa5d2164618905b63c0cce9163571891378a6d75002f0cf2dcdb1ab3af5be",
+    "kind": "local_parser_comparison",
+    "versions": {
+      "mammoth": "1.13.0",
+      "docx2python": "3.7.1"
+    },
+    "cases": [
+      {
+        "case": "active-regions-and-nested-table",
+        "original_sha256": "464b10e4f814d5ca71e9bcbd347ca00b78480ddc3f1446c0f069255baf5a7d33",
+        "parsers": {
+          "current": {
+            "exit_code": 0,
+            "seconds": 1.359,
+            "characters": 82,
+            "counts": {
+              "ACTIVE-HEADER": 1,
+              "INACTIVE-FIRST-HEADER": 0,
+              "ACTIVE-FOOTER": 1,
+              "INACTIVE-EVEN-FOOTER": 0,
+              "OUTER-5000-USD": 1,
+              "NESTED-NOT-500-CNY": 1,
+              "BODY-START": 1,
+              "BODY-END": 1
+            },
+            "message_types": [],
+            "text_sha256": "0a0b2d33fb4eb0c119b310556a309cb45ef0ae567e2f02c3a1b9f66a7e78aa2a"
+          },
+          "mammoth": {
+            "exit_code": 0,
+            "seconds": 1.062,
+            "characters": 60,
+            "counts": {
+              "ACTIVE-HEADER": 0,
+              "INACTIVE-FIRST-HEADER": 0,
+              "ACTIVE-FOOTER": 0,
+              "INACTIVE-EVEN-FOOTER": 0,
+              "OUTER-5000-USD": 1,
+              "NESTED-NOT-500-CNY": 1,
+              "BODY-START": 1,
+              "BODY-END": 1
+            },
+            "message_types": [],
+            "text_sha256": "3039928b7e00a82e0629360f10ca0f82d0ead25d9da81303b247f88ef60b46c1"
+          },
+          "docx2python": {
+            "exit_code": 0,
+            "seconds": 0.484,
+            "characters": 133,
+            "counts": {
+              "ACTIVE-HEADER": 1,
+              "INACTIVE-FIRST-HEADER": 1,
+              "ACTIVE-FOOTER": 1,
+              "INACTIVE-EVEN-FOOTER": 1,
+              "OUTER-5000-USD": 1,
+              "NESTED-NOT-500-CNY": 1,
+              "BODY-START": 1,
+              "BODY-END": 1
+            },
+            "message_types": [],
+            "text_sha256": "70ac37ca5f0d1f5f7590de6bde7a14fe250da1e5f0bee2b6fd88c7c3880aee8c"
+          }
+        }
+      },
+      {
+        "case": "compatibility-boxes",
+        "original_sha256": "a7daef0c6c807aa296dbd7d165537241077b6a52a2900b2c695e9e4dc3b8e540",
+        "parsers": {
+          "current": {
+            "exit_code": 0,
+            "seconds": 1.266,
+            "characters": 22,
+            "counts": {
+              "MODERN-5000-USD": 0,
+              "FALLBACK-500-CNY": 0,
+              "FOOTER-ONLY-NOT-APPROVAL": 0,
+              "BODY-BEFORE": 1,
+              "BODY-AFTER": 1
+            },
+            "message_types": [],
+            "text_sha256": "beef55016d910cd40a53d8e64a1fb2dd5d22fff2b846aa71b6ad19aa37bcf1fc"
+          },
+          "mammoth": {
+            "exit_code": 0,
+            "seconds": 0.906,
+            "characters": 43,
+            "counts": {
+              "MODERN-5000-USD": 0,
+              "FALLBACK-500-CNY": 1,
+              "FOOTER-ONLY-NOT-APPROVAL": 0,
+              "BODY-BEFORE": 1,
+              "BODY-AFTER": 1
+            },
+            "message_types": [],
+            "text_sha256": "c9e18a746bd2baa8967ceffa4a81189c5f002a2c2760cf8b67101b05f2b31f9b"
+          },
+          "docx2python": {
+            "exit_code": 0,
+            "seconds": 0.563,
+            "characters": 112,
+            "counts": {
+              "MODERN-5000-USD": 1,
+              "FALLBACK-500-CNY": 1,
+              "FOOTER-ONLY-NOT-APPROVAL": 2,
+              "BODY-BEFORE": 1,
+              "BODY-AFTER": 1
+            },
+            "message_types": [],
+            "text_sha256": "7cf7fc604a0e4df0ed06f63ac6a8141e098186f8dabb801eb9bba7286dca80d7"
+          }
+        }
+      },
+      {
+        "case": "existing-fol",
+        "original_sha256": "cc405c0750f415856a459a0c8987db044484e26c62b4ea50be0d9131069e82ef",
+        "parsers": {
+          "current": {
+            "exit_code": 0,
+            "seconds": 1.531,
+            "characters": 3547,
+            "message_types": [],
+            "text_sha256": "c1e0a1eb79b689b065ef590f67b0dfaa7799c8b83ef32b6298e10c7cb05888bc",
+            "known_footer_marker_occurrences": 0
+          },
+          "mammoth": {
+            "exit_code": 0,
+            "seconds": 0.703,
+            "characters": 3586,
+            "message_types": [],
+            "text_sha256": "d55168c5af49dc057c3ebd76bfad489914dffdc03694c07538fff54d6052b443",
+            "known_footer_marker_occurrences": 0
+          },
+          "docx2python": {
+            "exit_code": 0,
+            "seconds": 0.516,
+            "characters": 3844,
+            "message_types": [],
+            "text_sha256": "c8b334cf585d9491dbedb9cc5b810c6ed71524f97cba36bef6e0f70453788da7",
+            "known_footer_marker_occurrences": 9
+          }
+        }
+      }
+    ]
+  },
+  "dependencies": {
+    "new_production": {
+      "docx2python": "3.7.1",
+      "paragraphs": "1.0.1"
+    },
+    "pinned_existing": "lxml6.1.3",
+    "existing_typing_extensions": "4.16.0",
+    "licenses": {
+      "docx2python": "MIT",
+      "paragraphs": "MIT",
+      "lxml": "BSD-3-Clause code plus bundled third-party notices",
+      "typing_extensions": "PSF-2.0",
+      "mammoth_evaluation_only": "BSD-2-Clause"
+    },
+    "pip_check": "passed",
+    "linux_installation": "not tested"
+  },
+  "http_recheck": {
+    "health": {
+      "status": "ok",
+      "service": "hbcn-rag-service",
+      "service_version": "0.5.4",
+      "api_contract_version": "1.3.2"
+    },
+    "http_status": 202,
+    "seconds": 15.031,
+    "initialization_seconds": 45.688,
+    "duration_seconds": 65.719,
+    "initial_verifier_state": "failed",
+    "initial_verifier_failure": "Expected six package textbox nodes rather than two active-region nodes; failed after completed recheck. Product unchanged.",
+    "embedding_calls": 0,
+    "no_approval_request": true,
+    "unauthorized_recheck_denied": "assertion passed; status restricted to401/403, exact code not retained",
+    "cleanup": {
+      "local_http_stopped": true,
+      "temporary_principal_removed": true
+    }
+  },
+  "readonly_followup": {
+    "state": "passed_pending_review",
+    "kind": "Read-only verification of one already completed FOL recheck; no repeat mutation/model/Embedding",
+    "quality_http_status": 200,
+    "source_http_status": 200,
+    "original_sha256": "cc405c0750f415856a459a0c8987db044484e26c62b4ea50be0d9131069e82ef",
+    "source_unchanged": true,
+    "quality_status": "quality_review",
+    "chunks": 0,
+    "total_searchable_chunks": 48,
+    "units": 3,
+    "textbox_units": 2,
+    "active_footer_part": "word/footer2.xml",
+    "inactive_alternatives_excluded": true,
+    "all_candidate_text_exact": true,
+    "review_reasons": [
+      "drawing_objects_not_transcribed",
+      "textboxes_not_transcribed"
+    ],
+    "no_approval": true,
+    "parsed_sha256": "b2e0c4e6213d7d7646622a387fa5128ef0eeb3f8d9cc6dde5c3b689ce50318f9",
+    "report_sha256": "06f32e73a50577526deb6fdc62f8d6bc8a2b1204eeeb58156d75ce55d3f5a248",
+    "all_seven_original_versions_states_and_chunk_counts_unchanged": true,
+    "rows_unchanged_during_readonly_verification": true,
+    "note": "Earlier failed assertion expected all six package boxes, including four inactive ones. Product stayed unchanged; this check derives two active boxes from original section settings.",
+    "cleanup": {
+      "local_http_stopped": true,
+      "temporary_principal_removed": true
+    },
+    "duration_seconds": 56.172
+  },
+  "tests": {
+    "document_quality_suite": {
+      "total": 16,
+      "passed": 16,
+      "seconds": 1.802
+    },
+    "default_suite": {
+      "total": 241,
+      "passed": 226,
+      "skipped": 15,
+      "seconds": 27.413
+    },
+    "new_cases": [
+      "separate compatibility branches / inactive region exclusion / part attribution",
+      "textbox-only and nested table facts",
+      "empty units and text budget",
+      "DTD rejected before supplementary package parsing"
+    ],
+    "ui_suite": {
+      "files": 3,
+      "passed": 25,
+      "seconds": 106.89
+    },
+    "typecheck": "passed",
+    "vite_build": "passed;697.78kB JS bundle warning, not a measured performance result",
+    "openapi": "Initial snapshot check failed on service info.version only; reviewed exact diff, exported, final check passed. HTTP1.3.2 shapes unchanged.",
+    "isolated_http_smoke": "passed; mocked unavailable dependency configuration, not real business success",
+    "not_run": [
+      "Agentic real-model success",
+      "new Embedding or OCR",
+      "PKULaw / dedicated reranker / main UI integration",
+      "server/Linux deployment",
+      "human approval of real FOL"
+    ]
+  },
+  "source_sha256": {
+    "app/parsing.py": "b88306b6d90c46c8042cc43cb90afd7d2adb0e77f0d7103551dcb9fa3011f3ec",
+    "app/version.py": "00f87db739abbef2243c7d4e525324ea42c14fee153a72b38cfd7f5cb315cb7f",
+    "app/document_quality.py": "92092e2ca92acb093c0080b6fff0de2508d706c638a8230ff581c7b9ba4febc6",
+    "tests/test_document_quality.py": "a9ff28a90bd819b92b54f94acc57adc9123265d3dd3c32daf1b64eb0de8fda19",
+    "requirements.txt": "4f18425c48f94990945cff9999e05bf910d13fc5d494a133b70f80c26ce4376e",
+    "ui/src/QualityReview.tsx": "c3b02a4f4603982cafc410f93da1e9b03b7f3f025f022814b6e6c2d992ae0de4",
+    "ui/tests/quality-reasons.test.ts": "7847841cbad77ad005c713ee08b32d9859689b22c2139c5629014061e0688322",
+    "contracts/openapi-v1.json": "286011f9a793ddb1fec59d40b9084100a57a2031f0d64fa717f2da0ff9020342"
+  },
+  "cleanup_check": "No recheck/readonly Python process remains. Shared 127.0.0.1:8012 still PID10000.",
+  "limitations": [
+    "Not a complete visual/layout parser.",
+    "Textbox candidates are review-only; compatibility alternatives may disagree.",
+    "FOL remains quality_review with zero chunks.",
+    "Three laws remain pending; 48 previously searchable business chunks remain.",
+    "Historical0.5.3 reports preserved; no shared runtime code or service changes."
+  ]
+}

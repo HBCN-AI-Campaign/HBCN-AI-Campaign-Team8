@@ -38,6 +38,7 @@ def cited_sources(answer: str, evidence: list[dict], *, tool_used: bool) -> tupl
         return [], False
     return [{
         'id': ref, 'reference_id': ref, 'source_id': available[ref]['id'],
+        'evidence_type': available[ref]['type'],
         'label': available[ref]['source'], 'source': available[ref]['source'],
         'detail': available[ref]['text'][:180], 'page': available[ref].get('page'),
     } for ref in refs], True

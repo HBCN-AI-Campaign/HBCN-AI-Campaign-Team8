@@ -85,6 +85,28 @@ class AssistantPreflightTests(unittest.TestCase):
         self.assertFalse(report['run_uniqueness'])
         self.assertFalse(report['ready'])
 
+    def test_upgrade_from_assistant_001_preserves_existing_data_and_adds_private_skills(self):
+        from app.assistant_models import AssistantCustomSkill
+        AssistantCustomSkill.__table__.drop(self.engine)
+        config = Config(str(Path(__file__).resolve().parents[1] / 'assistant-alembic.ini'))
+        with patch.object(settings, 'DATABASE_URL', self.url):
+            command.upgrade(config, 'assistant_001')
+        with self.engine.begin() as connection:
+            connection.execute(models.User.__table__.insert().values(
+                username='existing-reviewer', display_name='Synthetic',
+                hashed_password='not-a-login', role=models.Role.REVIEWER))
+        self.assertFalse(check_database(self.url)['ready'])
+        self.migrate()
+        self.migrate()
+        self.assertTrue(check_database(self.url)['ready'])
+        self.assertIn('assistant_custom_skills', inspect(self.engine).get_table_names())
+        self.assertIn('ix_assistant_custom_skills_user_id', {
+            row['name'] for row in inspect(self.engine).get_indexes('assistant_custom_skills')})
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.execute(text('SELECT username FROM users')).scalar(), 'existing-reviewer')
+            self.assertEqual(connection.execute(text('SELECT version_num FROM assistant_alembic_version')).scalar(),
+                             'assistant_002')
+
     def test_legacy_business_column_gap_is_reported_without_altering_schema(self):
         self.migrate()
         with self.engine.begin() as conn:

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "sample_family": "material_set_1_derived_8_9_10",
+  "business_date": "2026-10-12",
+  "provenance": "manual reading of supplied original PDF page 1; not OCR predictions; not model training data",
+  "packs": {
+    "8": {"folder_prefix": "第八套材料", "buyer": "ABCD有限公司", "seller": "EFG有限公司", "contract_price": "4903.11", "contract_amount": "440593.46", "invoice_contract": "AB CDEF2025-OCT 28", "customs_contract": "AB-CDEF2025-OCT28"},
+    "9": {"folder_prefix": "第九套材料", "buyer": "ABC有限公司", "seller": "EFGH有限公司", "contract_price": "5000.00", "contract_amount": "449300.00", "invoice_contract": "AB CDEF2025-OCT 28", "customs_contract": "AB-CDEF2025-OCT28"},
+    "10": {"folder_prefix": "第十套材料", "buyer": "ABC有限公司", "seller": "EFGH有限公司", "contract_price": "4903.11", "contract_amount": "440593.46", "invoice_contract": "XY-CDEF2025-OCT28", "customs_contract": "XY-CDEF2025-OCT28"}
+  },
+  "common": {
+    "contract_no": "AB-CDEF2025-OCT 28",
+    "currency": "CNY",
+    "contract_quantity": "89.86",
+    "invoice_quantity": "89.860",
+    "invoice_price": "4903.11",
+    "invoice_amount": "440593.46",
+    "payment_amount": "440593.46",
+    "drawdown_amount": "12000000.00",
+    "goods": "CR POSMAC 1.5 COIL GS93032 CR210BH-ZM35/35-U"
+  },
+  "unverified": [
+    "FOL legal borrower mapping and all 45 pages of facility conditions",
+    "complete floating-price terms (contract face references reverse terms, reverse not in supplied one-page PDF)",
+    "tax basis and price precision for comparison with customs",
+    "OCR confidence and bounding boxes",
+    "external verification including sanctions and bill of lading authenticity"
+  ]
+}

@@ -1,0 +1,47 @@
+flowchart TB
+    A["① 经办人提交一笔提款审核<br/>第8、9、10套分别作为独立任务"]
+    B["② 自动整理7份材料并识别信息<br/>FOL、提款指令、支付指令<br/>商业合同、发票、运单、报关单"]
+    C["③ 保存材料、字段与质量状态<br/>缺字段、低置信或无定位：记录原因后继续"]
+    D["④ 确认本笔交易关系<br/>谁借款、向谁付款、买什么、对应哪份合同<br/>核对FOL与提款、提款与支付是否相符"]
+    subgraph CHECK["⑤ 单据交叉审核"]
+        direction LR
+        E["主体对应关系<br/>第8套重点<br/>借款人／买方／汇款人<br/>卖方／发货人／收款人"]
+        F["价格与资金用途<br/>第9套重点<br/>合同、发票、报关单的单价<br/>数量、金额及支付覆盖关系"]
+        G["交易编号关联<br/>第10套重点<br/>以商业合同为起点<br/>核对发票、报关单等关联编号"]
+    end
+    H["⑥ 汇总初审结果与证据<br/>一并核查用途、日期、账号和单据有效性<br/>需外部依据的事项列明核验结果或缺口"]
+    REPORT["⑦ 自动生成初审报告／邮件草稿<br/>已核验项、差异、未核验项及原因"]
+    NEXT["自动初审结束<br/>可查看报告或切换下一 Case"]
+    I["异步待复核队列：审核人员核实与处置<br/>查看原文、确认差异、记录依据与意见"]
+    J{"是否具备明确的<br/>审单结论？"}
+    K["经办人补充／更正材料<br/>提交新版本与说明"]
+    L["按新材料重新识别<br/>复核受影响项及关联结论"]
+    P["确认审单通过<br/>反馈意见并归档留痕"]
+    Q["保留未决项并转进一步核验<br/>或按授权流程记录不通过意见"]
+
+    A --> B --> C --> D
+    D --> E
+    D --> F
+    D --> G
+    E --> H
+    F --> H
+    G --> H
+    C -.受影响检查标为无法比较，不中断其余检查.-> H
+    H --> REPORT --> NEXT
+    REPORT -.问题进入待办，不等待人工回复.-> I --> J
+    J -->|需补充或更正| K
+    K --> L --> C
+    J -->|适用检查完成且问题已妥善处理| P
+    J -->|仍有风险或无法核实| Q
+    Q -.->|取得补充依据后继续处置| I
+
+    classDef normal fill:#edf5ff,stroke:#7093ba,color:#183653,stroke-width:1.4px;
+    classDef human fill:#fff4df,stroke:#c39343,color:#654718,stroke-width:1.4px;
+    classDef sample fill:#eaf6f2,stroke:#4c9580,color:#174a3d,stroke-width:1.4px;
+    classDef success fill:#ddf3e6,stroke:#3a9561,color:#16482c,stroke-width:1.6px;
+    classDef unresolved fill:#fbecec,stroke:#b96c6c,color:#713b3b,stroke-width:1.4px;
+    class A,B,C,D,H,L,REPORT,NEXT normal;
+    class I,J,K human;
+    class E,F,G sample;
+    class P success;
+    class Q unresolved;

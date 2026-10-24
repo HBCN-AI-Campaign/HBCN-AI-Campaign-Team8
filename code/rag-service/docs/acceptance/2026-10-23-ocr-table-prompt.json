@@ -1,0 +1,51 @@
+{
+  "candidate_version": "0.5.6",
+  "http_contract": "1.4.0",
+  "scope": "one previously diagnosed blank scanned table on a manually selected upright image; not independent business gold",
+  "real_ocr": {
+    "model": "qwen3.8-flash",
+    "requests": 2,
+    "automatic_retry": false,
+    "max_tokens_each": 2000,
+    "both_http_200_and_stop": true,
+    "original_prompt": {"seconds": 8.360, "table_grid_preserved": false},
+    "table_preserving_prompt": {"seconds": 6.734, "columns": 8, "blank_body_rows": 2, "filled_numeric_cells": 0},
+    "prompt_tokens": 2418,
+    "completion_tokens": 276,
+    "total_tokens": 2694,
+    "general_latency_improvement_proven": false,
+    "independent_accuracy_proven": false
+  },
+  "implementation": {
+    "prompt_version": "table-preserving-v1",
+    "matches_captured_real_request": true,
+    "page_provenance_bound_to_parsed_digest": true,
+    "legacy_ocr_without_provenance_supported": true,
+    "automatic_orientation_delivered": false,
+    "historical_ocr_changed": false,
+    "source_changed": false,
+    "shared_configuration_or_backend_changed": false
+  },
+  "offline_cached_response_replay": {"quality_status": "quality_review", "new_ocr_requests": 0, "approval": false},
+  "tests": {
+    "initial_collection_failure": "unused fixture import; removed before final verification",
+    "new_tests_passed": 4,
+    "total": 299,
+    "passed": 276,
+    "skipped": 23,
+    "test_seconds": 10.810,
+    "openapi_check_passed": true,
+    "isolated_http_passed": true,
+    "ui_or_diagram_rerun": false
+  },
+  "remaining": [
+    "automatic orientation and layout service validation",
+    "unrotated image with new prompt and other diagnosed page not retested",
+    "filled numeric, merged-cell and dense-table independent quality",
+    "independent business labels and held-out quality",
+    "live dedicated reranker and paired ranking evaluation",
+    "outer AI/MCP identity and UI integration",
+    "permanent HSBC deployment acceptance"
+  ],
+  "goal_complete": false
+}

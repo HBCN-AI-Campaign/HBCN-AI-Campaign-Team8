@@ -1,0 +1,430 @@
+{
+  "machine_protocol": 1,
+  "stages": {
+    "plan": {
+      "sha256": "56f20b5cd6f657fb3769b477f754670ec69bbcc9a5276342e82c0ee33224ec4a",
+      "schema": {
+        "$defs": {
+          "QueryContext": {
+            "additionalProperties": false,
+            "properties": {
+              "extraction_status": {
+                "default": "unavailable",
+                "enum": [
+                  "provenance_checked",
+                  "partial",
+                  "unavailable"
+                ],
+                "title": "Extraction Status",
+                "type": "string"
+              },
+              "user_statements": {
+                "items": {
+                  "$ref": "#/$defs/UserFactAssertion"
+                },
+                "maxItems": 16,
+                "title": "User Statements",
+                "type": "array"
+              },
+              "unknown_slots": {
+                "items": {
+                  "enum": [
+                    "document_type",
+                    "field",
+                    "discrepancy_type",
+                    "amount",
+                    "currency",
+                    "subject",
+                    "business_date",
+                    "jurisdiction"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Unknown Slots",
+                "type": "array"
+              },
+              "ambiguous_slots": {
+                "items": {
+                  "enum": [
+                    "document_type",
+                    "field",
+                    "discrepancy_type",
+                    "amount",
+                    "currency",
+                    "subject",
+                    "business_date",
+                    "jurisdiction"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "title": "Ambiguous Slots",
+                "type": "array"
+              }
+            },
+            "title": "QueryContext",
+            "type": "object"
+          },
+          "SearchQuery": {
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "title": "Text",
+                "type": "string"
+              },
+              "family": {
+                "default": "general",
+                "enum": [
+                  "exact",
+                  "general",
+                  "translated"
+                ],
+                "title": "Family",
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "title": "SearchQuery",
+            "type": "object"
+          },
+          "UserFactAssertion": {
+            "additionalProperties": false,
+            "properties": {
+              "slot": {
+                "enum": [
+                  "document_type",
+                  "field",
+                  "discrepancy_type",
+                  "amount",
+                  "currency",
+                  "subject",
+                  "business_date",
+                  "jurisdiction"
+                ],
+                "title": "Slot",
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 200,
+                "minLength": 1,
+                "title": "Value",
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "current_query",
+                  "user_history"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "maximum": 11,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source Index"
+              },
+              "quote": {
+                "maxLength": 400,
+                "minLength": 1,
+                "title": "Quote",
+                "type": "string"
+              }
+            },
+            "required": [
+              "slot",
+              "value",
+              "source",
+              "quote"
+            ],
+            "title": "UserFactAssertion",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "intent": {
+            "enum": [
+              "rule",
+              "discrepancy",
+              "procedure",
+              "law",
+              "document",
+              "other"
+            ],
+            "title": "Intent",
+            "type": "string"
+          },
+          "queries": {
+            "items": {
+              "$ref": "#/$defs/SearchQuery"
+            },
+            "maxItems": 6,
+            "title": "Queries",
+            "type": "array"
+          },
+          "needs_clarification": {
+            "default": false,
+            "title": "Needs Clarification",
+            "type": "boolean"
+          },
+          "clarification_question": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Clarification Question",
+            "type": "string"
+          },
+          "user_statements": {
+            "items": {
+              "$ref": "#/$defs/UserFactAssertion"
+            },
+            "maxItems": 16,
+            "title": "User Statements",
+            "type": "array"
+          },
+          "unknown_slots": {
+            "items": {
+              "enum": [
+                "document_type",
+                "field",
+                "discrepancy_type",
+                "amount",
+                "currency",
+                "subject",
+                "business_date",
+                "jurisdiction"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Unknown Slots",
+            "type": "array"
+          },
+          "query_context": {
+            "$ref": "#/$defs/QueryContext"
+          }
+        },
+        "required": [
+          "intent"
+        ],
+        "title": "QueryPlan",
+        "type": "object"
+      }
+    },
+    "assessment": {
+      "sha256": "87f0d1eaa4460dcc106bc3246ac0262fa37c917649e3e4a1583cccf40031f31f",
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "relevant": {
+            "title": "Relevant",
+            "type": "boolean"
+          },
+          "sufficient": {
+            "title": "Sufficient",
+            "type": "boolean"
+          },
+          "selected": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 20,
+            "title": "Selected",
+            "type": "array"
+          },
+          "rewrite": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Rewrite",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "relevant",
+          "sufficient"
+        ],
+        "title": "Assessment",
+        "type": "object"
+      }
+    },
+    "draft": {
+      "sha256": "f5b8df7164459f2c4dc78489837f77d23826479bdf511f48443198bd7d9e8233",
+      "schema": {
+        "$defs": {
+          "QuotedSupport": {
+            "additionalProperties": false,
+            "properties": {
+              "citation": {
+                "minimum": 1,
+                "title": "Citation",
+                "type": "integer"
+              },
+              "quote": {
+                "maxLength": 1500,
+                "minLength": 2,
+                "title": "Quote",
+                "type": "string"
+              }
+            },
+            "required": [
+              "citation",
+              "quote"
+            ],
+            "title": "QuotedSupport",
+            "type": "object"
+          },
+          "Statement": {
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "maxLength": 1000,
+                "minLength": 2,
+                "title": "Text",
+                "type": "string"
+              },
+              "supports": {
+                "items": {
+                  "$ref": "#/$defs/QuotedSupport"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "title": "Supports",
+                "type": "array"
+              }
+            },
+            "required": [
+              "text",
+              "supports"
+            ],
+            "title": "Statement",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "statements": {
+            "items": {
+              "$ref": "#/$defs/Statement"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Statements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "statements"
+        ],
+        "title": "AnswerDraft",
+        "type": "object"
+      }
+    },
+    "verification": {
+      "sha256": "7dc386dc76c6e1874a384a02d62a05fcd0447f8d7ca747bbdf63e30775e8c80c",
+      "schema": {
+        "$defs": {
+          "CheckedSegment": {
+            "additionalProperties": false,
+            "properties": {
+              "segment": {
+                "minimum": 1,
+                "title": "Segment",
+                "type": "integer"
+              },
+              "verdict": {
+                "enum": [
+                  "supported",
+                  "unsupported",
+                  "uncertain"
+                ],
+                "title": "Verdict",
+                "type": "string"
+              },
+              "supports": {
+                "items": {
+                  "$ref": "#/$defs/QuotedSupport"
+                },
+                "maxItems": 8,
+                "title": "Supports",
+                "type": "array"
+              },
+              "reason": {
+                "maxLength": 500,
+                "minLength": 1,
+                "title": "Reason",
+                "type": "string"
+              }
+            },
+            "required": [
+              "segment",
+              "verdict",
+              "reason"
+            ],
+            "title": "CheckedSegment",
+            "type": "object"
+          },
+          "QuotedSupport": {
+            "additionalProperties": false,
+            "properties": {
+              "citation": {
+                "minimum": 1,
+                "title": "Citation",
+                "type": "integer"
+              },
+              "quote": {
+                "maxLength": 1500,
+                "minLength": 2,
+                "title": "Quote",
+                "type": "string"
+              }
+            },
+            "required": [
+              "citation",
+              "quote"
+            ],
+            "title": "QuotedSupport",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/$defs/CheckedSegment"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "title": "Verification",
+        "type": "object"
+      }
+    }
+  }
+}

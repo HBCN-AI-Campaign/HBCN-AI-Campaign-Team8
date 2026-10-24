@@ -12,7 +12,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from app.config import settings
 from app.database import ResourceError, sql_engine
 from app.document_store import DocumentStore
-from app.lexical_index import TOKENIZER_VERSION, backfill, lexical_table, lexical_tokens, query_expression
+from app.lexical_index import TOKENIZER_VERSION, backfill, lexical_status, lexical_table, lexical_tokens, query_expression
 from app.postgres_engine import PostgresEngine
 from app.retrieval_fusion import fuse_channels
 
@@ -88,13 +88,25 @@ class HybridPostgresTests(unittest.TestCase):
                     "created_at": utc_now(), "updated_at": utc_now()} for index, item in enumerate(data)])
                 connection.execute(chunks.insert(), data)
             with patch.object(settings, "RAG_SEARCH_MODE", "hybrid"):
+                before = lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)
+                self.assertFalse(before["lexical_derivative_ready"])
+                self.assertEqual(before["pending_searchable_chunks"], 3)
+                self.assertFalse(before["lexical_table_exists"])
                 with self.assertRaises(ResourceError):
                     service.retrieve(query="金额错误", scope="business_rules", top_k=5)
                 self.assertEqual(backfill(engine, chunks, batch_size=2), 5)
+                after = lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)
+                self.assertTrue(after["lexical_derivative_ready"])
+                self.assertTrue(after["gin_index_exists"])
+                self.assertEqual(after["source_chunks"], 5)
+                self.assertEqual(after["searchable_current_model_chunks"], 3)
+                self.assertEqual(after["pending_searchable_chunks"], 0)
                 self.assertEqual(backfill(engine, chunks), 0)
                 next(iter(service.lexical.indexes)).drop(engine)
+                self.assertFalse(lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)["gin_index_exists"])
                 with self.assertRaises(ResourceError):
                     service.retrieve(query="金额", scope="all", top_k=5)
+                self.assertEqual(lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)["pending_searchable_chunks"], 0)
                 self.assertEqual(backfill(engine, chunks), 0)
                 result = service.retrieve(query="支付指令金额错误", scope="business_rules", top_k=5)
                 self.assertEqual([item["document_id"] for item in result], [data[0]["document_id"]])
@@ -109,6 +121,7 @@ class HybridPostgresTests(unittest.TestCase):
                 with engine.begin() as connection:
                     connection.execute(update(service.lexical).where(service.lexical.c.chunk_id == data[0]["langchain_id"])
                                        .values(tokenizer_version="obsolete"))
+                self.assertEqual(lexical_status(engine, chunks, embedding_model=settings.EMBEDDING_MODEL)["pending_searchable_chunks"], 1)
                 with self.assertRaises(ResourceError):
                     service.retrieve(query="金额", scope="all", top_k=5)
                 self.assertEqual(backfill(engine, chunks), 1)
