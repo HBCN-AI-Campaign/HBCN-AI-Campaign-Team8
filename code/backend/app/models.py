@@ -130,7 +130,8 @@ class ReviewTask(Base):
     )
     borrower: Mapped[str] = mapped_column(String(256))
     drawdown_currency: Mapped[str] = mapped_column(String(8))
-    drawdown_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    # 金额未提取到时为 NULL；不允许用 0 冒充"没识别到"
+    drawdown_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.PENDING)
 
     # 字段被编辑（经办人/审核人修改抓取内容）后置 True，提示需重新核对；

@@ -47,7 +47,8 @@ class TaskCreate(BaseModel):
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
     borrower: str
     drawdown_currency: str
-    drawdown_amount: TaskMoney
+    # 金额未识别到时可留空；留空后由规则判"无法比较"，不得当成 0
+    drawdown_amount: TaskMoney | None = None
     documents: list[DocumentIn] = []
     facility_selection: FacilitySelection | None = None
 
@@ -68,7 +69,8 @@ class TaskOut(BaseModel):
     customer_name: str | None = None       # 客户名称
     borrower: str
     drawdown_currency: str
-    drawdown_amount: TaskMoney
+    # 金额未提取到时必须能落空：否则一条 NULL 任务会让列表/详情接口整体 500
+    drawdown_amount: TaskMoney | None = None
     status: str
     needs_recheck: bool = False            # 字段被编辑后待重新核对
     created_at: datetime | None = None
