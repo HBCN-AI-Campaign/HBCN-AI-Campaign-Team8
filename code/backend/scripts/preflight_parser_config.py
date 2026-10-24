@@ -102,11 +102,31 @@ def inspect_process_settings(settings=None, environ=None):
         and settings.vision_api_key.get_secret_value().strip()
         and settings.vision_model.strip()
     )
+    textin_credentials = bool(
+        str(env.get("TEXTIN_APP_ID", "")).strip() and str(env.get("TEXTIN_SECRET_CODE", "")).strip()
+    )
+    provider = settings.ocr_provider
+    # TextIn has no Paddle fallback for an authorization failure, so selecting it
+    # without a declared data-processing authorization makes every page fail.
+    if provider == "textin":
+        provider_ready = settings.textin_upload_authorized and textin_credentials
+        blocker = (
+            "TEXTIN_UPLOAD_NOT_AUTHORIZED" if not settings.textin_upload_authorized
+            else "TEXTIN_CREDENTIALS_MISSING" if not textin_credentials
+            else None
+        )
+    else:
+        provider_ready = bool(settings.ocr_base_url.strip())
+        blocker = None if provider_ready else "PADDLE_BASE_URL_MISSING"
     return {
         "process_variables_present": presence,
         "effective_vision_config_complete": effective,
         "image_input_enabled": settings.vision_image_enabled,
-        "paddle_provider_selected": settings.ocr_provider == "paddle",
+        "ocr_provider": provider,
+        "textin_upload_authorized": settings.textin_upload_authorized,
+        "textin_credentials_present": textin_credentials,
+        "ocr_provider_ready": provider_ready,
+        "ocr_provider_blocker": blocker,
     }
 
 
@@ -118,10 +138,12 @@ def build_report(args):
         args.expected_host_key_sha256,
     )
     semantic = inspect_process_settings()
+    # The pinned SSH route only carries the Paddle transport; TextIn never uses it.
+    transport_ready = all(ssh.values()) if semantic["ocr_provider"] == "paddle" else True
     ready = (
         semantic["effective_vision_config_complete"]
-        and semantic["paddle_provider_selected"]
-        and all(ssh.values())
+        and semantic["ocr_provider_ready"]
+        and transport_ready
     )
     return {
         "schema": "parser-config-preflight/1.0",
@@ -131,7 +153,8 @@ def build_report(args):
         "semantic_config": semantic,
         "ssh_config": ssh,
         "static_route": {
-            "ocr_provider": "PaddleOCR",
+            "selected_provider": semantic["ocr_provider"],
+            "ocr_provider": "TextIn xParse SDK" if semantic["ocr_provider"] == "textin" else "PaddleOCR",
             "ssh_transport": "direct-tcpip",
             "ssh_destination": "127.0.0.1:7888",
             "http_path": "/analyze",

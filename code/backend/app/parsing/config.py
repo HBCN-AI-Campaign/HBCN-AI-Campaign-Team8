@@ -3,6 +3,12 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The one approved semantic model for the current Team8 scope; AGENTS.md assigns
+# it both field mapping and image review. Every entry point (service, smoke and
+# evaluation scripts, docs) must name this value, so a check can never validate a
+# different model than the service runs.
+APPROVED_SEMANTIC_MODEL = "deepseek-v4.1-flash"
+
 
 class ParserSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PARSER_", extra="ignore")

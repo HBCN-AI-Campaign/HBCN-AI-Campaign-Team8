@@ -108,6 +108,8 @@ export interface ParsedRowResult {
   }>
 }
 
+export type AbsenceKind = 'not_present' | 'low_ocr_score' | 'obscured' | 'ocr_unreadable' | 'visual_unverified' | 'unknown'
+
 export interface ParsedField {
   key: string
   label: string
@@ -116,6 +118,7 @@ export interface ParsedField {
   confidence: number
   source?: { page: number; bbox: number[] } | null
   status?: 'accepted' | 'missing' | 'needs_review' | 'conflict'
+  absence_kind?: AbsenceKind | null
   required?: boolean
   candidates?: Record<string, unknown>[]
   choices?: string[]

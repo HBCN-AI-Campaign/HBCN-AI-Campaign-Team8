@@ -203,7 +203,46 @@ def validate_candidate(candidate,spec,pages,method):
     return result
 
 
-def resolve(spec,candidates):
+# Why a field ended without an accepted value. Kept apart from the field status
+# so "the original does not carry it" is never reported as "we could not read it".
+ABSENCE_NOT_PRESENT = "not_present"
+ABSENCE_LOW_SCORE = "low_ocr_score"
+ABSENCE_OBSCURED = "obscured"
+ABSENCE_UNVERIFIED = "visual_unverified"
+ABSENCE_UNREADABLE = "ocr_unreadable"
+ABSENCE_UNKNOWN = "unknown"
+
+# A page/chunk failure means nothing can be concluded about the original text.
+_READ_FAILURE_CODES = {
+    "OCR_NOT_CONFIGURED","OCR_REQUEST_FAILED","OCR_NO_TEXT","OCR_INVALID_RESPONSE","OCR_INVALID_BLOCK",
+    "TEXTIN_NOT_CONFIGURED","TEXTIN_SDK_UNAVAILABLE","TEXTIN_UPLOAD_NOT_AUTHORIZED","TEXTIN_REQUEST_FAILED",
+    "TEXTIN_INVALID_RESPONSE","TEXTIN_INVALID_BLOCK","TEXTIN_INVALID_PAGE",
+    "IFC_OCR_HAS_NO_TEXT","VISION_IMAGE_NOT_AUTHORIZED","SEMANTIC_MODEL_NOT_CONFIGURED",
+}
+
+
+def absence_kind(spec,candidates,page_failed=False):
+    """Evidence-based reason a field has no accepted value.
+
+    `not_present` means the page text was read and carries no groundable value;
+    a read failure is reported separately and never downgraded to `not_present`.
+    """
+    codes={code for candidate in candidates for code in (candidate.get("issues") or [])}
+    located=any(candidate.get("evidence") for candidate in candidates)
+    if codes & _READ_FAILURE_CODES or (page_failed and not located):
+        return ABSENCE_UNREADABLE
+    if "LOW_OCR_SCORE" in codes:
+        return ABSENCE_LOW_SCORE
+    if "VISUAL_AMBIGUOUS" in codes or any(candidate.get("visual_state")=="ambiguous" for candidate in candidates):
+        return ABSENCE_OBSCURED
+    if not located and codes and codes <= {"EVIDENCE_MISSING_OR_UNKNOWN","NO_VALUE","NOT_FOUND","RAW_VALUE_NOT_GROUNDED"}:
+        return ABSENCE_NOT_PRESENT
+    if not candidates or located:
+        return ABSENCE_NOT_PRESENT
+    return ABSENCE_UNKNOWN
+
+
+def resolve(spec,candidates,page_failed=False):
     def inactive(c):
         state=c.get('visual_state')
         return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
@@ -232,7 +271,8 @@ def resolve(spec,candidates):
         raw_value=chosen.get("raw_value") if chosen else None,
         candidates=candidates,
         issues=[] if status=="accepted" else ((["CONFLICTING_VALUES"] if conflict else list(dict.fromkeys(i for c in candidates for i in c["issues"]))) or ([] if chosen else ["NOT_FOUND"])),
-        method=chosen.get("method") if chosen else None,choices=list(spec.get('choices',{})))
+        method=chosen.get("method") if chosen else None,choices=list(spec.get('choices',{})),
+        absence_kind=(absence_kind(spec,candidates,page_failed) if status in {"missing","needs_review"} else None))
 
 
 class ParsingPipeline:
@@ -420,17 +460,21 @@ class ParsingPipeline:
         for spec in specs:
             all_candidates=candidates[spec["key"]]
             active=[c for c in all_candidates if not c.get("superseded")]
-            f=resolve(spec,active)
+            f=resolve(spec,active,page_failed=bool(errors))
             f["candidates"]=all_candidates
             # Every critical or marked field must pass an actual pixel check.
             if f["status"]=="accepted" and not any(c["method"]=="vision" and not c["issues"] for c in active):
-                f.update(status="needs_review",value=None,confidence=0.0)
+                f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNVERIFIED)
                 f["issues"].append("PIXEL_VERIFICATION_REQUIRED")
             if errors and f["status"]=="accepted":
                 # Missing pages/chunks may contain a conflicting or limiting clause.
-                f.update(status="needs_review",value=None,confidence=0.0)
+                f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNREADABLE)
                 f["issues"].append("DOCUMENT_INCOMPLETE")
             fields.append(f)
+        for f in fields:
+            # Every unresolved field states why, so a reader never sees a bare empty value.
+            if f["status"] in {"missing","needs_review"} and f.get("absence_kind") is None:
+                f["absence_kind"]=ABSENCE_UNKNOWN
         by_key={f['key']:f for f in fields}
         for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
                                    ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:

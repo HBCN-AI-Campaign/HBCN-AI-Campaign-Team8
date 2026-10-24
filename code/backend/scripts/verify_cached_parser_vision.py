@@ -13,7 +13,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.parsing.config import ParserSettings
+from app.parsing.config import APPROVED_SEMANTIC_MODEL, ParserSettings
 from app.parsing.contracts import ParseError
 from app.parsing.pipeline import ParsingPipeline
 from app.parsing.providers import OpenAICompatibleVisionProvider, SYSTEM_PROMPT
@@ -77,7 +77,11 @@ def main():
     # Credentials enter only the process environment; never command arguments or reports.
     os.environ["PARSER_VISION_BASE_URL"] = ai.get("AI_BASE_URL", ai.get("PARSER_VISION_BASE_URL", ""))
     os.environ["PARSER_VISION_API_KEY"] = ai.get("AI_API_KEY", ai.get("PARSER_VISION_API_KEY", ""))
-    cfg = ParserSettings(_env_file=None, vision_model="deepseek-v4.1-flash", vision_image_enabled=True,
+    # The service reads PARSER_VISION_MODEL from the same variables. This probe must
+    # never pin a model of its own, or it validates something the service does not run.
+    if not args.replay_from:
+        os.environ["PARSER_VISION_MODEL"] = ai.get("PARSER_VISION_MODEL") or APPROVED_SEMANTIC_MODEL
+    cfg = ParserSettings(_env_file=None, vision_image_enabled=True,
                          regional_retry_pages=0, visual_correction_fields=0, max_structure_calls=0, max_terms_calls=0)
     provider = OpenAICompatibleVisionProvider(cfg)
     semantic = RecordedSemantic(provider, raw)

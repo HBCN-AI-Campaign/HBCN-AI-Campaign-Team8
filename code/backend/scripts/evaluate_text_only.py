@@ -15,6 +15,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from app.parsing.config import ParserSettings
 from app.parsing.contracts import ParseError
+from app.parsing.config import APPROVED_SEMANTIC_MODEL
 from app.parsing.normalization import normalize
 from app.parsing.pipeline import ParsingPipeline, field_equivalent
 from app.parsing.preprocess import prepare
@@ -23,7 +24,8 @@ from app.parsing.registry import FIELDS
 from scripts.evaluate_ocr_only import OcrBlockCache, TextInScanOnlyProvider, _file_sha256, _read_env_file
 
 
-APPROVED_TEXT_MODEL = "deepseek-v4.1-flash"
+# One shared value: docs, service and evaluation must name the same model.
+APPROVED_TEXT_MODEL = APPROVED_SEMANTIC_MODEL
 
 
 class TextOnlySemanticProvider:
