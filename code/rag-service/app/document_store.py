@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text, UniqueConstraint, func, select, update
+from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, Text, UniqueConstraint, cast, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
 from sqlalchemy.schema import CreateSchema
 
@@ -143,7 +143,7 @@ class DocumentStore:
             rows = connection.execute(select(self.table).order_by(self.table.c.created_at.desc())).mappings().all()
         return [self.public(dict(row)) for row in rows]
 
-    def review_quality(self, document_id, review, actor):
+    def review_quality(self, document_id, review, actor, *, chunks=None):
         from .document_quality import POLICY_VERSION, assess_pages
         with self.engine.begin() as connection:
             connection.execute(select(func.set_config("lock_timeout", "5000", True)))
@@ -152,12 +152,14 @@ class DocumentStore:
                 raise LookupError("文档不存在")
             actor.require(row["scope"], "reviewer")
             report = assess_pages(row["pages"])
-            if row["state"] != "quality_review" or report["status"] != "quality_review":
+            if row["state"] not in {"quality_review", "ready"} or report["status"] != "quality_review":
                 raise DocumentConflict("文档不处于可复核状态")
             if (review.expected_sha256 != row["sha256"] or review.expected_parsed_sha256 != report["parsed_sha256"]
                 or review.expected_report_sha256 != report["report_sha256"]
                 or report != row["provenance"].get("quality_report")):
                 raise DocumentConflict("文档或质量报告已变化，请重新核对")
+            if (row["provenance"].get("quality_review") or {}).get("report_sha256") == report["report_sha256"]:
+                raise DocumentConflict("当前解析质量报告已完成复核")
             if review.decision == "approve" and (review.reason != "source_compared"
                 or sorted(review.verified_units) != list(range(len(row["pages"])))):
                 raise DocumentConflict("必须逐单元核对原件后才能放行")
@@ -168,10 +170,19 @@ class DocumentStore:
                 provenance["quality_approval"] = {"policy_version": POLICY_VERSION, "source_sha256": row["sha256"],
                     "parsed_sha256": report["parsed_sha256"], "report_sha256": report["report_sha256"],
                     "decision": "approve", "reviewer": actor.subject, "at": now.isoformat()}
-            stage = "quality_approved" if review.decision == "approve" else "quality_rejected"
+            was_indexed = row["state"] == "ready"
+            stage = ("quality_verified" if was_indexed else "quality_approved") if review.decision == "approve" else "quality_rejected"
+            if review.decision == "approve" and was_indexed and chunks is not None:
+                from sqlalchemy.dialects.postgresql import JSONB
+                patch = cast({"quality_warning": False, "quality_review_status": "approved", "quality_reasons": []}, JSONB)
+                connection.execute(update(chunks).where(chunks.c.document_id == document_id).values(
+                    langchain_metadata=chunks.c.langchain_metadata.op("||")(patch)))
+            if review.decision == "reject" and chunks is not None:
+                connection.execute(update(chunks).where(chunks.c.document_id == document_id).values(searchable=False))
             connection.execute(update(self.table).where(self.table.c.id == document_id).values(
-                state="queued" if review.decision == "approve" else "failed", stage=stage, updated_at=now,
-                error=None if review.decision == "approve" else "解析质量复核未通过，请更正原件或解析后重试",
+                state=("ready" if was_indexed else "queued") if review.decision == "approve" else "quality_rejected",
+                stage=stage, updated_at=now,
+                error=None if review.decision == "approve" else "解析复核发现内容不完整或识别错误；已停止该文档检索，请更正解析后重试",
                 provenance=provenance, events=[*row["events"], {"stage": stage, "label": "解析质量复核已记录",
                     "actor": actor.subject, "decision": review.decision, "at": now.isoformat()}]))
 
@@ -191,7 +202,18 @@ class DocumentStore:
                 else "pending" if report["status"] == "quality_review" else "not_required"}
         else:
             result["quality"] = None
-        result["run"] = "DONE" if row["state"] == "ready" else "FAILED" if row["state"] in {"failed", "withdrawn", "quarantined", "quality_review"} else "RUNNING"
+        result["ingestion_status"] = {
+            "ready": "ready_with_quality_warning" if result["quality"] and result["quality"]["review_status"] == "pending" else "complete",
+            "quality_review": "stored_with_quality_warning",
+            "quarantined": "stored_quarantined",
+            "quality_rejected": "quality_rejected",
+            "failed": "failed",
+            "withdrawn": "withdrawn",
+        }.get(row["state"], "processing")
+        result["retrievable"] = row["state"] == "ready" and row["chunk_count"] > 0
+        result["run"] = ("DONE_WITH_WARNINGS" if result["ingestion_status"] in {
+            "ready_with_quality_warning", "stored_with_quality_warning", "stored_quarantined", "quality_rejected", "withdrawn"}
+            else "DONE" if row["state"] == "ready" else "FAILED" if row["state"] == "failed" else "RUNNING")
         result["page_count"] = len(row["pages"]) if row["pages"] and all(page["page"] is not None for page in row["pages"]) else None
         result["section_count"] = len(row["pages"])
         result["source_available"] = row["state"] != "withdrawn" and self.original_path(row["id"]).is_file()

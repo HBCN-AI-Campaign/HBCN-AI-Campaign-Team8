@@ -11,31 +11,11 @@ from __future__ import annotations
 from typing import Any
 
 from .config import settings
+from .chunking import chunk_text
 from .embedding import EmbeddingClient
 from .local_store import LocalVectorStore
 from .ocr import OCRClient
 from .ragflow import RAGFlowClient, RAGFlowError, RAGFlowNotConfiguredError
-
-
-def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -> list[str]:
-    """按固定字符窗口切片，带重叠，近似 RAGFlow 的 naive 切分。"""
-    size = size or settings.CHUNK_SIZE
-    overlap = overlap or settings.CHUNK_OVERLAP
-    text = text.strip()
-    if not text:
-        return []
-    if len(text) <= size:
-        return [text]
-
-    chunks: list[str] = []
-    start = 0
-    while start < len(text):
-        end = min(start + size, len(text))
-        chunks.append(text[start:end])
-        if end >= len(text):
-            break
-        start = end - overlap
-    return chunks
 
 
 class LocalEngine:

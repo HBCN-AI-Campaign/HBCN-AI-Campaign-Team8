@@ -31,15 +31,22 @@ export interface Request {
 export interface Step { key: string; label: string; status: 'running' | 'done' }
 export interface KnowledgeDocument {
   id: string; name: string; scope: Scope; state?: string; stage?: string; error?: string | null
+  ingestion_status?: string; retrievable?: boolean; page_count?: number | null
   sha256?: string
   chunk_count?: number; run?: string
   source_available?: boolean
   quality?: { status: string; policy_version: string; blockers: string[]; review_reasons: string[]; unit_count: number; review_status?: string
     parsed_sha256?: string; report_sha256?: string
-    units?: { index: number; page: number | null; method: string; review_reasons: string[] }[] } | null
+    units?: { index: number; page: number | null; method: string; review_reasons: string[]; retrieval_action?: string }[] } | null
 }
 export interface DocumentContent { document: KnowledgeDocument; pages: { page: number | null; text: string }[] }
-export interface QualityContent extends DocumentContent { pages: { page: number | null; text: string; section?: string; extraction?: { method?: string } }[] }
+export interface OcrBlock { text?: string; score?: number; box?: unknown; poly?: unknown }
+export interface QualityExtraction {
+  method?: string; ocr_coordinate_space?: string; ocr_image_width_px?: number; ocr_image_height_px?: number
+  ocr_blocks?: OcrBlock[]
+}
+export interface QualityPage { page: number | null; text: string; section?: string; extraction?: QualityExtraction }
+export interface QualityContent extends DocumentContent { pages: QualityPage[] }
 
 async function checkedResponse(url: string, init?: RequestInit) {
   const response = await fetch(url, { credentials: 'same-origin', ...init })

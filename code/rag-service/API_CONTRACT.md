@@ -94,7 +94,7 @@ v1.1 新增文档 `sha256`、状态 `withdrawn` 及撤回入口；调用方需�
 
 ## 解析质量门禁（1.2，升级需处理旧库）
 
-文档新增可选 quality 报告与 quality_review/quarantined 状态；消费者必须按 state 判断可用性，不能将未知状态或 202 视为完成。run 是历史粗粒度兼容标记，待复核也可能为 FAILED；具体流程看 state/stage/quality。报告不等于 OCR 正确率/完整性或业务审批。
+文档新增可选 quality 报告与质量状态；消费者必须按 state/retrievable 判断可用性，不能将未知状态或 202 视为完成。`quality.status=quality_review` 表示存在需核验的解析单元，不一定会阻断整份资料：有安全可用页面时文档 `state=ready`、`ingestion_status=ready_with_quality_warning`、`retrievable=true`，仅可用页面入索引，片段 metadata 带 `quality_warning=true` 与原因；明显低质量页标记为 `retrieval_action=exclude`，不产生可检索片段。UI 和引用必须显示未核验警告。若没有任何安全可用页面，文档保留原件和解析结果，进入 `quality_review` 或 `quarantined`、`retrievable=false`，不得检索。质量待核验不是处理失败；OCR 置信度门槛是风险筛查，不代表准确率。报告不证明 OCR 正确率、原文完整性或业务/法律审批。
 
 新增 GET `/documents/{id}/quality`、POST `/documents/{id}/quality-review` 和 POST `/documents/{id}/quality-recheck`，除服务鉴权外要求独立 X-Document-Review-Key。默认未配置注册表时关闭，不把凭证暴露浏览器。三份 hash、单元核对、响应/错误与运维工具见[质量契约](../../docs/RAG文档质量门禁契约.md)。
 

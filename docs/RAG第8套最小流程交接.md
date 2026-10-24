@@ -2,6 +2,31 @@
 
 2026-10-24，Asia/Shanghai。工作树 `lfc-rag`，本轮起点 `6107955`。只交接实际证据，不将法规查询测试算作第 8 套业务闭环。
 
+## 本轮更新：前端失败已修复，生产引擎真实 HTTP 已通过
+
+本段更新下方历史限制；不是第 8 套业务页面验收。
+
+- 上轮 `App.test.tsx` 的 4 项失败源于测试辅助函数从整个 document 取第一个 textarea，误命中 Ant Design 留在 body 的隐藏测量框。现排除 `aria-hidden=true`，保持网页来源、断流、仅证据和缺原件等断言；同一完整文件 **14/14 通过**，没有删除用例或放宽业务断言。
+- 运行 `scripts/accept_cached_http.py`，启动独立 uvicorn 子进程，通过真实 TCP/HTTP 调用现有 FastAPI 路由及生产 `PostgresEngine`、`PGVectorStore`，写入新隔离 schema `rag_acceptance_20261024_http_v1`。没有替换查询函数、引擎、SQL或数据库；只用原件哈希和原文精确匹配的既有 OCR/Embedding 缓存替代收费依赖调用，未命中即失败。
+- 两份真实授权 PDF：上传 202 → 后台处理 → `ready`，分别 5/13 片段；重复上传 `created=false` 且 id 不变；两条 `/query` 返回 200 并命中预期页；原件 `/source` 返回 PDF 字节哈希一致；`/content?chunk_id=...` 定位正确；无凭证查询 401；`/ui/` 返回 200。低质量第 8 页不出现在结果中，OCR 未复核警告保留。
+- 最新来源 ID、问题、页码、得分及测试边界见 [生产 HTTP 验收 JSON](../code/rag-service/docs/acceptance/2026-10-24-production-http.json)。下方旧来源 ID 属于之前的隔离 schema，不要混用。
+- 本地 `http://127.0.0.1:8127/ui/` 是此次保留运行的**缓存专用验收实例**，只接受缓存覆盖的两份文件及固定问题，不能当成通用生产站点，也未部署到汇丰服务器。模型 runtime 在此验收中显式关闭，不调用高级检索/生成模型；恢复工作由服务器管理线负责。
+- 本轮完整回归：后端 231 项运行，218 通过、13 按配置跳过；前端 31/31 通过；OpenAPI 快照检查、TypeScript/Vite 构建通过（已有大包警告保留）。
+- 本轮没有浏览器点击上传或 PDF 解码验收，`/ui/` 的 HTTP 200 只证明页面产物可加载；不冒充真实页面验收。业务线不需等待该验收实例，可继续第 8 套主流程。
+
+真实 HTTP 复跑：使用下方同样的 `$pdf1`、`$pdf2` 与 env/cache 路径，将脚本换成 `scripts/accept_cached_http.py`，选择一个**尚不存在**的 `rag_acceptance_*` schema，并加上 `--port <空闲回环端口> --output <私有证据路径>`。新脚本不使用 `--reuse-ready-schema`，目标 schema 已存在会拒绝启动；默认检查完即停止子进程，显式 `--keep-running` 才保留。缓存、凭证和原件不提交；普通生产启动仍走部署文档，禁止用缓存测试启动器替代。
+
+```mermaid
+flowchart LR
+  H[真实 HTTP 客户端] --> U[uvicorn / FastAPI]
+  U --> P[生产 PostgresEngine]
+  P --> R[汇丰 RDS / PGVectorStore]
+  P --> F[隔离原件目录]
+  P --> C[精确 OCR / Embedding 缓存\n未命中即失败]
+  R --> E[页码 / chunk / 质量警告]
+  E --> H
+```
+
 ## 先继续业务主流程
 
 **RAG 不是第 8 套页面导入、解析、字段比对、审核报告的硬依赖。** 当前业务审核 `SharedAIJudgment` 自行提供规则原文和授权任务字段，未调用 RAG；主站助手的知识适配是可选追加，失败时保留任务材料与规则结果。因此业务审核线应继续第 8 套 7 份材料从页面导入到报告，再扩第 9、10 套，不等待 RAG Agentic runtime。

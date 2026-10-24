@@ -34,7 +34,34 @@ class HtmlText(HTMLParser):
             self.parts.append(data)
 
 
-def extract_pages(filename: str, content: bytes) -> list[dict]:
+def _ocr_page_request_id(request_id: str | None, page_number: int | None = None) -> str | None:
+    if not request_id:
+        return None
+    return f"{request_id}:page:{page_number}" if page_number is not None else request_id
+
+
+def _ocr_extraction(
+    result: dict,
+    *,
+    coordinate_space: str = "submitted_image_pixels",
+    image_dimensions: tuple[int, int] | None = None,
+) -> dict:
+    extraction = {
+        "method": result.get("method", "ocr_unknown"),
+        "review_reasons": [],
+    }
+    for key in ("ocr_provider", "ocr_request_id", "ocr_type", "ocr_chars", "fallback_reason"):
+        if result.get(key) is not None:
+            extraction[key] = result[key]
+    if result.get("ocr_blocks"):
+        extraction["ocr_blocks"] = result["ocr_blocks"]
+        extraction["ocr_coordinate_space"] = coordinate_space
+        if image_dimensions and all(type(value) is int and value > 0 for value in image_dimensions):
+            extraction["ocr_image_width_px"], extraction["ocr_image_height_px"] = image_dimensions
+    return extraction
+
+
+def extract_pages(filename: str, content: bytes, request_id: str | None = None) -> list[dict]:
     extension = Path(filename).suffix.lower()
     pages = []
     if extension == ".pdf":
@@ -58,22 +85,30 @@ def extract_pages(filename: str, content: bytes) -> list[dict]:
                         raise ParseError("扫描页尺寸过大，请压缩页面后上传")
                     bitmap = rendered_page.render(scale=1.5)
                     image = bitmap.to_pil()
+                    image_dimensions = image.size
                     buffer = io.BytesIO()
                     image.save(buffer, format="PNG")
                     image.close()
                     bitmap.close()
                     rendered_page.close()
-                result = OCRClient().extract(f"page-{index + 1}.png", buffer.getvalue())
+                result = OCRClient().extract(
+                    f"page-{index + 1}.png", buffer.getvalue(),
+                    request_id=_ocr_page_request_id(request_id, index + 1),
+                )
                 if result["error"]:
                     # OCRClient returns only fixed, safe diagnostics, never provider bodies.
                     raise ParseError(f"第 {index + 1} 页扫描识别失败：{result['error']}")
                 text = result["text"].strip()
-                method = result.get("method", "ocr_unknown")
+                extraction = _ocr_extraction(result, image_dimensions=image_dimensions)
+                method = extraction["method"]
+            if method == "native_pdf":
+                extraction = {"method": method, "review_reasons": []}
             total += len(text)
             if total > settings.RAG_MAX_TEXT_CHARS:
                 raise ParseError("文档文本超过处理上限，请拆分后上传")
             reasons = ["pdf_images_or_ocr_layer_unverified"] if method == "native_pdf" and len(page.images) else []
-            pages.append({"page": index + 1, "text": text, "extraction": {"method": method, "review_reasons": reasons}})
+            extraction["review_reasons"] = reasons
+            pages.append({"page": index + 1, "text": text, "extraction": extraction})
     elif extension in {".docx", ".xlsx", ".pptx"}:
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -137,15 +172,13 @@ def extract_pages(filename: str, content: bytes) -> list[dict]:
             text = "".join(parser.parts)
         pages = [{"page": None, "text": text, "extraction": {"method": "text_decode", "review_reasons": reasons}}]
     elif extension in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif"}:
-        result = OCRClient().extract(filename, content)
+        result = OCRClient().extract(filename, content, request_id=request_id)
         if result["error"]:
-            raise ParseError("图片识别失败，请确认 OCR 服务可用")
-        pages = [{"page": 1, "text": result["text"], "extraction": {"method": result.get("method", "ocr_unknown")}}]
+            raise ParseError(f"图片识别失败：{result['error']}")
+        pages = [{"page": 1, "text": result["text"], "extraction": _ocr_extraction(result)}]
     else:
         raise ParseError("当前解析器不支持此格式，请转换为 PDF、DOCX、XLSX 或文本")
     total = sum(len(page["text"]) for page in pages)
     if total > settings.RAG_MAX_TEXT_CHARS:
         raise ParseError("文档文本超过处理上限，请拆分后上传")
-    if not any(page["text"].strip() for page in pages):
-        raise ParseError("没有提取到可检索文字")
     return pages
