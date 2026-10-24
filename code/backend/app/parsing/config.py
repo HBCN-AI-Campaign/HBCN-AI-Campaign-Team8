@@ -9,9 +9,9 @@ class ParserSettings(BaseSettings):
 
     ocr_base_url: str = ""  # e.g. http://127.0.0.1:7888 or an SSH tunnel
     ocr_token: SecretStr = SecretStr("")
-    # Production scanning path is the verified HSBC ECS PaddleOCR endpoint.
-    # TextIn remains an explicit provider for controlled comparison or rollout.
-    ocr_provider: Literal["textin", "paddle"] = "paddle"
+    # User-authorized 2026-10-24 rollout: xParse first, HSBC Paddle as fallback.
+    # Credential presence alone still does not authorize uploading documents.
+    ocr_provider: Literal["textin", "paddle"] = "textin"
     # Uploading a document to TextIn is a separate data-processing decision.
     # Keep it fail-closed even when TextIn credentials are present.
     textin_upload_authorized: bool = False
@@ -19,7 +19,8 @@ class ParserSettings(BaseSettings):
     vision_api_key: SecretStr = SecretStr("")
     vision_model: str = ""
     # Image input is a separately authorized capability. Keep it fail-closed
-    # until the selected Bailian model and Team8 key pass a visual smoke test.
+    # unless enabled for the approved deployment/material scope. DeepSeek image
+    # input has passed the Team8 smoke test; document quality is tested separately.
     vision_image_enabled: bool = False
     request_timeout: float = Field(default=120, gt=0, le=600)
     max_file_bytes: int = Field(default=30 * 1024 * 1024, gt=0)

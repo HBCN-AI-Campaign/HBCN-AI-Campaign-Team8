@@ -27,11 +27,24 @@ def candidate(value="123456.78",raw="123,456.78",state="clear",ids=None):
 
 
 class ParserConfigTests(unittest.TestCase):
-    def test_production_default_uses_paddle_provider(self):
-        self.assertEqual(ParserSettings(_env_file=None).ocr_provider, "paddle")
+    def test_production_default_uses_textin_with_explicit_upload_permission(self):
+        cfg=ParserSettings(_env_file=None)
+        self.assertEqual(cfg.ocr_provider, "textin")
+        self.assertFalse(cfg.textin_upload_authorized)
 
 
 class NormalizationTests(unittest.TestCase):
+    def test_known_form_label_may_include_a_letter_enumerator(self):
+        from app.parsing.normalization import normalize_source
+        from app.parsing.registry import C
+        self.assertEqual(normalize_source('(e) 金额： 12,000,000.00', A), '12000000.00')
+        self.assertEqual(normalize_source('(d) 币种： CNY', C), 'CNY')
+        purpose=next(s for s in FIELDS['DRAWDOWN_INSTRUCTION'] if s['key']=='purpose')
+        self.assertEqual(normalize_source('(i) 用途（请在授信函约定的用途范围内填写）：货款，技术服务费',purpose),'货款,技术服务费')
+        for text in ('(e) 单价：12,000,000.00', '(e) 金额：12,000,000.00 99', '(e) 12,000,000.00'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                normalize_source(text,A)
+
     def test_exact_decimal(self):
         self.assertEqual(normalize("9,007,199,254,740,993.01","money"),"9007199254740993.01")
     def test_amount_not_unit_price_or_multiple_numbers(self):
@@ -418,6 +431,23 @@ class ProviderTests(unittest.TestCase):
         with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={"choices":[{"finish_reason":"length","message":{"content":"{\"fields\":[]}"}}]}))) as client:
             with self.assertRaisesRegex(ParseError,"TRUNCATED"):
                 OpenAICompatibleVisionProvider(cfg,client).extract([page()],"PAYMENT_INSTRUCTION",[A],visual=True)
+
+    def test_semantic_failure_codes_are_precise_and_do_not_leak_provider_text(self):
+        cfg=ParserSettings(_env_file=None,vision_base_url='https://model.example/v1',vision_api_key='secret',vision_model='test')
+        def timeout(request):
+            raise httpx.ReadTimeout('sensitive upstream context',request=request)
+        handlers=[(lambda r:httpx.Response(403,text='sensitive upstream context'),'SEMANTIC_HTTP_403'),
+                  (timeout,'SEMANTIC_TIMEOUT'),
+                  (lambda r:httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':''}}]}),'SEMANTIC_EMPTY_RESPONSE'),
+                  (lambda r:httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':'invalid json'}}]}),'SEMANTIC_INVALID_RESPONSE')]
+        for handler,code in handlers:
+            with self.subTest(code=code),httpx.Client(transport=httpx.MockTransport(handler)) as client:
+                provider=OpenAICompatibleVisionProvider(cfg,client)
+                provider.last_usage={'prompt_tokens':999}
+                with self.assertRaisesRegex(ParseError,'^'+code+'$'):
+                    provider.extract([page()],'PAYMENT_INSTRUCTION',[A],visual=False)
+                self.assertIsNone(provider.last_usage)
+                self.assertNotIn('sensitive',str(provider.last_error))
 
     def test_semantic_provider_uses_openai_compatible_chat_completions_contract(self):
         seen={}

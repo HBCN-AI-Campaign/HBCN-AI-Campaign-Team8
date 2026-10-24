@@ -52,7 +52,8 @@ WAYQTY=dict(QTY,note='用于货物比对的净数量，重量货物取Net Weight
 ITEMS = spec("line_items", "货物明细", "rows", visual=True,
              note="逐行保留description/quantity/unit/unit_price/amount/currency/tax_basis；不能把页脚合计并入商品行。每行附block_ids。")
 COUNTRY = spec("country_of_departure", "启运国", aliases=("启运国", "Country of Departure"))
-PAYCOUNTRY = spec("payee_bank_country", "收款行国家", aliases=("收款行国家", "Beneficiary Bank Country"))
+PAYCOUNTRY = spec("payee_bank_country", "收款行国家", aliases=("收款行国家", "Beneficiary Bank Country", "Country/Territory"),
+                  note="贷款去向取收款银行区域的Country/Territory，不取汇款人同名地址；国家不能填入收款人或销售方公司名。")
 FIELDS = {
     "FACILITY_LETTER": [B, spec("lender_branch", "贷款人分行", aliases=("贷款人", "Lender")),
         spec("facility", "授信品种", required=True), spec("facility_amount", "授信额度", "money", required=True),
@@ -67,14 +68,17 @@ FIELDS = {
         spec("maturity_date", "到期日", "date", ("到期日", "Maturity Date"), True),
         spec("interest_period", "利息期", visual=True,
              choices={"1个月":["1 month"],"2个月":["2 months"],"3个月":["3 months"],"6个月":["6 months"]}), spec("interest_rate", "贷款利率", visual=True),
-        spec("purpose", "提款用途", required=True, visual=True),
+        spec("purpose", "提款用途", required=True, visual=True,
+             aliases=("用途(请在授信函约定的用途范围内填写)",),
+             note="核对用途各层级的实际所选项与补充文字，不把全部印刷选项拼成所选用途；未选/划删不可作为有效值。"),
         spec("payment_account", "放款账号", "account", ("放款账号", "放款指示", "Payment Instructions"), True),
         spec("disbursement_method", "放款方式", required=True, visual=True,
              choices={"银行受托支付":["Bank entrusted payment"],"借款人自主支付":["Borrower autonomous payment"]},
              note="勾选、叉号、划线删除必须结合填表说明及同组选项判断；叉号不恒等于否，横线不恒等于未选，不确定置空。")],
     "PAYMENT_INSTRUCTION": [C, A, spec("amount_in_words", "金额大写"),
         spec("payee", "收款人", required=True), spec("payee_account", "收款账号", "account", required=True),
-        spec("payment_account", "汇款人账号", "account"), spec("remitter_name", "汇款人", required=True),
+        spec("payment_account", "汇款人账号", "account",
+             note="按字段识别（授信部分）业务映射，核对表单右侧付款账号；不得取收款人账号或同名其他账号。"), spec("remitter_name", "汇款人", required=True),
         PAYCOUNTRY, spec("payment_date", "付款日期", "date"), spec("purpose", "汇款附言")],
     "COMMERCIAL_CONTRACT": [CN, GOODS, D, SELLER, BUYER, A, C, QTY, QUNIT, UNIT, PUNIT, ITEMS,
         spec("payment_terms", "付款条款", aliases=("Payment", "Payment Terms", "Terms of Payment")), spec("payee_account", "收款账号", "account"), PAYCOUNTRY],
