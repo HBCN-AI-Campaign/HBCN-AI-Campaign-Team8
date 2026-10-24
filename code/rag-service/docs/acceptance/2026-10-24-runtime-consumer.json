@@ -1,0 +1,87 @@
+{
+  "status": "passed",
+  "at_utc": "2026-10-24T09:46:03.002244+00:00",
+  "schema": "rag_acceptance_20261024_http_v1",
+  "runtime_url": "http://127.0.0.1:8094",
+  "protocol": 2,
+  "sdk_runs_attempted": 1,
+  "ocr_requests": 0,
+  "embedding_requests": 0,
+  "cache_query_embeddings_used": 1,
+  "scope": "SDKRuntime consumer; not full Agentic graph or browser",
+  "usage": null,
+  "actual_cost_cny": null,
+  "cost_note": "Runtime SSE exposes no model token usage; billing and internal model-call count unknown.",
+  "readyz_http": 200,
+  "readyz": {
+    "status": "ready",
+    "configured": true,
+    "assistant_protocol": 2
+  },
+  "question": "企业可以提前偿还已结汇使用的国内外汇贷款吗？哪些情况下可以购汇偿还？",
+  "evidence": {
+    "id": "1",
+    "document_id": "1cb875d8-2b43-464d-9b71-81f0a1a87a23",
+    "chunk_id": "481b60cc-4e52-4001-82a7-0c2b99c6844c",
+    "name": "《国家外汇管理局关于进一步推进外汇管理改革完善真实合规性审核的通知》（汇发〔2017〕3号）政策问答（第二期）.pdf",
+    "page": 2,
+    "sha256": "3b6aad78fd4f5adfa804ba423ce697026dab36c370789794c510ef2f6809ef2d",
+    "content_sha256": "8fbe2609f3ff63cb880f1d097b7f3d07d5ff4601b071e552f9e0bfcda4bda07b",
+    "quality_warning": true,
+    "reader_url": "/api/v1/documents/1cb875d8-2b43-464d-9b71-81f0a1a87a23/content?chunk_id=481b60cc-4e52-4001-82a7-0c2b99c6844c"
+  },
+  "runs_http": 200,
+  "runs_content_type": "text/event-stream",
+  "sse_events": [
+    "step",
+    "tool",
+    "tool",
+    "step",
+    "assistant_result"
+  ],
+  "tool_events": [
+    {
+      "name": "read_authorized_evidence",
+      "status": "running"
+    },
+    {
+      "name": "read_authorized_evidence",
+      "status": "completed",
+      "result_count": 1
+    }
+  ],
+  "assistant_result_nonempty": true,
+  "generation_seconds": 9.616,
+  "raw_answer": "{\"answer\":\"仅据本轮历史政策问答原文：可以，企业可用自有外汇资金提前偿还已结汇使用的国内外汇贷款；关于购汇偿还，已进入国内外汇贷款专户且按《通知》要求结汇使用的国内外汇贷款，境内机构应以自有外汇或货物贸易出口收汇资金偿还，原则上不允许购汇偿还，仅在“如货物贸易出口确实无法……”所列情形下可购汇偿还，但该处原文在此截断，后续具体条件未展示，需人工确认。以上为历史原文，OCR未核验，不作现行效力判断。[1]\",\"citations\":[{\"evidence_id\":\"1\",\"quote\":\"以自有外汇资金提前偿还已结汇使用的国内\"},{\"evidence_id\":\"1\",\"quote\":\"已经进入国内外汇贷款专户、且按照《通知》要求结汇\"},{\"evidence_id\":\"1\",\"quote\":\"使用的国内外汇贷款，境内机构应以自有外汇或货物贸易出口收\"},{\"evidence_id\":\"1\",\"quote\":\"汇资金偿还，原则上不允许购汇偿还。如货物贸易出口确实无法\"}]}",
+  "citations_exact": true,
+  "source_hash_verified": true,
+  "document_metadata_unchanged": true,
+  "answer": {
+    "answer": "仅据本轮历史政策问答原文：可以，企业可用自有外汇资金提前偿还已结汇使用的国内外汇贷款；关于购汇偿还，已进入国内外汇贷款专户且按《通知》要求结汇使用的国内外汇贷款，境内机构应以自有外汇或货物贸易出口收汇资金偿还，原则上不允许购汇偿还，仅在“如货物贸易出口确实无法……”所列情形下可购汇偿还，但该处原文在此截断，后续具体条件未展示，需人工确认。以上为历史原文，OCR未核验，不作现行效力判断。[1]",
+    "citations": [
+      {
+        "evidence_id": "1",
+        "quote": "以自有外汇资金提前偿还已结汇使用的国内"
+      },
+      {
+        "evidence_id": "1",
+        "quote": "已经进入国内外汇贷款专户、且按照《通知》要求结汇"
+      },
+      {
+        "evidence_id": "1",
+        "quote": "使用的国内外汇贷款，境内机构应以自有外汇或货物贸易出口收"
+      },
+      {
+        "evidence_id": "1",
+        "quote": "汇资金偿还，原则上不允许购汇偿还。如货物贸易出口确实无法"
+      }
+    ]
+  },
+  "limitations": [
+    "Exact query embedding cache; no fresh OCR/Embedding",
+    "One reference question and one SDK run; not Agentic graph or browser acceptance",
+    "Literal quote and ID checks, not independent business/legal answer grading",
+    "OCR not human verified; current legal applicability not approved",
+    "8127 service configuration remains unchanged"
+  ]
+}
