@@ -148,6 +148,11 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
             advisory_html = "<p><strong>AI参考（不构成审批结论）：</strong>{}<br><strong>引用：</strong>{}</p>".format(
                 escape(_display(advisory.get("answer"))), escape(citations or "无")
             )
+        reference = finding.get('candidate_reference') or {}
+        if reference:
+            advisory_html += "<p><strong>待核实的文字比对参考：</strong>{}</p><p>{}</p><pre>{}</pre>".format(
+                escape(_display(reference.get('why'))), escape(_display(reference.get('notice'))),
+                escape(_evidence_text(reference.get('evidence'))))
         finding_rows.append(
             "<section><h3><span class='status'>{}</span> {} · {}</h3><p>{}</p><p><strong>建议：</strong>{}</p><pre>{}</pre>{}{}</section>".format(
                 escape(STATUS_LABELS.get(finding.get("status"), _display(finding.get("status")))),
