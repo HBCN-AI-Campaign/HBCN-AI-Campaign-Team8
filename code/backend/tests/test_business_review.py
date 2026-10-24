@@ -18,6 +18,7 @@ from app.business_review.service import (
     record_advisory,
     record_resolution,
 )
+from app.config import settings
 from app.database import Base, get_db
 from app.main import app
 from app.rule_engine.base import RuleResult, Status
@@ -410,6 +411,25 @@ class BusinessReviewApiTests(unittest.TestCase):
         blocked = self.client.post(f"/api/tasks/{code}/complete", headers=self.reviewer, json={"comment": ""})
         self.assertEqual(blocked.status_code, 409)
         self.assertIn("SYNTHETIC_STRONG_FAILURE", blocked.json()["detail"])
+
+    def test_process_report_renders_when_the_case_manifest_is_absent(self):
+        """The acceptance case manifest is optional metadata; its absence must not break the report."""
+        code = self.create_task()
+        with tempfile.TemporaryDirectory(prefix="business-review-cases-") as directory:
+            missing = Path(directory) / "cases.json"
+            with patch.object(settings, "BUSINESS_REVIEW_CASES_FILE", str(missing)):
+                report = self.client.get(
+                    f"/api/tasks/{code}/business-review/process-report", headers=self.operator)
+                self.assertEqual(report.status_code, 200, report.text)
+            self.assertIn("贷款文件业务审核过程报告", report.text)
+            self.assertIn("不构成审批结论", report.text)
+
+            malformed = Path(directory) / "broken.json"
+            malformed.write_text("{not json", encoding="utf-8")
+            with patch.object(settings, "BUSINESS_REVIEW_CASES_FILE", str(malformed)):
+                unreadable = self.client.get("/api/tasks/cases", headers=self.reviewer)
+                self.assertEqual(unreadable.status_code, 200, unreadable.text)
+                self.assertEqual(unreadable.json(), [])
 
 
 class BusinessReviewPersistenceTests(unittest.TestCase):

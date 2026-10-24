@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
 import type { CheckResult, FieldSource, TaskDetail } from '@/types'
-import { checkText, documentUrl, fmt, typeLabel } from '@/utils'
+import { checkText, fmt, typeLabel } from '@/utils'
 
 export type RowData = {
   key: number
@@ -30,6 +30,7 @@ export function useChecks(
   code: string,
   displayName: string,
   message: MessageInstance,
+  reviewPending = 0,
 ) {
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [results, setResults] = useState<CheckResult[]>([])
@@ -55,8 +56,13 @@ export function useChecks(
     [detail],
   )
 
-  // 原件路径统一由 utils.documentUrl 拼接，避免与 PdfSourceViewer 各维护一份
-  const docUrl = documentUrl
+  const docUrl = useCallback(
+    (pf: string) =>
+      pf.startsWith('uploads/')
+        ? '/' + pf.split('/').map(encodeURIComponent).join('/')
+        : `/pdf/${encodeURIComponent(pf)}`,
+    [],
+  )
 
   const attachmentBlock = useCallback(() => {
     if (!includeAttachments || !attachableDocs.length) return ''
@@ -73,7 +79,7 @@ export function useChecks(
         message.info('该单据暂无原件 PDF')
         return
       }
-      const url = documentUrl(d.pdf_file)
+      const url = docUrl(d.pdf_file)
       const a = document.createElement('a')
       a.href = url
       a.download = `${d.doc_code}.pdf`
@@ -83,19 +89,16 @@ export function useChecks(
       a.click()
       a.remove()
     },
-    [message],
+    [docUrl, message],
   )
 
-  // A green rule count alone is insufficient: completion and current parsing evidence are server state.
+  // 根据当前结果生成通过/退回邮件草稿
   const genMail = useCallback(() => {
     const d = detail
     const borrower = d?.borrower ?? ''
-    const parsingPending = results.some((r) => r.rule_id === 'PARSING_READY')
-    const needsSupplement = d?.status === 'need_supplement'
-    const awaitingReview = !needsSupplement && (!d || d.status !== 'completed' || d.needs_recheck || parsingPending)
-    const outcome = needsSupplement ? '退回补件' : awaitingReview ? '待核实' : counts.fail ? '退回' : '通过'
+    const pass = d?.status === 'completed' && !counts.fail && !counts.warn && reviewPending === 0
     const to = '经办人 <operator@example.com>'
-    const subject = `【境外贷款单据审核${outcome}】${code} - ${borrower}`
+    const subject = `【境外贷款单据${pass ? '审核通过' : '初审待复核（草稿）'}】${code} - ${borrower}`
     const issues = flagged
       .map(
         (r, i) =>
@@ -105,43 +108,26 @@ export function useChecks(
       )
       .join('\n')
     let body: string
-    if (needsSupplement) {
-      body =
-        `您好，\n\n关于贷款审核任务 ${code}（借款人：${borrower}）的材料已退回补件。\n\n` +
-        `${comment ? `审核意见：${comment}\n\n` : ''}` +
-        (issues ? `请核实以下事项后重新提交：\n${issues}\n\n` : '请按审核意见补充或更正材料后重新提交。\n\n') +
-        attachmentBlock() +
-        `\n此致\n审核人员 ${displayName}`
-    } else if (awaitingReview) {
-      body =
-        `您好，\n\n关于贷款审核任务 ${code}（借款人：${borrower}）的单据尚未形成最终审核结论。\n\n` +
-        `${parsingPending ? '解析关口仍有材料或字段待核实；' : ''}${d?.needs_recheck ? '任务材料变更后尚未重新核对；' : ''}` +
-        `${d && d.status !== 'completed' ? `当前任务状态为 ${d.status}，尚未完成终审；` : ''}` +
-        `请先完成必要核实和审核，不要将本任务视为已通过或已归档。\n\n` +
-        (issues ? `当前提示：\n${issues}\n\n` : '') +
-        (comment ? `审核意见：${comment}\n\n` : '') +
-        attachmentBlock() +
-        `\n此致\n审核人员 ${displayName}`
-    } else if (!counts.fail) {
+    if (!pass) {
+      body = `您好，\n\n任务 ${code} 的初审已形成待复核记录，当前状态为 ${d?.status ?? '未核验'}。本邮件为草稿，不构成审批结论，未自动通过或归档。\n\n`
+        + `已记录 ${counts.fail || 0} 项不一致、${counts.warn || 0} 项待核验提示，业务审核另有 ${reviewPending} 项未决（解析质量、必填字段与专项检查）。字段缺失、低置信、缺少原文坐标和 OCR/规则错误影响的比较均为无法比较或未核验，其他检查继续。\n\n`
+        + (issues ? `需处理事项：\n${issues}\n\n` : '请查看业务审核页的解析质量、必填字段与专项检查未决项。\n\n')
+        + `各套预设差异及共同金额覆盖缺口以对应初审过程报告为准；请先核对金额链证据，未经核验不得放行。\n\n`
+        + (comment ? `审核说明：${comment}\n\n` : '') + attachmentBlock()
+        + `\n审核人员 ${displayName}`
+    } else {
       body =
         `您好，\n\n关于贷款审核任务 ${code}（借款人：${borrower}，提款金额 ${d?.drawdown_currency} ${fmt(
-          d?.drawdown_amount ?? 0,
+          d?.drawdown_amount,
         )}）的单据审核已完成。\n\n` +
         `经规则核对与智能审核，各项单据一致性良好，未发现不通过项，` +
         `${counts.warn ? `另有 ${counts.warn} 项提示已记录。` : ''}本次审核结论为：通过，相关材料已归档。\n\n` +
         (comment ? `审核意见：${comment}\n\n` : '') +
         attachmentBlock() +
         `\n如有疑问请回复本邮件。\n\n此致\n审核人员 ${displayName}`
-    } else {
-      body =
-        `您好，\n\n关于贷款审核任务 ${code}（借款人：${borrower}）的单据审核已完成，本次审核结论为：退回补件。\n\n` +
-        `存在以下 ${counts.fail} 项不通过${counts.warn ? ` 及 ${counts.warn} 项提示` : ''}，请核实后重新提交：\n${issues}\n\n` +
-        (comment ? `审核意见：${comment}\n\n` : '') +
-        attachmentBlock() +
-        `\n请在收到本邮件后尽快补充 / 更正相关材料。\n\n此致\n审核人员 ${displayName}`
     }
     setMail({ to, subject, body })
-  }, [detail, counts, code, comment, attachmentBlock, displayName, flagged])
+  }, [detail, counts, code, comment, attachmentBlock, displayName, flagged, reviewPending])
 
   const copyMail = useCallback(async () => {
     let text = `收件人：${mail.to}\n主题：${mail.subject}\n\n${mail.body}`

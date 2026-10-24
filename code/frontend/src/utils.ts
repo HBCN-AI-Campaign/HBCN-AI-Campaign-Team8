@@ -90,16 +90,3 @@ export function reviewDecisionHint(
   }
   return { type: 'success', message: '未发现不通过项，可审核通过' }
 }
-
-/**
- * 原件取用路径。pdf_file 有两种来源：
- *   1) 经办人本次上传的真实件 —— "uploads/<批次>/<文件名>" → /uploads/...
- *   2) 仓库自带样本件           —— "facility_letter.pdf"     → /pdf/...
- * 鉴权头由调用方附加（见 PdfSourceViewer）。
- */
-export function documentUrl(pdfFile: string): string {
-  if (pdfFile.startsWith('uploads/')) {
-    return '/' + pdfFile.split('/').map(encodeURIComponent).join('/')
-  }
-  return `/pdf/${encodeURIComponent(pdfFile)}`
-}
