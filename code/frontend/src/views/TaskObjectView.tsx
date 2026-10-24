@@ -42,7 +42,6 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, fmt, reviewDecisionHint, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import TaskFieldEvidencePanel from '@/parsing/TaskFieldEvidencePanel'
 import type { AIPending, CheckResult, DocumentOut } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
 import { useAiSession } from './task-object/hooks/useAiSession'
@@ -51,6 +50,7 @@ import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import ObjectGraph from './task-object/ObjectGraph'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
+import ParsingEvidencePanel from './task-object/ParsingEvidencePanel'
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -58,17 +58,19 @@ const statColor: Record<string, string> = {
   warn: 'var(--amber)',
 }
 
-export default function TaskObjectView() {
-  const { code = '' } = useParams<{ code: string }>()
+export default function TaskObjectView({ taskCode }: { taskCode?: string } = {}) {
+  const { code: routeCode = '' } = useParams<{ code: string }>()
+  const code = taskCode ?? routeCode
   const navigate = useNavigate()
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
   const displayName = useAuthStore((s) => s.displayName)
-  const canReview = role === 'reviewer'
-  // 业务审核未决项数：决定提示不能只看强规则，否则含未决项的初审会显示成“可审核通过”
+  const [initialReportReady, setInitialReportReady] = useState(false)
+  const [initialReportError, setInitialReportError] = useState('')
   const [reviewPending, setReviewPending] = useState(0)
+  const canReview = role === 'reviewer'
 
-  const checks = useChecks(code, displayName, message)
+  const checks = useChecks(code, displayName, message, reviewPending)
   const {
     detail,
     setDetail,
@@ -108,6 +110,41 @@ export default function TaskObjectView() {
   const graph = useObjectGraph(detail, results)
 
   const canSupplement = !canReview && detail?.status === 'need_supplement'
+  const decisionHint = reviewDecisionHint(counts, reviewPending)
+
+  const downloadBusinessReport = async () => {
+    try {
+      const blob = await api.downloadBusinessReviewReport(code)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `business-review-${code}.html`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      message.success('审核报告已下载')
+    } catch {
+      // The shared API interceptor displays the server error.
+    }
+  }
+
+  const downloadBusinessProcessReport = async () => {
+    try {
+      const blob = await api.downloadBusinessReviewProcessReport(code)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `business-review-process-${code}.html`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      message.success('审核过程报告已下载；报告含未决项，不构成审批结论')
+    } catch {
+      // The shared API interceptor displays the server error.
+    }
+  }
 
   // 初始加载：详情 + 结果
   useEffect(() => {
@@ -115,11 +152,17 @@ export default function TaskObjectView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
 
-  // 结果/详情/意见/附件选项变化时重新生成邮件草稿（对应 Vue 的 watch(results, genMail)）
   useEffect(() => {
-    genMail()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, detail, comment, includeAttachments])
+    let active = true
+    if (taskCode || !detail || detail.status === 'completed') return
+    setInitialReportReady(false); setInitialReportError('')
+    void api.downloadBusinessReviewProcessReport(code).then(() => {
+      if (active) setInitialReportReady(true)
+    }).catch(() => {
+      if (active) setInitialReportError('初审报告生成失败，请重试；已保存的材料和核对结果不会丢失。')
+    })
+    return () => { active = false }
+  }, [code, detail, taskCode])
 
   useEffect(() => {
     let active = true
@@ -133,7 +176,11 @@ export default function TaskObjectView() {
     return () => { active = false }
   }, [code, results])
 
-  const decisionHint = reviewDecisionHint(counts, reviewPending)
+  // 结果/详情/意见/附件选项变化时重新生成邮件草稿（对应 Vue 的 watch(results, genMail)）
+  useEffect(() => {
+    genMail()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results, detail, comment, includeAttachments, reviewPending])
 
   const aiStatusTag = useMemo(() => {
     if (ai.aiWaiting) return { color: 'warning', label: '已挂起 · 等待处置' }
@@ -141,22 +188,6 @@ export default function TaskObjectView() {
     if (ai.thoughtLines.length) return { color: 'success', label: '分析完成' }
     return { color: 'default', label: '待启动' }
   }, [ai.aiWaiting, ai.aiRunning, ai.thoughtLines.length])
-
-  /**
-   * 页头状态：任务节点状态说"智能审核中"时，必须看**实际运行态**再决定怎么写。
-   * 后端任务状态可能是历史遗留（例如上次跑完挂起后没人继续），若页头照抄"智能审核中"，
-   * 会让人以为现在正在跑，与「智能审核」标签里的"待启动"自相矛盾。
-   */
-  const headerStatus = useMemo(() => {
-    const status = detail?.status || ''
-    if (status !== 'ai_reviewing') return { color: statusType(status), label: statusText(status, role) }
-    if (ai.aiRunning) return { color: 'processing', label: '智能审核中' }
-    if (ai.aiWaiting) return { color: 'warning', label: '智能审核已挂起 · 待人工处置' }
-    return {
-      color: 'default',
-      label: ai.thoughtLines.length ? '智能审核已完成，待继续' : '待启动智能审核',
-    }
-  }, [detail?.status, role, ai.aiRunning, ai.aiWaiting, ai.thoughtLines.length])
 
   // ======= Tab 1：规则审核结果 =======
   // 字段编辑（经办人/审核人皆可更正抓取内容）
@@ -554,6 +585,17 @@ export default function TaskObjectView() {
   ]
 
   const finalTab = (
+    <>
+    {canReview && detail?.status === 'completed' && <Space style={{ marginBottom: 12 }}>
+      <Button icon={<DownloadOutlined />} onClick={() => void downloadBusinessReport()}>
+        下载最终审核报告
+      </Button>
+    </Space>}
+    {detail?.status !== 'completed' && <Space style={{ marginBottom: 12 }}>
+      <Button icon={<DownloadOutlined />} onClick={() => void downloadBusinessProcessReport()}>
+        下载审核过程报告（含未决项）
+      </Button>
+    </Space>}
     <Row gutter={16}>
       {canReview && (
         <Col span={14}>
@@ -690,7 +732,7 @@ export default function TaskObjectView() {
                         <span className="supp-doc-type">{typeLabel(d.type_code)}</span>
                       </div>
                       <Row gutter={12}>
-                        {Object.entries(d.fields).map(([key, val]) => (
+                        {Object.entries(d.fields).filter(([key]) => key !== '_parsing').map(([key, val]) => (
                           <Col span={12} key={key}>
                             <Form.Item label={key} style={{ marginBottom: 12 }}>
                               <Input
@@ -776,21 +818,15 @@ export default function TaskObjectView() {
         </Card>
       </Col>
     </Row>
+    </>
   )
 
   const tabItems = [
     {
-      key: 'field-evidence',
-      label: <span className="tab-label"><EyeOutlined /> 字段证据</span>,
-      children: <TaskFieldEvidencePanel
-        code={code}
-        documents={detail?.documents ?? []}
-        canVerify={canReview && detail?.status !== 'completed'}
-        onLocateField={pdf.locateDocField}
-        onBrowseDocument={pdf.viewDoc}
-        onLocateSource={pdf.locateRow}
-        onDetailUpdated={setDetail}
-      />,
+      key: 'parsing-evidence',
+      label: <span className="tab-label"><EyeOutlined /> 识别与证据</span>,
+      children: <ParsingEvidencePanel documents={detail?.documents ?? []} onLocate={pdf.locateRow}
+        onBrowseDocument={pdf.browseDocument} />,
     },
     {
       key: 'rules',
@@ -843,13 +879,9 @@ export default function TaskObjectView() {
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 12 }}
       >
         <div>
-          <div style={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3 }}>案件工作台</div>
-          <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 8 }}>
-            以业务对象为主键·三色灯为语言·人机协作为闭环
-          </div>
           <div className="title-row">
             <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/dashboard')}>
-              返回待办
+              返回工作台
             </Button>
             <h2>{code}</h2>
             {(counts.fail > 0 || counts.warn > 0) && (
@@ -863,7 +895,8 @@ export default function TaskObjectView() {
             {detail?.customer_name && (
               <span className="hdr-customer">客户：{detail.customer_name}</span>
             )}
-            {detail && <Tag color={headerStatus.color}>{headerStatus.label}</Tag>}
+            {detail && !detail.customer_name && <Tag color="warning">待关联客户</Tag>}
+            {detail && <Tag color={statusType(detail.status)}>{statusText(detail.status, role)}</Tag>}
           </div>
           {detail && (
             <div className="hdr-facts">
@@ -885,12 +918,7 @@ export default function TaskObjectView() {
                 </span>
               )}
               <span className="hf">
-                提款金额{' '}
-                <b>
-                  {detail.drawdown_amount == null
-                    ? '待核实'
-                    : `${detail.drawdown_currency ? `${detail.drawdown_currency} ` : ''}${fmt(detail.drawdown_amount)}`}
-                </b>
+                提款金额 <b>{detail.drawdown_currency ? `${detail.drawdown_currency} ` : ''}{fmt(detail.drawdown_amount)}</b>
               </span>
               {graph.headerFacts.drawdownDate && (
                 <span className="hf">放款日 <b>{graph.headerFacts.drawdownDate}</b></span>
@@ -904,11 +932,17 @@ export default function TaskObjectView() {
         </div>
       </div>
 
+      {initialReportReady && <Alert style={{ marginBottom: 12 }} type="warning"
+        message="自动初审报告已生成；未核验问题进入复核待办，不构成审批结论"
+        action={<Button onClick={() => void downloadBusinessProcessReport()}>下载初审过程报告</Button>} />}
+      {initialReportError && <Alert type="error" message={initialReportError}
+        action={<Button onClick={() => void load()}>重试报告</Button>} />}
       <Card loading={loading}>
         <Tabs items={tabItems} />
       </Card>
 
-      <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close} />
+      <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
+        mode={pdf.pdfMode} documents={pdf.pdfDocuments} onSelectDocument={pdf.selectDocument} />
 
       {/* 字段更正弹窗（经办人/审核人皆可） */}
       <Modal

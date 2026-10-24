@@ -8,6 +8,7 @@ import type {
   DashboardStats,
   LoginResp,
   ParseResult,
+  ParseRunStatus,
   DocumentTypeSelection,
   RunSummary,
   TaskCreate,
@@ -16,14 +17,52 @@ import type {
   AISession,
   AIResolveOut,
   SupplementIn,
-  FacilityContext,
-  FacilitySelection,
-  DocumentIn,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
-  FieldVerificationInput,
-  FieldVerificationRecord,
 } from '@/types'
+
+export interface BusinessCase {
+  case_id: number
+  title: string
+  focus: string
+  task_code: string
+  document_count: number
+  status: 'ready' | 'unavailable'
+  reason: string
+  task_status?: string
+  error_code?: string | null
+}
+
+// 本机真实材料套：后端只下发可用性，不下发目录布局
+export interface MaterialSetInfo {
+  case_code: string
+  title: string
+  focus: string
+  expected_documents: number
+  available: boolean
+  reason: string
+  document_count?: number
+  document_types?: string[]
+}
+
+export interface MaterialSetsResponse {
+  configured: boolean
+  reason: string
+  sets: MaterialSetInfo[]
+}
+
+// 单份原件：filename 参与后端类型推断与解析回执，必须原样使用
+export interface MaterialDocumentInfo {
+  index: number
+  filename: string
+  type_code: string
+}
+
+export interface MaterialDocumentsResponse {
+  case_code: string
+  focus: string
+  documents: MaterialDocumentInfo[]
+}
 
 const http = axios.create({ baseURL: '/', timeout: 20000 })
 
@@ -39,29 +78,47 @@ export function bindMessage(instance: MessageInstance) {
   message = instance
 }
 
-async function waitForParsingRun(runId: string, onProgress?: (text: string) => void): Promise<ParseResult> {
+function parsingProgressText(run: ParseRunStatus): string {
+  if (run.state === 'queued') return '材料已进入解析队列，正在等待处理'
+  const progress = run.progress
+  const stage = progress?.stage === 'ocr' || progress?.stage === 'ocr_region'
+    ? '正在识别文字'
+    : progress?.stage === 'vision' || progress?.stage === 'vision_region'
+      || progress?.stage === 'vision_correction'
+      ? '正在核对原件内容'
+      : progress?.stage === 'structure'
+        ? '正在整理表格和跨页内容'
+        : progress?.stage === 'mapping'
+          ? '正在整理业务字段'
+          : '正在准备解析'
+  const location = progress?.page
+    ? ` · 第 ${progress.page}${progress.total_pages ? `/${progress.total_pages}` : ''} 页`
+    : ''
+  return `${stage}${progress?.filename ? ` · ${progress.filename}` : ''}${location}`
+}
+
+async function pollParsingRun(
+  runId: string,
+  onProgress?: (text: string) => void,
+): Promise<ParseResult> {
   if (!/^[a-f0-9]{32}$/.test(runId)) throw new Error('解析编号格式不正确')
   const deadline = Date.now() + 30 * 60 * 1000
   while (Date.now() < deadline) {
-    const { data: run } = await http.get<{
-      state: string; result?: ParseResult; error?: string
-      progress?: { stage?: string; filename?: string; page?: number; total_pages?: number }
-    }>(`/api/parsing/runs/${runId}`)
+    const { data: run } = await http.get<ParseRunStatus>(`/api/parsing/runs/${runId}`)
+    onProgress?.(parsingProgressText(run))
     if (run.state === 'completed' && run.result) return run.result
-    if (['failed', 'interrupted'].includes(run.state)) {
-      const error = run.error || '解析未完成，请重新提交'
-      message.error(error)
-      throw new Error(error)
+    if (run.state === 'failed' || run.state === 'interrupted') {
+      const detail = run.state === 'interrupted'
+        ? '解析服务处理期间重启，请重新提交材料。'
+        : '这批材料没有完成解析，请检查 OCR 服务后重新提交。'
+      message.error(detail)
+      throw new Error(detail)
     }
-    const p = run.progress
-    const stage = p?.stage === 'ocr' || p?.stage === 'ocr_region' ? '文字识别'
-      : p?.stage === 'vision' || p?.stage === 'vision_region' || p?.stage === 'vision_correction' ? '原件复核'
-        : p?.stage === 'structure' ? '整理跨页明细' : p?.stage === 'mapping' ? '整理业务字段' : '排队准备'
-    onProgress?.(`${stage}${p?.filename ? ` · ${p.filename}` : ''}${p?.page ? ` · 第 ${p.page}/${p.total_pages} 页` : ''}`)
-    await new Promise(resolve => setTimeout(resolve, 1500))
+    await new Promise((resolve) => window.setTimeout(resolve, 1500))
   }
-  message.warning(`解析仍可能在后台进行，可用编号 ${runId} 恢复结果`)
-  throw new Error('解析等待超时')
+  const detail = `等待解析超时。任务 ${runId} 可能仍在后台运行，请稍后重新提交材料。`
+  message.warning(detail)
+  throw new Error(detail)
 }
 
 // 请求拦截：注入 Bearer token
@@ -74,17 +131,9 @@ http.interceptors.request.use((config) => {
 })
 
 // 响应拦截：统一错误处理
-// 被取消的请求不是失败：离开页面、切换任务或超时主动 abort 时，axios 会以取消错误拒绝，
-// 它没有 response，若按普通错误处理就会弹"请求失败"，误导用户以为接口挂了。
-function isCancellation(error: unknown): boolean {
-  const candidate = error as { code?: string; name?: string } | null
-  return candidate?.code === 'ERR_CANCELED' || candidate?.name === 'CanceledError'
-}
-
 http.interceptors.response.use(
   (resp) => resp,
   (error) => {
-    if (isCancellation(error)) return Promise.reject(error)
     const status = error.response?.status
     const detail = error.response?.data?.detail
     if (status === 401) {
@@ -101,15 +150,6 @@ http.interceptors.response.use(
 )
 
 export const api = {
-  async checkFacilityContext(payload: { documents: DocumentIn[]; facility_selection?: FacilitySelection | null;
-    borrower: string; drawdown_currency: string; drawdown_amount: string | null }): Promise<FacilityContext> {
-    const { data } = await http.post<FacilityContext>('/api/parsing/facility-context', payload)
-    return data
-  },
-  async businessReviewAudit(code: string): Promise<import('@/business-review/types').ReviewAudit[]> {
-    const { data } = await http.get(`/api/tasks/${encodeURIComponent(code)}/business-review/audit`)
-    return data
-  },
   async login(username: string, password: string): Promise<LoginResp> {
     const form = new URLSearchParams()
     form.append('username', username)
@@ -161,26 +201,6 @@ export const api = {
     return data
   },
 
-  // 人工核实层：登记终态（追加式留痕，不碰机器回执 `_parsing`）→ 返回最新任务详情（已自动重跑核对）
-  async verifyDocumentFields(
-    code: string,
-    docId: number,
-    items: FieldVerificationInput[],
-  ): Promise<TaskDetail> {
-    const { data } = await http.post<TaskDetail>(
-      `/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`,
-      items,
-    )
-    return data
-  },
-
-  async listFieldVerifications(code: string): Promise<FieldVerificationRecord[]> {
-    const { data } = await http.get<FieldVerificationRecord[]>(
-      `/api/tasks/${encodeURIComponent(code)}/field-verifications`,
-    )
-    return data
-  },
-
   async getResults(code: string): Promise<CheckResult[]> {
     const { data } = await http.get<CheckResult[]>(
       `/api/tasks/${encodeURIComponent(code)}/results`,
@@ -188,37 +208,55 @@ export const api = {
     return data
   },
 
-  // 上传材料 → 文件解析 Agent
-  async parseFiles(files: File[], onProgress?: (text: string) => void, onStarted?: (runId: string) => void,
-    documentTypes?: DocumentTypeSelection[]): Promise<ParseResult> {
+  async startParseRun(files: File[], documentTypes?: DocumentTypeSelection[]): Promise<{ run_id: string; state: 'queued' }> {
     const form = new FormData()
     files.forEach((f) => form.append('files', f))
     if (documentTypes) form.append('document_types', JSON.stringify(documentTypes))
-    const { data } = await http.post<{ run_id: string }>('/api/parsing/runs', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 300000,
+    const { data } = await http.post<{ run_id: string; state: 'queued' }>('/api/parsing/runs', form, {
+      timeout: 120000,
     })
-    onStarted?.(data.run_id)
-    const result = await waitForParsingRun(data.run_id, onProgress)
-    if (documentTypes?.some(choice => choice.type_code)) {
-      const applied = result.documents.length === files.length && documentTypes.every((choice, index) => {
-        if (!choice.type_code) return true
-        const doc = result.documents[index]
-        return doc.source_filename === files[index].name && doc.type_code === choice.type_code &&
-          doc.classification?.method === 'operator_selected' && doc.classification.type_code === choice.type_code &&
-          doc.classification.reason === choice.reason.trim()
-      })
-      if (!applied) {
-        const text = '服务器未按本次文件类别选择完成识别，请核对服务版本后重新识别'
-        message.error(text)
-        throw new Error(text)
-      }
-    }
-    return result
+    return data
   },
 
-  async resumeParsing(runId: string, onProgress?: (text: string) => void): Promise<ParseResult> {
-    return waitForParsingRun(runId, onProgress)
+  async getParseRun(runId: string): Promise<ParseRunStatus> {
+    const { data } = await http.get<ParseRunStatus>(`/api/parsing/runs/${encodeURIComponent(runId)}`)
+    return data
+  },
+
+  async resumeParseRun(runId: string, onProgress?: (text: string) => void): Promise<ParseResult> {
+    return pollParsingRun(runId, onProgress)
+  },
+
+  async parseFiles(
+    files: File[],
+    onProgress?: (text: string) => void,
+    onStarted?: (runId: string) => void,
+    documentTypes?: DocumentTypeSelection[],
+  ): Promise<ParseResult> {
+    const started = await api.startParseRun(files, documentTypes)
+    onStarted?.(started.run_id)
+    return pollParsingRun(started.run_id, onProgress)
+  },
+
+  // 本机真实材料套清单（未配置目录时 configured=false，绝不回退到仓库示例 PDF）
+  async materialSets(): Promise<MaterialSetsResponse> {
+    const { data } = await http.get<MaterialSetsResponse>('/api/materials/sets', { timeout: 15000 })
+    return data
+  },
+
+  async materialDocuments(code: string): Promise<MaterialDocumentsResponse> {
+    const { data } = await http.get<MaterialDocumentsResponse>(
+      `/api/materials/sets/${encodeURIComponent(code)}/documents`,
+    )
+    return data
+  },
+
+  async materialDocumentBlob(code: string, index: number): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/materials/sets/${encodeURIComponent(code)}/documents/${index}`,
+      { responseType: 'blob', timeout: 60000 },
+    )
+    return data
   },
 
   // 经办人确认无误 → 写库创建任务
@@ -243,9 +281,30 @@ export const api = {
     return data
   },
 
+  async businessCases(signal?: AbortSignal): Promise<BusinessCase[]> {
+    const { data } = await http.get<BusinessCase[]>('/api/tasks/cases', { signal, timeout: 15000 })
+    return data
+  },
+
   async businessReview(code: string): Promise<BusinessReviewRun> {
     const { data } = await http.get<BusinessReviewRun>(
       `/api/tasks/${encodeURIComponent(code)}/business-review`,
+    )
+    return data
+  },
+
+  async downloadBusinessReviewReport(code: string): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/report`,
+      { responseType: 'blob' },
+    )
+    return data
+  },
+
+  async downloadBusinessReviewProcessReport(code: string): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/process-report`,
+      { responseType: 'blob' },
     )
     return data
   },
@@ -317,55 +376,4 @@ export const api = {
     )
     return data
   },
-
-  // 本机真实材料套（ BUSINESS_MATERIALS_ROOT 下的原件，不是仓库示例 PDF ）
-  async materialSets(): Promise<MaterialSetsResponse> {
-    const { data } = await http.get<MaterialSetsResponse>('/api/materials/sets', { timeout: 15000 })
-    return data
-  },
-
-  async materialDocuments(code: string): Promise<MaterialDocumentsResponse> {
-    const { data } = await http.get<MaterialDocumentsResponse>(
-      `/api/materials/sets/${encodeURIComponent(code)}/documents`,
-      { timeout: 15000 },
-    )
-    return data
-  },
-
-  async materialDocumentBlob(code: string, index: number): Promise<Blob> {
-    const { data } = await http.get<Blob>(
-      `/api/materials/sets/${encodeURIComponent(code)}/documents/${index}`,
-      { responseType: 'blob', timeout: 120000 },
-    )
-    return data
-  },
-}
-
-export interface MaterialSetInfo {
-  case_code: string
-  title: string
-  focus: string
-  expected_documents: number
-  available: boolean
-  reason: string
-  document_count?: number
-  document_types?: string[]
-}
-
-export interface MaterialSetsResponse {
-  configured: boolean
-  reason: string
-  sets: MaterialSetInfo[]
-}
-
-export interface MaterialDocumentInfo {
-  index: number
-  filename: string
-  type_code: string
-}
-
-export interface MaterialDocumentsResponse {
-  case_code: string
-  focus: string
-  documents: MaterialDocumentInfo[]
 }

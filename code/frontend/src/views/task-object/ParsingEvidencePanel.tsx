@@ -1,0 +1,239 @@
+import { useMemo } from 'react'
+import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
+
+interface FieldAudit {
+  machine?: ParsedField
+  final_value?: unknown
+  status?: string
+  confirmation_reason?: string | null
+}
+
+interface FieldRow {
+  key: string
+  document: DocumentOut
+  label: string
+  status: string
+  value: unknown
+  machine: ParsedField
+  audit: FieldAudit
+  candidates: string[]
+  issues: string[]
+}
+
+interface Props {
+  documents: DocumentOut[]
+  onLocate: (source: FieldSource) => void
+  onBrowseDocument?: (docCode: string) => void
+}
+
+const issueLabels: Record<string, string> = {
+  OCR_REQUEST_FAILED: 'OCR 请求失败，受影响字段未核验',
+  LOW_OCR_SCORE: 'OCR 识别置信度低，需核对原件',
+  EVIDENCE_BBOX_MISSING: '缺少原文坐标，无法定位',
+  INVALID_EVIDENCE_COORDINATES: '原文坐标无效，无法定位',
+  CONFLICTING_VALUES: '识别到互相冲突的值',
+  EVIDENCE_MISSING_OR_UNKNOWN: '缺少可核验的原文证据',
+  EVIDENCE_SPANS_MULTIPLE_PAGES: '证据跨越多个页面',
+  IMAGE_REQUEST_DISABLED: '图像复核未执行',
+  INVALID_FIELD_TYPE: '识别结果格式不符合字段要求',
+  NO_VALUE: '未识别到字段值',
+  PIXEL_VERIFICATION_REQUIRED: '需要查看原件图像核实',
+  RAW_VALUE_NOT_GROUNDED: '候选原文尚未得到证据支持',
+  ROW_CELL_NOT_GROUNDED: '表格单元格缺少可核验依据',
+  SELECTION_NOT_CONFIRMED: '候选值尚未确认',
+  STRUCTURE_NOT_FOUND: '未找到所需单据结构',
+  TERMS_MARGIN_REVIEW_REQUIRED: '条款或裕度需要人工复核',
+  VALUE_SOURCE_MISMATCH: '识别值与原文位置不一致',
+  VISUAL_AMBIGUOUS: '图像识别结果不明确',
+  VISUAL_REVIEW_REQUIRED: '需要人工查看原件确认',
+}
+
+function documentIssues(document: DocumentOut): string[] {
+  const errors: unknown = document.fields?._parsing?.document_errors
+  if (!Array.isArray(errors)) return []
+  return [...new Set(errors.map((error: unknown) => {
+    const code = typeof error === 'string' ? error : (error as { code?: string } | null)?.code
+    return code ? (issueLabels[code] ?? `解析提示：${code}`) : '解析存在未核验问题'
+  }))]
+}
+
+const statusLabels: Record<string, string> = {
+  accepted: '已确认',
+  confirmed: '人工确认',
+  conflict: '候选冲突',
+  missing: '未识别',
+  needs_review: '待核实',
+}
+
+function textValue(value: unknown): string {
+  if (value == null || value === '') return '未识别'
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+function validLocator(source: ParsedField['source']): source is NonNullable<ParsedField['source']> {
+  const bbox = source?.bbox
+  return Number.isInteger(source?.page) && (source?.page ?? 0) > 0
+    && Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite)
+    && bbox.every((value) => value >= 0 && value <= 1)
+    && bbox[2] > bbox[0] && bbox[3] > bbox[1]
+}
+
+function getRows(document: DocumentOut): FieldRow[] {
+  const audit = document.fields?._parsing?.fields
+  if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return []
+
+  return Object.entries(audit as Record<string, FieldAudit>).map(([key, fieldAudit]) => {
+    const machine = fieldAudit.machine ?? ({ key, label: key, value: null, kind: 'text', confidence: 0 } as ParsedField)
+    const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
+      candidate.raw_value?.trim() || textValue(candidate.value),
+    ).filter((candidate) => candidate && candidate !== '未识别')
+    const raw = machine.raw_value?.trim()
+    const candidates = [...new Set([...(raw ? [raw] : []), ...candidateValues])]
+    return {
+      key,
+      document,
+      label: machine.label || key,
+      status: fieldAudit.status || machine.status || 'needs_review',
+      value: fieldAudit.final_value,
+      machine,
+      audit: fieldAudit,
+      candidates,
+      issues: [...new Set(machine.issues ?? [])],
+    }
+  })
+}
+
+export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument }: Props) {
+  const documentRows = useMemo(() => documents.map((document) => ({ document, rows: getRows(document) })), [documents])
+  const allRows = documentRows.flatMap(({ rows }) => rows)
+  const unresolved = allRows.filter((row) => !['accepted', 'confirmed'].includes(row.status)).length
+  const noLocator = allRows.filter((row) => !validLocator(row.machine.source)).length
+  const withCandidates = allRows.filter((row) => row.candidates.length > 0).length
+
+  const columns: ColumnsType<FieldRow> = [
+    {
+      title: '字段 / 状态',
+      width: 180,
+      render: (_, row) => <Space direction="vertical" size={2}>
+        <Typography.Text strong>{row.label}</Typography.Text>
+        <Tag color={row.status === 'accepted' || row.status === 'confirmed' ? 'success' : row.status === 'conflict' ? 'error' : 'warning'}>
+          {statusLabels[row.status] ?? row.status}
+        </Tag>
+      </Space>,
+    },
+    {
+      title: '保存值',
+      dataIndex: 'value',
+      width: 180,
+      render: (value) => value == null || value === ''
+        ? <Typography.Text type="secondary">未识别</Typography.Text>
+        : textValue(value),
+    },
+    {
+      title: '候选原文',
+      width: 260,
+      render: (_, row) => row.candidates.length
+        ? <Space direction="vertical" size={2}>{row.candidates.map((candidate, index) =>
+            <Typography.Text key={`${row.key}-${index}`}>{candidate}</Typography.Text>,
+          )}</Space>
+        : <Typography.Text type="secondary">暂无候选原文</Typography.Text>,
+    },
+    {
+      title: '待核实原因',
+      width: 280,
+      render: (_, row) => <Space wrap size={[4, 4]}>
+        {row.issues.length
+          ? row.issues.map((issue) => <Tooltip key={issue} title={issueLabels[issue] ?? '解析器返回的原因码'}>
+              <Tag>{issueLabels[issue] ?? issue}</Tag>
+            </Tooltip>)
+          : row.audit.confirmation_reason
+            ? <Typography.Text>{row.audit.confirmation_reason}</Typography.Text>
+            : <Typography.Text type="secondary">未提供原因码</Typography.Text>}
+      </Space>,
+    },
+    {
+      title: '原文位置',
+      width: 170,
+      render: (_, row) => {
+        const source = row.machine.source
+        if (validLocator(source)) {
+          return <Button type="link" size="small" onClick={() => onLocate({
+            doc_code: row.document.doc_code,
+            type_code: row.document.type_code,
+            field_key: row.key,
+            pdf_file: row.document.pdf_file,
+            page: source.page,
+            bbox: source.bbox,
+          })}>{`定位原文 · 第 ${source.page} 页`}</Button>
+        }
+        if (row.document.pdf_file) {
+          return <Space direction="vertical" size={0}>
+            <Tag color="warning">无法定位</Tag>
+            <Button type="link" size="small" onClick={() => onLocate({
+              doc_code: row.document.doc_code,
+              type_code: row.document.type_code,
+              field_key: row.key,
+              pdf_file: row.document.pdf_file,
+            })}>查看原件</Button>
+          </Space>
+        }
+        return <Tag color="warning">无法定位：无原件</Tag>
+      },
+    },
+  ]
+
+  if (!allRows.length) return <Empty description="该任务没有可展示的解析核验记录" />
+
+  return <div>
+    <Alert
+      type={unresolved || noLocator ? 'warning' : 'success'}
+      showIcon
+      style={{ marginBottom: 14 }}
+      message={`${allRows.length} 个字段，${unresolved} 项待核实，${withCandidates} 项有候选原文，${noLocator} 项无法定位`}
+      description="这里展示任务创建时保存的解析回执。空值、候选冲突和缺少有效页码/坐标都不会自动判为通过。"
+    />
+    <Collapse
+      defaultActiveKey={documentRows[0]?.document.id ? [String(documentRows[0].document.id)] : []}
+      items={documentRows.filter(({ rows }) => rows.length > 0).map(({ document, rows }) => ({
+        key: String(document.id),
+        label: <Space wrap>
+          <Tag>{document.doc_code}</Tag>
+          <Typography.Text strong>{document.type_code}</Typography.Text>
+          <Typography.Text type="secondary">{rows.length} 个字段</Typography.Text>
+          <Typography.Text type="secondary">
+            {rows.filter((row) => !['accepted', 'confirmed'].includes(row.status)).length} 项待核实
+          </Typography.Text>
+          {onBrowseDocument && document.pdf_file && (
+            <Button type="link" size="small"
+              onClick={(event) => {
+                // 阻止冒泡，避免点击按钮同时折叠/展开该面板
+                event.stopPropagation()
+                onBrowseDocument(document.doc_code)
+              }}>浏览整份原件</Button>
+          )}
+        </Space>,
+        children: <>
+          {documentIssues(document).length > 0 && <Alert style={{ marginBottom: 10 }} type="warning"
+            message={documentIssues(document).join('；')}
+            description="相关字段和比较保持未核验；其他检查继续。可查看原件，修复解析后通过发起审核页重新解析并关联补件。" />}
+          <Table<FieldRow>
+          rowKey="key"
+          size="small"
+          columns={columns}
+          dataSource={rows}
+          pagination={rows.length > 12 ? { pageSize: 12, size: 'small', showSizeChanger: false } : false}
+          scroll={{ x: 1050 }}
+          />
+        </>,
+      }))}
+    />
+  </div>
+}

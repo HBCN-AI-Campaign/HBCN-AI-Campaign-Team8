@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
 import type { CheckResult, FieldSource, TaskDetail } from '@/types'
-import { checkText, fmt, typeLabel } from '@/utils'
+import { checkText, documentUrl, fmt, typeLabel } from '@/utils'
 
 export type RowData = {
   key: number
@@ -55,13 +55,8 @@ export function useChecks(
     [detail],
   )
 
-  const docUrl = useCallback(
-    (pf: string) =>
-      pf.startsWith('uploads/')
-        ? '/' + pf.split('/').map(encodeURIComponent).join('/')
-        : `/pdf/${encodeURIComponent(pf)}`,
-    [],
-  )
+  // 原件路径统一由 utils.documentUrl 拼接，避免与 PdfSourceViewer 各维护一份
+  const docUrl = documentUrl
 
   const attachmentBlock = useCallback(() => {
     if (!includeAttachments || !attachableDocs.length) return ''
@@ -78,7 +73,7 @@ export function useChecks(
         message.info('该单据暂无原件 PDF')
         return
       }
-      const url = docUrl(d.pdf_file)
+      const url = documentUrl(d.pdf_file)
       const a = document.createElement('a')
       a.href = url
       a.download = `${d.doc_code}.pdf`
@@ -88,7 +83,7 @@ export function useChecks(
       a.click()
       a.remove()
     },
-    [docUrl, message],
+    [message],
   )
 
   // A green rule count alone is insufficient: completion and current parsing evidence are server state.

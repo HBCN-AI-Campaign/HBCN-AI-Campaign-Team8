@@ -15,14 +15,15 @@ from urllib.parse import urlparse
 import httpx
 
 from app import parse_agent
+from app.business_review.material_sets import MATERIAL_SETS
 from app.config import settings
 from app.rule_engine.runner import run_all
 
 
+# Folder prefixes and target rules come from the shared convention so the app route
+# and this script can never disagree about which folder is set 8/9/10.
 SET_CONFIG = {
-    "第八套材料": ("set_8", "SUPPORTING__SELLER"),
-    "第九套材料": ("set_9", "SUPPORTING__AMOUNT"),
-    "第十套材料": ("set_10", "SUPPORTING__CONTRACT_NO"),
+    item.folder_prefix: (item.set_key, item.target_rule) for item in MATERIAL_SETS
 }
 
 TARGET_DOCUMENT_TYPES = {

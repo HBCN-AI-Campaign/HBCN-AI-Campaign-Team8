@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Alert,
@@ -32,21 +32,117 @@ import {
   EyeOutlined,
 } from '@ant-design/icons'
 import { api, type MaterialSetsResponse } from '@/api'
-import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer, FacilitySelection, FacilityContext, DocumentIn } from '@/types'
-import { fmt } from '@/utils'
+import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
+import { fmt, TYPE_LABEL } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import { FieldEvidenceEditor } from '@/parsing/FieldEvidenceEditor'
-import { fieldReview } from '@/parsing/fieldReview'
-import { FacilityContextPanel } from '@/parsing/FacilityContextPanel'
-import { DocumentTypeChoices, typeSelectionsValid, typeSelectionPayload, type TypeSelections } from '@/parsing/DocumentTypeChoices'
-import { ClassificationAudit } from '@/parsing/DocumentClassificationHistory'
 
-// 后端校验错误多以 { detail } 形式返回，统一取出来展示
-function detailMessage(error: unknown): string {
+// 与后端 parse_agent 对齐的文件名→类型推断（仅用于上传列表预览）
+const HINTS: [string[], string][] = [
+  [['贷款合同', '授信函', 'facility', 'fol'], 'FACILITY_LETTER'],
+  [['授信请求', '提款', '使用申请', 'drawdown'], 'DRAWDOWN_INSTRUCTION'],
+  [['支付', '汇款', 'payment'], 'PAYMENT_INSTRUCTION'],
+  [['商务合同', '商业合同', 'contract'], 'COMMERCIAL_CONTRACT'],
+  [['订单', 'order'], 'COMMERCIAL_ORDER'],
+  [['运单', '提单', 'waybill'], 'WAYBILL'],
+  [['报关', 'customs'], 'CUSTOMS_DECLARATION'],
+  [['形式发票', '发票', 'invoice'], 'PROFORMA_INVOICE'],
+]
+function guessType(name: string): string {
+  const n = name.toLowerCase()
+  for (const [keys, t] of HINTS) if (keys.some((k) => n.includes(k.toLowerCase()))) return t
+  return ''
+}
+
+interface TaskForm {
+  customer_no: string | null
+  customer_name: string | null
+  borrower: string
+  drawdown_currency: string
+  drawdown_amount: number | null
+}
+
+function lowConfCount(doc: ParsedDocument): number {
+  return doc.fields.filter((f) => f.confidence < 0.8).length
+}
+
+function hasValue(value: ParsedField['value']): boolean {
+  if (value == null) return false
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.length > 0
+  return true
+}
+
+function hasValidSource(source: ParsedField['source']): source is NonNullable<ParsedField['source']> {
+  const bbox = source?.bbox
+  return Number.isInteger(source?.page) && (source?.page ?? 0) > 0
+    && Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite)
+    && bbox[2] > bbox[0] && bbox[3] > bbox[1]
+}
+
+function parseAmount(value: ParseResult['suggested_amount']): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value !== 'string' || !value.trim()) return null
+  const amount = Number(value)
+  return Number.isFinite(amount) ? amount : null
+}
+
+function summarizeParse(result: ParseResult) {
+  const fields = result.documents.flatMap((doc) => doc.fields)
+  const unresolved = fields.filter((field) => !['accepted', 'confirmed'].includes(field.status ?? ''))
+  const candidateFields = fields.filter((field) => Boolean(field.raw_value?.trim()) || (field.candidates?.length ?? 0) > 0)
+  const imageReviewBlocked = result.documents.some((doc) => (doc.issues ?? []).some((issue) =>
+    typeof issue === 'object' && issue !== null && 'code' in issue
+      && (issue as { code?: unknown }).code === 'IMAGE_REQUEST_DISABLED',
+  ))
+  return {
+    total: fields.length,
+    emptyDocuments: result.documents.filter((doc) => doc.fields.length === 0).length,
+    blank: fields.filter((field) => !hasValue(field.value)).length,
+    missing: fields.filter((field) => field.status === 'missing').length,
+    unresolved: unresolved.length,
+    lowConfidence: fields.filter((field) => field.confidence < 0.8).length,
+    noLocator: fields.filter((field) => !hasValidSource(field.source)).length,
+    candidateFields: candidateFields.length,
+    imageReviewBlocked,
+  }
+}
+
+const FIELD_ISSUE_LABELS: Record<string, string> = {
+  CONFLICTING_VALUES: '候选值冲突',
+  EVIDENCE_MISSING_OR_UNKNOWN: '缺少可核实的原文证据',
+  EVIDENCE_SPANS_MULTIPLE_PAGES: '证据跨页，需人工核对',
+  IDENTIFIER_SOURCE_INCOMPLETE: '编号原文不完整',
+  INVALID_EVIDENCE_COORDINATES: '原文坐标无效',
+  INVALID_FIELD_TYPE: '字段格式无法确认',
+  LOW_OCR_SCORE: 'OCR 置信度低',
+  NO_VALUE: '没有可确认的候选值',
+  NOT_FOUND: '未识别到该字段',
+  RAW_VALUE_NOT_GROUNDED: '候选原文无法在 OCR 文本中核实',
+  VALUE_SOURCE_MISMATCH: '识别值与原文不一致',
+  VISUAL_REVIEW_REQUIRED: '需查看原件图像核对',
+  VISUAL_AMBIGUOUS: '原件标记不清',
+}
+
+function issueLabel(code: string): string {
+  return FIELD_ISSUE_LABELS[code] ?? '需要人工核对'
+}
+
+function candidateDisplay(candidate: NonNullable<ParsedField['candidates']>[number]): string {
+  const value = candidate.raw_value ?? candidate.value ?? candidate.normalized_value
+  if (typeof value === 'string' || typeof value === 'number') return String(value)
+  if (value == null) return '无候选值'
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return '复杂候选值'
+  }
+}
+
+function parseErrorMessage(error: unknown): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  if (typeof detail === 'string' && detail.trim()) return detail
+  if (typeof detail === 'string') return detail
   if (error instanceof Error && error.message) return error.message
-  return '请求失败，请稍后重试。'
+  return '解析未完成，请检查材料后重试。'
 }
 
 // blob 请求失败时后端把 JSON 错误体当成 Blob 返回，detail 不会自动展开，需读出来再解析
@@ -60,42 +156,52 @@ async function materialErrorMessage(error: unknown): Promise<string> {
       // 非 JSON 错误体：回退到通用提示
     }
   }
-  return detailMessage(error)
+  return parseErrorMessage(error)
 }
 
-interface TaskForm {
-  customer_no: string | null
-  customer_name: string | null
-  borrower: string
-  drawdown_currency: string
-  drawdown_amount: string | null
+function fieldStatusLabel(status?: string): string {
+  if (status === 'accepted') return '已确认'
+  if (status === 'confirmed') return '人工确认'
+  if (status === 'conflict') return '候选冲突'
+  if (status === 'missing') return '未识别'
+  return '待核实'
 }
 
-function lowConfCount(doc: ParsedDocument): number {
-  return doc.fields.filter((f) => f.confidence < 0.8).length
+function fieldStatusColor(status?: string): string {
+  if (status === 'accepted' || status === 'confirmed') return 'success'
+  if (status === 'conflict') return 'error'
+  return 'warning'
 }
 
-function documentInputs(parsed: ParseResult): DocumentIn[] {
-  return parsed.documents.map(d => ({
-    parse_run_id: parsed.parse_run_id, doc_code: d.doc_code, type_code: d.type_code,
-    pdf_file: d.pdf_file ?? null,
-    fields: Object.fromEntries(d.fields.map(f => [f.key, f.value])),
-    field_sources: Object.fromEntries(d.fields.filter(f => f.source).map(f => [f.key, { ...f.source, confidence: f.confidence }])),
-    field_confirmations: Object.fromEntries(d.fields.filter(f => f.confirmation_reason?.trim()).map(f => [f.key, f.confirmation_reason])),
-  }))
+function fieldWasChanged(field: ParsedField): boolean {
+  return JSON.stringify(field.value) !== JSON.stringify(field.machine_value)
 }
 
-// 解析编号只在组件内存里：离开或刷新页面就找不回正在进行的解析，用户只能自己抄那串编号。
-// 本地留一份，回来时自动回填，避免"必须刷编号才能找回任务"。
-const LAST_PARSE_RUN_ID_KEY = 'hbcn.last-parse-run-id'
-
-function readLastParseRunId(): string {
-  try {
-    const saved = localStorage.getItem(LAST_PARSE_RUN_ID_KEY) ?? ''
-    return /^[a-f0-9]{32}$/.test(saved) ? saved : ''
-  } catch {
-    return ''
+function withMachineValues(result: ParseResult): ParseResult {
+  return {
+    ...result,
+    documents: result.documents.map((doc) => ({
+      ...doc,
+      fields: doc.fields.map((field) => ({ ...field, machine_value: field.value })),
+    })),
   }
+}
+
+function toDocumentInputs(result: ParseResult) {
+  return result.documents.map((doc) => ({
+    parse_run_id: result.parse_run_id,
+    doc_code: doc.doc_code,
+    type_code: doc.type_code,
+    fields: Object.fromEntries(doc.fields.map((field) => [field.key, field.value])),
+    pdf_file: doc.pdf_file ?? null,
+    field_sources: Object.fromEntries(doc.fields.filter((field) => hasValidSource(field.source)).map((field) => [
+      field.key,
+      { ...(field.source ?? {}), confidence: field.confidence },
+    ])),
+    field_confirmations: Object.fromEntries(doc.fields.filter((field) =>
+      fieldWasChanged(field) && field.confirmation_reason?.trim(),
+    ).map((field) => [field.key, field.confirmation_reason!.trim()])),
+  }))
 }
 
 export default function CreateTaskView() {
@@ -105,10 +211,10 @@ export default function CreateTaskView() {
   const [step, setStep] = useState(0)
   const [files, setFiles] = useState<File[]>([])
   const [fileList, setFileList] = useState<UploadFile[]>([])
-  const [typeSelections, setTypeSelections] = useState<TypeSelections>(new Map())
   const [parsing, setParsing] = useState(false)
   const [parseProgress, setParseProgress] = useState('')
-  const [parseRunId, setParseRunId] = useState(readLastParseRunId)
+  const [parseRunId, setParseRunId] = useState('')
+  const [parseError, setParseError] = useState('')
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
 
@@ -119,13 +225,6 @@ export default function CreateTaskView() {
   const [selectedCaseCode, setSelectedCaseCode] = useState<string | null>(null)
   const [loadingMaterial, setLoadingMaterial] = useState(false)
   const [materialProgress, setMaterialProgress] = useState('')
-  const [machineParsed, setMachineParsed] = useState<ParseResult | null>(null)
-  const [facilityContext, setFacilityContext] = useState<FacilityContext | null>(null)
-  const [facilitySelection, setFacilitySelection] = useState<FacilitySelection | null>(null)
-  const [facilityDirty, setFacilityDirty] = useState(false)
-  const [facilityChecking, setFacilityChecking] = useState(false)
-  const [facilityRevision, setFacilityRevision] = useState(0)
-  const facilityRequestRevision = useRef(0)
   const [activeDocs, setActiveDocs] = useState<string[]>([])
   const [taskForm, setTaskForm] = useState<TaskForm>({
     customer_no: null,
@@ -142,25 +241,8 @@ export default function CreateTaskView() {
   // 定位原文（PDF 预览 + 高亮）
   const [pdfVisible, setPdfVisible] = useState(false)
   const [pdfSource, setPdfSource] = useState<FieldSource | null>(null)
-  const reviews = parsed?.documents.flatMap((doc, di) => doc.fields.map((field, fi) =>
-    fieldReview(field, machineParsed?.documents[di]?.fields[fi]))) ?? []
-  const pendingCount = reviews.filter(review => review.pending).length
-  const correctionCount = reviews.filter(review => review.blocked).length
-  const facilityPending = !!parsed?.documents.some(doc => doc.type_code === 'FACILITY_LETTER') &&
-    (facilityDirty || facilityContext?.status !== 'ready')
-  const hasPending = pendingCount > 0 || !!parsed?.documents.some(doc => doc.issues?.length) || facilityPending
-  const unknownDocuments = parsed?.documents.some(doc => doc.type_code === 'UNKNOWN' || !doc.fields.length)
-  const typesValid = typeSelectionsValid(typeSelections)
 
   const goBack = () => navigate('/dashboard')
-
-  // 上传列表变化（阻止自动上传，手动收集 File）
-  const onUploadChange = (info: { fileList: UploadFile[] }) => {
-    setFileList(info.fileList)
-    const next = info.fileList.map((f) => f.originFileObj as File).filter(Boolean)
-    setFiles(next)
-    setTypeSelections(previous => new Map([...previous].filter(([file]) => next.includes(file))))
-  }
 
   // 挂载时读取本机真实材料套；读取失败只提示，不提供任何示例数据兜底
   useEffect(() => {
@@ -172,7 +254,7 @@ export default function CreateTaskView() {
         const resp = await api.materialSets()
         if (!cancelled) setMaterialSets(resp)
       } catch (error) {
-        if (!cancelled) setMaterialSetsError(detailMessage(error))
+        if (!cancelled) setMaterialSetsError(parseErrorMessage(error))
       } finally {
         if (!cancelled) setLoadingSets(false)
       }
@@ -180,11 +262,32 @@ export default function CreateTaskView() {
     return () => { cancelled = true }
   }, [])
 
-  // 记住最近一次解析编号：刷新或离开页面后回来仍能「恢复解析结果」
-  useEffect(() => {
-    if (!/^[a-f0-9]{32}$/.test(parseRunId)) return
-    try { localStorage.setItem(LAST_PARSE_RUN_ID_KEY, parseRunId) } catch { /* 存不下也不影响本页继续用 */ }
-  }, [parseRunId])
+  // 上传列表变化（阻止自动上传，手动收集 File）
+  const onUploadChange = (info: { fileList: UploadFile[] }) => {
+    setFileList(info.fileList)
+    setFiles(info.fileList.map((f) => f.originFileObj as File).filter(Boolean))
+  }
+
+  const openFieldReview = (result: ParseResult) => {
+    const res = withMachineValues(result)
+    setParsed(res)
+    setTaskForm({
+      customer_no: res.suggested_customer_no ?? null,
+      customer_name: res.suggested_customer_name ?? null,
+      borrower: res.suggested_borrower ?? '',
+      drawdown_currency: res.suggested_currency ?? '',
+      drawdown_amount: parseAmount(res.suggested_amount),
+    })
+    if (res.suggested_customer_no && res.suggested_customer_name) {
+      setCustOptions([
+        { id: -1, customer_no: res.suggested_customer_no, name: res.suggested_customer_name },
+      ])
+    } else {
+      setCustOptions([])
+    }
+    setActiveDocs(res.documents.map((_, i) => String(i)))
+    setStep(1)
+  }
 
   // 载入本机真实材料套：先取清单，再逐份取原件字节
   // 只在全部成功后才替换文件状态，失败时保留经办人已选的文件
@@ -205,7 +308,6 @@ export default function CreateTaskView() {
         made.push(new File([blob], item.filename, { type: 'application/pdf' }))
       }
       setFiles(made)
-      setTypeSelections(new Map())
       setFileList(
         made.map((f, i) => ({
           uid: `${Date.now()}-${i}`,
@@ -214,7 +316,7 @@ export default function CreateTaskView() {
           originFileObj: f as unknown as UploadFile['originFileObj'],
         })),
       )
-      message.success(`已载入第${Number(code)}套真实材料共 ${made.length} 份原件，请核对文件名与材料文件夹后再提交`)
+      message.success(`已载入第${Number(code)}套真实材料共 ${made.length} 份原件，请核对下方文件名与材料文件夹后再提交`)
     } catch (error) {
       message.error(await materialErrorMessage(error))
     } finally {
@@ -223,43 +325,51 @@ export default function CreateTaskView() {
     }
   }
 
-  // 恢复使用同一份服务器凭据；不重新识别、不恢复未提交的人工编辑。
-  const doParse = async (resume = false) => {
-    if (!resume && !typesValid) return
+  // 开始智能识别
+  const doParse = async () => {
+    setParseError('')
+    setParseProgress('')
+    setParseRunId('')
     setParsing(true)
     try {
-      const res = resume ? await api.resumeParsing(parseRunId.trim(), setParseProgress)
-        : await api.parseFiles(files, setParseProgress, setParseRunId, typeSelectionPayload(files, typeSelections))
-      setParsed(res)
-      setMachineParsed(res)
-      setFacilityContext(res.facility_context ?? null)
-      setFacilitySelection(null)
-      setFacilityDirty(false)
-      setFacilityRevision(revision => revision + 1)
-      setTaskForm({
-        customer_no: res.suggested_customer_no ?? null,
-        customer_name: res.suggested_customer_name ?? null,
-        borrower: res.suggested_borrower,
-        drawdown_currency: res.suggested_currency,
-        drawdown_amount: res.suggested_amount == null ? null : String(res.suggested_amount),
-      })
-      // 预置下拉项：把识别到的客户放入候选，保证下拉能回显名称
-      if (res.suggested_customer_no && res.suggested_customer_name) {
-        setCustOptions([
-          { id: -1, customer_no: res.suggested_customer_no, name: res.suggested_customer_name },
-        ])
-      } else {
-        setCustOptions([])
-      }
-      setActiveDocs(res.documents.map((_, i) => String(i)))
-      setStep(1)
+      const res = await api.parseFiles(files, setParseProgress, setParseRunId)
+      openFieldReview(res)
+      const quality = summarizeParse(res)
       const custHint = res.suggested_customer_no
         ? `，已匹配客户 ${res.suggested_customer_no}`
-        : '，未匹配到客户请手动选择'
-      if (res.status === 'needs_review') message.warning(`材料已解析，存在待核实项${custHint}`)
-      else message.success(`识别完成：共 ${res.documents.length} 份单据${custHint}`)
-    } catch {
-      /* 拦截器已提示 */
+        : '，客户暂未关联'
+      const qualityHint = quality.unresolved
+        ? `；${quality.unresolved} 项字段待核实，${quality.noLocator} 项无法定位`
+        : ''
+      message.success(`解析完成：共 ${res.documents.length} 份单据${custHint}${qualityHint}`)
+    } catch (error) {
+      const detail = parseErrorMessage(error)
+      setParseError(detail)
+      message.error(detail)
+    } finally {
+      setParsing(false)
+    }
+  }
+
+  const restoreParseRun = async () => {
+    const runId = parseRunId.trim()
+    if (!/^[a-f0-9]{32}$/.test(runId)) {
+      message.warning('解析编号格式不正确')
+      return
+    }
+    setParseError('')
+    setParsing(true)
+    try {
+      const result = await api.resumeParseRun(runId, setParseProgress)
+      const restored = { ...result, parse_run_id: result.parse_run_id ?? runId }
+      setParseRunId(runId)
+      openFieldReview(restored)
+      const quality = summarizeParse(restored)
+      message.success(`已恢复解析结果：${restored.documents.length} 份单据，${quality.unresolved} 项待核实`)
+    } catch (error) {
+      const detail = parseErrorMessage(error)
+      setParseError(detail)
+      message.error(detail)
     } finally {
       setParsing(false)
     }
@@ -271,8 +381,8 @@ export default function CreateTaskView() {
     try {
       const rows = await api.searchCustomers(keyword, 20)
       setCustOptions(rows)
-    } catch {
-      /* 拦截器已提示 */
+    } catch (error) {
+      message.error(parseErrorMessage(error))
     } finally {
       setCustSearching(false)
     }
@@ -290,10 +400,6 @@ export default function CreateTaskView() {
 
   // 字段编辑：不可变更新 parsed
   const updateField = (docIdx: number, fieldIdx: number, value: ParsedField['value']) => {
-    facilityRequestRevision.current += 1
-    setFacilitySelection(null)
-    setFacilityDirty(true)
-    setFacilityRevision(revision => revision + 1)
     setParsed((prev) => {
       if (!prev) return prev
       const documents = prev.documents.map((d, di) => {
@@ -305,138 +411,129 @@ export default function CreateTaskView() {
     })
   }
 
-  const confirmField = (docIdx: number, fieldIdx: number, reason: string) => {
-    facilityRequestRevision.current += 1
-    setFacilitySelection(null)
-    setFacilityDirty(true)
-    setFacilityRevision(revision => revision + 1)
-    setParsed(prev => prev ? { ...prev, documents: prev.documents.map((d, di) => di !== docIdx ? d : {
-      ...d, fields: d.fields.map((f, fi) => fi !== fieldIdx ? f : { ...f, confirmation_reason: reason }),
-    }) } : prev)
+  const updateConfirmation = (docIdx: number, fieldIdx: number, reason: string) => {
+    setParsed((prev) => prev ? {
+      ...prev,
+      documents: prev.documents.map((doc, di) => di !== docIdx ? doc : {
+        ...doc,
+        fields: doc.fields.map((field, fi) => fi === fieldIdx
+          ? { ...field, confirmation_reason: reason }
+          : field),
+      }),
+    } : prev)
   }
 
   const locateParsed = (doc: ParsedDocument, row: ParsedField) => {
-    if (!doc.pdf_file || !row.source?.bbox) {
-      message.info('该字段暂无原文定位信息')
+    const source = row.source
+    if (!doc.pdf_file || !hasValidSource(source)) {
+      message.info('该字段没有有效页码和坐标，无法定位原文')
       return
     }
     setPdfSource({
       doc_code: doc.doc_code,
       type_code: doc.type_code,
       pdf_file: doc.pdf_file,
-      page: row.source.page,
-      bbox: row.source.bbox,
+      page: source.page,
+      bbox: source.bbox,
     })
     setPdfVisible(true)
   }
 
-  const checkFacilityContext = async () => {
-    if (!parsed) return
-    const revision = facilityRequestRevision.current
-    setFacilityChecking(true)
-    try {
-      const context = await api.checkFacilityContext({ documents: documentInputs(parsed),
-        facility_selection: facilitySelection, borrower: taskForm.borrower,
-        drawdown_currency: taskForm.drawdown_currency, drawdown_amount: taskForm.drawdown_amount })
-      if (revision !== facilityRequestRevision.current) return
-      setFacilityContext(context)
-      setFacilityDirty(false)
-      setFacilityRevision(revision => revision + 1)
-    } catch { /* interceptor reports the server validation error */ }
-    finally { setFacilityChecking(false) }
-  }
-
-  const updateTaskFact = (patch: Partial<TaskForm>) => {
-    facilityRequestRevision.current += 1
-    setFacilityDirty(true)
-    setTaskForm(current => ({ ...current, ...patch }))
-  }
-
   // 一步到位：上传 → 后端解析 → 直接创建任务（创建时后端自动完成首次规则核对）
-  // 有识别疑点时进入核实页；满足创建条件后进入规则审核结果页。
+  // 经办人无需复核识别结果；创建后直达规则审核结果页。
   const uploadAndCreate = async () => {
-    if (!files.length || !typesValid) return
+    if (!files.length) return
+    setParseError('')
+    setParseProgress('')
+    setParseRunId('')
     setCreating(true)
+    setParsing(true)
     try {
-      // 1) 解析（后端据此生成 documents，并建议关联客户）
-      const res = await api.parseFiles(files, setParseProgress, setParseRunId, typeSelectionPayload(files, typeSelections))
-      if (res.status !== 'ready' || res.documents.some(doc => doc.type_code === 'UNKNOWN' || !doc.fields.length)
-        || res.suggested_amount == null || !res.suggested_borrower || !res.suggested_currency) {
-        setParsed(res)
-        setMachineParsed(res)
-        setFacilityContext(res.facility_context ?? null)
-        setFacilitySelection(null)
-        setFacilityDirty(false)
-        setFacilityRevision(revision => revision + 1)
-        setTaskForm({ customer_no: res.suggested_customer_no ?? null, customer_name: res.suggested_customer_name ?? null,
-          borrower: res.suggested_borrower, drawdown_currency: res.suggested_currency, drawdown_amount: res.suggested_amount == null ? null : String(res.suggested_amount) })
-        setActiveDocs(res.documents.map((_, i) => String(i)))
-        setStep(1)
-        message.warning('材料中有识别疑点，请对照原件核实后继续')
-        return
+      const res = await api.parseFiles(files, setParseProgress, setParseRunId)
+      setParsing(false)
+      if (!res.parse_run_id) throw new Error('解析结果缺少服务端凭据，请重新提交材料')
+      // Ordinary field/locator defects become review findings, not a workflow pause.
+      const pageQuality = res.documents.flatMap(doc => doc.page_diagnostics ?? [])
+      if ((pageQuality.length > 0 && pageQuality.every(page => page.block_count === 0))
+          || res.documents.every(doc => doc.fields.length === 0)) {
+        throw new Error('整套材料未获得可读取文字，尚未创建审核任务。请检查 OCR 服务后通过解析编号恢复或重新提交。')
       }
-      // 2) 组装 documents
-      const documents = res.documents.map((d) => ({
-        parse_run_id: res.parse_run_id,
-        doc_code: d.doc_code,
-        type_code: d.type_code,
-        fields: Object.fromEntries(d.fields.map((f) => [f.key, f.value])),
-        pdf_file: d.pdf_file ?? null,
-        field_sources: Object.fromEntries(d.fields.filter((f) =>
-          f.source || (f.value !== null && f.value !== undefined && f.value !== ''),
-        ).map((f) => [
-          f.key,
-          { ...(f.source ?? {}), confidence: f.confidence },
-        ])),
-      }))
-      // 3) 创建任务（后端自动跑首次规则核对，状态直接进入「审核中」）
+      const documents = toDocumentInputs(res)
       const created = await api.createTask({
         customer_no: res.suggested_customer_no ?? null,
-        borrower: res.suggested_borrower,
-        drawdown_currency: res.suggested_currency,
-        drawdown_amount: String(res.suggested_amount),
+        borrower: res.suggested_borrower ?? '',
+        drawdown_currency: res.suggested_currency ?? '',
+        drawdown_amount: parseAmount(res.suggested_amount),
         documents,
       })
-      message.success(`任务 ${created.task_code} 已创建并完成首次核对`)
-      // 4) 直达规则审核结果页
-      navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
-    } catch {
-      /* 拦截器已提示 */
+      message.success(
+        created.customer_no
+          ? `任务 ${created.task_code} 已创建并完成自动初审`
+          : `任务 ${created.task_code} 已保存为待处理，客户待关联`,
+      )
+      navigate(`/tasks/${encodeURIComponent(created.task_code)}?initialReview=1`)
+    } catch (error) {
+      const detail = parseErrorMessage(error)
+      setParseError(detail)
+      message.error(detail)
     } finally {
+      setParsing(false)
       setCreating(false)
     }
   }
 
-  // 核实后创建；仍有未决项时可保存待核实任务，由规则关口阻断自动通过。
+  // 确认创建（旧的分步流程保留，当前 UI 未使用）
   const confirmCreate = async () => {
     if (!parsed) return
-    if (correctionCount) {
-      message.warning('请为更正后的字段填写有效值和核实说明')
-      setStep(1)
+    if (!parsed.parse_run_id) {
+      message.error('解析结果缺少服务端凭据，请重新上传并解析')
+      setStep(0)
       return
     }
-    // 未识别到的字段（借款人/币种/金额/客户）留空即可，不阻断创建：
-    // 任务以「待核实」入库并显示状态，由规则关口阻断自动通过，而不是中断整个流程。
-    // （空金额按"无法比较"处理，不得当成 0；空借款人只让相关规则判"无法判定"。）
+    const missingReasons = parsed.documents.flatMap((doc) => doc.fields
+      .filter((field) => fieldWasChanged(field) && !field.confirmation_reason?.trim())
+      .map((field) => `${doc.doc_code} · ${field.label}`))
+    if (missingReasons.length) {
+      message.warning(`更正字段需要填写核实说明：${missingReasons.slice(0, 3).join('、')}`)
+      return
+    }
     setCreating(true)
     try {
-      const documents = documentInputs(parsed)
+      const documents = toDocumentInputs(parsed)
       const created = await api.createTask({
         customer_no: taskForm.customer_no,
         borrower: taskForm.borrower,
         drawdown_currency: taskForm.drawdown_currency,
         drawdown_amount: taskForm.drawdown_amount,
         documents,
-        facility_selection: facilitySelection,
       })
-      message.success(`任务 ${created.task_code} 已创建，可交审核人员核对`)
+      message.success(
+        created.customer_no
+          ? `任务 ${created.task_code} 已保存为待处理，可交审核人员核对`
+          : `任务 ${created.task_code} 已保存为待处理，客户待关联`,
+      )
       navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
-    } catch {
-      /* 拦截器已提示 */
+    } catch (error) {
+      message.error(parseErrorMessage(error))
     } finally {
       setCreating(false)
     }
   }
+
+  // 上传列表预览表格列
+  const uploadColumns: TableColumnsType<File> = [
+    { title: '文件名', dataIndex: 'name' },
+    {
+      title: '推断类型',
+      width: 200,
+      render: (_, row) => <Tag>{TYPE_LABEL[guessType(row.name)] || '未识别(可在下一步调整)'}</Tag>,
+    },
+    {
+      title: '大小',
+      width: 120,
+      render: (_, row) => `${(row.size / 1024).toFixed(0)} KB`,
+    },
+  ]
 
   // 单份单据的字段编辑表格列
   const fieldColumns = (doc: ParsedDocument, docIdx: number): TableColumnsType<ParsedField> => [
@@ -446,7 +543,7 @@ export default function CreateTaskView() {
       render: (_, row) => (
         <span>
           {row.label}{' '}
-          {row.confidence < 0.8 && (
+            {(row.confidence < 0.8 || !hasValue(row.value)) && (
             <Tooltip title="识别置信度较低，请复核">
               <WarningFilled style={{ color: 'var(--amber)' }} />
             </Tooltip>
@@ -457,15 +554,13 @@ export default function CreateTaskView() {
     {
       title: '识别值（可编辑）',
       render: (_, row, fieldIdx) => {
-        if (row.status) return <FieldEvidenceEditor field={row}
-          machineField={machineParsed?.documents[docIdx]?.fields[fieldIdx]}
-          onChange={value => updateField(docIdx, fieldIdx, value)}
-          onLocate={source => locateParsed(doc, { ...row, source })}
-          onConfirm={reason => confirmField(docIdx, fieldIdx, reason)} />
-        const low = row.confidence < 0.8
+        const low = row.confidence < 0.8 || !hasValue(row.value)
         const lowStyle = low
           ? { background: '#fff8e6', boxShadow: '0 0 0 1px var(--amber) inset' }
           : undefined
+        if (row.kind === 'json') {
+          return <Input.TextArea rows={4} readOnly value={JSON.stringify(row.value, null, 2)} />
+        }
         if (row.kind === 'list') {
           return (
             <Select
@@ -478,10 +573,9 @@ export default function CreateTaskView() {
         }
         if (row.kind === 'currency' || row.kind === 'number') {
           return (
-            <InputNumber<string>
-              stringMode
+            <InputNumber
               controls={false}
-              value={row.value == null ? null : String(row.value)}
+              value={row.value as number}
               style={{ width: '100%', ...lowStyle }}
               onChange={(v) => updateField(docIdx, fieldIdx, v)}
             />
@@ -497,26 +591,86 @@ export default function CreateTaskView() {
       },
     },
     {
-      title: '识别状态',
-      width: 110,
-      render: (_, row, fieldIdx) => {
-        const review = fieldReview(row, machineParsed?.documents[docIdx]?.fields[fieldIdx])
-        return <Tag color={review.color}>{review.label}</Tag>
+      title: '状态 / 问题',
+      width: 190,
+      render: (_, row) => {
+        const issues = row.issues ?? []
+        return (
+          <Space direction="vertical" size={2}>
+            <Tag color={fieldStatusColor(row.status)}>{fieldStatusLabel(row.status)}</Tag>
+            {issues.length > 0 && (
+              <Tooltip title={issues.map((code) => `${issueLabel(code)} (${code})`).join('；')}>
+                <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+                  {issueLabel(issues[0])}{issues.length > 1 ? ` +${issues.length - 1}` : ''}
+                </span>
+              </Tooltip>
+            )}
+          </Space>
+        )
       },
     },
     {
-      title: '原文',
-      width: 100,
+      title: '候选原文',
+      width: 240,
+      render: (_, row) => {
+        const candidates = row.candidates ?? []
+        const active = candidates.filter((candidate) => !candidate.superseded)
+        const values = active.slice(0, 3).map((candidate, index) => (
+          <div key={`${candidate.method ?? 'candidate'}-${index}`} style={{ marginBottom: 3 }}>
+            <span>{candidateDisplay(candidate)}</span>
+            {candidate.method && <Tag style={{ marginLeft: 4 }}>{candidate.method}</Tag>}
+            {(candidate.issues?.length ?? 0) > 0 && (
+              <Tooltip title={candidate.issues?.map(issueLabel).join('；')}>
+                <WarningFilled style={{ color: 'var(--amber)', marginLeft: 4 }} />
+              </Tooltip>
+            )}
+          </div>
+        ))
+        return candidates.length > 0 || row.raw_value ? (
+          <div style={{ fontSize: 12, wordBreak: 'break-word' }}>
+            {row.raw_value && <div>选中原文：{row.raw_value}</div>}
+            {values}
+            {active.length > 3 && <span style={{ color: 'var(--muted)' }}>另有 {active.length - 3} 个候选</span>}
+          </div>
+        ) : <span style={{ color: 'var(--muted)' }}>无候选证据</span>
+      },
+    },
+    {
+      title: '更正说明',
+      width: 230,
+      render: (_, row, fieldIdx) => fieldWasChanged(row) ? (
+        <Input.TextArea
+          rows={2}
+          value={row.confirmation_reason}
+          placeholder="填写对照原件后的核实依据"
+          onChange={(event) => updateConfirmation(docIdx, fieldIdx, event.target.value)}
+        />
+      ) : <span style={{ color: 'var(--muted)' }}>—</span>,
+    },
+    {
+      title: '置信度',
+      width: 110,
+      render: (_, row) => (
+        <Tag color={row.confidence < 0.8 ? 'warning' : 'success'}>
+          {(row.confidence * 100).toFixed(0)}%
+        </Tag>
+      ),
+    },
+    {
+      title: '原文定位',
+      width: 180,
       align: 'center',
-      render: (_, row) =>
-        row.source && doc.pdf_file ? (
+      render: (_, row) => hasValidSource(row.source) && doc.pdf_file ? (
+        <Space direction="vertical" size={0}>
+          <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+            第 {row.source!.page} 页 · [{row.source!.bbox.map((value) => Number(value.toFixed(4))).join(', ')}]
+          </span>
           <Button type="link" size="small" onClick={() => locateParsed(doc, row)}>
             <EyeOutlined style={{ marginRight: 2 }} />
-            查看
+            查看原文
           </Button>
-        ) : (
-          <span style={{ color: 'var(--muted)' }}>—</span>
-        ),
+        </Space>
+      ) : <Tag color="warning">无法定位</Tag>,
     },
   ]
 
@@ -538,8 +692,35 @@ export default function CreateTaskView() {
       <Steps
         current={step}
         style={{ marginBottom: 20 }}
-        items={[{ title: '上传材料' }, { title: '自动识别 + 规则核对' }, { title: '进入审核结果' }]}
+        items={[{ title: '上传材料' }, { title: '识别结果复核' }, { title: '保存待处理任务' }]}
       />
+
+      {parseError && (
+        <Alert
+          type="error"
+          showIcon
+          closable
+          onClose={() => setParseError('')}
+          style={{ marginBottom: 16 }}
+          message="本批材料没有完成解析"
+          description={parseError}
+          action={files.length > 0 && (
+            <Button size="small" danger onClick={() => void doParse()} loading={parsing}>
+              重新解析
+            </Button>
+          )}
+        />
+      )}
+
+      {parsing && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={parseProgress || '材料已提交，正在排队解析'}
+          description={parseRunId ? `解析任务编号：${parseRunId}` : undefined}
+        />
+      )}
 
       {/* 步骤 1：上传 */}
       {step === 0 && (
@@ -554,7 +735,7 @@ export default function CreateTaskView() {
                 placeholder="选择本机真实材料套"
                 value={selectedCaseCode ?? undefined}
                 onChange={setSelectedCaseCode}
-                disabled={loadingMaterial || parsing || creating}
+                disabled={loadingMaterial}
                 options={materialSets.sets.map((item) => ({
                   value: item.case_code,
                   disabled: !item.available,
@@ -568,7 +749,7 @@ export default function CreateTaskView() {
                 color="green"
                 variant="outlined"
                 loading={loadingMaterial}
-                disabled={!selectedCaseCode || loadingMaterial || parsing || creating}
+                disabled={!selectedCaseCode || loadingMaterial}
                 onClick={() => void loadMaterialSet()}
               >
                 载入这套真实材料
@@ -607,7 +788,6 @@ export default function CreateTaskView() {
 
           <Upload.Dragger
             multiple
-            disabled={parsing || creating}
             fileList={fileList}
             beforeUpload={() => false}
             onChange={onUploadChange}
@@ -616,41 +796,55 @@ export default function CreateTaskView() {
               <InboxOutlined />
             </p>
             <p className="ant-upload-text">点击或拖拽上传材料</p>
-            <p className="ant-upload-hint">支持 PDF / 图片，可多选；其他文件请先转为 PDF</p>
+            <p className="ant-upload-hint">支持 PDF / Word / 图片，可多选</p>
           </Upload.Dragger>
+
+          <Space.Compact style={{ display: 'flex', maxWidth: 560, marginTop: 14 }}>
+            <Input
+              aria-label="解析任务编号"
+              placeholder="已有解析编号？可恢复服务端结果"
+              value={parseRunId}
+              onChange={event => setParseRunId(event.target.value)}
+              disabled={parsing || creating}
+            />
+            <Button
+              disabled={!/^[a-f0-9]{32}$/.test(parseRunId.trim()) || parsing || creating}
+              loading={parsing}
+              onClick={() => void restoreParseRun()}
+            >
+              恢复解析结果
+            </Button>
+          </Space.Compact>
 
           <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
             材料类型：贷款合同 · 授信请求 · 提款指令 · 支付指令 · 商务合同 · 形式发票 · 报关单 · 运单
           </p>
 
           {files.length > 0 && (
-            <DocumentTypeChoices files={files} choices={typeSelections} onChange={setTypeSelections} disabled={parsing || creating} />
+            <Table<File>
+              rowKey="name"
+              size="small"
+              style={{ marginTop: 12 }}
+              dataSource={files}
+              columns={uploadColumns}
+              pagination={false}
+            />
           )}
 
           <Alert
             type="info"
             showIcon
             style={{ marginTop: 14 }}
-            message="上传后自动识别并整理业务字段；遇到识别不清、选项歧义或内容冲突时，会展示原件依据供核实。"
+            message="上传后系统解析材料并进行首次规则核对。缺失、低置信度或无法定位的内容会保留为待核实，可继续保存为待处理任务。"
           />
-
-          {(parsing || creating) && parseProgress && <p role="status">{parseProgress}</p>}
-
-          <Space.Compact style={{ marginTop: 14, width: '100%', maxWidth: 560 }}>
-            <Input aria-label="解析编号" placeholder="已有解析编号？可恢复服务器识别结果"
-              value={parseRunId} onChange={e => setParseRunId(e.target.value)} disabled={parsing || creating} />
-            <Button disabled={!/^[a-f0-9]{32}$/.test(parseRunId.trim()) || parsing || creating}
-              onClick={() => doParse(true)}>恢复解析结果</Button>
-          </Space.Compact>
-          {parseRunId && <p style={{ color: 'var(--muted)', fontSize: 12 }}>解析编号：{parseRunId}。恢复仅限本人的原始识别结果，未提交编辑请另行保存。</p>}
 
           <div style={{ marginTop: 18, textAlign: 'right' }}>
             <Space>
               <Button
                 icon={<ThunderboltOutlined />}
                 loading={parsing}
-                disabled={!files.length || creating || !typesValid}
-                onClick={() => doParse()}
+                disabled={!files.length || creating}
+                onClick={doParse}
               >
                 先逐项复核再创建
               </Button>
@@ -658,7 +852,7 @@ export default function CreateTaskView() {
                 type="primary"
                 icon={<SendOutlined />}
                 loading={creating || parsing}
-                disabled={!files.length || !typesValid}
+                disabled={!files.length}
                 onClick={uploadAndCreate}
               >
                 上传并创建任务（{files.length} 个文件）
@@ -671,6 +865,30 @@ export default function CreateTaskView() {
       {/* 步骤 2：复核编辑 */}
       {step === 1 && parsed && (
         <>
+          {parsed.parse_run_id && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 14 }}
+              message={`解析编号：${parsed.parse_run_id}`}
+            />
+          )}
+          {(() => {
+            const quality = summarizeParse(parsed)
+            return (
+              <Alert
+                type={quality.unresolved || quality.noLocator || quality.emptyDocuments || quality.imageReviewBlocked ? 'warning' : 'success'}
+                showIcon
+                style={{ marginBottom: 14 }}
+                message={`解析完成：${quality.total} 个字段中 ${quality.unresolved} 项待核实，${quality.missing} 项未识别，${quality.lowConfidence} 项低置信度，${quality.noLocator} 项无法定位。`}
+                description={[
+                  `${quality.blank} 个字段值为空，${quality.candidateFields} 项仍有候选原文供核对。空值会原样保存并触发相应待复核规则，不会判成通过。`,
+                  quality.emptyDocuments ? `${quality.emptyDocuments} 份单据没有可展示的结构化字段。` : '',
+                  quality.imageReviewBlocked ? '部分需要看图确认的字段未完成图像复核；请人工查看原件，或重新解析。' : '',
+                ].filter(Boolean).join(' ')}
+              />
+            )
+          })()}
           <Card title="任务基本信息（可修改）" style={{ marginBottom: 16 }}>
             <Form layout="inline">
               <Form.Item label="任务编号">
@@ -684,10 +902,9 @@ export default function CreateTaskView() {
                 label="客户"
                 required
                 validateStatus={taskForm.customer_no ? 'success' : 'warning'}
-                help={taskForm.customer_no ? undefined : '识别未匹配到客户，请搜索选择'}
+                help={taskForm.customer_no ? undefined : '待关联客户：可先保存待处理任务，之后再补充关联'}
               >
                 <Select
-                  aria-label="任务客户"
                   showSearch
                   allowClear
                   placeholder="按客户号 / 名称搜索"
@@ -709,66 +926,41 @@ export default function CreateTaskView() {
               </Form.Item>
               <Form.Item label="借款人">
                 <Input
-                  aria-label="任务借款人"
                   style={{ width: 240 }}
                   value={taskForm.borrower}
-                  onChange={(e) => updateTaskFact({ borrower: e.target.value })}
+                  onChange={(e) => setTaskForm((s) => ({ ...s, borrower: e.target.value }))}
                 />
               </Form.Item>
               <Form.Item label="提款币种">
                 <Input
-                  aria-label="任务提款币种"
                   style={{ width: 110 }}
                   value={taskForm.drawdown_currency}
                   onChange={(e) =>
-                    updateTaskFact({ drawdown_currency: e.target.value })
+                    setTaskForm((s) => ({ ...s, drawdown_currency: e.target.value }))
                   }
                 />
               </Form.Item>
               <Form.Item label="提款金额">
-                <InputNumber<string>
-                  stringMode
-                  aria-label="任务提款金额"
-                  min="0"
-                  max="9999999999999999.99"
-                  step="100000"
-                  changeOnBlur={false}
+                <InputNumber
+                  min={0}
+                  step={100000}
                   controls={false}
                   style={{ width: 180 }}
                   value={taskForm.drawdown_amount}
-                  onInput={value => updateTaskFact({ drawdown_amount: value || null })}
-                  onChange={(v) => updateTaskFact({ drawdown_amount: v })}
+                  onChange={(v) => setTaskForm((s) => ({ ...s, drawdown_amount: v }))}
                 />
               </Form.Item>
             </Form>
           </Card>
 
-          {facilityContext && parsed.documents.some(doc => doc.type_code === 'FACILITY_LETTER') && <FacilityContextPanel
-            key={`${parsed.parse_run_id}-${facilityRevision}`} context={facilityContext} selection={facilitySelection}
-            dirty={facilityDirty} checking={facilityChecking}
-            onSelect={selection => { facilityRequestRevision.current += 1; setFacilitySelection(selection); setFacilityDirty(true) }}
-            onCheck={checkFacilityContext}
-            onLocate={(docCode, source) => {
-              const doc = parsed.documents.find(d => d.doc_code === docCode)
-              if (doc) locateParsed(doc, { key: '', label: '', kind: 'text', confidence: 0, value: null, source })
-            }} />}
-
           <Alert
             type="warning"
             showIcon
             style={{ marginBottom: 14 }}
-            message="待核实字段请对照原件确认并填写依据。未识别到的值保持空白；原件本身有误时应补正原件。"
+            message="黄色高亮字段为识别置信度较低项，请经办人重点复核；所有字段均可直接修改。"
           />
 
-          {unknownDocuments && <Alert type="error" showIcon style={{ marginBottom: 14 }}
-            message="有文件类别尚未确定，暂不能创建任务。请返回上传步骤，选择类别并填写依据后重新识别；重新识别会清空本页未提交的核实。"
-            action={<Button onClick={() => setStep(0)}>返回选择文件类别</Button>} />}
-
-          {correctionCount > 0 && <Alert type="warning" showIcon style={{ marginBottom: 14 }}
-            message={`有 ${correctionCount} 项更正尚未完成，请填写有效值和核实说明后继续。`} />}
-
           <Collapse
-            key={parsed.parse_run_id}
             activeKey={activeDocs}
             onChange={(keys) => setActiveDocs(keys as string[])}
             items={parsed.documents.map((doc, di) => ({
@@ -785,31 +977,47 @@ export default function CreateTaskView() {
                       {lowConfCount(doc)} 项待复核
                     </Tag>
                   )}
+                  {(doc.issues?.length ?? 0) > 0 && (
+                    <Tooltip title={(doc.issues ?? []).map((issue) =>
+                      typeof issue === 'object' && issue !== null && 'code' in issue
+                        ? String((issue as { code: unknown }).code)
+                        : '单据解析存在问题',
+                    ).join('；')}>
+                      <Tag color="warning" style={{ marginLeft: 4 }}>{doc.issues?.length} 个解析问题</Tag>
+                    </Tooltip>
+                  )}
                 </span>
               ),
               children: (
-                <Space direction="vertical" style={{ width: '100%' }}>
-                <ClassificationAudit classification={doc.classification} />
-                {doc.pdf_file && <Button onClick={() => { setPdfSource({ doc_code: doc.doc_code, type_code: doc.type_code, pdf_file: doc.pdf_file, page: 1, bbox: [] }); setPdfVisible(true) }}>查看此份原件</Button>}
                 <Table<ParsedField>
                   rowKey="key"
                   size="small"
-                  tableLayout="fixed"
                   bordered
                   dataSource={doc.fields}
                   columns={fieldColumns(doc, di)}
                   pagination={false}
                 />
-                </Space>
               ),
             }))}
           />
 
           <div style={{ marginTop: 18, textAlign: 'right' }}>
             <Space>
+              <Button
+                icon={<ThunderboltOutlined />}
+                loading={parsing}
+                disabled={!files.length || creating}
+                onClick={() => {
+                  setParsed(null)
+                  setStep(0)
+                  void doParse()
+                }}
+              >
+                重新解析本批材料
+              </Button>
               <Button onClick={() => setStep(0)}>上一步</Button>
-              <Button type="primary" icon={<CheckOutlined />} disabled={unknownDocuments || correctionCount > 0} onClick={() => setStep(2)}>
-                下一步：确认
+              <Button type="primary" icon={<CheckOutlined />} onClick={() => setStep(2)}>
+                继续保存待处理任务
               </Button>
             </Space>
           </div>
@@ -819,6 +1027,18 @@ export default function CreateTaskView() {
       {/* 步骤 3：确认创建 */}
       {step === 2 && parsed && (
         <Card title="确认并创建任务">
+          {(() => {
+            const quality = summarizeParse(parsed)
+            return (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 16 }}
+                message="任务将以待处理状态保存"
+                description={`${quality.unresolved} 项字段待核实，${quality.noLocator} 项无法定位。规则只会依据已确认的有效字段判断；缺失和冲突项保持待核实。${taskForm.customer_no ? '' : '客户尚未匹配，任务会标记为待关联客户。'}`}
+              />
+            )
+          })()}
           <Descriptions column={2} bordered style={{ marginBottom: 16 }}>
             <Descriptions.Item label="任务编号">
               <Tag color="default">创建时自动生成</Tag>
@@ -826,20 +1046,19 @@ export default function CreateTaskView() {
             <Descriptions.Item label="客户">
               {taskForm.customer_no
                 ? `${taskForm.customer_no} · ${taskForm.customer_name ?? ''}`
-                : '（未选择）'}
+                : '待关联客户'}
             </Descriptions.Item>
-            <Descriptions.Item label="借款人">{taskForm.borrower}</Descriptions.Item>
+            <Descriptions.Item label="借款人">{taskForm.borrower || '待核实'}</Descriptions.Item>
             <Descriptions.Item label="提款">
-              {taskForm.drawdown_currency} {taskForm.drawdown_amount == null ? '待核实' : fmt(taskForm.drawdown_amount)}
+              {taskForm.drawdown_currency ? `${taskForm.drawdown_currency} ` : ''}{fmt(taskForm.drawdown_amount)}
             </Descriptions.Item>
             <Descriptions.Item label="单据数">{parsed.documents.length} 份</Descriptions.Item>
           </Descriptions>
 
           <Result
-            status={hasPending ? 'warning' : 'info'}
-            title={hasPending ? (pendingCount ? `仍有 ${pendingCount} 项字段待核实` : '授信关联仍待核实') : '确认保存字段并创建任务？'}
-            subTitle={hasPending ? '可以保存为待核实任务。未决字段和原始证据会保留，创建任务不代表审核通过。'
-              : '平台将保存字段及核实记录，创建审核任务并执行规则核对。'}
+            status="info"
+            title="保存为待处理任务？"
+            subTitle="字段及其核验状态会一并保存。未识别、冲突、低置信度或没有有效坐标的内容不会视作通过，可在任务中补充核实。"
             extra={
               <Space>
                 <Button onClick={() => setStep(1)}>返回修改</Button>
@@ -850,7 +1069,7 @@ export default function CreateTaskView() {
                   loading={creating}
                   onClick={confirmCreate}
                 >
-                  {hasPending ? '创建待核实任务' : '保存字段并创建任务'}
+                  创建待处理任务
                 </Button>
               </Space>
             }

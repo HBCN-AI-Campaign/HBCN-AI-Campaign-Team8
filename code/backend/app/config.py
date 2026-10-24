@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     # a task code to the source material SHA-256 list. Empty/missing is not an error —
     # the case note simply degrades to "逐项审核、未核验项保留未决".
     BUSINESS_REVIEW_CASES_FILE: str = ""
+    # Machine-local folder holding the real material sets (see business_review/material_sets.py).
+    # Empty disables "load by case number" outright; it must never fall back to the
+    # repository's synthetic samples. Materials are referenced in place, never copied.
+    BUSINESS_MATERIALS_ROOT: str = ""
 
     # --- AI assistant runtime ---
     # Provider credentials live only in the isolated OpenCode runtime.
