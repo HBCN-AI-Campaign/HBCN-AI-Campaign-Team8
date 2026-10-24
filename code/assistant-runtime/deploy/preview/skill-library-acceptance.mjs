@@ -12,6 +12,8 @@ const browser = await chromium.launch({ headless: true, channel: process.env.HBC
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
 let page, skillId, sessionId, evidenceSessionId, recoverySessionId, currentStage = 'login', cleanupComplete = false
 const failures = []
+const pdfRequestFailures = []
+const pdfResponses = []
 const interceptedRuns = []
 const profileUpdates = []
 const passed = []
@@ -40,6 +42,21 @@ async function waitForAnimations(locator) {
 try {
   page = await context.newPage()
   page.on('pageerror', (error) => failures.push(error.message.slice(0, 200)))
+  page.on('requestfailed', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.includes('/pdf/') || path.includes('pdf.worker')) {
+      pdfRequestFailures.push({ path, error: request.failure()?.errorText || 'unknown' })
+    }
+  })
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname
+    if (path.includes('/pdf/') || path.includes('pdf.worker')) pdfResponses.push({ path, status: response.status() })
+  })
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /pdf|worker|canvas/i.test(message.text())) {
+      failures.push(`console: ${message.text().slice(0, 200)}`)
+    }
+  })
   page.on('request', (request) => {
     if (request.method() === 'POST' && /\/sessions\/(\d+)\/runs$/.test(new URL(request.url()).pathname)) {
       sessionId = Number(new URL(request.url()).pathname.match(/\/sessions\/(\d+)\/runs$/)?.[1])
@@ -428,6 +445,10 @@ try {
   }))
   evidenceCitations[0].doc_code = 'F1'
   evidenceCitations[0].pdf_file = 'facility_letter.pdf'
+  evidenceCitations[1].doc_code = 'F2'
+  evidenceCitations[1].pdf_file = 'facility_letter.pdf'
+  evidenceCitations[1].page = 2
+  evidenceCitations[1].bbox = [0.12, 0.42, 0.45, 0.46]
   await page.route(/\/api\/assistant\/v1\/sessions\/\d+$/, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -436,7 +457,7 @@ try {
       ...evidenceRoom.body,
       messages: [{
         id: 990001, role: 'assistant', status: 'completed',
-        content: `按 [E20] 核验长来源并查看 [E1]。未知编号 [E999] 不应链接。\n\n| 核对项 | 结果 | 长字段 | 依据 |\n| --- | --- | --- | --- |\n| 币种 | 待复核 | ${'VeryLongUnbrokenValue'.repeat(12)} | [E1] |`,
+        content: `按 [E20] 核验长来源并查看 [E1] 和 [E2]。未知编号 [E999] 不应链接。\n\n| 核对项 | 结果 | 长字段 | 依据 |\n| --- | --- | --- | --- |\n| 币种 | 待复核 | ${'VeryLongUnbrokenValue'.repeat(12)} | [E1] |`,
         steps: [{ key: 'tool:evidence', label: '读取授权证据', detail: '已检索 20 条合成证据', status: 'completed' }],
         citations: evidenceCitations, created_at: '2026-10-23T08:00:00Z',
         author_id: evidenceRoom.body.owner_id, author_name: '验收审核人员', run_id: null,
@@ -533,9 +554,9 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 })
   const evidenceToggle = page.getByRole('button', { name: /参考依据/ })
   if (await evidenceToggle.getAttribute('aria-expanded') === 'false') await evidenceToggle.click()
-  const pdfResponse = page.waitForResponse((response) => response.url().includes('/pdf/facility_letter.pdf'))
-  await page.getByRole('button', { name: '打开F1原件' }).click()
-  const pdfDialog = page.getByRole('dialog', { name: 'F1原件' })
+  const pdfResponse = page.waitForResponse((response) => response.url().includes('/pdf/facility_letter.pdf') && response.status() === 200)
+  await page.getByRole('button', { name: '打开F2原件' }).click()
+  const pdfDialog = page.getByRole('dialog', { name: 'F2原件' })
   await pdfDialog.waitFor()
   assert.equal((await pdfResponse).status(), 200, 'The selected sample PDF must load through the existing preview route')
   const canvas = pdfDialog.locator('canvas')
@@ -544,21 +565,20 @@ try {
     const canvas = document.querySelector('.ant-modal canvas')
     return canvas instanceof HTMLCanvasElement && canvas.width > 0 && canvas.height > 0
   })
-  await page.waitForFunction(() => {
-    const canvas = document.querySelector('.ant-modal canvas')
-    const pixels = canvas instanceof HTMLCanvasElement ? canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data : null
-    if (!pixels) return false
-    for (let index = 0, ink = 0; index < pixels.length; index += 4) {
-      if (pixels[index] < 245 || pixels[index + 1] < 245 || pixels[index + 2] < 245) ink += 1
-      if (ink > 100) {
-        const samples = Number(canvas.dataset.inkSamples || 0) + 1
-        canvas.dataset.inkSamples = String(samples)
-        return samples >= 8 && !document.querySelector('.ant-modal .ant-spin-spinning')
+  try {
+    await page.waitForFunction(() => !document.querySelector('.ant-modal .ant-spin-spinning'), null, { timeout: 30000 })
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const element = document.querySelector('.ant-modal canvas')
+      const canvas = element instanceof HTMLCanvasElement ? { width: element.width, height: element.height } : null
+      return {
+        canvas,
+        spinner: Boolean(document.querySelector('.ant-modal .ant-spin-spinning')),
+        error: document.querySelector('.ant-modal')?.innerText.match(/加载 PDF 失败[^\n]*/)?.[0] || null,
       }
-    }
-    if (canvas instanceof HTMLCanvasElement) canvas.dataset.inkSamples = '0'
-    return false
-  }, null, { polling: 100 })
+    })
+    throw new Error(`PDF rendering did not settle: ${JSON.stringify({ state, pdfRequestFailures, reason: error?.message })}`)
+  }
   const renderedInkPixels = await canvas.evaluate((element) => {
     const canvas = element
     const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data
@@ -569,8 +589,66 @@ try {
     }
     return ink
   })
-  assert(renderedInkPixels > 100, `The PDF canvas must contain rendered page content, got ${renderedInkPixels} non-white pixels`)
+  assert.equal(await pdfDialog.getByRole('note').count(), 0, 'A valid normalized BBox must not show the unable-to-locate notice')
+  const pageBounds = await canvas.evaluate((element) => element.parentElement?.getBoundingClientRect().toJSON())
+  const highlightBounds = await pdfDialog.locator('.pdf-source-highlight').boundingBox()
+  assert(pageBounds && highlightBounds && highlightBounds.x >= pageBounds.x && highlightBounds.y >= pageBounds.y
+    && highlightBounds.x + highlightBounds.width <= pageBounds.x + pageBounds.width
+    && highlightBounds.y + highlightBounds.height <= pageBounds.y + pageBounds.height,
+  `A valid BBox highlight must remain inside the rendered page: ${JSON.stringify({ pageBounds, highlightBounds })}`)
+  if (renderedInkPixels <= 100) {
+    const state = await pdfDialog.evaluate((dialog) => {
+      const element = dialog.querySelector('canvas')
+      const canvas = element instanceof HTMLCanvasElement ? element : null
+      const pixels = canvas?.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data
+      const points = pixels && canvas ? [[2, 2], [canvas.width >> 1, canvas.height >> 1], [canvas.width - 3, canvas.height - 3]].map(([x, y]) => {
+        const index = (y * canvas.width + x) * 4
+        return [...pixels.slice(index, index + 4)]
+      }) : []
+      return {
+        bounds: canvas ? { width: canvas.width, height: canvas.height } : null,
+        cssBounds: canvas ? { width: canvas.getBoundingClientRect().width, height: canvas.getBoundingClientRect().height } : null,
+        pixels: points,
+        spinner: Boolean(dialog.querySelector('.ant-spin-spinning')),
+        modalText: dialog.innerText.slice(0, 500),
+      }
+    })
+    throw new Error(`The PDF canvas has no rendered page content: ${JSON.stringify({ renderedInkPixels, state, pdfResponses, pdfRequestFailures, failures })}`)
+  }
   pass()
+
+  await page.keyboard.press('Escape')
+  await pdfDialog.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: '打开F1原件' }).click()
+  const missingBoxDialog = page.getByRole('dialog', { name: 'F1原件' })
+  await missingBoxDialog.getByRole('note').filter({ hasText: '无法定位高亮' }).waitFor()
+  assert.equal(await missingBoxDialog.locator('.pdf-source-highlight').count(), 0,
+    'A citation without coordinates must never display a fabricated highlight')
+  await page.keyboard.press('Escape')
+  await missingBoxDialog.waitFor({ state: 'hidden' })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobilePdfResponse = page.waitForResponse((response) => response.url().includes('/pdf/facility_letter.pdf') && response.status() === 200)
+  await page.getByRole('button', { name: '打开F2原件' }).click()
+  const mobilePdfDialog = page.getByRole('dialog', { name: 'F2原件' })
+  await mobilePdfDialog.waitFor()
+  await mobilePdfResponse
+  await page.waitForFunction(() => !document.querySelector('.ant-modal .ant-spin-spinning'), null, { timeout: 30000 })
+  const [mobileModalBounds, mobileCanvasBounds] = await Promise.all([
+    mobilePdfDialog.locator('.ant-modal-content').boundingBox(),
+    mobilePdfDialog.locator('canvas').boundingBox(),
+  ])
+  assert(mobileModalBounds && mobileCanvasBounds && mobileModalBounds.width <= 390
+    && mobileCanvasBounds.width <= mobileModalBounds.width - 24,
+  `The PDF page must fit within the mobile modal: ${JSON.stringify({ mobileModalBounds, mobileCanvasBounds })}`)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'The mobile PDF viewer must not create horizontal page overflow')
+  const pdfScreenshot = join(tmpdir(), 'huiyan-original-mobile.png')
+  await page.screenshot({ path: pdfScreenshot })
+  await page.keyboard.press('Escape')
+  await mobilePdfDialog.waitFor({ state: 'hidden' })
+  const samplePdfDownloads = pdfResponses.filter((response) => response.path === '/pdf/facility_letter.pdf' && response.status === 200)
+  assert.equal(samplePdfDownloads.length, 3, `Each opened PDF viewer should download the selected sample once: ${JSON.stringify(samplePdfDownloads)}`)
 
   mark('reconnect_private_active_run_after_transient_error')
   await page.keyboard.press('Escape')
@@ -622,7 +700,8 @@ try {
 
   assert.equal(failures.length, 0, failures.join('\n'))
   console.log(JSON.stringify({ passed: true, stages: passed, browser_errors: failures.length,
-    intercepted_runs: interceptedRuns.length, profile_updates: profileUpdates.length, model_called: false, rag_called: false }))
+    intercepted_runs: interceptedRuns.length, profile_updates: profileUpdates.length, model_called: false, rag_called: false,
+    pdf_screenshot: typeof pdfScreenshot === 'string' ? pdfScreenshot : null }))
 } catch (error) {
   console.error(JSON.stringify({ passed: false, stage: currentStage, error: error?.name || 'Error', reason: error?.message?.slice(0, 1200) }))
   process.exitCode = 1

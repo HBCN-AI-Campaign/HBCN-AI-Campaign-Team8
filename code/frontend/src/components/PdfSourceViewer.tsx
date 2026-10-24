@@ -10,6 +10,11 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = PdfWorker
 
 const RENDER_WIDTH = 760 // 画布 CSS 宽度（高清用 devicePixelRatio 缩放）
 
+function isNormalizedBBox(bbox?: number[]) {
+  return Boolean(bbox && bbox.length === 4 && bbox.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)
+    && bbox[2] > bbox[0] && bbox[3] > bbox[1])
+}
+
 interface Props {
   visible: boolean
   source: FieldSource | null
@@ -68,8 +73,8 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
     const dpr = window.devicePixelRatio || 1
     canvas.width = Math.round(viewport.width * dpr)
     canvas.height = Math.round(viewport.height * dpr)
-    canvas.style.width = w + 'px'
-    canvas.style.height = h + 'px'
+    canvas.style.width = '100%'
+    canvas.style.height = '100%'
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -130,7 +135,8 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
 
   // source 变化且 Modal 已打开时重新加载（命中页/文件切换）
   useEffect(() => {
-    if (visible && canvasRef.current) loadPdf()
+    // 初次打开由 afterOpenChange 负责；避免与挂载 effect 并发渲染同一 canvas。
+    if (visible && canvasRef.current && loadedUrlRef.current) loadPdf()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source?.pdf_file, source?.page])
 
@@ -152,13 +158,14 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
 
   // bbox 归一化 0~1（左上角原点）→ CSS 像素定位
   const bbox = source?.bbox
+  const validBBox = isNormalizedBBox(bbox)
   const highlightStyle =
-    bbox && bbox.length >= 4 && cssW
+    validBBox && bbox && cssW
       ? {
-          left: `${bbox[0] * cssW}px`,
-          top: `${bbox[1] * cssH}px`,
-          width: `${(bbox[2] - bbox[0]) * cssW}px`,
-          height: `${(bbox[3] - bbox[1]) * cssH}px`,
+          left: `${bbox[0] * 100}%`,
+          top: `${bbox[1] * 100}%`,
+          width: `${(bbox[2] - bbox[0]) * 100}%`,
+          height: `${(bbox[3] - bbox[1]) * 100}%`,
         }
       : null
 
@@ -168,14 +175,14 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
     <Modal
       open={visible}
       title={title || '定位原文'}
-      width={820}
+      width="min(820px, calc(100vw - 32px))"
       style={{ top: '4vh' }}
       footer={null}
       onCancel={onClose}
       destroyOnHidden
       afterOpenChange={onAfterOpenChange}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 10 }}>
         <span style={{ fontWeight: 600, color: '#334155' }}>
           {source?.doc_code} · 第 {hitPage} 页
         </span>
@@ -197,6 +204,12 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
         </Button>
       </div>
 
+      {source && !validBBox && (
+        <div role="note" style={{ marginBottom: 10, padding: '8px 12px', border: '1px solid #f4d28b', borderRadius: 6, background: '#fff9e8', color: '#8a5a00', fontSize: 13 }}>
+          无法定位高亮：该来源没有有效原文坐标，请人工核对原件。
+        </div>
+      )}
+
       <Spin spinning={loading}>
         <div
           style={{
@@ -207,6 +220,7 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
             padding: 16,
             display: 'flex',
             justifyContent: 'center',
+            boxSizing: 'border-box',
           }}
         >
           {error ? (
@@ -215,8 +229,9 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
             <div
               style={{
                 position: 'relative',
-                width: cssW,
-                height: cssH,
+                width: cssW ? `min(${RENDER_WIDTH}px, 100%)` : 0,
+                aspectRatio: cssW && cssH ? `${cssW} / ${cssH}` : undefined,
+                height: cssW && cssH ? 'auto' : 0,
                 boxShadow: '0 2px 12px rgba(0, 0, 0, 0.12)',
                 background: '#fff',
               }}
@@ -225,6 +240,8 @@ export default function PdfSourceViewer({ visible, source, title, onClose }: Pro
               {/* 高亮框：仅在命中页展示 */}
               {highlightStyle && curPage === hitPage && (
                 <div
+                  className="pdf-source-highlight"
+                  aria-label={`原文位置高亮，第${hitPage}页`}
                   style={{
                     position: 'absolute',
                     border: '2px solid #ef4444',

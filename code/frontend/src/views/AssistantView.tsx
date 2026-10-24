@@ -151,7 +151,7 @@ function AssistantReply({ message }: { message: AssistantMessage }) {
 }
 
 export default function AssistantView() {
-  const [query] = useSearchParams()
+  const [query, setQuery] = useSearchParams()
   const assistant = useAssistant(query.get('task_code') || query.get('task') || '')
   const { modal } = App.useApp()
   const [draft, setDraft] = useState('')
@@ -164,18 +164,26 @@ export default function AssistantView() {
   const scrollArea = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const previousActiveId = useRef(assistant.activeId)
+  const initialRouteSession = useRef(query.get('session_id'))
+  const initialSessionPending = useRef(Boolean(query.get('session_id')))
+  const hydratedRouteSession = useRef<string | null>(null)
+  const pendingRouteSession = useRef<string | null>(null)
   const disabled = assistant.loading || assistant.switching || assistant.sending
   const activeSession = assistant.sessions.find((item) => item.id === assistant.activeId)
   const activeSkill = assistant.skills.find((skill) => skill.id === assistant.skillId)
   const requestedSession = query.get('session_id')
   const waitingForRun = Boolean(assistant.activeRun) && !(assistant.shared && messageMode === '发给成员')
 
+  const resetComposer = () => {
+    setDraft('')
+    setMessageMode('问 AI')
+    assistant.setSkillId(undefined)
+  }
+
   const changeConversation = (switchContext: () => void) => {
     const apply = () => {
       switchContext()
-      setDraft('')
-      setMessageMode('问 AI')
-      assistant.setSkillId(undefined)
+      resetComposer()
       follow.current = true
       setShowJumpToLatest(false)
     }
@@ -189,8 +197,60 @@ export default function AssistantView() {
   }
 
   useEffect(() => {
-    if (!assistant.loading && requestedSession && /^\d+$/.test(requestedSession)) void assistant.selectSession(Number(requestedSession))
-  }, [requestedSession, assistant.loading, assistant.selectSession])
+    if (assistant.loading) return
+    if (!requestedSession) {
+      hydratedRouteSession.current = null
+      initialSessionPending.current = false
+      return
+    }
+    if (hydratedRouteSession.current === requestedSession) return
+    hydratedRouteSession.current = requestedSession
+    if (!/^\d+$/.test(requestedSession)) {
+      initialSessionPending.current = false
+      return
+    }
+    const sessionId = Number(requestedSession)
+    if (sessionId === assistant.activeId) {
+      initialSessionPending.current = false
+      return
+    }
+
+    const loadSession = () => {
+      pendingRouteSession.current = requestedSession
+      void assistant.selectSession(sessionId).finally(() => {
+        if (pendingRouteSession.current === requestedSession) pendingRouteSession.current = null
+        if (initialRouteSession.current === requestedSession) initialSessionPending.current = false
+      })
+    }
+    if (draft.trim()) {
+      modal.confirm({
+        title: '当前草稿尚未发送',
+        content: '打开其他会话会清空这段草稿，避免把问题带到另一个审核上下文。',
+        okText: '清空并切换', cancelText: '继续编辑',
+        onOk: () => {
+          resetComposer()
+          loadSession()
+        },
+      })
+      return
+    }
+    resetComposer()
+    loadSession()
+  }, [requestedSession, assistant.loading, assistant.activeId, assistant.selectSession, draft, modal])
+
+  useEffect(() => {
+    if (assistant.loading || assistant.switching) return
+    if (pendingRouteSession.current !== null && pendingRouteSession.current === requestedSession) return
+    if (initialSessionPending.current && requestedSession === initialRouteSession.current && assistant.activeId === null) return
+
+    const nextQuery = new URLSearchParams(query)
+    if (assistant.activeId === null) nextQuery.delete('session_id')
+    else nextQuery.set('session_id', String(assistant.activeId))
+    if (assistant.taskCode) nextQuery.set('task_code', assistant.taskCode)
+    else nextQuery.delete('task_code')
+    nextQuery.delete('task')
+    if (nextQuery.toString() !== query.toString()) setQuery(nextQuery, { replace: true })
+  }, [assistant.activeId, assistant.taskCode, assistant.loading, assistant.switching, query, requestedSession, setQuery])
 
   useEffect(() => {
     const area = scrollArea.current
