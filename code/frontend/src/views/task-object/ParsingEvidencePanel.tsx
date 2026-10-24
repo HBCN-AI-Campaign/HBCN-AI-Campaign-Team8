@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
@@ -29,7 +30,9 @@ interface Props {
 }
 
 const issueLabels: Record<string, string> = {
-  OCR_REQUEST_FAILED: 'OCR 请求失败，受影响字段未核验',
+  OCR_REQUEST_FAILED: '本次文字识别请求失败，这份材料需要重试',
+  SEMANTIC_REQUEST_FAILED: '文字已识别，但业务字段整理请求失败，需要重试字段提取',
+  VISION_IMAGE_NOT_AUTHORIZED: '尚未启用原件图像核实，相关字段保留待核实',
   LOW_OCR_SCORE: 'OCR 识别置信度低，需核对原件',
   EVIDENCE_BBOX_MISSING: '缺少原文坐标，无法定位',
   INVALID_EVIDENCE_COORDINATES: '原文坐标无效，无法定位',
@@ -55,7 +58,7 @@ function documentIssues(document: DocumentOut): string[] {
   if (!Array.isArray(errors)) return []
   return [...new Set(errors.map((error: unknown) => {
     const code = typeof error === 'string' ? error : (error as { code?: string } | null)?.code
-    return code ? (issueLabels[code] ?? `解析提示：${code}`) : '解析存在未核验问题'
+    return code ? (issueLabels[code] ?? '该材料存在尚未完成的解析检查，请查看诊断详情') : '解析存在未核验问题'
   }))]
 }
 
@@ -130,11 +133,11 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       </Space>,
     },
     {
-      title: '保存值',
+      title: '已确认值',
       dataIndex: 'value',
       width: 180,
       render: (value) => value == null || value === ''
-        ? <Typography.Text type="secondary">未识别</Typography.Text>
+        ? <Typography.Text type="secondary">尚未确认</Typography.Text>
         : textValue(value),
     },
     {
@@ -152,7 +155,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       render: (_, row) => <Space wrap size={[4, 4]}>
         {row.issues.length
           ? row.issues.map((issue) => <Tooltip key={issue} title={issueLabels[issue] ?? '解析器返回的原因码'}>
-              <Tag>{issueLabels[issue] ?? issue}</Tag>
+              <Tag>{issueLabels[issue] ?? '此项尚未完成核实'}</Tag>
             </Tooltip>)
           : row.audit.confirmation_reason
             ? <Typography.Text>{row.audit.confirmation_reason}</Typography.Text>
@@ -205,8 +208,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       items={documentRows.filter(({ rows }) => rows.length > 0).map(({ document, rows }) => ({
         key: String(document.id),
         label: <Space wrap>
-          <Tag>{document.doc_code}</Tag>
-          <Typography.Text strong>{document.type_code}</Typography.Text>
+          <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
           <Typography.Text type="secondary">{rows.length} 个字段</Typography.Text>
           <Typography.Text type="secondary">
             {rows.filter((row) => !['accepted', 'confirmed'].includes(row.status)).length} 项待核实
@@ -224,6 +226,11 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
           {documentIssues(document).length > 0 && <Alert style={{ marginBottom: 10 }} type="warning"
             message={documentIssues(document).join('；')}
             description="相关字段和比较保持未核验；其他检查继续。可查看原件，修复解析后通过发起审核页重新解析并关联补件。" />}
+          <Collapse size="small" style={{ marginBottom: 10 }} items={[{ key: 'diagnostics', label: '解析诊断详情', children: <>
+            <Typography.Text>材料编号：{document.doc_code}</Typography.Text>
+            <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify({ errors: document.fields?._parsing?.document_errors ?? [],
+              fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
+          </> }]} />
           <Table<FieldRow>
           rowKey="key"
           size="small"

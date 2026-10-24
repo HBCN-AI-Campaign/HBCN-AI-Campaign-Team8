@@ -144,6 +144,15 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
             >定位原文</Button>}
           </Space>)}
         </div>}
+        {finding.candidate_reference && <Alert type="warning"
+          message={`待核实的文字比对：${finding.candidate_reference.why}`}
+          description={<Space direction="vertical">
+            <Typography.Text>{finding.candidate_reference.notice}</Typography.Text>
+            {evidenceRows(finding.candidate_reference.evidence).map((line, index) => <Space key={index} wrap>
+              <span>{line.text}</span>
+              {line.source?.pdf_file && <Button type="link" size="small" onClick={() => onLocate?.(line.source)}>查看比对原文</Button>}
+            </Space>)}
+          </Space>} />}
         {finding.resolution && <Alert
           type="info"
           showIcon

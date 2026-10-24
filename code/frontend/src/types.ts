@@ -131,6 +131,7 @@ export interface BusinessReviewFinding {
   evidence: unknown[]
   resolution?: BusinessReviewResolution | null
   business_conflict?: string
+  candidate_reference?: { status: 'unverified'; why: string; notice: string; evidence: unknown[] }
 }
 
 export interface BusinessReviewAdvisory {
