@@ -547,15 +547,42 @@ def ai_resolve(
         )
         db.add(row)
 
+    # 改判通过等同于"强制通过"：必须由审核人写明理由，否则不得改判
+    if payload.kind == "accept" and not payload.comment.strip():
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="改判通过必须填写理由；请说明依据后再处置，以便审计留痕",
+        )
+
+    previous_status = row.status if isinstance(row.status, str) else row.status.value
     if payload.kind == "accept":
         row.status = "pass"
-        note = f"【人工判定】审核人确认该处异常无实质影响，判定为通过。"
-        if payload.comment:
-            note += f" 审核意见：{payload.comment}"
+        note = (
+            f"【人工判定】{user.display_name} 确认该处异常无实质影响，判定为通过。"
+            f" 理由：{payload.comment.strip()}。"
+        )
         row.why = note + f"（原始判定：{row.why}）"
     # keep / ack 不改变 status，仅记录意见
     elif payload.comment:
-        row.why = f"{row.why}【审核意见：{payload.comment}】"
+        row.why = f"{row.why}【{user.display_name} 审核意见：{payload.comment}】"
+
+    # 人工处置一律留痕：谁、把什么状态改成了什么、依据是什么
+    review_run = latest_review_run(db, task.id)
+    if review_run is not None:
+        db.add(models.BusinessReviewEvent(
+            run_id=review_run.id,
+            task_id=task.id,
+            finding_id=payload.pending_id,
+            actor_id=user.id,
+            action=f"ai_{payload.kind}",
+            reason=payload.comment.strip(),
+            detail={
+                "rule_id": payload.pending_id,
+                "actor_name": user.display_name,
+                "previous_status": previous_status,
+                "new_status": row.status if isinstance(row.status, str) else row.status.value,
+            },
+        ))
 
     db.commit()
 
