@@ -1,6 +1,7 @@
-export function fmt(n: string | number): string {
-  // 未识别到的金额是 null：不能 String(null) 后把字面量 "null" 显示给用户
-  if (n === null || n === undefined) return '—'
+export function fmt(n: string | number | null | undefined): string {
+  // 未识别到的金额是 null：不能 String(null) 后把字面量 "null" 显示给用户。
+  // 文案与 lfc-preview 线保持一致用「待核实」，避免两条线各造一套口径。
+  if (n === null || n === undefined) return '待核实'
   // Group decimal digits directly; Number() can lose cents before formatting.
   const text = String(n)
   const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text)
