@@ -415,7 +415,7 @@ def refresh_parse_result(result):
                     needs_review=sum(f.get("status")=="needs_review" for _,f in fields),
                     conflict=sum(f.get("status")=="conflict" for _,f in fields),
                     missing=sum(f.get("status")=="missing" for _,f in fields))
-    adopted=[]; categories={"prefill_pending":[],"true_missing":[],"conflict":[]}
+    adopted=[]; categories={"prefill_pending":[],"true_missing":[],"conflict":[],"uncertain_without_value":[]}
     for (old_doc,old),(new_doc,new) in zip(before,after):
         identity=dict(key=new.get("key"),doc_code=new_doc)
         if old.get("effective_value") in (None,"",[]) and new.get("effective_value") not in (None,"",[]):
@@ -425,6 +425,8 @@ def refresh_parse_result(result):
         elif new.get("status")=="missing": categories["true_missing"].append({**identity,"issues":new.get("issues")})
         elif new.get("effective_value") in (None,"",[]) and new.get("suggested_value") not in (None,"",[]):
             categories["prefill_pending"].append({**identity,"suggested_value":new.get("suggested_value"),"issues":new.get("issues")})
+        elif new.get("status")=="needs_review":
+            categories["uncertain_without_value"].append({**identity,"issues":new.get("issues")})
     refreshed["decision_refresh"]={"before":counts(before),"after":counts(after),"adopted":adopted,"pending":categories}
     return refreshed
 

@@ -293,6 +293,14 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(out['decision_refresh']['after']['accepted'],1)
         self.assertEqual(out['decision_refresh']['adopted'][0]['doc_code'],'PI-01')
         self.assertIsNone(result['documents'][0]['fields'][0]['effective_value'])
+
+    def test_refresh_parse_result_classifies_uncertain_without_value(self):
+        out=refresh_parse_result({'documents':[{'doc_code':'D-01','type_code':'PAYMENT_INSTRUCTION','fields':[
+            dict(key='purpose',data_type='text',required=False,status='needs_review',value=None,
+                 suggested_value=None,effective_value=None,issues=['EVIDENCE_MISSING_OR_UNKNOWN'],candidates=[])]}]})
+        pending=out['decision_refresh']['pending']
+        self.assertEqual(len(pending['uncertain_without_value']),1)
+        self.assertEqual(len(pending['true_missing']),0)
     def test_unknown_filename_is_not_facility_letter(self): self.assertIsNone(guess_type("random.pdf"))
 
     def test_table_cell_cannot_hide_hallucination_in_valid_row_evidence(self):
