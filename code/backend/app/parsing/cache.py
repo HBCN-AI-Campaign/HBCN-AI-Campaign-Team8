@@ -100,3 +100,11 @@ class ResultCache:
                     temp.replace(path)
             except (OSError, ValueError):
                 continue
+
+def context_version(cfg, schema_version, type_code):
+    """Invalidate results when classification or parsing settings change; never persist secrets."""
+    values = cfg.model_dump(mode="json", exclude={
+        "ocr_token", "vision_api_key", "result_cache_enabled", "result_cache_dir", "runs_dir",
+    })
+    material = json.dumps([schema_version, type_code, values], sort_keys=True, ensure_ascii=False)
+    return schema_version + ":context-v1:" + hashlib.sha256(material.encode()).hexdigest()

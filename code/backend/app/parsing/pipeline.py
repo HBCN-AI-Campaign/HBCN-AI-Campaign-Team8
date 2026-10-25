@@ -7,7 +7,7 @@ import time
 import uuid
 
 from .config import ParserSettings, get_settings
-from .cache import ResultCache, file_digest
+from .cache import ResultCache, file_digest, context_version
 from .contracts import ParseError
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
 from .preprocess import prepare
@@ -553,7 +553,8 @@ class ParsingPipeline:
             except OSError: digest=None
             # A file already parsed by the same OCR provider and vision model is reused as-is;
             # never re-upload it just to obtain the same result again.
-            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,SCHEMA_VERSION)
+            cache_version=context_version(self.cfg,SCHEMA_VERSION,item.get("type_code") or guess_type(item["filename"]))
+            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
             if record is not None:
                 doc=cache.reused(record,item["filename"],item.get("pdf_url"))
             else:
@@ -567,7 +568,7 @@ class ParsingPipeline:
                     # A receipt that recorded a parse-level error is never cached: re-uploading the
                     # file must actually retry it, otherwise the error could never be cleared.
                     if not doc.get("issues"):
-                        try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,SCHEMA_VERSION,doc,run_id)
+                        try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
                         except OSError: pass
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"

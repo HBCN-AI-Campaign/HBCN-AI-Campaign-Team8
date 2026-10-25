@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.parsing import jobs
-from app.parsing.cache import ResultCache, file_digest
+from app.parsing.cache import ResultCache, file_digest, context_version
 from app.parsing.config import ParserSettings
 from app.parsing.pipeline import ParsingPipeline
 from app.parsing.registry import SCHEMA_VERSION
@@ -74,12 +74,12 @@ class ResultCacheTests(unittest.TestCase):
     def test_reused_document_carries_this_runs_upload_identity(self):
         counter, fake = counting_document()
         run_parse(self.settings(), self.upload, fake, "a" * 32)
-        moved = [dict(self.upload[0], pdf_url="uploads/b/9.pdf", filename="第二次上传.pdf")]
+        moved = [dict(self.upload[0], pdf_url="uploads/b/9.pdf", filename="提款指令副本.pdf")]
         reused = run_parse(self.settings(), moved, fake, "b" * 32)["documents"][0]
 
         self.assertEqual(counter["calls"], 1)
         self.assertEqual(reused["pdf_file"], "uploads/b/9.pdf")
-        self.assertEqual(reused["source_filename"], "第二次上传.pdf")
+        self.assertEqual(reused["source_filename"], "提款指令副本.pdf")
 
     def test_another_ocr_provider_misses(self):
         counter, fake = counting_document()
@@ -92,6 +92,22 @@ class ResultCacheTests(unittest.TestCase):
         run_parse(self.settings(), self.upload, fake, "a" * 32)
         run_parse(self.settings(vision_model="deepseek-v4.1-flash"), self.upload, fake, "b" * 32)
         self.assertEqual(counter["calls"], 2)
+
+    def test_changed_classification_misses(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "a" * 32)
+        run_parse(self.settings(), [dict(self.upload[0], type_code="FACILITY_LETTER")], fake, "b" * 32)
+        self.assertEqual(counter["calls"], 2)
+
+    def test_changed_visual_settings_miss(self):
+        for changed in ({"vision_image_enabled": True}, {"max_structure_calls": 0}, {"render_scale": 3}):
+            with self.subTest(changed=changed):
+                counter, fake = counting_document()
+                run_parse(self.settings(), self.upload, fake, "a" * 32)
+                run_parse(self.settings(**changed), self.upload, fake, "b" * 32)
+                self.assertEqual(counter["calls"], 2)
+                for entry in self.cache_dir.glob("*.json"):
+                    entry.unlink()
 
     def test_changed_file_misses(self):
         counter, fake = counting_document()
@@ -156,12 +172,13 @@ class ResultCacheTests(unittest.TestCase):
     def test_save_completed_names_the_origin_run_on_its_cache_entry(self):
         cache = ResultCache(True, self.cache_dir)
         digest = file_digest(self.source)
-        cache.store(digest, "textin", "qwen3.8-flash", SCHEMA_VERSION, {"document": {"a": 1}})
-        result = dict(documents=[dict(source_sha256=digest)])
+        version = context_version(self.settings(), SCHEMA_VERSION, "DRAWDOWN_INSTRUCTION")
+        cache.store(digest, "textin", "qwen3.8-flash", version, {"document": {"a": 1}})
+        result = dict(documents=[dict(source_sha256=digest, type_code="DRAWDOWN_INSTRUCTION")])
         with patch("app.parsing.jobs._write"), \
              patch("app.parsing.config.get_settings", return_value=self.settings()):
             saved = jobs.save_completed(result, 7)
-        record = cache.load(digest, "textin", "qwen3.8-flash", SCHEMA_VERSION)
+        record = cache.load(digest, "textin", "qwen3.8-flash", version)
         self.assertEqual(record["run_id"], saved["parse_run_id"])
 
 

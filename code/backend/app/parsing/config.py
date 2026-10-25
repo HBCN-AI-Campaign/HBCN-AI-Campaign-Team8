@@ -28,8 +28,8 @@ class ParserSettings(BaseSettings):
     vision_api_key: SecretStr = SecretStr("")
     vision_model: str = ""
     # Image input is a separately authorized capability. Keep it fail-closed
-    # unless enabled for the approved deployment/material scope. DeepSeek image
-    # input has passed the Team8 smoke test; document quality is tested separately.
+    # unless enabled for the approved deployment/material scope. Only the approved
+    # multimodal model may verify images; document quality is tested separately.
     vision_image_enabled: bool = False
     request_timeout: float = Field(default=120, gt=0, le=600)
     max_file_bytes: int = Field(default=30 * 1024 * 1024, gt=0)

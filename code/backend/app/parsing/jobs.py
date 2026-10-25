@@ -76,13 +76,14 @@ def save_completed(result,owner_id):
 def _name_cache_origin(result,run_id):
     """Reused results must name the receipt they came from, even on this path."""
     try:
-        from .cache import ResultCache
+        from .cache import ResultCache, context_version
         from .config import get_settings
         from .registry import SCHEMA_VERSION
         cfg=get_settings()
-        digests=[document.get("source_sha256") for document in result.get("documents",[])]
-        ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None).attribute(
-            digests,cfg.ocr_provider,cfg.vision_model,SCHEMA_VERSION,run_id)
+        cache=ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None)
+        for document in result.get("documents",[]):
+            cache.attribute([document.get("source_sha256")],cfg.ocr_provider,cfg.vision_model,
+                context_version(cfg,SCHEMA_VERSION,document.get("type_code")),run_id)
     except Exception:
         pass
 
