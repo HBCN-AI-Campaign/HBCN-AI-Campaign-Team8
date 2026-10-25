@@ -110,6 +110,7 @@ describe('business review panel', () => {
   it('recovers the persisted review after a run timeout without reposting', async () => {
     const recovered: BusinessReviewRun = {
       ...base,
+      run_id: 2,
       decision_model: { status: 'awaiting_review', threshold: 0.9, executed_nodes: 3, decided_nodes: 0, provisional_nodes: 3, unknown_nodes: 2 },
     }
     vi.mocked(api.runBusinessReview).mockRejectedValueOnce(new Error('timeout'))
