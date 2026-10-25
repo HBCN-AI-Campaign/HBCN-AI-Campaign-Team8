@@ -16,7 +16,7 @@ from PIL import Image,ImageDraw,ImageFont
 from app.parsing.config import ParserSettings
 from app.parsing.pipeline import ParsingPipeline
 from app.parsing.preprocess import prepare
-from app.parsing.providers import HSBCSemanticProvider,PaddleHttpProvider
+from app.parsing.providers import OpenAICompatibleVisionProvider,PaddleHttpProvider
 from app.parsing.registry import FIELDS
 from evaluate_parser import CachedOcr,CachedSemantic,env_file
 from parser_tunnel import OcrTunnel,SshModelClient
@@ -83,7 +83,7 @@ def main():
         ssh=env_file(args.ssh_config_env)
         tunnel=OcrTunnel(ssh['RAG_SSH_RESOURCE_FILE'],ssh['RAG_SSH_HOST_KEY_SHA256'])
         cfg.ocr_base_url=tunnel.url
-    op=PaddleHttpProvider(cfg);sp=HSBCSemanticProvider(cfg,client=SshModelClient(tunnel) if tunnel else None)
+    op=PaddleHttpProvider(cfg);sp=OpenAICompatibleVisionProvider(cfg,client=SshModelClient(tunnel) if tunnel else None)
     ocr=CachedOcr(op,out/'ocr',args.offline);semantic=CachedSemantic(sp,out/'semantic',args.offline)
     pipeline=ParsingPipeline(cfg,ocr=ocr,semantic=semantic)
     original=FIELDS['DRAWDOWN_INSTRUCTION']

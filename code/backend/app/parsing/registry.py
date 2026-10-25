@@ -33,6 +33,11 @@ def spec(key, label, data_type="text", aliases=(), required=False, visual=False,
 
 B = spec("borrower", "借款人", aliases=("借款人", "Borrower"), required=True,
          note="FOL正文法律主体，不能把封面Customer Name、担保人、集团其他成员直接当作借款人；多个适用借款人未明确时置空。")
+# The utilization request template never names the borrowing party (body says 我司, signature page is
+# blank) and the business field workbook lists no borrower row for it, so a missing value here is
+# expected: keep extracting, never gate the document or the flow, never invent a value.
+DDB = dict(B, required=False,
+           note="授信使用申请书原件通常不署借款主体名（正文只称我司）；尽力抽取，取不到即置空，不得臆测或从其他文件补齐。")
 C = spec("currency", "币种", "currency_code", ("币种", "Currency", "汇款币种"), True)
 A = spec("amount", "金额", "money", ("金额", "Amount", "总金额", "总价", "数额", "金额数额"), True,
          note="本单据总金额；不得选单价、授信额度、税额或其他文件金额。保留精确十进制。")
@@ -52,7 +57,8 @@ WAYQTY=dict(QTY,note='用于货物比对的净数量，重量货物取Net Weight
 ITEMS = spec("line_items", "货物明细", "rows", visual=True,
              note="逐行保留description/quantity/unit/unit_price/amount/currency/tax_basis；不能把页脚合计并入商品行。每行附block_ids。")
 COUNTRY = spec("country_of_departure", "启运国", aliases=("启运国", "Country of Departure"))
-PAYCOUNTRY = spec("payee_bank_country", "收款行国家", aliases=("收款行国家", "Beneficiary Bank Country"))
+PAYCOUNTRY = spec("payee_bank_country", "收款行国家", aliases=("收款行国家", "Beneficiary Bank Country", "Country/Territory"),
+                  note="贷款去向取收款银行区域的Country/Territory，不取汇款人同名地址；国家不能填入收款人或销售方公司名。")
 FIELDS = {
     "FACILITY_LETTER": [B, spec("lender_branch", "贷款人分行", aliases=("贷款人", "Lender")),
         spec("facility", "授信品种", required=True), spec("facility_amount", "授信额度", "money", required=True),
@@ -60,22 +66,31 @@ FIELDS = {
         spec("term", "授信期限"), spec("purpose", "资金用途范围"), spec("date", "授信函日期", "date"),
         spec("tranches", "授信段明细", "rows", visual=True,
              note="按授信段保留额度/币种/用途/期限/利率/受托支付门槛及block_ids；有多个适用段时汇总标量置空，不跨段拼接。")],
-    "DRAWDOWN_INSTRUCTION": [B, spec("date", "申请日期", "date", ("日期", "Date")),
+    "DRAWDOWN_INSTRUCTION": [DDB, spec("date", "申请日期", "date", ("日期", "Date")),
         spec("lender_branch", "贷款人分行"), spec("facility_letter_date", "授信函日期", "date"), C, A,
         spec("tranche", "拟使用授信段"), spec("facility", "拟使用授信", required=True),
         spec("drawdown_date", "拟提款日", "date", ("拟授信使用日", "拟提款日", "Proposed Utilization Date"), True),
         spec("maturity_date", "到期日", "date", ("到期日", "Maturity Date"), True),
         spec("interest_period", "利息期", visual=True,
              choices={"1个月":["1 month"],"2个月":["2 months"],"3个月":["3 months"],"6个月":["6 months"]}), spec("interest_rate", "贷款利率", visual=True),
-        spec("purpose", "提款用途", required=True, visual=True),
+        spec("purpose", "提款用途", required=True, visual=True,
+             aliases=("用途(请在授信函约定的用途范围内填写)",),
+             note="核对用途各层级的实际所选项与补充文字，不把全部印刷选项拼成所选用途；未选/划删不可作为有效值。"),
         spec("payment_account", "放款账号", "account", ("放款账号", "放款指示", "Payment Instructions"), True),
         spec("disbursement_method", "放款方式", required=True, visual=True,
              choices={"银行受托支付":["Bank entrusted payment"],"借款人自主支付":["Borrower autonomous payment"]},
              note="勾选、叉号、划线删除必须结合填表说明及同组选项判断；叉号不恒等于否，横线不恒等于未选，不确定置空。")],
     "PAYMENT_INSTRUCTION": [C, A, spec("amount_in_words", "金额大写"),
         spec("payee", "收款人", required=True), spec("payee_account", "收款账号", "account", required=True),
-        spec("payment_account", "汇款人账号", "account"), spec("remitter_name", "汇款人", required=True),
-        PAYCOUNTRY, spec("payment_date", "付款日期", "date"), spec("purpose", "汇款附言")],
+        spec("payment_account", "汇款人账号", "account",
+             note="按字段识别（授信部分）业务映射，核对表单右侧付款账号；不得取收款人账号或同名其他账号。"), spec("remitter_name", "汇款人", required=True),
+        PAYCOUNTRY, spec("payment_date", "付款日期", "date"), spec("purpose", "汇款附言"),
+        # 诸葛字段总览列出、我方先前未抽取的支付指令字段；只做识别落表，是否用以规则为准。
+        spec("payee_bank_code", "收款银行代号", aliases=("银行代号", "Bank Code Type", "Bank Code")),
+        spec("payee_bank_name", "收款银行名称", aliases=("银行名称", "Bank Name")),
+        spec("application_date", "申请日期", "date", ("申请日期", "Application Date")),
+        spec("debit_date", "扣款日期", "date", ("扣款日期", "Debit Date")),
+        spec("transaction_remark", "交易附言", aliases=("交易附言", "BOP Transac."))],
     "COMMERCIAL_CONTRACT": [CN, GOODS, D, SELLER, BUYER, A, C, QTY, QUNIT, UNIT, PUNIT, ITEMS,
         spec("payment_terms", "付款条款", aliases=("Payment", "Payment Terms", "Terms of Payment")), spec("payee_account", "收款账号", "account"), PAYCOUNTRY],
     "COMMERCIAL_ORDER": [ON, CN, GOODS, D, SELLER, BUYER, A, C, QTY, QUNIT, UNIT, PUNIT, ITEMS],
@@ -85,9 +100,11 @@ FIELDS = {
         dict(QTY,key='gross_weight',label='毛重',aliases=['Gross Weight','TOTAL GROSS WEIGHT'],note='仅Gross Weight毛重，单位放weight_unit。'),
         spec('weight_unit','重量单位','unit'),
         dict(QTY,key='package_count',label='包装件数',aliases=['TOTAL NO OF COILS','No of Packages','Package Count'],note='只取卷/件/包装数量，不取净重毛重。'),
-        spec('package_unit','包装单位','unit'), ITEMS],
+        spec('package_unit','包装单位','unit'), spec("destination", "目的地",
+             aliases=("目的地", "Port of Discharge", "Destination")), ITEMS],
     "CUSTOMS_DECLARATION": [CN, spec("bill_of_lading_no", "提单号"),
-        spec("proforma_invoice_no", "形式发票号"), GOODS, D, A, C, QTY, QUNIT, UNIT, PUNIT, COUNTRY, ITEMS],
+        spec("proforma_invoice_no", "形式发票号"), GOODS, D, A, C, QTY, QUNIT, UNIT, PUNIT, COUNTRY,
+        spec("destination", "目的地", aliases=("目的地", "Port of Discharge", "Destination")), ITEMS],
     "PROFORMA_INVOICE": [spec("invoice_no", "发票号"), CN, ON, GOODS, D, SELLER, BUYER, A, C,
         QTY, QUNIT, UNIT, PUNIT, ITEMS, PAYCOUNTRY, spec("payment_terms", "付款条款", aliases=("Payment", "Payment Terms", "Terms of Payment"))],
 }

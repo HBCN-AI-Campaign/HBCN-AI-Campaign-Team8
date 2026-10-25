@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from app.parsing import jobs
+from app.parsing.registry import FIELDS
 from app.schemas import DocumentIn
 from app.rule_engine import run_all
 
@@ -38,6 +39,30 @@ class ReceiptTests(unittest.TestCase):
         fields,sources=jobs.verified_document(self.doc,7)
         self.assertEqual(sources['amount']['page'],1)
         self.assertEqual(fields['_parsing']['fields']['amount']['final_value'],'123.45')
+
+    def test_receipt_contract_uses_registered_keys_and_preserves_machine_location(self):
+        self.original['fields'][0]['issues']=[]
+        self.original['fields'].append(dict(key='payee_account',label='收款账号',value=None,data_type='account',
+            required=True,status='needs_review',issues=['NO_VALUE'],source=None))
+        receipt=jobs.save_completed({'documents':[self.original]},7)
+        self.doc.parse_run_id=receipt['parse_run_id']
+
+        fields,_=jobs.verified_document(self.doc,7)
+
+        parsing=fields['_parsing']
+        registered={item['key'] for item in FIELDS['PAYMENT_INSTRUCTION']}
+        self.assertEqual(parsing['unresolved_required'],['payee_account'])
+        self.assertTrue(set(parsing['unresolved_required']).issubset(registered))
+        self.assertNotIn('_parsing',parsing['unresolved_required'])
+        machine=parsing['fields']['amount']['machine']
+        self.assertEqual((machine['key'],machine['label'],machine['status'],machine['issues']),
+            ('amount','金额','accepted',[]))
+        source=machine['source']
+        self.assertEqual(source['page'],1)
+        self.assertEqual(len(source['bbox']),4)
+        self.assertTrue(0<=source['bbox'][0]<source['bbox'][2]<=1)
+        self.assertTrue(0<=source['bbox'][1]<source['bbox'][3]<=1)
+        self.assertIsNone(parsing['fields']['payee_account']['machine']['source'])
 
     def test_changed_original_requires_reparse(self):
         (self.root/'uploads'/'sample.pdf').write_bytes(b'changed original')

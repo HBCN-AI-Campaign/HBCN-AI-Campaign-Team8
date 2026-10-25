@@ -162,6 +162,8 @@ export interface ParsedRowResult {
   }>
 }
 
+export type AbsenceKind = 'not_present' | 'low_ocr_score' | 'obscured' | 'ocr_unreadable' | 'visual_unverified' | 'unknown'
+
 export interface ParsedField {
   key: string
   label: string
@@ -171,6 +173,7 @@ export interface ParsedField {
   // 坐标可能缺失（识别不到位置时页面提示"无法定位"），与 FieldSource 保持同样的可空口径
   source?: Pick<FieldSource, 'page' | 'bbox'> | null
   status?: 'accepted' | 'missing' | 'needs_review' | 'conflict'
+  absence_kind?: AbsenceKind | null
   required?: boolean
   candidates?: Record<string, unknown>[]
   choices?: string[]

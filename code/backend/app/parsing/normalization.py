@@ -131,7 +131,9 @@ def _source_without_label(raw, spec):
                    'seller':['Verkäufer'],'buyer':['Käufer'],
                    'currency':['Währung'],'date':['Datum'],'payment_terms':['Zahlungsbedingungen']}
     for label in sorted({spec['label'],*spec.get('aliases',[]),*source_labels.get(spec.get('key'),[])},key=len,reverse=True):
-        text=re.sub(r'^'+re.escape(label)+r'\s*[:：]\s*','',text,flags=re.I)
+        # Printed form enumerators belong to a known label, never to the value.
+        # Match both together so an account/identifier prefix is not discarded.
+        text=re.sub(r'^(?:\([A-Za-z]\)\s*)?'+re.escape(label)+r'\s*[:：]\s*','',text,flags=re.I)
     return text
 
 

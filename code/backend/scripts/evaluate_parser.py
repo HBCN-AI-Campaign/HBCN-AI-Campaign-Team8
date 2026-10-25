@@ -13,7 +13,7 @@ from app.parsing.config import ParserSettings
 from app.parsing.contracts import Block
 from app.parsing.contracts import ParseError
 from app.parsing.pipeline import ParsingPipeline
-from app.parsing.providers import HSBCSemanticProvider, PaddleHttpProvider, SYSTEM_PROMPT, REGION_TRANSCRIPTION_PROMPT, RECORDS_PROMPT, TERMS_PROMPT, INVOICE_ITEMS_PROMPT
+from app.parsing.providers import OpenAICompatibleVisionProvider, PaddleHttpProvider, SYSTEM_PROMPT, REGION_TRANSCRIPTION_PROMPT, RECORDS_PROMPT, TERMS_PROMPT, INVOICE_ITEMS_PROMPT
 from app.parsing.registry import TYPE_LABELS
 from parser_tunnel import OcrTunnel, SshModelClient
 
@@ -113,7 +113,7 @@ def main():
         tunnel=OcrTunnel(ssh["RAG_SSH_RESOURCE_FILE"],ssh["RAG_SSH_HOST_KEY_SHA256"])
         cfg.ocr_base_url=tunnel.url
     ocr_provider=PaddleHttpProvider(cfg)
-    semantic_provider=HSBCSemanticProvider(cfg,client=SshModelClient(tunnel) if tunnel else None)
+    semantic_provider=OpenAICompatibleVisionProvider(cfg,client=SshModelClient(tunnel) if tunnel else None)
     ocr=CachedOcr(ocr_provider,out/"ocr",args.offline);semantic=CachedSemantic(semantic_provider,out/"semantic",args.offline)
     pipeline=ParsingPipeline(cfg,ocr=ocr,semantic=semantic,progress=lambda **e: print(json.dumps(e,ensure_ascii=False),flush=True))
     docs=[];start=time.monotonic();implementation_start=implementation_hash()

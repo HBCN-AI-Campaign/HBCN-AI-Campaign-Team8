@@ -33,4 +33,21 @@ describe('字段更正提交提示', () => {
     expect(fieldReview({ ...list, value: ['02', '01'] }, list).blocked).toBe(true)
     expect(fieldReview({ ...machine, value: 12000000 }, machine).edited).toBe(true)
   })
+
+  it('未决字段显示具体原因，识别失败不得说成原件没有', () => {
+    const base: ParsedField = { ...machine, value: null, status: 'missing' }
+    expect(fieldReview({ ...base, absence_kind: 'not_present' }, base).label).toBe('原件未见此字段')
+    expect(fieldReview({ ...base, absence_kind: 'ocr_unreadable' }, base).label).toBe('本页未能识别，不能判定原件有无')
+    expect(fieldReview({ ...base, absence_kind: 'low_ocr_score' }, base).label).toBe('识别分数偏低，需看原图')
+    expect(fieldReview({ ...base, absence_kind: 'obscured' }, base).label).toBe('原件遮挡或标记不明')
+    expect(fieldReview({ ...base, absence_kind: 'unknown' }, base).label).toBe('证据不足，无法判定')
+  })
+
+  it('已识别与候选冲突字段不带缺失原因，旧响应仍回落到通用文案', () => {
+    expect(fieldReview({ ...machine, absence_kind: 'not_present' }, machine).label).toBe('已识别')
+    const conflict: ParsedField = { ...machine, value: null, status: 'conflict', absence_kind: 'not_present' }
+    expect(fieldReview(conflict, conflict).label).toBe('候选冲突')
+    const legacy: ParsedField = { ...machine, value: null, status: 'needs_review' }
+    expect(fieldReview(legacy, legacy).label).toBe('待核实')
+  })
 })

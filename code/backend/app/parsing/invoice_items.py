@@ -1,6 +1,6 @@
 """Numbered multi-page invoice adapter using existing typed cell validation."""
 from .contracts import ParseError
-from .records import row_schema, validate_record, merge_records
+from .records import row_schema, validate_record, merge_records, valid_bbox
 from .normalization import compact
 
 
@@ -61,7 +61,7 @@ def extract_invoice_items(pages, semantic, cfg, progress, *, document_errors=(),
             observed.append(identity)
             native=expected.get(identity)
             def overlaps(source):
-                if not native or source['page']!=native['page']:return False
+                if not native or source['page']!=native['page'] or not valid_bbox(source.get('bbox')):return False
                 a=source['bbox'];b=native['bbox']
                 return (max(a[0],b[0])<=min(a[2],b[2])+.003 and
                         max(a[1],b[1])<=min(a[3],b[3])+.003)
@@ -86,9 +86,10 @@ def extract_invoice_items(pages, semantic, cfg, progress, *, document_errors=(),
     if document_errors:issues.append('DOCUMENT_INCOMPLETE')
     accepted=bool(rows) and not issues
     sources=[s for r in rows for c in r['cells'].values() for s in c['sources']]
+    located_sources=[s for s in sources if valid_bbox(s.get('bbox'))]
     source=None
-    if sources:
-        first=sources[0];boxes=[s['bbox'] for s in sources if s['page']==first['page']]
+    if located_sources and len(located_sources)==len(sources):
+        first=located_sources[0];boxes=[s['bbox'] for s in located_sources if s['page']==first['page']]
         source=dict(page=first['page'],bbox=[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)])
     field=dict(key='line_items',label='货物明细',kind='json',data_type='rows',required=False,
                value=[r['value'] for r in rows] if accepted else None,

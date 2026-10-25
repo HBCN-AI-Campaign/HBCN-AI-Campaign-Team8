@@ -1,4 +1,15 @@
-import type { ParsedField } from '@/types'
+import type { AbsenceKind, ParsedField } from '@/types'
+
+// Why an unresolved field has no value. "原件未见此字段" must never stand in for
+// "本页没读出来": a reader acts differently on each.
+const absenceLabel: Record<AbsenceKind, string> = {
+  not_present: '原件未见此字段',
+  low_ocr_score: '识别分数偏低，需看原图',
+  obscured: '原件遮挡或标记不明',
+  ocr_unreadable: '本页未能识别，不能判定原件有无',
+  visual_unverified: '未通过像素复核',
+  unknown: '证据不足，无法判定',
+}
 
 // Compare editable JSON values without converting precise numbers or treating object key order as a change.
 function sameValue(left: unknown, right: unknown): boolean {
@@ -18,9 +29,11 @@ export function fieldReview(field: ParsedField, machine: ParsedField = field) {
   const blocked = edited && !explained
   const pending = blocked || !explained && field.status !== 'accepted' &&
     (!!field.required || field.status === 'needs_review' || field.status === 'conflict')
+  const absence = field.status !== 'accepted' && field.status !== 'conflict' && field.absence_kind
+    ? absenceLabel[field.absence_kind] : null
   const label = explained ? '核实说明已填写' : edited ? '已更正，待填写说明' :
     field.status === 'accepted' ? '已识别' : field.status === 'conflict' ? '候选冲突' :
-      field.status === 'missing' ? '未识别到' : '待核实'
+      absence ?? (field.status === 'missing' ? '未识别到' : '待核实')
   const color = explained ? 'processing' : field.status === 'accepted' && !edited ? 'success' : 'warning'
   return { edited, blocked, pending, label, color }
 }

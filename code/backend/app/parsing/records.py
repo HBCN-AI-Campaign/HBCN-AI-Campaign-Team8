@@ -1,6 +1,7 @@
 """Typed business rows and per-cell provenance; no inferred scalar aggregation."""
 from copy import deepcopy
 from typing import Annotated
+import math
 import re
 import unicodedata
 
@@ -14,6 +15,12 @@ Currency=Annotated[str,BeforeValidator(lambda v:normalize(v,'currency_code'))]
 def _text(value):
     if not isinstance(value,str):raise ValueError('text required')
     return value.strip()
+
+
+def valid_bbox(box):
+    return (isinstance(box,list) and len(box)==4 and
+        all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in box) and
+        0<=box[0]<box[2]<=1 and 0<=box[1]<box[3]<=1)
 
 
 def column_value(value,column):
@@ -139,6 +146,11 @@ def validate_record(row,key,pages):
                 if not equivalent(column_value(raw,column),value):
                     cell_issues.append('CELL_VALUE_SOURCE_MISMATCH')
             except (ValueError,TypeError):cell_issues.append('CELL_VALUE_SOURCE_MISMATCH')
+        source_blocks=[by_id[i][1] for i in ids]
+        if any(b.bbox_issue=='EVIDENCE_BBOX_MISSING' or (b.bbox is None and not b.bbox_issue) for b in source_blocks):
+            cell_issues.append('CELL_BBOX_MISSING')
+        if any(b.bbox_issue=='INVALID_EVIDENCE_COORDINATES' or (b.bbox is not None and not valid_bbox(b.bbox)) for b in source_blocks):
+            cell_issues.append('CELL_BBOX_INVALID')
         if ids and min(by_id[i][1].score for i in ids)<.85:cell_issues.append('LOW_OCR_SCORE')
         evidence[column]=dict(value=value,raw_value=raw,issues=cell_issues,
             sources=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,text=by_id[i][1].text,
@@ -158,7 +170,8 @@ def validate_record(row,key,pages):
         # Borrower and its amount must be in the same physical table row; the
         # facility heading may legitimately be on the previous page.
         aligned=bool(names and amounts) and any(
-            n['page']==a['page'] and max(n['bbox'][1],a['bbox'][1])<=min(n['bbox'][3],a['bbox'][3])+.003
+            n['page']==a['page'] and valid_bbox(n.get('bbox')) and valid_bbox(a.get('bbox')) and
+            max(n['bbox'][1],a['bbox'][1])<=min(n['bbox'][3],a['bbox'][3])+.003
             for n in names for a in amounts)
         if not aligned:issues.append('ALLOCATION_ROW_ALIGNMENT_UNPROVEN')
     if key=='numbered_invoice_items':
@@ -167,7 +180,8 @@ def validate_record(row,key,pages):
         columns=[evidence.get(k,{}).get('sources',[]) for k in ('line_no','quantity','unit_price','amount')]
         anchors=columns[0]
         aligned=bool(anchors) and all(any(
-            a['page']==s['page'] and max(a['bbox'][1],s['bbox'][1]) <= min(a['bbox'][3],s['bbox'][3])+.003
+            a['page']==s['page'] and valid_bbox(a.get('bbox')) and valid_bbox(s.get('bbox')) and
+            max(a['bbox'][1],s['bbox'][1]) <= min(a['bbox'][3],s['bbox'][3])+.003
             for a in anchors for s in sources) for sources in columns[1:])
         if not aligned:issues.append('INVOICE_ROW_ALIGNMENT_UNPROVEN')
     return dict(value=values if valid_schema else None,status='accepted' if not issues else 'needs_review',issues=list(dict.fromkeys(issues)),

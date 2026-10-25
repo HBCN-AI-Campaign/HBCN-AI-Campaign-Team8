@@ -11,6 +11,13 @@ def _compact(value):
     return re.sub(r'\s+','',value).lower()
 
 
+def _has_box(block):
+    box=block.bbox
+    return (isinstance(box,list) and len(box)==4 and
+        all(isinstance(v,(int,float)) and not isinstance(v,bool) for v in box) and
+        0<=box[0]<box[2]<=1 and 0<=box[1]<box[3]<=1)
+
+
 def _header(table):
     values=table.extract()
     text=_compact(' '.join(str(c) for r in values[:6] for c in r if c))
@@ -55,6 +62,7 @@ def native_goods_scope(path,pages):
                     # column, including a continuation above the next row's
                     # number. Their values are never copied into a business row.
                     for block in pages[number-1].blocks:
+                        if not _has_box(block):continue
                         cx=(block.bbox[0]+block.bbox[2])*native.width/2
                         cy=(block.bbox[1]+block.bbox[3])*native.height/2
                         if description[0]<=cx<=description[2] and description[3]<cy<=y1:
@@ -82,7 +90,7 @@ def scope_pages(pages,scope):
     for page in pages:
         boxes=[r['bbox'] for r in scope['regions'] if r['page']==page.number]
         if not boxes:continue
-        blocks=[b for b in page.blocks if any(
+        blocks=[b for b in page.blocks if _has_box(b) and any(
             box[0]-.003 <= (b.bbox[0]+b.bbox[2])/2 <= box[2]+.003 and
             box[1]-.003 <= (b.bbox[1]+b.bbox[3])/2 <= box[3]+.003 for box in boxes)]
         result.append(replace(page,blocks=blocks))

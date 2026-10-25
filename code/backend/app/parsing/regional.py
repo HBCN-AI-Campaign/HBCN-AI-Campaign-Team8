@@ -23,10 +23,14 @@ def crop_page(page,bbox,max_pixels,scale=2):
 
 def remap_blocks(blocks,page,box,attempt):
     x0,y0,x1,y1=box
-    return [Block(f'p{page.number}r{attempt}b{i}',b.text,
-        [(x0+b.bbox[0]*(x1-x0))/page.width,(y0+b.bbox[1]*(y1-y0))/page.height,
-         (x0+b.bbox[2]*(x1-x0))/page.width,(y0+b.bbox[3]*(y1-y0))/page.height],
-        b.score,b.method+'_region') for i,b in enumerate(blocks)]
+    mapped=[]
+    for i,b in enumerate(blocks):
+        valid=bool(b.bbox and len(b.bbox)==4)
+        bbox=([(x0+b.bbox[0]*(x1-x0))/page.width,(y0+b.bbox[1]*(y1-y0))/page.height,
+               (x0+b.bbox[2]*(x1-x0))/page.width,(y0+b.bbox[3]*(y1-y0))/page.height] if valid else None)
+        mapped.append(Block(f'p{page.number}r{attempt}b{i}',b.text,bbox,b.score,b.method+'_region',
+            b.bbox_issue or (None if valid else 'EVIDENCE_BBOX_MISSING')))
+    return mapped
 
 
 def upscale_page(page,max_pixels,scale=2):

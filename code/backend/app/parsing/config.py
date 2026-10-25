@@ -1,5 +1,13 @@
+from typing import Literal
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The one approved semantic model for the current Team8 scope; AGENTS.md assigns
+# it both field mapping and image review. Every entry point (service, smoke and
+# evaluation scripts, docs) must name this value, so a check can never validate a
+# different model than the service runs.
+APPROVED_SEMANTIC_MODEL = "deepseek-v4.1-flash"
 
 
 class ParserSettings(BaseSettings):
@@ -7,9 +15,19 @@ class ParserSettings(BaseSettings):
 
     ocr_base_url: str = ""  # e.g. http://127.0.0.1:7888 or an SSH tunnel
     ocr_token: SecretStr = SecretStr("")
+    # User-authorized 2026-10-24 rollout: xParse first, HSBC Paddle as fallback.
+    # Credential presence alone still does not authorize uploading documents.
+    ocr_provider: Literal["textin", "paddle"] = "textin"
+    # Uploading a document to TextIn is a separate data-processing decision.
+    # Keep it fail-closed even when TextIn credentials are present.
+    textin_upload_authorized: bool = False
     vision_base_url: str = ""
     vision_api_key: SecretStr = SecretStr("")
     vision_model: str = ""
+    # Image input is a separately authorized capability. Keep it fail-closed
+    # unless enabled for the approved deployment/material scope. DeepSeek image
+    # input has passed the Team8 smoke test; document quality is tested separately.
+    vision_image_enabled: bool = False
     request_timeout: float = Field(default=120, gt=0, le=600)
     max_file_bytes: int = Field(default=30 * 1024 * 1024, gt=0)
     max_batch_bytes: int = Field(default=100 * 1024 * 1024, gt=0)

@@ -7,7 +7,7 @@ import re
 from dataclasses import replace
 
 from .contracts import ParseError
-from .records import row_schema,validate_record,merge_records
+from .records import row_schema,validate_record,merge_records,valid_bbox
 
 
 STRUCTURED_FIELDS=[
@@ -86,9 +86,10 @@ def extract_structures(pages,semantic,cfg,progress):
         accepted=bool(rows) and not issues
         # Locations come solely from registered blocks, one source per cell.
         sources=[s for r in rows for c in r['cells'].values() for s in c['sources']]
+        located_sources=[s for s in sources if valid_bbox(s.get('bbox'))]
         source=None
-        if sources:
-            first=sources[0];boxes=[s['bbox'] for s in sources if s['page']==first['page']]
+        if located_sources and len(located_sources)==len(sources):
+            first=located_sources[0];boxes=[s['bbox'] for s in located_sources if s['page']==first['page']]
             source=dict(page=first['page'],bbox=[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)])
         fields.append(dict(key=key,label=definition['label'],kind='json',data_type='rows',required=False,
             value=[r['value'] for r in rows] if accepted else None,status='accepted' if accepted else 'needs_review',

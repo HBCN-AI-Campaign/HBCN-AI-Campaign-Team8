@@ -9,10 +9,11 @@ from unittest.mock import patch
 import httpx
 
 from app.parsing.config import ParserSettings
-from app.parsing.contracts import Block, Page, ParseError
+from app.parsing.contracts import Block, InlineObject, Page, ParseError
 from app.parsing.normalization import normalize
 from app.parsing.pipeline import ParsingPipeline, field_quality, page_quality, resolve, validate_candidate
-from app.parsing.providers import HSBCSemanticProvider, PaddleHttpProvider, safe_endpoint
+from app.parsing.providers import OpenAICompatibleVisionProvider, PaddleHttpProvider, RoutedOcrProvider, TextInSdkProvider, safe_endpoint
+from app.parsing.records import validate_record
 from app.parsing.registry import A, FIELDS, guess_type, spec
 from app.rule_engine import run_all
 
@@ -25,7 +26,25 @@ def candidate(value="123456.78",raw="123,456.78",state="clear",ids=None):
     return dict(key="amount",value=value,raw_value=raw,visual_state=state,block_ids=ids or ["p1b0"])
 
 
+class ParserConfigTests(unittest.TestCase):
+    def test_production_default_uses_textin_with_explicit_upload_permission(self):
+        cfg=ParserSettings(_env_file=None)
+        self.assertEqual(cfg.ocr_provider, "textin")
+        self.assertFalse(cfg.textin_upload_authorized)
+
+
 class NormalizationTests(unittest.TestCase):
+    def test_known_form_label_may_include_a_letter_enumerator(self):
+        from app.parsing.normalization import normalize_source
+        from app.parsing.registry import C
+        self.assertEqual(normalize_source('(e) 金额： 12,000,000.00', A), '12000000.00')
+        self.assertEqual(normalize_source('(d) 币种： CNY', C), 'CNY')
+        purpose=next(s for s in FIELDS['DRAWDOWN_INSTRUCTION'] if s['key']=='purpose')
+        self.assertEqual(normalize_source('(i) 用途（请在授信函约定的用途范围内填写）：货款，技术服务费',purpose),'货款,技术服务费')
+        for text in ('(e) 单价：12,000,000.00', '(e) 金额：12,000,000.00 99', '(e) 12,000,000.00'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                normalize_source(text,A)
+
     def test_exact_decimal(self):
         self.assertEqual(normalize("9,007,199,254,740,993.01","money"),"9007199254740993.01")
     def test_amount_not_unit_price_or_multiple_numbers(self):
@@ -74,11 +93,16 @@ class EvidenceTests(unittest.TestCase):
 
     def test_page_quality_diagnostics_omit_business_text(self):
         p=Page(2,1000,500,b"png",[Block("p2b0","account-number-123",[.1,.2,.3,.4],.82,"paddle_http")])
+        p.inline_objects=[InlineObject("p2o0","checkbox",[.4,.4,.44,.44],parent_block_id="p2b0")]
+        p.inline_object_warnings=["TEXTIN_INLINE_OBJECT_COORDINATES_INVALID"]
         report=page_quality(p)
         self.assertEqual(report["ocr_status"],"completed")
         self.assertEqual(report["score_bins"],{'lt_085':1,'085_to_095':0,'ge_095':0})
         self.assertEqual((report["block_count"],report["recognized_character_count"],report["valid_box_count"]),(1,18,1))
         self.assertNotIn("text",report)
+        self.assertEqual(report["checkbox_object_count"],1)
+        self.assertEqual(report["checkbox_object_valid_box_count"],1)
+        self.assertEqual(report["inline_object_warning_codes"],["TEXTIN_INLINE_OBJECT_COORDINATES_INVALID"])
         self.assertNotIn("account-number-123",json.dumps(report))
 
     def test_value_source_and_normalized_box(self):
@@ -92,6 +116,56 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("INVALID_EVIDENCE_COORDINATES",c["issues"])
         self.assertIsNone(c["source"])
         self.assertIsNone(resolve(A,[c])["value"])
+    def test_missing_bbox_keeps_candidate_for_review_without_inventing_source(self):
+        p=page();p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
+        c=validate_candidate(candidate(),A,[p],"vision")
+        result=resolve(A,[c])
+        self.assertIn('EVIDENCE_BBOX_MISSING',c['issues'])
+        self.assertEqual(c['normalized_value'],'123456.78')
+        self.assertEqual(result['status'],'needs_review')
+        self.assertIsNone(result['value'])
+        self.assertIsNone(result['source'])
+        quality=page_quality(p)
+        self.assertEqual((quality['valid_box_count'],quality['missing_box_count']),(0,1))
+    def test_missing_bbox_and_low_confidence_do_not_block_other_fields(self):
+        amount_block=Block('p1b0','123,456.78',None,.99,'paddle_http','EVIDENCE_BBOX_MISSING')
+        date_block=Block('p1b1','2026-10-24',[.1,.2,.3,.25],.5,'paddle_http')
+        payee_block=Block('p1b2','Example Payee Limited',[.4,.2,.8,.25],.99,'paddle_http')
+        class OCR:
+            def analyze(self,_page):return [amount_block,date_block,payee_block]
+        class Semantic:
+            def extract(self,pages,type_code,specs,*,visual):
+                state='clear' if visual else 'not_checked'
+                return [
+                    dict(key='amount',value='123456.78',raw_value='123,456.78',block_ids=['p1b0'],visual_state=state),
+                    dict(key='payment_date',value='2026-10-24',raw_value='2026-10-24',block_ids=['p1b1'],visual_state=state),
+                    dict(key='payee',value='Example Payee Limited',raw_value='Example Payee Limited',block_ids=['p1b2'],visual_state=state),
+                ]
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'payment.pdf';path.write_bytes(b'test')
+            with patch('app.parsing.pipeline.prepare',return_value=[Page(1,1000,1000,b'png')]):
+                cfg=ParserSettings(_env_file=None,regional_retry_pages=0,visual_correction_fields=0)
+                doc=ParsingPipeline(cfg,ocr=OCR(),semantic=Semantic()).parse_document(
+                    path,'payment.pdf',type_code='PAYMENT_INSTRUCTION')
+        fields={field['key']:field for field in doc['fields']}
+        self.assertEqual(doc['issues'],[])
+        self.assertEqual(fields['amount']['status'],'needs_review')
+        self.assertIn('EVIDENCE_BBOX_MISSING',fields['amount']['issues'])
+        self.assertEqual(fields['payment_date']['status'],'needs_review')
+        self.assertIn('LOW_OCR_SCORE',fields['payment_date']['issues'])
+        self.assertEqual(fields['payee']['status'],'accepted')
+        self.assertEqual(fields['payee']['value'],'Example Payee Limited')
+    def test_structured_row_without_bbox_is_returned_for_review(self):
+        text='1 Steel coil 1 PCS 10.00 10.00 USD'
+        p=Page(1,1000,1000,b'png',[Block('p1b0',text,None,.99,'paddle_http','EVIDENCE_BBOX_MISSING')])
+        row={'line_no':'1','description':'Steel coil','quantity':'1','unit':'PCS','unit_price':'10.00',
+            'amount':'10.00','currency':'USD','cell_sources':{key:{'raw_value':value,'block_ids':['p1b0']}
+                for key,value in {'line_no':'1','description':'Steel coil','quantity':'1','unit':'PCS',
+                    'unit_price':'10.00','amount':'10.00','currency':'USD'}.items()}}
+        result=validate_record(row,'numbered_invoice_items',[p])
+        self.assertEqual(result['status'],'needs_review')
+        self.assertIn('CELL_BBOX_MISSING',result['issues'])
+        self.assertIsNone(result['cells']['amount']['sources'][0]['bbox'])
     def test_scalar_evidence_across_pages_is_not_collapsed_to_first_page_box(self):
         first=page(1,"123,456")
         second=page(2,".78")
@@ -189,11 +263,161 @@ class ProviderTests(unittest.TestCase):
             visual_state="clear",block_ids=[block.id]),A,[Page(2,p.width,p.height,p.image,[block])],"vision")
         self.assertEqual(candidate["issues"],[])
         self.assertEqual(candidate["source"],dict(page=2,bbox=[.25,.2,.75,.3]))
+
+    def test_textin_sdk_maps_quadrilateral_and_uses_lowest_character_confidence(self):
+        class Parse:
+            def run(self, *, file, filename, config):
+                self.payload=file.read()
+                self.filename=filename
+                self.config=config
+                return SimpleNamespace(elements=[SimpleNamespace(
+                    text="金额 123.45",page_number=1,
+                    coordinates=[.1,.2,.5,.2,.5,.3,.1,.3],metadata=None,
+                    char_details=[{"recognition":{"confidence":.98}},
+                        {"recognition":{"confidence":.61}}],
+                    objects=[{"type":"checkbox","coordinates":[.6,.2,.65,.2,.65,.25,.6,.25],"text_range":[0,2]}])])
+        client=SimpleNamespace(parse=Parse())
+        provider=TextInSdkProvider(ParserSettings(_env_file=None,textin_upload_authorized=True),client=client)
+        source_page=page()
+        block=provider.analyze(source_page)[0]
+        self.assertEqual(block.method,"textin_sdk")
+        self.assertEqual(block.bbox,[.1,.2,.5,.3])
+        self.assertEqual(block.score,.61)
+        self.assertEqual(client.parse.payload,b"png")
+        self.assertEqual(client.parse.config.config.force_engine,"textin")
+        self.assertEqual(client.parse.config.config.engine_params,{"parse_mode":"scan"})
+        self.assertTrue(client.parse.config.capabilities.include_char_details)
+        self.assertTrue(client.parse.config.capabilities.include_table_structure)
+        self.assertTrue(client.parse.config.capabilities.include_inline_objects)
+        self.assertEqual(len(source_page.inline_objects),1)
+        checkbox=source_page.inline_objects[0]
+        self.assertEqual((checkbox.id,checkbox.type,checkbox.bbox),("p1o0","checkbox",[.6,.2,.65,.25]))
+        self.assertEqual((checkbox.parent_block_id,checkbox.text_range),("p1b0",[0,2]))
+
+    def test_textin_invalid_checkbox_coordinates_are_reported_without_losing_text(self):
+        class Parse:
+            def run(self, *, file, filename, config):
+                return SimpleNamespace(elements=[SimpleNamespace(
+                    text="3 months",page_number=1,coordinates=[.1,.1,.4,.1,.4,.2,.1,.2],
+                    metadata=None,char_details=None,
+                    objects=[{"type":"checkbox","coordinates":[2,2]}])])
+        source_page=page()
+        provider=TextInSdkProvider(ParserSettings(_env_file=None,textin_upload_authorized=True),client=SimpleNamespace(parse=Parse()))
+
+        blocks=provider.analyze(source_page)
+
+        self.assertEqual([block.text for block in blocks],["3 months"])
+        self.assertEqual(source_page.inline_objects,[])
+        self.assertEqual(source_page.inline_object_warnings,["TEXTIN_INLINE_OBJECT_COORDINATES_INVALID"])
+
+    def test_textin_sdk_missing_character_confidence_fails_closed(self):
+        class Parse:
+            def run(self, *, file, filename, config):
+                return SimpleNamespace(elements=[SimpleNamespace(
+                    text="123",page_number=None,coordinates=[.1,.1,.4,.1,.4,.2,.1,.2],
+                    metadata=None,char_details=None)])
+        provider=TextInSdkProvider(ParserSettings(_env_file=None,textin_upload_authorized=True),client=SimpleNamespace(parse=Parse()))
+        self.assertEqual(provider.analyze(page())[0].score,0.0)
+
+    def test_textin_scanned_pdf_is_sent_once_as_document(self):
+        class Parse:
+            def __init__(self):self.calls=[]
+            def run(self, *, file, filename, config):
+                self.calls.append((file.read(),filename,config))
+                return SimpleNamespace(elements=[SimpleNamespace(
+                    text=f"page {n}",page_number=n,
+                    coordinates=[.1,.1,.4,.1,.4,.2,.1,.2],metadata=None,
+                    char_details=[{"recognition":{"confidence":.97}}]) for n in (1,2)])
+        client=SimpleNamespace(parse=Parse())
+        provider=TextInSdkProvider(ParserSettings(_env_file=None,textin_upload_authorized=True),client=client)
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"scan.pdf";path.write_bytes(b"pdf")
+            pages=[Page(1,100,100,b"p1"),Page(2,100,100,b"p2")]
+            result=provider.analyze_document(path,pages)
+        self.assertEqual(len(client.parse.calls),1)
+        self.assertEqual(client.parse.calls[0][0],b"pdf")
+        self.assertEqual(set(result),{1,2})
+
+    def test_textin_upload_is_fail_closed_before_reading_the_page(self):
+        class Parse:
+            def run(self, **kwargs):
+                raise AssertionError("SDK must not be called without upload authorization")
+
+        provider=TextInSdkProvider(ParserSettings(_env_file=None),client=SimpleNamespace(parse=Parse()))
+        with self.assertRaisesRegex(ParseError,"TEXTIN_UPLOAD_NOT_AUTHORIZED"):
+            provider.analyze(page())
+
+    def test_textin_failure_falls_back_to_paddle_and_records_safe_diagnostics(self):
+        class TextIn:
+            def analyze_document(self,path,pages):raise ParseError("TEXTIN_REQUEST_FAILED")
+        class Paddle:
+            def analyze(self,p):return p.blocks
+        p=page()
+        router=RoutedOcrProvider(ParserSettings(_env_file=None,ocr_provider="textin"),
+            primary=TextIn(),fallback=Paddle())
+        result=router.analyze_pages(Path("scan.pdf"),[p])
+        self.assertEqual(result[1],p.blocks)
+        self.assertEqual(p.ocr_provider_attempts,[
+            {"provider":"textin_sdk","status":"failed","code":"TEXTIN_REQUEST_FAILED"},
+            {"provider":"paddle_http","status":"completed"},
+        ])
+
+    def test_textin_upload_authorization_failure_does_not_fall_back_silently(self):
+        class TextIn:
+            def analyze_document(self,path,pages):raise ParseError("TEXTIN_UPLOAD_NOT_AUTHORIZED")
+        class Paddle:
+            def analyze(self,p):raise AssertionError("policy stop must not invoke fallback")
+        p=page()
+        router=RoutedOcrProvider(ParserSettings(_env_file=None,ocr_provider="textin"),
+            primary=TextIn(),fallback=Paddle())
+        result=router.analyze_pages(Path("scan.pdf"),[p])
+        self.assertEqual(str(result[1]),"TEXTIN_UPLOAD_NOT_AUTHORIZED")
+        self.assertEqual(p.ocr_provider_attempts,[
+            {"provider":"textin_sdk","status":"failed","code":"TEXTIN_UPLOAD_NOT_AUTHORIZED"},
+        ])
+
+    def test_paddle_benchmark_mode_does_not_use_textin_fallback(self):
+        class Paddle:
+            def analyze(self,p):raise ParseError("OCR_REQUEST_FAILED")
+        class ShouldNotRun:
+            def analyze(self,p):raise AssertionError("fallback must not run")
+        p=page()
+        router=RoutedOcrProvider(ParserSettings(_env_file=None,ocr_provider="paddle"),
+            primary=Paddle(),fallback=ShouldNotRun())
+        result=router.analyze_pages(None,[p])
+        self.assertEqual(str(result[1]),"OCR_REQUEST_FAILED")
+        self.assertEqual(p.ocr_provider_attempts[0]["provider"],"paddle_http")
     def test_invalid_coordinate_and_nan(self):
         for box in [[0,0,1001,50],[20,30,10,40],[float('nan'),0,10,20]]:
             response=json.dumps(dict(blocks=[dict(text="123",score=.9,box=box)]))
             with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,text=response))) as client:
-                with self.assertRaises(ParseError): PaddleHttpProvider(ParserSettings(ocr_base_url="http://127.0.0.1"),client).analyze(page())
+                block=PaddleHttpProvider(ParserSettings(ocr_base_url="http://127.0.0.1"),client).analyze(page())[0]
+            self.assertEqual(block.text,'123')
+            self.assertIsNone(block.bbox)
+            self.assertEqual(block.bbox_issue,'INVALID_EVIDENCE_COORDINATES')
+    def test_missing_bbox_and_invalid_score_preserve_ocr_text(self):
+        response=httpx.Response(200,json={'blocks':[
+            dict(text='Unlocated amount 123',score=.98),
+            dict(text='Low confidence date 2026-10-24',score=1.2,box=[100,200,500,250]),
+        ]})
+        with httpx.Client(transport=httpx.MockTransport(lambda request:response)) as client:
+            blocks=PaddleHttpProvider(ParserSettings(ocr_base_url='http://127.0.0.1'),client).analyze(page())
+        self.assertEqual(len(blocks),2)
+        self.assertIsNone(blocks[0].bbox)
+        self.assertEqual(blocks[0].bbox_issue,'EVIDENCE_BBOX_MISSING')
+        self.assertEqual(blocks[1].score,0.0)
+        self.assertEqual(blocks[1].bbox,[.1,.2,.5,.25])
+    def test_textin_missing_bbox_preserves_text_without_location(self):
+        class Parse:
+            def run(self,**kwargs):
+                return SimpleNamespace(elements=[SimpleNamespace(text='123',page_number=1,
+                    coordinates=None,metadata=None,char_details=None,objects=None)])
+        provider=TextInSdkProvider(ParserSettings(_env_file=None,textin_upload_authorized=True),
+            client=SimpleNamespace(parse=Parse()))
+        block=provider.analyze(page())[0]
+        self.assertEqual(block.text,'123')
+        self.assertIsNone(block.bbox)
+        self.assertEqual(block.bbox_issue,'EVIDENCE_BBOX_MISSING')
     def test_http200_error_and_timeout(self):
         for payload in [{"error":"secret provider details"},{"text":"no blocks"}]:
             with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json=payload))) as client:
@@ -203,13 +427,122 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(ParseError): safe_endpoint("http://101.201.232.81/ocr")
         self.assertEqual(safe_endpoint("https://example.com/v1/"),"https://example.com/v1")
     def test_truncated_semantic_json_rejected(self):
-        cfg=ParserSettings(vision_base_url="https://model.example/v1",vision_api_key="test",vision_model="test")
+        cfg=ParserSettings(vision_base_url="https://model.example/v1",vision_api_key="test",vision_model="test",vision_image_enabled=True)
         with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={"choices":[{"finish_reason":"length","message":{"content":"{\"fields\":[]}"}}]}))) as client:
             with self.assertRaisesRegex(ParseError,"TRUNCATED"):
-                HSBCSemanticProvider(cfg,client).extract([page()],"PAYMENT_INSTRUCTION",[A],visual=True)
+                OpenAICompatibleVisionProvider(cfg,client).extract([page()],"PAYMENT_INSTRUCTION",[A],visual=True)
+
+    def test_semantic_failure_codes_are_precise_and_do_not_leak_provider_text(self):
+        cfg=ParserSettings(_env_file=None,vision_base_url='https://model.example/v1',vision_api_key='secret',vision_model='test')
+        def timeout(request):
+            raise httpx.ReadTimeout('sensitive upstream context',request=request)
+        handlers=[(lambda r:httpx.Response(403,text='sensitive upstream context'),'SEMANTIC_HTTP_403'),
+                  (timeout,'SEMANTIC_TIMEOUT'),
+                  (lambda r:httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':''}}]}),'SEMANTIC_EMPTY_RESPONSE'),
+                  (lambda r:httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':'invalid json'}}]}),'SEMANTIC_INVALID_RESPONSE')]
+        for handler,code in handlers:
+            with self.subTest(code=code),httpx.Client(transport=httpx.MockTransport(handler)) as client:
+                provider=OpenAICompatibleVisionProvider(cfg,client)
+                provider.last_usage={'prompt_tokens':999}
+                with self.assertRaisesRegex(ParseError,'^'+code+'$'):
+                    provider.extract([page()],'PAYMENT_INSTRUCTION',[A],visual=False)
+                self.assertIsNone(provider.last_usage)
+                self.assertNotIn('sensitive',str(provider.last_error))
+
+    def test_semantic_provider_uses_openai_compatible_chat_completions_contract(self):
+        seen={}
+        def handler(request):
+            seen["url"]=str(request.url)
+            seen["payload"]=json.loads(request.content)
+            return httpx.Response(200,json={"choices":[{"finish_reason":"stop","message":{"content":"{\"fields\":[]}"}}],
+                "usage":{"prompt_tokens":123,"completion_tokens":45,"total_tokens":168}})
+        cfg=ParserSettings(vision_base_url="https://model.example/compatible-mode/v1",
+            vision_api_key="test-key",vision_model="deepseek-v4.1-flash")
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            provider=OpenAICompatibleVisionProvider(cfg,client)
+            result=provider.extract([page()],"PAYMENT_INSTRUCTION",[A],visual=False)
+        self.assertEqual(result,[])
+        self.assertEqual(seen["url"],"https://model.example/compatible-mode/v1/chat/completions")
+        self.assertEqual(seen["payload"]["model"],"deepseek-v4.1-flash")
+        self.assertTrue(all(item["type"] == "text" for item in seen["payload"]["messages"][1]["content"]))
+        self.assertEqual(provider.last_usage,dict(prompt_tokens=123,completion_tokens=45,total_tokens=168))
+
+    def test_semantic_provider_receives_checkbox_location_without_a_state_claim(self):
+        seen={}
+        def handler(request):
+            seen["payload"]=json.loads(request.content)
+            return httpx.Response(200,json={"choices":[{"finish_reason":"stop","message":{"content":"{\"fields\":[]}"}}]})
+        cfg=ParserSettings(vision_base_url="https://model.example/v1",vision_api_key="test",vision_model="test",vision_image_enabled=True)
+        source_page=page()
+        source_page.inline_objects=[InlineObject("p1o0","checkbox",[.6,.2,.65,.25],parent_block_id="p1b0")]
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            OpenAICompatibleVisionProvider(cfg,client).extract([source_page],"PAYMENT_INSTRUCTION",[A],visual=True)
+
+        user_text=seen["payload"]["messages"][1]["content"][0]["text"]
+        page_data=json.loads(user_text)["pages"][0]
+        self.assertEqual(page_data["checkbox_objects"],[{
+            "id":"p1o0","type":"checkbox","bbox":[.6,.2,.65,.25],
+            "parent_block_id":"p1b0","text_range":None,
+        }])
+        self.assertIn("不代表选中状态",seen["payload"]["messages"][0]["content"])
+
+    def test_image_input_requires_explicit_capability_flag(self):
+        cfg=ParserSettings(vision_base_url="https://model.example/v1",vision_api_key="test",vision_model="test")
+        with httpx.Client(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("image request must be blocked")))) as client:
+            provider=OpenAICompatibleVisionProvider(cfg,client)
+            with self.assertRaisesRegex(ParseError,"VISION_IMAGE_NOT_AUTHORIZED"):
+                provider.extract([page()],"PAYMENT_INSTRUCTION",[A],visual=True)
+            with self.assertRaisesRegex(ParseError,"VISION_IMAGE_NOT_AUTHORIZED"):
+                provider.transcribe_region(page(),A)
+
 
 
 class PipelineTests(unittest.TestCase):
+    def test_semantic_provider_skips_calls_without_ocr_evidence(self):
+        cfg=ParserSettings(_env_file=None,vision_base_url="https://model.example/v1",
+            vision_api_key="test",vision_model="deepseek-v4.1-flash",vision_image_enabled=True)
+        requests=[]
+        with httpx.Client(transport=httpx.MockTransport(lambda request: requests.append(request))) as client:
+            semantic=OpenAICompatibleVisionProvider(cfg,client)
+            blank=Page(1,1000,1000,b"png",[])
+            self.assertEqual(semantic.extract([blank],"PAYMENT_INSTRUCTION",[A],visual=False),[])
+            self.assertEqual(semantic.extract([blank],"PAYMENT_INSTRUCTION",[A],visual=True),[])
+            self.assertEqual(semantic.extract_records([blank],A,focus_page=1),
+                {"records": [], "complete": False})
+        self.assertEqual(requests,[])
+
+    def test_unapproved_image_capability_keeps_text_candidate_pending_without_visual_request(self):
+        class OCR:
+            def analyze(self, source_page):
+                return source_page.blocks
+
+        cfg=ParserSettings(_env_file=None,vision_base_url="https://model.example/v1",
+            vision_api_key="test",vision_model="deepseek-v4.1-flash")
+
+        def handler(request):
+            payload=json.loads(request.content)
+            request_data=json.loads(payload["messages"][1]["content"][0]["text"])
+            self.assertFalse(request_data["visual"])
+            response=json.dumps({"fields":[{"key":"amount","value":"123456.78",
+                "raw_value":"123,456.78","block_ids":["p1b0"],
+                "visual_state":"not_checked","reason":"OCR text candidate"}]})
+            return httpx.Response(200,json={"choices":[{"finish_reason":"stop",
+                "message":{"content":response}}]})
+
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"payment.pdf";path.write_bytes(b"test")
+            with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+                semantic=OpenAICompatibleVisionProvider(cfg,client)
+                with patch("app.parsing.pipeline.prepare",return_value=[page()]):
+                    doc=ParsingPipeline(cfg,ocr=OCR(),semantic=semantic).parse_document(
+                        path,"payment.pdf",type_code="PAYMENT_INSTRUCTION")
+
+        amount=next(field for field in doc["fields"] if field["key"]=="amount")
+        self.assertEqual(doc["status"],"needs_review")
+        self.assertIsNone(amount["value"])
+        self.assertIn("PIXEL_VERIFICATION_REQUIRED",amount["issues"])
+        self.assertIn("VISION_IMAGE_NOT_AUTHORIZED",[issue["code"] for issue in doc["issues"]])
+
     def test_unknown_model_field_key_is_reported_without_logging_content(self):
         class OCR:
             def analyze(self,p): return p.blocks
