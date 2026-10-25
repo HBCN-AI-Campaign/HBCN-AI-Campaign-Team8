@@ -483,6 +483,8 @@ def record_advisory(
     answer: str | None,
     citations: list[dict],
     actor: models.User,
+    full_answer: str | None = None,
+    answer_source: str | None = "ai",
 ) -> None:
     run = _lock_current_run(db, task, run)
     if not any(item.get("finding_id") == finding_id for item in (run.findings or [])):
@@ -491,6 +493,8 @@ def record_advisory(
     advisories[finding_id] = {
         "status": status,
         "answer": answer,
+        "full_answer": full_answer,
+        "answer_source": answer_source,
         "citations": _json_safe(citations),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "created_by": actor.id,

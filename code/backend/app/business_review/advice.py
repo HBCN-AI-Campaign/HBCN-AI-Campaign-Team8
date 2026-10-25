@@ -11,7 +11,7 @@ SHORT_ADVICE_INSTRUCTIONS = (
 
 
 def short_advice(answer):
-    """Reject an oversized result intact; never cut facts or citations mid-text."""
+    """Identify replies that can be displayed directly without a separate preview."""
     if not isinstance(answer, str):
         return None
     answer = answer.strip()
@@ -23,3 +23,19 @@ def short_advice(answer):
     # Citation markers following punctuation belong to the preceding sentence.
     sentences = [part for part in sentences if re.sub(r"\[E\d+\]", "", part).strip()]
     return answer if len(sentences) <= 2 else None
+
+
+def advice_presentation(answer, finding):
+    """Keep the original reply; a fallback preview describes the known finding only."""
+    if not isinstance(answer, str) or not answer.strip():
+        return {"answer": None, "full_answer": None, "answer_source": None}
+    compact = short_advice(answer)
+    if compact:
+        return {"answer": compact, "full_answer": answer, "answer_source": "ai"}
+    # Do not summarize unvalidated model claims or cut off their citations.
+    why = str(finding.get("why") or "请查看本项审核原因").strip()
+    suggestion = str(finding.get("suggestion") or "请对照原件核实本项依据后重跑").strip()
+    preview = f"系统摘要：{why}；下一步：{suggestion}（AI详文可展开）"
+    if len(preview) > 240:
+        preview = "系统摘要：请查看本项已有审核原因及处理建议，结合原件核实下一步。（AI详文可展开）"
+    return {"answer": preview, "full_answer": answer, "answer_source": "system_finding"}

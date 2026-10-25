@@ -453,7 +453,7 @@ class BusinessReviewApiTests(unittest.TestCase):
                     f"/api/tasks/{code}/business-review/process-report", headers=self.operator)
                 self.assertEqual(unreadable.status_code, 200, unreadable.text)
 
-    def test_short_advice_contract_and_oversized_response_not_persisted_as_available(self):
+    def test_short_advice_preview_preserves_long_original_and_empty_stays_unavailable(self):
         code = self.create_task()
         current = self.client.get(f"/api/tasks/{code}/business-review", headers=self.reviewer).json()
         finding_id = current['findings'][0]['finding_id']
@@ -470,13 +470,26 @@ class BusinessReviewApiTests(unittest.TestCase):
             self.assertEqual(accepted.json()['status'], 'available')
             self.assertIn('不超过240', seen[-1])
             response['answer'] = '长篇意见。' * 80
-            rejected = self.client.post(url, headers=self.reviewer, json={'finding_id': finding_id, 'question': '请给短意见'})
-        self.assertEqual(rejected.status_code, 200, rejected.text)
-        self.assertIsNone(rejected.json()['answer'])
-        self.assertEqual(rejected.json()['error'], 'advice_format_invalid')
-        saved = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
-        self.assertEqual(saved['advisories'][finding_id]['status'], 'unavailable')
-        self.assertIsNone(saved['advisories'][finding_id]['answer'])
+            accepted_long = self.client.post(url, headers=self.reviewer, json={'finding_id': finding_id, 'question': '请给短意见'})
+            self.assertEqual(accepted_long.status_code, 200, accepted_long.text)
+            long_advice = accepted_long.json()
+            self.assertEqual(long_advice['status'], 'available')
+            self.assertEqual(long_advice['full_answer'], response['answer'])
+            self.assertEqual(long_advice['answer_source'], 'system_finding')
+            self.assertIn('系统摘要', long_advice['answer'])
+            self.assertLessEqual(len(long_advice['answer']), 240)
+            self.assertEqual(long_advice['citations'], [{'id': 'E1'}])
+            saved = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
+            self.assertEqual(saved['advisories'][finding_id]['full_answer'], response['answer'])
+            report = self.client.get(f'/api/tasks/{code}/business-review/process-report', headers=self.operator)
+            self.assertIn('展开AI完整原文', report.text)
+            self.assertIn(response['answer'], report.text)
+            response['answer'] = '  '
+            empty = self.client.post(url, headers=self.reviewer, json={'finding_id': finding_id, 'question': '请给短意见'})
+            self.assertEqual(empty.json()['status'], 'unavailable')
+            self.assertIsNone(empty.json()['full_answer'])
+            self.assertEqual(empty.json()['citations'], [])
+        self.assertEqual(len(seen), 3)  # One model execution per request, no format retry.
         # An unavailable opinion or unresolved findings must not block an initial report.
         report = self.client.get(f'/api/tasks/{code}/business-review/process-report', headers=self.operator)
         self.assertEqual(report.status_code, 200, report.text)

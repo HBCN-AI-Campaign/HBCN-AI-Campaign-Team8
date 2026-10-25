@@ -153,6 +153,9 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
             advisory_html = "<p><strong>AI参考（不构成审批结论）：</strong>{}<br><strong>引用：</strong>{}</p>".format(
                 escape(_display(advisory.get("answer"))), escape(citations or "无")
             )
+            if advisory.get("full_answer") and advisory["full_answer"] != advisory.get("answer"):
+                advisory_html += "<details><summary>展开AI完整原文（上方为系统摘要）</summary><pre>{}</pre></details>".format(
+                    escape(advisory["full_answer"]))
         reference = finding.get('candidate_reference') or {}
         if reference:
             advisory_html += "<p><strong>待核实的文字比对参考：</strong>{}</p><p>{}</p><pre>{}</pre>".format(

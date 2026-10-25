@@ -932,7 +932,7 @@ async def business_review_advice(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="审核项不存在")
 
     from ..assistant_service import run_agent_events, task_context
-    from ..business_review.advice import SHORT_ADVICE_INSTRUCTIONS, short_advice
+    from ..business_review.advice import SHORT_ADVICE_INSTRUCTIONS, advice_presentation
 
     context = task_context(task)
     target = {
@@ -966,9 +966,8 @@ async def business_review_advice(
             answer = event.get("answer")
             citations = event.get("citations") or []
 
-    raw_answer = answer
-    answer = short_advice(raw_answer)
-    format_error = bool(raw_answer) and answer is None
+    presentation = advice_presentation(answer, finding)
+    answer = presentation["answer"]
     if not answer:
         citations = []
     advisory_status = "available" if answer else "unavailable"
@@ -982,6 +981,8 @@ async def business_review_advice(
             answer=answer,
             citations=citations,
             actor=user,
+            full_answer=presentation["full_answer"],
+            answer_source=presentation["answer_source"],
         )
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -993,6 +994,8 @@ async def business_review_advice(
         "finding_id": payload.finding_id,
         "answer": answer,
         "citations": citations,
-        "error": "advice_format_invalid" if format_error else None,
-        "message": "AI未按1～2句短意见格式返回，本轮未采用，请重试。" if format_error else None,
+        "full_answer": presentation["full_answer"],
+        "answer_source": presentation["answer_source"],
+        "error": None,
+        "message": "系统摘要，AI详文可展开" if presentation["answer_source"] == "system_finding" else None,
     }
