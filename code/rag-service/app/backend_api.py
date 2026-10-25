@@ -139,11 +139,21 @@ async def ingest(
         raise HTTPException(422, "文件为空")
     if len(content) > settings.MAX_UPLOAD_BYTES:
         raise HTTPException(413, "文件超过上传大小限制")
-    engine = await run_in_threadpool(postgres_engine)
-    document, created = await run_in_threadpool(
-        engine.submit, scope=scope, filename=filename, content=content,
-        content_type=file.content_type or "application/octet-stream", provenance=provenance,
-    )
+    if engine_kind() == "local":
+        # Keep the v1 ingestion contract usable for the local acceptance engine.
+        engine = await run_in_threadpool(get_engine)
+        document_ids = await run_in_threadpool(
+            engine.upload, scope=scope, filename=filename, content=content,
+            content_type=file.content_type or "application/octet-stream",
+        )
+        document = {"id": document_ids[0], "name": filename, "scope": scope, "state": "ready"}
+        created = True
+    else:
+        engine = await run_in_threadpool(postgres_engine)
+        document, created = await run_in_threadpool(
+            engine.submit, scope=scope, filename=filename, content=content,
+            content_type=file.content_type or "application/octet-stream", provenance=provenance,
+        )
     return {"document": document, "created": created, "status_url": f"/api/v1/documents/{document['id']}"}
 
 
@@ -283,6 +293,30 @@ async def answer(payload: AnswerRequest, request: Request, web_key: str | None =
 })
 async def enhanced_retrieval(payload: AnswerRequest, request: Request, web_key: str | None = Header(default=None, alias="X-Web-Context-Key")):
     """Return original evidence after query planning; never generate an answer."""
+    if engine_kind() == "local":
+        from .main import _retrieve_evidence
+        try:
+            chunks = await run_in_threadpool(_retrieve_evidence, payload.query, payload.scope, payload.top_k)
+        except Exception:
+            raise HTTPException(502, "检索依赖调用失败，请稍后重试") from None
+        sources = []
+        for index, chunk in enumerate(chunks, start=1):
+            metadata = dict(chunk.get("metadata") or {})
+            document_id = str(chunk.get("document_id") or "")
+            document_name = str(chunk.get("document_keyword") or metadata.get("source") or "未命名文档")
+            if not document_id:
+                continue
+            sources.append({"citation": index, "content": str(chunk.get("content") or ""),
+                            "document_id": document_id, "document_name": document_name,
+                            "page": chunk.get("page_num"), "score": chunk.get("similarity"),
+                            "metadata": {**metadata, "scope": payload.scope}})
+        return {"query": payload.query, "scope": payload.scope, "sources": sources,
+                "warnings": [] if sources else ["没有检索到证据；不应据此生成确定性审核结论"],
+                "retrieval_rounds": 1,
+                "evidence_status": "sufficient" if sources else "insufficient",
+                "stop_reason": "completed" if sources else "no_evidence",
+                "source_status": {"knowledge_base": "ready" if sources else "empty"},
+                "context_coverage": {"input_complete": bool(sources)}}
     return await graph_response(payload, request, generate_answer=False, web_key=web_key)
 
 

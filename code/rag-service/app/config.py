@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     ASSISTANT_RUNTIME_URL: str = ""
     ASSISTANT_RUNTIME_TOKEN: SecretStr = SecretStr("")
     ASSISTANT_RUNTIME_RESOURCE_FILE: str = ""
+    # The runtime sidecar supports the machine-readable RAG protocol when enabled.
+    RAG_RUNTIME_MODE: Literal["legacy", "structured"] = "legacy"
     RAG_ANSWER_TIMEOUT_SECONDS: float = Field(default=90, ge=5, le=240)
     RAG_TOTAL_TIMEOUT_SECONDS: float = Field(default=240, ge=10, le=900)
     RAG_MAX_QUERY_VARIANTS: int = Field(default=4, ge=1, le=6)
