@@ -42,6 +42,7 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, fmt, reviewDecisionHint, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
+import TaskFieldEvidencePanel from '@/parsing/TaskFieldEvidencePanel'
 import type { AIPending, CheckResult, DocumentOut } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
 import { useAiSession } from './task-object/hooks/useAiSession'
@@ -762,6 +763,16 @@ export default function TaskObjectView() {
   )
 
   const tabItems = [
+    {
+      key: 'field-evidence',
+      label: <span className="tab-label"><EyeOutlined /> 字段证据</span>,
+      children: <TaskFieldEvidencePanel
+        documents={detail?.documents ?? []}
+        onLocateField={pdf.locateDocField}
+        onBrowseDocument={pdf.viewDoc}
+        onLocateSource={pdf.locateRow}
+      />,
+    },
     {
       key: 'rules',
       label: (
