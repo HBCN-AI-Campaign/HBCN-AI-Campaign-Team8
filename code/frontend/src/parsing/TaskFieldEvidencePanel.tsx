@@ -1,20 +1,43 @@
 import { useState } from 'react'
-import { Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import {
+  App,
+  Button,
+  Collapse,
+  Empty,
+  Input,
+  Modal,
+  Radio,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd'
 import { EyeOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
-import type { DocumentOut, ParsedField } from '@/types'
+import { api } from '@/api'
+import type {
+  DocumentOut,
+  FieldVerificationInput,
+  FieldVerificationStatus,
+  ParsedField,
+  TaskDetail,
+} from '@/types'
 import { fieldReview } from './fieldReview'
 import { RowEvidenceTable } from './RowEvidenceTable'
 import { CandidateText } from './CandidateText'
 
 /**
- * 任务页的「字段证据」（只读）：让复核人在**已存在的任务**里也能看到字段级解析证据——
- * 保存值、机器候选与原文位置、待核实原因。创建任务第二步那套 `FieldEvidenceEditor` 是**可编辑**的，
- * 复核阶段不应让人改值，所以这里只读展示，编辑仍走规则结果里的字段更正入口。
+ * 任务页的「字段证据」（只读 + 人工核实入口）：
+ * - 让复核人在**已存在的任务**里看到字段级解析证据：保存值、机器候选、待核实原因、原文位置；
+ * - 冲突候选**不得当成已确认的值**：这里只展示候选，**选定必须是一次显式操作**，
+ *   选定后写回"人工核实层"并留痕（谁、何时、依据），机器回执 `_parsing` 不动；
+ * - 「原件确实没有 / 原件被遮挡」也要能登记——那是**终态**：只解除"阻断比对"，
+ *   **不得作为通过依据**（后端按此判定），因此界面文案不说"通过"，只说"已登记核实"。
  *
- * 展示收敛（与候选原文的收敛口径一致）：候选默认只给「最终采用值 + 与它不一致的候选」，
- * 其余折成「另有 N 条候选（展开）」；**收敛的只是显示**，解析回执与导出报告仍是全量。
- * 没有有效坐标时明确提示「无法定位」，不伪造高亮框。
+ * 展示收敛：候选默认只给「最终采用值 + 与它不一致的候选」，最多 3 条，其余折成
+ * 「另有 N 条候选（展开）」；超长候选只显示首行（「展开全文」可看全）。**收敛的只是显示**，
+ * 解析回执、审计与导出报告仍是全量。没有有效坐标时明确提示「无法定位」，不伪造高亮框。
  */
 const MAX_INLINE_CANDIDATES = 3
 const MAX_INLINE_REASONS = 2
@@ -34,6 +57,18 @@ const reasonLabels: Record<string, string> = {
   IDENTIFIER_SOURCE_INCOMPLETE: '编号原文依据不完整',
 }
 
+const verificationLabels: Record<FieldVerificationStatus, string> = {
+  confirmed: '已核实选定值',
+  absent_in_source: '原件确实没有',
+  masked_in_source: '原件被遮挡',
+}
+
+const verificationColors: Record<FieldVerificationStatus, string> = {
+  confirmed: 'success',
+  absent_in_source: 'warning',
+  masked_in_source: 'warning',
+}
+
 interface FieldAudit {
   machine?: ParsedField
   final_value?: unknown
@@ -48,6 +83,7 @@ interface EvidenceRow {
   label: string
   finalValue: unknown
   reasons: string[]
+  verification?: FieldVerificationInput
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -84,7 +120,6 @@ function validLocator(machine: ParsedField): boolean {
     && bbox[2] > bbox[0] && bbox[3] > bbox[1]
 }
 
-/** 候选折叠：采用值放最前（若它也出现在候选里），其余按原序；默认最多 3 条。 */
 function CandidateCell({ candidates, adopted }: { candidates: string[]; adopted: string }) {
   const [expanded, setExpanded] = useState(false)
   const norm = (value: string) => value.replace(/\s+/g, '').toLowerCase()
@@ -128,14 +163,35 @@ function ReasonCell({ reasons }: { reasons: string[] }) {
 }
 
 interface Props {
+  code: string
   documents: DocumentOut[]
+  canVerify: boolean
   onLocateField: (docId: number, fieldKey: string) => void
   onBrowseDocument: (docId: number) => void
   onLocateSource?: (source: NonNullable<ParsedField['source']>) => void
+  onDetailUpdated: (detail: TaskDetail) => void
 }
 
-export default function TaskFieldEvidencePanel({ documents, onLocateField, onBrowseDocument, onLocateSource }: Props) {
+export default function TaskFieldEvidencePanel({
+  code,
+  documents,
+  canVerify,
+  onLocateField,
+  onBrowseDocument,
+  onLocateSource,
+  onDetailUpdated,
+}: Props) {
+  const { message } = App.useApp()
+  const [target, setTarget] = useState<EvidenceRow | null>(null)
+  const [mode, setMode] = useState<FieldVerificationStatus>('confirmed')
+  const [chosen, setChosen] = useState('')
+  const [basis, setBasis] = useState('')
+  const [sourceRef, setSourceRef] = useState('')
+  const [saving, setSaving] = useState(false)
+
   const groups = documents.map((document) => {
+    const latest = new Map<string, FieldVerificationInput>()
+    for (const item of document.field_verifications ?? []) latest.set(item.field_key, item)
     const audits = isRecord(document.fields?._parsing?.fields)
       ? (document.fields._parsing.fields as Record<string, FieldAudit>)
       : {}
@@ -148,14 +204,61 @@ export default function TaskFieldEvidencePanel({ documents, onLocateField, onBro
         label: machine.label || key,
         finalValue: audit.final_value,
         reasons: [...new Set(machine.issues ?? [])],
+        verification: latest.get(key),
       }
     })
-    const pending = rows.filter((row) => !['accepted', 'confirmed'].includes(row.machine.status ?? '')).length
+    const pending = rows.filter((row) => !row.verification
+      && !['accepted', 'confirmed'].includes(row.machine.status ?? '')).length
     return { document, rows, pending }
   })
 
   const total = groups.reduce((sum, group) => sum + group.rows.length, 0)
   if (!total) return <Empty description="该任务没有可展示的字段级解析证据" />
+
+  const openVerify = (row: EvidenceRow) => {
+    setTarget(row)
+    setMode('confirmed')
+    setChosen(row.finalValue == null ? '' : textValue(row.finalValue))
+    setBasis('')
+    setSourceRef('')
+  }
+
+  const submit = async () => {
+    if (!target) return
+    const needsRef = mode === 'absent_in_source' || mode === 'masked_in_source'
+    if (needsRef && !sourceRef.trim()) {
+      message.warning('登记"原件确实没有 / 原件被遮挡"必须填写出处')
+      return
+    }
+    if (mode === 'confirmed' && !chosen.trim()) {
+      message.warning('请先从候选里选定一个值（或在输入框填写实际值）再保存')
+      return
+    }
+    setSaving(true)
+    try {
+      const docId = target.document.id
+      // 选定值先写入字段（后端会自动重跑核对），再登记人工核实终态留痕
+      if (mode === 'confirmed') {
+        await api.updateDocFields(code, docId, [{ field_key: target.key, value: chosen.trim() }])
+      }
+      const detail = await api.verifyDocumentFields(code, docId, [{
+        field_key: target.key,
+        status: mode,
+        basis_note: basis.trim(),
+        source_ref: sourceRef.trim(),
+      }])
+      onDetailUpdated(detail)
+      setTarget(null)
+      message.success(
+        mode === 'confirmed' ? '已选定并登记核实；核对结果已重跑'
+          : '已登记"原件没有/被遮挡"；该字段不再阻断比对，但不作为通过依据',
+      )
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const columns: ColumnsType<EvidenceRow> = [
     {
@@ -180,7 +283,7 @@ export default function TaskFieldEvidencePanel({ documents, onLocateField, onBro
     },
     {
       title: '机器候选（默认折叠）',
-      width: 300,
+      width: 280,
       render: (_, row) => (
         <CandidateCell
           candidates={candidateTexts(row.machine)}
@@ -190,12 +293,12 @@ export default function TaskFieldEvidencePanel({ documents, onLocateField, onBro
     },
     {
       title: '待核实原因',
-      width: 260,
+      width: 240,
       render: (_, row) => <ReasonCell reasons={row.reasons} />,
     },
     {
       title: '原文位置',
-      width: 180,
+      width: 170,
       render: (_, row) => {
         const page = row.machine.source?.page
         if (validLocator(row.machine)) {
@@ -219,9 +322,35 @@ export default function TaskFieldEvidencePanel({ documents, onLocateField, onBro
         return <Tag color="warning">无法定位：无原件</Tag>
       },
     },
+    {
+      title: '人工核实',
+      width: 210,
+      render: (_, row) => {
+        if (row.verification) {
+          return (
+            <Space direction="vertical" size={2}>
+              <Tag color={verificationColors[row.verification.status]}>
+                {verificationLabels[row.verification.status]}
+              </Tag>
+              {row.verification.basis_note
+                ? <Typography.Text type="secondary">{row.verification.basis_note}</Typography.Text>
+                : <Typography.Text type="secondary">（未填写理由，仅记录处置人）</Typography.Text>}
+            </Space>
+          )
+        }
+        if (!canVerify) return <Typography.Text type="secondary">待审核人核实</Typography.Text>
+        return (
+          <Button size="small" onClick={() => openVerify(row)}>
+            {candidateTexts(row.machine).length ? '从候选里选定 / 登记核实' : '登记核实'}
+          </Button>
+        )
+      },
+    },
   ]
 
-  return (
+  const candidates = target ? candidateTexts(target.machine) : []
+
+  return <>
     <Collapse
       defaultActiveKey={groups[0]?.document.id ? [String(groups[0].document.id)] : []}
       items={groups.filter((group) => group.rows.length > 0).map(({ document, rows, pending }) => ({
@@ -247,7 +376,7 @@ export default function TaskFieldEvidencePanel({ documents, onLocateField, onBro
             columns={columns}
             dataSource={rows}
             pagination={rows.length > 12 ? { pageSize: 12, size: 'small', showSizeChanger: false } : false}
-            scroll={{ x: 1110 }}
+            scroll={{ x: 1260 }}
             expandable={{
               rowExpandable: (row) => !!row.machine.row_results?.length,
               expandedRowRender: (row) => (
@@ -258,5 +387,50 @@ export default function TaskFieldEvidencePanel({ documents, onLocateField, onBro
         ),
       }))}
     />
-  )
+    <Modal
+      title={target ? `人工核实：${target.label}` : '人工核实'}
+      open={!!target}
+      onCancel={() => setTarget(null)}
+      onOk={() => void submit()}
+      confirmLoading={saving}
+      okText="保存核实并重跑核对"
+      cancelText="取消"
+      destroyOnHidden
+      width={560}
+    >
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+        候选值本身不是已确认值：请对照原件显式选定。选定与登记都会留痕（谁、何时、依据），
+        机器识别回执不会被改动。登记「原件没有 / 被遮挡」只解除阻断比对，不作为通过依据。
+      </Typography.Paragraph>
+      <Radio.Group value={mode} onChange={(event) => setMode(event.target.value)}
+        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <Radio value="confirmed">从候选里选定实际值（或手工填写）</Radio>
+        <Radio value="absent_in_source">原件确实没有这个字段</Radio>
+        <Radio value="masked_in_source">原件被遮挡 / 看不清</Radio>
+      </Radio.Group>
+      {mode === 'confirmed' && <>
+        {candidates.length > 0 && <Radio.Group value={chosen} onChange={(event) => setChosen(event.target.value)}
+          style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 12 }}>
+          {candidates.slice(0, 12).map((candidate) => (
+            <Radio key={candidate} value={candidate}>
+              <CandidateText text={candidate} />
+            </Radio>
+          ))}
+        </Radio.Group>}
+        <Input style={{ marginTop: 10 }} value={chosen} placeholder="选定值（可从上方候选选，也可手工填写）"
+          onChange={(event) => setChosen(event.target.value)} />
+      </>}
+      <Input.TextArea style={{ marginTop: 10 }} rows={2} value={basis} maxLength={500}
+        placeholder="核实依据（可空：不填也会记录处置人，并在复核时标出「未填写理由」）"
+        onChange={(event) => setBasis(event.target.value)} />
+      {(mode === 'absent_in_source' || mode === 'masked_in_source') && (
+        <Input style={{ marginTop: 10 }} value={sourceRef} maxLength={200}
+          placeholder="出处（必填）：如 字段识别（授信部分）.xlsx sheet1!A2:A16 / 组织方补足来源"
+          onChange={(event) => setSourceRef(event.target.value)} />
+      )}
+      {target?.reasons.length ? <Typography.Paragraph type="secondary" style={{ marginTop: 10, marginBottom: 0 }}>
+        当前待核实原因：{target.reasons.map((reason) => reasonLabels[reason] ?? reason).join('；')}
+      </Typography.Paragraph> : null}
+    </Modal>
+  </>
 }

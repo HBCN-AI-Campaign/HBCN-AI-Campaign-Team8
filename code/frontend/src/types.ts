@@ -63,6 +63,26 @@ export interface DocumentOut {
   pdf_file?: string | null
 field_sources?: Record<string, FieldSource>
   field_confidences?: Record<string, number>
+  // 人工核实层（追加式：最新一条为当前有效态）；机器回执 `_parsing` 不受影响
+  field_verifications?: FieldVerificationInput[]
+}
+
+// 人工核实终态：只允许三种；absent/masked 只解除"阻断比对"，不得作为通过依据
+export type FieldVerificationStatus = 'confirmed' | 'absent_in_source' | 'masked_in_source'
+
+export interface FieldVerificationInput {
+  field_key: string
+  status: FieldVerificationStatus
+  basis_note?: string
+  source_ref?: string
+}
+
+export interface FieldVerificationRecord extends FieldVerificationInput {
+  id: number
+  doc_id: number
+  actor_id: number
+  actor_name?: string | null
+  created_at: string
 }
 
 export interface TaskDetail extends TaskOut {

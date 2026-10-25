@@ -783,10 +783,13 @@ export default function TaskObjectView() {
       key: 'field-evidence',
       label: <span className="tab-label"><EyeOutlined /> 字段证据</span>,
       children: <TaskFieldEvidencePanel
+        code={code}
         documents={detail?.documents ?? []}
+        canVerify={canReview && detail?.status !== 'completed'}
         onLocateField={pdf.locateDocField}
         onBrowseDocument={pdf.viewDoc}
         onLocateSource={pdf.locateRow}
+        onDetailUpdated={setDetail}
       />,
     },
     {

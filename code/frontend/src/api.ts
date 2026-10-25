@@ -21,6 +21,8 @@ import type {
   DocumentIn,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
+  FieldVerificationInput,
+  FieldVerificationRecord,
 } from '@/types'
 
 const http = axios.create({ baseURL: '/', timeout: 20000 })
@@ -156,6 +158,26 @@ export const api = {
 
   async runChecks(code: string): Promise<RunSummary> {
     const { data } = await http.post<RunSummary>(`/api/tasks/${encodeURIComponent(code)}/run`)
+    return data
+  },
+
+  // 人工核实层：登记终态（追加式留痕，不碰机器回执 `_parsing`）→ 返回最新任务详情（已自动重跑核对）
+  async verifyDocumentFields(
+    code: string,
+    docId: number,
+    items: FieldVerificationInput[],
+  ): Promise<TaskDetail> {
+    const { data } = await http.post<TaskDetail>(
+      `/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`,
+      items,
+    )
+    return data
+  },
+
+  async listFieldVerifications(code: string): Promise<FieldVerificationRecord[]> {
+    const { data } = await http.get<FieldVerificationRecord[]>(
+      `/api/tasks/${encodeURIComponent(code)}/field-verifications`,
+    )
     return data
   },
 
