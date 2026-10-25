@@ -13,6 +13,7 @@ import type {
   RunSummary,
   TaskCreate,
   TaskDetail,
+  RefreshParsingResponse,
   TaskOut,
   AISession,
   AIResolveOut,
@@ -185,6 +186,14 @@ export const api = {
 
   async taskDetail(code: string): Promise<TaskDetail> {
     const { data } = await http.get<TaskDetail>(`/api/tasks/${encodeURIComponent(code)}`)
+    return data
+  },
+
+  async refreshParsing(code: string): Promise<RefreshParsingResponse> {
+    const { data } = await http.post<RefreshParsingResponse>(
+      `/api/tasks/${encodeURIComponent(code)}/refresh-parsing`,
+      {},
+    )
     return data
   },
 

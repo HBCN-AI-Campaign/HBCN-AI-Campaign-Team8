@@ -61,7 +61,8 @@ const issueLabels: Record<string, string> = {
 }
 
 function documentIssues(document: DocumentOut): string[] {
-  const errors: unknown = document.fields?._parsing?.document_errors
+  const parsing = document.fields?._parsing_current ?? document.fields?._parsing
+  const errors: unknown = parsing?.document_errors
   if (!Array.isArray(errors)) return []
   return [...new Set(errors.map((error: unknown) => {
     const code = typeof error === 'string' ? error : (error as { code?: string } | null)?.code
@@ -135,7 +136,8 @@ function CandidateCell({ row }: { row: FieldRow }) {
 }
 
 function getRows(document: DocumentOut): FieldRow[] {
-  const audit = document.fields?._parsing?.fields
+  const parsing = document.fields?._parsing_current ?? document.fields?._parsing
+  const audit = parsing?.fields
   if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return []
 
   return Object.entries(audit as Record<string, FieldAudit>).map(([key, fieldAudit]) => {
@@ -292,7 +294,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             description="相关字段和比较保持未核验；其他检查继续。可查看原件，修复解析后通过发起审核页重新解析并关联补件。" />}
           <Collapse size="small" style={{ marginBottom: 10 }} items={[{ key: 'diagnostics', label: '解析诊断详情', children: <>
             <Typography.Text>材料编号：{document.doc_code}</Typography.Text>
-            <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify({ errors: document.fields?._parsing?.document_errors ?? [],
+            <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify({ errors: (document.fields?._parsing_current ?? document.fields?._parsing)?.document_errors ?? [],
               fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
           </> }]} />
           <Table<FieldRow>

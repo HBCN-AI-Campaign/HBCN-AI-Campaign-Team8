@@ -110,6 +110,18 @@ export interface TaskDetail extends TaskOut {
   result_counts: Record<string, number>
 }
 
+export interface RefreshParsingResponse {
+  status: 'changed' | 'noop'
+  changed: boolean
+  task_code: string
+  task_id: number
+  review_run_id?: number | null
+  decision_model?: { status?: string; reason?: string | null; [key: string]: unknown }
+  task: TaskDetail
+  changed_documents?: string[]
+  decision_refresh?: Record<string, unknown>
+}
+
 export type CheckStatus = 'pass' | 'fail' | 'warn'
 
 export interface CheckResult {
