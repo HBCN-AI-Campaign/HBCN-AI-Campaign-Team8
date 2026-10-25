@@ -3,6 +3,7 @@ import { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
+import { CandidateText } from '@/parsing/CandidateText'
 
 interface FieldAudit {
   machine?: ParsedField
@@ -96,7 +97,7 @@ function validLocator(source: ParsedField['source']): source is NonNullable<Pars
  *   这里收敛的只是**显示**：解析回执、审计与导出报告里仍是全量候选，候选没有被丢弃。
  *   采用值本身在左侧「保存值」列已显示，故不在这里另造一条；若采用值也出现在候选里，则把它排在最前。
  */
-const MAX_INLINE_CANDIDATES = 3
+const MAX_INLINE_CANDIDATES = 1
 
 function CandidateCell({ row }: { row: FieldRow }) {
   const [expanded, setExpanded] = useState(false)
@@ -115,7 +116,7 @@ function CandidateCell({ row }: { row: FieldRow }) {
   return (
     <Space direction="vertical" size={2}>
       {shown.map((candidate, index) => (
-        <Typography.Text key={`${row.key}-${index}`}>{candidate}</Typography.Text>
+        <CandidateText key={`${row.key}-${index}`} text={candidate} />
       ))}
       {hidden > 0 && (
         <Typography.Link onClick={() => setExpanded(true)}>另有 {hidden} 条候选（展开）</Typography.Link>
