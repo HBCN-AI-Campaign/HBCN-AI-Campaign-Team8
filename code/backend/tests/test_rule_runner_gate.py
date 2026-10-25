@@ -32,12 +32,17 @@ class _Probe(Rule):
                           why=f"探针读到 {self.last_value!r}")
 
 
-def _doc(fields, parsing=None, doc_code="DD-1"):
+def _doc(fields, parsing=None, doc_code="DD-1", verifications=None):
     data = dict(fields)
     if parsing is not None:
         data["_parsing"] = parsing
     return SimpleNamespace(id=1, doc_code=doc_code, type_code="DRAWDOWN_INSTRUCTION",
-                           fields=data, field_sources={})
+                           fields=data, field_sources={},
+                           field_verifications=list(verifications or []))
+
+
+def _vrec(rec_id, field_key, status):
+    return SimpleNamespace(id=rec_id, field_key=field_key, status=status)
 
 
 class RuleRunnerGateTests(unittest.TestCase):
@@ -113,9 +118,101 @@ class RuleRunnerGateTests(unittest.TestCase):
         result = self._run(lambda d: d.get("purpose"), [doc])
         self.assertEqual(result.status, Status.WARN)
 
-    # 说明：**人工核实层本晚未接线**，故本文件不含"终态解除阻断 / confirmed 可 PASS"
-    # 一类用例——那些前提随该层的接线一起回来（届时由调用方以可选 kwargs 传入核实态）。
-    # 相关用例见历史提交 e130cc8 与 %TEMP%\ruleid\runner.with-veriflayer.py。
+    # 说明：人工核实层（2026-10-25 已接线）——
+    #   `confirmed`/`absent_in_source`/`masked_in_source` 解除阻塞，后两者不得升格为通过；
+    #   规则层**只读已加载**的 `Document.field_verifications`，不触发查询（见本文件末条用例）。
+
+    # 附：终态 absent_in_source → 不再阻塞门禁，但消费它的规则不得升格为通过
+    def test_absent_in_source_stops_blocking_but_never_passes(self):
+        doc = _doc({"purpose": "采购原材料"},
+                   parsing={"unresolved_required": ["purpose"], "fields": {}},
+                   verifications=[_vrec(1, "purpose", "absent_in_source")])
+        probe = _Probe(lambda d: d.get("purpose"))
+        RULES.append(probe)
+        try:
+            results = run_all([doc])
+        finally:
+            RULES.remove(probe)
+        self.assertNotIn("PARSING_READY", [r.rule_id for r in results], "终态不应再阻塞门禁")
+        got = next(r for r in results if r.rule_id == _Probe.id)
+        self.assertEqual(got.status, Status.WARN, "原件无此字段不得判通过")
+
+    # 附：confirmed → 不再阻塞，且允许正常判 PASS
+    def test_confirmed_verification_allows_pass(self):
+        doc = _doc({"purpose": "采购原材料"},
+                   parsing={"unresolved_required": ["purpose"], "fields": {}},
+                   verifications=[_vrec(1, "purpose", "confirmed")])
+        probe = _Probe(lambda d: d.get("purpose"))
+        RULES.append(probe)
+        try:
+            results = run_all([doc])
+        finally:
+            RULES.remove(probe)
+        self.assertNotIn("PARSING_READY", [r.rule_id for r in results])
+        got = next(r for r in results if r.rule_id == _Probe.id)
+        self.assertEqual(got.status, Status.PASS)
+
+    # 附：同一字段多条核实记录 → 取 id 最大的一条为当前态
+    def test_latest_verification_record_wins(self):
+        doc = _doc({"purpose": "采购原材料"},
+                   parsing={"unresolved_required": ["purpose"], "fields": {}},
+                   verifications=[_vrec(1, "purpose", "confirmed"),
+                                  _vrec(2, "purpose", "absent_in_source")])
+        probe = _Probe(lambda d: d.get("purpose"))
+        RULES.append(probe)
+        try:
+            results = run_all([doc])
+        finally:
+            RULES.remove(probe)
+        got = next(r for r in results if r.rule_id == _Probe.id)
+        self.assertEqual(got.status, Status.WARN, "应以 id 最大的 absent_in_source 为当前态")
+
+    # 契约（架构师 2026-10-25 硬要求）：run_all 路径内**不得产生任何 SQL**——
+    # relationship 默认惰性加载，直接访问会发一条 SELECT；规则层必须"只读已加载的属性"。
+    def test_run_all_issues_no_query_when_relationship_not_eager_loaded(self):
+        from sqlalchemy import create_engine, event
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import StaticPool
+
+        from app import models
+        from app.database import Base
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
+        Base.metadata.create_all(engine)
+        db = sessionmaker(bind=engine)()
+        task = models.ReviewTask(task_code="T-Q", borrower="测试企业", drawdown_currency="USD")
+        db.add(task)
+        db.flush()
+        task.documents.append(models.Document(
+            doc_code="DD-1", type_code=models.DocumentType.DRAWDOWN_INSTRUCTION,
+            fields={"purpose": "采购原材料", "_parsing": {"unresolved_required": ["purpose"]}},
+        ))
+        db.commit()
+        db.expire_all()
+        documents = list(db.query(models.Document).all())  # 未 eager-load → 关系处于 unloaded
+
+        queries = []
+        def _count(*_args, **_kwargs):
+            queries.append(1)
+        event.listen(engine, "before_cursor_execute", _count)
+        try:
+            results = run_all(documents)
+        finally:
+            event.remove(engine, "before_cursor_execute", _count)
+
+        self.assertTrue(results, "规则应照跑")
+        self.assertEqual(queries, [], "run_all 路径内不得产生任何 SQL")
+
+        # 正对照：直接访问该属性确实会触发一次加载查询 —— 证明上面不是因为"本来就没查询"
+        event.listen(engine, "before_cursor_execute", _count)
+        try:
+            _ = list(documents[0].field_verifications)
+        finally:
+            event.remove(engine, "before_cursor_execute", _count)
+        self.assertEqual(len(queries), 1, "正对照：直接访问应触发一次加载查询")
+        db.close()
+        engine.dispose()
 
     # 附：整批单据都无解析回执 → 仍只给 PARSING_READY（门禁第 4 条）
     def test_whole_batch_without_receipt_yields_only_parsing_ready(self):
