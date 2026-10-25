@@ -81,6 +81,12 @@ class _TrackedFields(Mapping):
         self._tracker.seen.add(key)
         return self._data.get(key, default)
 
+    def __bool__(self):
+        # 只判"是否为空"（规则里大量 `if not fol:` 这类前置守卫）不暴露任何字段值，
+        # 因此不计入"整份被触碰"；批量读取（迭代 / items / values / dict() / **）才计。
+        # 显式 len() 仍按"整份被触碰"处理（保守）。
+        return bool(self._data)
+
     def __iter__(self):
         self._tracker.whole = True
         return iter(self._data)

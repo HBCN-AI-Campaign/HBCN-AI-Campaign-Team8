@@ -92,6 +92,20 @@ class RuleRunnerGateTests(unittest.TestCase):
         self.assertEqual(result.status, Status.WARN)
         self.assertIn("未核验不得当作通过", result.why)
 
+    # 附：仅做"判空"（规则里大量 `if not fol:` 前置守卫）不暴露字段值 → 不得触发整份降级
+    def test_truthiness_check_alone_does_not_downgrade(self):
+        doc = _doc({"currency": "USD", "purpose": "采购原材料"},
+                   parsing={"unresolved_fields": ["purpose"], "fields": {"currency": {"final_value": "USD"}}})
+        result = self._run(lambda d: bool(d) and d.get("currency"), [doc])
+        self.assertEqual(result.status, Status.PASS, result.why)
+
+    # 附：显式 len() 仍按"整份被触碰"处理（保守，不漏放 PASS）
+    def test_explicit_len_still_marks_whole_document(self):
+        doc = _doc({"currency": "USD", "purpose": "采购原材料"},
+                   parsing={"unresolved_fields": ["purpose"], "fields": {"currency": {"final_value": "USD"}}})
+        result = self._run(lambda d: len(d) and d.get("currency"), [doc])
+        self.assertEqual(result.status, Status.WARN, "len() 视为整份读取，应降级")
+
     # 附：字段被经办人改过（与 final_value 不一致）也按未核实处理
     def test_edited_field_is_treated_as_unverified(self):
         doc = _doc({"purpose": "经办人改过的值"},
