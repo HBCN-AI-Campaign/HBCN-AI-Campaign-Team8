@@ -224,6 +224,19 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result['status'],'conflict')
         self.assertIsNone(result['value'])
         self.assertEqual(result['suggested_value'],'美国')
+
+    def test_korea_republic_of_variants_are_equal_but_plain_korea_is_not(self):
+        country=spec('country_of_departure','启运国')
+        variants=[
+            dict(normalized_value='REPUBLIC OF KOREA',issues=[],method='ocr_semantic',evidence=[{'score':None}]),
+            dict(normalized_value='KOREA, REPUBLIC OF',issues=[],method='vision',evidence=[{'score':'bad'}]),
+            dict(normalized_value='Korea Republic of',issues=[],method='vision',evidence=[{'score':.99}]),
+        ]
+        result=resolve(country,variants)
+        self.assertEqual(result['status'],'accepted')
+        self.assertEqual(result['suggested_value'],'Korea Republic of')
+        conflict=resolve(country,[*variants,dict(normalized_value='Korea',issues=[],method='vision',evidence=[])])
+        self.assertEqual(conflict['status'],'conflict')
     def test_low_ocr_score_requires_review(self):
         p=page();p.blocks[0].score=.5
         self.assertIn("LOW_OCR_SCORE",validate_candidate(candidate(),A,[p],"vision")["issues"])

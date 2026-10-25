@@ -252,11 +252,22 @@ def resolve(spec,candidates,page_failed=False):
     # Suggestions must be stable and evidence-led.  This ranking only chooses
     # which candidate to display as a suggestion; it never clears a conflict.
     method_rank={'blind_region_pixels':4,'vision':3,'regional_ocr':2,'ocr_semantic':1}
+    def evidence_score(candidate):
+        scores=[]
+        for evidence in candidate.get('evidence') or []:
+            if not isinstance(evidence,dict):
+                continue
+            try:
+                score=float(evidence.get('score'))
+            except (TypeError,ValueError):
+                continue
+            if math.isfinite(score):
+                scores.append(score)
+        return min(scores,default=0.0)
     def rank(candidate):
         return (int(not candidate.get('issues')), len(candidate.get('evidence') or []),
                 method_rank.get(candidate.get('method'),0),
-                min((float(e.get('score',0)) for e in (candidate.get('evidence') or [])
-                     if isinstance(e,dict)), default=0.0))
+                evidence_score(candidate))
     chosen=max(valid or meaningful, key=rank) if (valid or meaningful) else None
 
     country_aliases={
@@ -265,6 +276,8 @@ def resolve(spec,candidates,page_failed=False):
         '美国':'unitedstates','usa':'unitedstates','u.s.a.':'unitedstates','unitedstates':'unitedstates',
         '英国':'unitedkingdom','uk':'unitedkingdom','u.k.':'unitedkingdom','greatbritain':'unitedkingdom',
         '香港':'hongkong','hongkong':'hongkong',
+        'republicofkorea':'republicofkorea','korea,republicof':'republicofkorea',
+        'korearepublicof':'republicofkorea',
     }
     def comparable(value):
         if spec.get('key') not in {'country_of_departure','payee_bank_country'}:
