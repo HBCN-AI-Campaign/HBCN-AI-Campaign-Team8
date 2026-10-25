@@ -5,6 +5,7 @@ from ..config import settings
 from .c1 import C1Client, Question, VERSION, decide
 from .completion_gate import blocking_reason
 from ..rule_engine.runner import _field_state, _verification_latest
+from .verifications import effective_rule_projection
 
 
 # Do not route numeric/identifier/date, external checks or disputed business policy.
@@ -80,7 +81,7 @@ def run_c1(task, findings, valid_location):
                 _, no_pass = _field_state(doc.fields or {}, verification.get(index, {}))
                 if key in no_pass:
                     reasons.append("unverified_field")
-                projections = (doc.fields or {}).get("_rule_fields")
+                projections = effective_rule_projection(doc)
                 projection = projections.get(key) if isinstance(projections, dict) else None
                 if isinstance(projection, dict) and (projection.get("status") in {"missing", "conflict"}
                         or projection.get("value") != value):

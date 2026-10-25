@@ -103,6 +103,29 @@ def parse_status(raw: str) -> VerificationStatus:
     return VerificationStatus(raw)
 
 
+def effective_rule_projection(doc) -> dict:
+    """Overlay bound human facts for consumers; never rewrite saved machine mapping."""
+    from ..parsing.rule_fields import project_rule_fields
+
+    fields = doc.fields or {}
+    projection = fields.get("_rule_fields")
+    if not isinstance(projection, dict):
+        type_code = getattr(doc, "type_code", "")
+        projection = project_rule_fields(getattr(type_code, "value", type_code), fields)
+    result = dict(projection)
+    for key, status in effective_statuses(doc).items():
+        if status != "confirmed" or fields.get(key) in (None, "", [], {}):
+            continue
+        entry = result.get(key)
+        if not isinstance(entry, dict):
+            continue
+        result[key] = {**entry, "value": fields[key], "status": "confirmed",
+                       "source_field_keys": [key],
+                       "source": (getattr(doc, "field_sources", None) or {}).get(key),
+                       "mapping_method": "human_confirmation", "issues": []}
+    return result
+
+
 def facility_dtos(documents):
     """Overlay current human facts onto a copy, never change machine receipts."""
     from ..parsing.facility import verified_dtos

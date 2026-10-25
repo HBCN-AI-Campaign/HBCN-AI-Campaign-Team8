@@ -127,6 +127,18 @@ class C1GoodsRoutingTests(unittest.TestCase):
         client.assert_not_called()
         self.assertEqual(next(s for s in out['skipped'] if s['rule_id'] == GOODS)['code'], 'completion_blocked')
 
+    def test_current_confirmation_overrides_stale_projection_in_c1_without_rewriting_it(self):
+        docs = documents()
+        stale = {'goods_or_service': {'status': 'conflict', 'value': None}}
+        docs[0].fields['_rule_fields'] = deepcopy(stale)
+        docs[0].field_verifications = [SimpleNamespace(id=1, field_key='goods_or_service', status='confirmed')]
+        fs = self.findings(docs)
+        with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
+            out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+        self.assertEqual(len(out['calls']), 6)
+        self.assertEqual(next(f for f in fs if f['rule_id'] == GOODS)['status'], 'pass')
+        self.assertEqual(docs[0].fields['_rule_fields'], stale)
+
     def test_missing_value_location_and_projection_never_call_model(self):
         for gap in ('value', 'location', 'projection', 'audit', 'quality'):
             with self.subTest(gap=gap):

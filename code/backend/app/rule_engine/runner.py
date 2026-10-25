@@ -202,12 +202,10 @@ def build_bundle(documents: list, trackers: dict[int, _DocTracker] | None = None
         # Rules receive the server-owned projection values. Keep the legacy flat
         # shape for compatibility, but mask missing/conflicting targets so a rule
         # cannot silently consume an unverified source value.
-        from ..parsing.rule_fields import project_rule_fields
+        from ..business_review.verifications import effective_rule_projection
         fields = dict(fields)
-        projection = fields.get("_rule_fields")
-        if not isinstance(projection, dict):
-            projection = project_rule_fields(type_code, fields)
-            fields["_rule_fields"] = projection
+        projection = effective_rule_projection(d)
+        fields["_rule_fields"] = projection
         for rule_field, entry in projection.items():
             if not isinstance(entry, dict):
                 continue

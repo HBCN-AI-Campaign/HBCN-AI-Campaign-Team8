@@ -94,6 +94,48 @@ class FieldVerificationTests(unittest.TestCase):
             db.get(models.Document, doc_id).fields = fields
             db.commit()
 
+    def test_confirmed_conflict_reaches_rules_after_same_value_or_changed_value(self):
+        from copy import deepcopy
+        from app.parsing.rule_fields import project_rule_fields
+        from app.business_review.service import eager_load_verifications
+        from app.business_review.verifications import effective_statuses
+        from app.rule_engine.runner import build_bundle
+        for replacement in (None, '200'):
+            with self.subTest(replacement=replacement):
+                code, doc_id = self.make_task()
+                fields = {'amount': '100', 'other_amount': '300', '_parsing': {'fields': {
+                    'amount': {'status': 'needs_review', 'final_value': '100'},
+                    'other_amount': {'status': 'needs_review', 'final_value': '300',
+                                     'machine': {'label': '提款金额'}}}}}
+                fields['_rule_fields'] = project_rule_fields('DRAWDOWN_INSTRUCTION', fields)
+                self.assertEqual(fields['_rule_fields']['amount']['status'], 'conflict')
+                receipt = deepcopy(fields['_parsing'])
+                with self.sessions() as db:
+                    db.get(models.Document, doc_id).fields = fields
+                    db.commit()
+                if replacement is not None:
+                    changed = self.client.patch(f'/api/tasks/{code}/documents/{doc_id}/fields',
+                        headers=self.operator, json={'updates': [{'field_key': 'amount', 'value': replacement}]})
+                    self.assertEqual(changed.status_code, 200, changed.text)
+                confirmed = self.post(code, doc_id, [{'field_key': 'amount', 'status': 'confirmed'}])
+                self.assertEqual(confirmed.status_code, 200, confirmed.text)
+                with self.sessions() as db:
+                    task = db.query(models.ReviewTask).filter_by(task_code=code).one()
+                    eager_load_verifications(db, task)
+                    doc = task.documents[0]
+                    self.assertEqual(effective_statuses(doc)['amount'], 'confirmed')
+                    original_fields = deepcopy(doc.fields)
+                    projected = build_bundle([doc]).first('DRAWDOWN_INSTRUCTION')
+                    self.assertEqual(projected['amount'], replacement or '100')
+                    self.assertEqual(projected['_rule_fields']['amount']['status'], 'confirmed')
+                    self.assertEqual(doc.fields, original_fields)
+                    self.assertEqual(doc.fields['_parsing'], receipt)
+                    # Editing the confirmed value again expires the assertion;
+                    # the original conflict must become unusable again.
+                    doc.fields = {**doc.fields, 'amount': '400'}
+                    self.assertNotIn('amount', effective_statuses(doc))
+                    self.assertIsNone(build_bundle([doc]).first('DRAWDOWN_INSTRUCTION')['amount'])
+
     def test_correct_confirm_correct_again_expires_binding_and_records_edits(self):
         code, doc_id = self.make_task()
         self.install_projected_fields(doc_id)
