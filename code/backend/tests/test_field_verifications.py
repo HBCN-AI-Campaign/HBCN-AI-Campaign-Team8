@@ -213,6 +213,53 @@ class FieldVerificationTests(unittest.TestCase):
                          "有回执错误时该单据所有字段都不得 PASS")
         self.assertEqual(blocking, set(), "终态与已确认字段都不应再阻断")
 
+    def test_调用方预加载后_规则层访问核实层不触发查询(self):
+        """契约（架构师 2026-10-25）：规则层只读已加载好的属性，**不得触发查询**。
+
+        `Document.field_verifications` 默认惰性加载，访问会把一次查询偷推进规则层；
+        因此由调用方（`eager_load_verifications`）预加载。这条用 SQLAlchemy 事件
+        计数来证明"访问期间零查询"。
+        """
+        from sqlalchemy import event
+        from app.business_review.service import eager_load_verifications
+
+        code, doc_id = self.make_task()
+        self.post(code, doc_id, [{"field_key": "borrower", "status": "absent_in_source", "source_ref": "x!A1"}])
+        with self.sessions() as db:
+            task = db.query(models.ReviewTask).filter_by(task_code=code).one()
+            eager_load_verifications(db, task)
+
+            queries = []
+            def _count(conn, cursor, statement, params, context, executemany):
+                queries.append(statement)
+            event.listen(self.engine, "before_cursor_execute", _count)
+            try:
+                seen = {doc.doc_code: [r.field_key for r in doc.field_verifications] for doc in task.documents}
+            finally:
+                event.remove(self.engine, "before_cursor_execute", _count)
+
+            self.assertEqual(queries, [], "规则层访问核实层不得触发任何查询")
+            self.assertEqual(seen.get("DD-1"), ["borrower"], "预加载后应能读到记录")
+
+    def test_未预加载时访问才会查询_说明契约为何必需(self):
+        """反证：不预加载就会产生查询——这正是契约要求调用方预加载的原因。"""
+        from sqlalchemy import event
+
+        code, doc_id = self.make_task()
+        self.post(code, doc_id, [{"field_key": "borrower", "status": "absent_in_source", "source_ref": "x!A1"}])
+        with self.sessions() as db:
+            task = db.query(models.ReviewTask).filter_by(task_code=code).one()
+            queries = []
+            def _count(conn, cursor, statement, params, context, executemany):
+                queries.append(statement)
+            event.listen(self.engine, "before_cursor_execute", _count)
+            try:
+                for doc in task.documents:
+                    _ = list(doc.field_verifications)
+            finally:
+                event.remove(self.engine, "before_cursor_execute", _count)
+            self.assertTrue(queries, "惰性加载会在访问时查询（故调用方必须先预加载）")
+
 
 if __name__ == "__main__":
     unittest.main()

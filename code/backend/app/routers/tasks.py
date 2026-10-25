@@ -8,6 +8,7 @@ from ..business_review.service import (
     BUYER_CONFLICT_EVIDENCE,
     archive_review_task,
     create_review_run,
+    eager_load_verifications,
     is_current,
     latest_review_run,
     lock_task_inputs,
@@ -259,6 +260,7 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
     db.query(models.CheckResult).filter_by(task_id=task.id).delete()
+    eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
     results = run_all(task.documents)
     persisted = []
     for r in results:
@@ -557,6 +559,9 @@ def ai_start(
     """
     task = _get_task(db, task_code)
     task = lock_task_inputs(db, task)
+    # 本请求后续会经过 run_all（_run_and_persist / build_session 的 [专项] 移交），
+    # 预加载核实层，避免规则层惰性加载触发查询
+    eager_load_verifications(db, task)
 
     # 无结果则先跑规则，保证思考流有内容
     if not task.results:
@@ -621,6 +626,7 @@ def ai_resolve(
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能更改审核意见")
+    eager_load_verifications(db, task)   # _handoff_meta 内会跑 run_all
     row = (
         db.query(models.CheckResult)
         .filter_by(task_id=task.id, rule_id=payload.pending_id)

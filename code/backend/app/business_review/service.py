@@ -9,7 +9,7 @@ from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .. import models
 from ..rule_engine.base import RuleResult
@@ -232,6 +232,19 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
     return findings
 
 
+def eager_load_verifications(db: Session, task: models.ReviewTask) -> None:
+    """把单据的人工核实层随对象预加载好，使 `run_all` 内的属性访问不触发查询。
+
+    契约（架构师 2026-10-25）：**规则层只读已随对象加载好的属性，不触发 DB 查询**。
+    `Document.field_verifications` 默认惰性加载——规则层一旦访问就会把一次查询
+    偷偷推进规则层，违背上述契约；因此由**调用方**（本层与路由的 run_all 入口）
+    负责预加载。同 session 身份映射共享，加载的是 `task.documents` 上同一批实例。
+    """
+    db.query(models.ReviewTask).options(
+        selectinload(models.ReviewTask.documents).selectinload(models.Document.field_verifications)
+    ).filter_by(id=task.id).one()
+
+
 def create_review_run(
     db: Session,
     task: models.ReviewTask,
@@ -239,6 +252,8 @@ def create_review_run(
     results: list[RuleResult] | None = None,
     actor_id: int | None = None,
 ) -> models.BusinessReviewRun:
+    if results is None:
+        eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
     findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
     findings.extend(_parse_quality_findings(task))
     blocked = any(item["requires_resolution"] for item in findings)
