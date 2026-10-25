@@ -84,6 +84,24 @@ async function send(text = '你好') {
 }
 
 describe('React assistant user flows with real Ant Design X components', () => {
+  it('keeps the RAG prototype explicit and prevents unconnected operations from appearing saved', async () => {
+    mount()
+    await screen.findByText('模型服务就绪')
+    const searchMode = screen.getByRole('radio', { name: '查知识库（未接通）' }) as HTMLInputElement
+    expect(searchMode.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
+    await screen.findByText('资料入库交互原型')
+    expect((document.querySelector('input[type="file"]') as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('tab', { name: /待复核/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '打开复核' }))
+    await screen.findByText(/下方为示例文字，不是真实 PDF 或 OCR 结果/)
+    expect((screen.getByRole('button', { name: '保存修改（未接通）' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '确认入库（未接通）' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText('修改已暂存')).toBeNull()
+    expect(assistantApi.createSession).not.toHaveBeenCalled()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
   it('routes operators away from the reviewer assistant', async () => {
     useAuthStore.getState().setAuth('operator-jwt', 'operator', '业务经办人')
     mount()

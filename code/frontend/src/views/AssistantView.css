@@ -94,6 +94,41 @@
 }
 .hy-library-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 12px 0; }
 .hy-error { color: #b73c3c; font-size: 12px; }
+.hy-sender-options { display: flex; align-items: center; gap: 12px; padding: 8px 12px 0; }
+.hy-selected-skill { color: #75849b; font-size: 12px; }
+.hy-tools-drawer .ant-drawer-body { overflow: auto; }
+.hy-rag-drop { margin: 4px 0 18px; border-color: #b9c9e4; background: #fafcff; }
+.hy-rag-drop .ant-upload { padding: 20px 12px !important; color: #6580a8; }
+.hy-rag-drop .ant-upload-drag-icon { margin-bottom: 8px; }
+.hy-rag-item { align-items: flex-start !important; gap: 8px; }
+.hy-rag-item .ant-list-item-meta { min-width: 0; }
+.hy-rag-item .ant-list-item-meta-title { overflow-wrap: anywhere; }
+.hy-rag-item .ant-progress { margin: 4px 0 2px; }
+.hy-rag-item .ant-list-item-meta-description { font-size: 12px; }
+.hy-review-modal .ant-modal-body { padding: 0; }
+.hy-review-banner { padding: 9px 20px; background: #f4f7fb; color: #72839b; font-size: 12px; }
+.hy-review-columns { display: grid; grid-template-columns: 54% 46%; height: min(650px, 68vh); }
+.hy-pdf-preview { background: #e9edf4; overflow: auto; padding: 0 20px 20px; }
+.hy-pdf-toolbar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; padding: 12px 0; background: #e9edf4; color: #647892; font-size: 12px; }
+.hy-pdf-paper { max-width: 560px; min-height: 600px; margin: 0 auto; padding: 30px 25px; background: #fff; box-shadow: 0 4px 16px #1c355015; color: #303c50; font-family: SimSun, serif; }
+.hy-pdf-paper h2 { text-align: center; font-size: 23px; letter-spacing: 3px; margin: 0 0 20px; }
+.hy-pdf-paper > p { text-align: center; color: #687991; margin-bottom: 20px; }
+.hy-ocr-block { position: relative; display: block; width: 100%; border: 1px solid transparent; border-radius: 4px; background: transparent; padding: 8px; text-align: left; color: inherit; font: inherit; line-height: 1.7; cursor: pointer; }
+.hy-ocr-block:hover, .hy-ocr-block.issue { border-color: #dfb36c; background: #fff8e7; }
+.hy-ocr-block.selected { border: 2px solid #db5962; background: #fff0f0; }
+.hy-pdf-body { margin-top: 20px; line-height: 2; font-size: 13px; }
+.hy-review-fields { min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.hy-review-fields > .ant-tabs { flex: 0 0 auto; padding: 0 18px; }
+.hy-review-list { flex: 1; min-height: 0; overflow: auto; padding: 15px 18px; }
+.hy-review-item { border: 1px solid #e0e6f0; border-radius: 9px; padding: 14px; margin-bottom: 12px; cursor: pointer; }
+.hy-review-item.focused { border-color: #db5962; background: #fffafb; }
+.hy-review-item-title { font-size: 14px; margin-bottom: 7px; }
+.hy-review-reason { color: #a5742c; font-size: 12px; margin-bottom: 7px; }
+.hy-review-machine { color: #77879d; font-size: 12px; margin-bottom: 8px; }
+.hy-review-check { display: flex; gap: 7px; align-items: center; margin-top: 10px; color: #526b8d; font-size: 12px; }
+.hy-review-footer { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 12px 18px; border-top: 1px solid #e5eaf2; }
+.hy-review-footer > span { color: #78899f; font-size: 12px; }
+@media (max-width: 760px) { .hy-review-columns { grid-template-columns: 1fr; height: 70vh; } .hy-pdf-preview { max-height: 38vh; } .hy-review-footer { flex-wrap: wrap; } }
 .hy-mobile-history { height: 100%; display: flex; flex-direction: column; gap: 16px; }
 .hy-skill-list { margin-top: 8px; }
 .hy-skill-list .ant-list-item { padding: 0 0 10px; }
