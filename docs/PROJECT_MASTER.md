@@ -512,7 +512,7 @@ SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector; -- 预期结果为 1
 - 工作空间 ID：`llm-tlndh47wd9ustbss`
 
 **可用模型**
-- LLM：`qwen3.8-flash`
+- LLM（文本生成）：`deepseek-v4.1-flash`（2026-10-25 更正：原文写 `qwen3.8-flash`；按现行口径 `qwen3.8-flash` 只用于图像/多模态核实，不作文本默认）
 - Embedding：`qwen3.7-text-embedding-flash`
 - 视觉 OCR 兜底：`qwen3.8-flash`（多模态）
 - Web Search：`enable_search`（百炼原生 REST）
@@ -521,7 +521,7 @@ SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector; -- 预期结果为 1
 ```bash
 AI_BASE_URL=https://llm-tlndh47wd9ustbss.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
 AI_API_KEY=sk-ws-H.PPHHHPD.V1aq.MEUCIQDs7MD9d6A299V3VZsBcB9sKkI4qHPG4cVTTrgzhI0w6AIgVQPbAlzX_V1x40FpmyucEHV-MT2NT_H6OISGCTtKJpA
-AI_MODEL=qwen3.8-flash
+AI_MODEL=deepseek-v4.1-flash
 AI_REQUEST_TIMEOUT=60
 ```
 
