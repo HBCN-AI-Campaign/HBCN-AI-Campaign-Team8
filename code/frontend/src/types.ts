@@ -69,15 +69,31 @@ export interface TaskDetail extends TaskOut {
 
 export type CheckStatus = 'pass' | 'fail' | 'warn'
 
+export interface RuleResultOperand {
+  operand_no: number
+  role?: string | null
+  doc_id?: number | null
+  doc_type?: string | null
+  doc_code?: string | null
+  field_key?: string | null
+  field_name?: string | null
+  field_value?: any
+  field_id?: number | null
+}
+
 export interface CheckResult {
   rule_id: string
   rule_name: string
   dimension: string
+  compare_type?: 'single' | 'pairwise' | 'multi' | string
+  operand_count?: number
+  rule_logic?: string
   status: CheckStatus
   why: string
   suggestion: string
   // [label, value, flag] 或 [label, value, flag, source]
   detail: (string | FieldSource | null)[][]
+  operands?: RuleResultOperand[]
   short_name?: string   // 比对字段短名（= 字段1名字）
   rule_text?: string    // 比对规则短说明
   doc1_type?: string    // 文件1 类型 code
@@ -88,6 +104,17 @@ export interface RunSummary {
   task_code: string
   counts: Record<string, number>
   results: CheckResult[]
+}
+
+export interface ReviewSummary {
+  id: number
+  task_code: string
+  version: number
+  title: string
+  body: string
+  remark?: string | null
+  is_current: boolean
+  created_at?: string | null
 }
 
 export interface DashboardStats {
@@ -128,45 +155,31 @@ export interface ParseResult {
   documents: ParsedDocument[]
 }
 
-// --- 智能审核 Agent ---
-export interface AITreeNode {
-  doc_code: string
-  type_code: string
-  level: number
-  summary: string
-}
+// --- 智能审核（外部服务产出的需处理项）---
+export type ReviewEventType = 'risk' | 'manual' | 'failure'
 
-export interface AIThought {
-  kind: 'phase' | 'parse' | 'pass' | 'warn' | 'fail' | 'special'
-  tag: string
-  text: string
-  pending_id: string | null
-  pause: boolean
-  parse_index: number | null
-  parse_total: number | null
-}
-
-export interface AIPending {
+export interface ReviewEvent {
   id: string
-  rule_name: string
-  dimension: string
-  status: 'fail' | 'warn' | 'special'
-  why: string
+  event_type: ReviewEventType
+  title: string
+  description: string
   suggestion: string
+  dimension: string
+  severity: string // high / medium / low
+  status: string // pending / accept / keep / ack
 }
 
 export interface AISession {
   task_code: string
-  tree: AITreeNode[]
-  thoughts: AIThought[]
-  pendings: AIPending[]
+  events: ReviewEvent[]
   counts: Record<string, number>
+  summary?: ReviewSummary | null
 }
 
 export interface AIResolveOut {
   pending_id: string
   kind: 'accept' | 'keep' | 'ack'
-  new_status: CheckStatus
+  new_status: string
   counts: Record<string, number>
 }
 

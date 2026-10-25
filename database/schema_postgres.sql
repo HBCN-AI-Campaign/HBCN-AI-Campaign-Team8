@@ -249,71 +249,82 @@ CREATE UNIQUE INDEX uk_supp_task_seq ON t_supplement(task_id, seq);
 
 -- ============================================================
 -- 六、规则审核结果（需求 6）：智能审核对任务逐条规则的比对明细
---   对应前端「核心授信比对」等表格的每一行：
---   比对字段 | 文件1·字段1·值1 | 文件2·字段2·值2 | 比对规则 | 结果
---   · 单文件自校验：file2/field2/value2 为空（如「日期必填」）；
---   · 两两比对：file1 vs file2（如「提款币种 ∈ FOL 币种范围」）。
+--   重构：一条规则参与比对的文件/字段数量不固定 —— 可能是
+--   · 单文件自校验（1 个操作数，如「日期必填」）；
+--   · 两两比对（2 个操作数，如「提款币种 ∈ FOL 币种范围」）；
+--   · 多文件交叉比对（2~5 个甚至更多，如「标的物在合同/订单/运单/报关单一致」）。
+--   故改为「规则结果主表 t_rule_result + 操作数子表 t_rule_result_operand」：
+--   主表存规则级结论；子表每个『文件·字段·值』一行，数量任意可扩展。
 -- ============================================================
 CREATE TABLE t_rule_result (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     task_id       BIGINT       NOT NULL,     -- 所属审核任务
-    rule_id       VARCHAR(64)  NOT NULL,     -- 规则ID，如 DRAWDOWN_VS_FACILITY_LETTER__CURRENCY
-    rule_name     VARCHAR(256) NOT NULL,     -- 规则名称/比对字段，如「币种」
+    rule_id       VARCHAR(64)  NOT NULL,     -- 规则ID，如 SUPPORTING__GOODS_OR_SERVICE
+    rule_name     VARCHAR(256) NOT NULL,     -- 规则名称/比对字段，如「标的物」
     dimension     VARCHAR(8),                -- 维度 A~F
     dimension_label VARCHAR(64),             -- 维度中文标签
-    compare_type  VARCHAR(16)  NOT NULL,     -- single 单文件自校验 / pairwise 两两比对
+    compare_type  VARCHAR(16)  NOT NULL,     -- single 单文件 / pairwise 两两 / multi 多文件
+    operand_count INTEGER      NOT NULL DEFAULT 0,  -- 参与比对的操作数个数（= 子表行数）
     rule_logic    TEXT,                      -- 比对规则内容（人类可读说明）
-
-    -- 比对对象 1（主字段，必有）
-    doc1_id       BIGINT,                    -- 文件1 -> t_doc.id（可空：跨多实例聚合时）
-    doc1_type     VARCHAR(32),               -- 文件1类型码
-    field1_key    VARCHAR(64),               -- 字段1英文键
-    field1_name   VARCHAR(128),              -- 字段1中文名/取值字段
-    value1        TEXT,                      -- 字段1的值
-
-    -- 比对对象 2（两两比对时有；单文件自校验时为空）
-    doc2_id       BIGINT,                    -- 文件2 -> t_doc.id
-    doc2_type     VARCHAR(32),               -- 文件2类型码
-    field2_key    VARCHAR(64),               -- 字段2英文键
-    field2_name   VARCHAR(128),              -- 字段2中文名/取值或文义
-    value2        TEXT,                      -- 字段2的值（可能为空）
-
     status        VARCHAR(8)   NOT NULL,     -- pass 通过 / fail 不打 / warn 提示 / skip 专项移交
     why           TEXT,                      -- 判定说明
     suggestion    TEXT,                      -- 处理建议
-    detail        JSONB,                     -- 判定明细（多实例/多子规则时的结构化结果）
+    detail        JSONB,                     -- 判定明细（多子规则时的结构化结果）
     create_time   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_rr_task  FOREIGN KEY (task_id) REFERENCES t_review_task(id) ON DELETE CASCADE,
-    CONSTRAINT fk_rr_doc1  FOREIGN KEY (doc1_id) REFERENCES t_doc(id),
-    CONSTRAINT fk_rr_doc2  FOREIGN KEY (doc2_id) REFERENCES t_doc(id)
+    CONSTRAINT fk_rr_task FOREIGN KEY (task_id) REFERENCES t_review_task(id) ON DELETE CASCADE
 );
-COMMENT ON TABLE  t_rule_result                 IS '规则审核结果（逐条比对明细，每行对应表格一行）';
+COMMENT ON TABLE  t_rule_result                 IS '规则审核结果主表（每条规则一行结论；参与文件/字段见子表）';
 COMMENT ON COLUMN t_rule_result.id              IS '自增主键';
 COMMENT ON COLUMN t_rule_result.task_id         IS '所属审核任务 -> t_review_task.id';
 COMMENT ON COLUMN t_rule_result.rule_id         IS '规则ID';
-COMMENT ON COLUMN t_rule_result.rule_name       IS '规则名称/比对字段，如「币种」';
+COMMENT ON COLUMN t_rule_result.rule_name       IS '规则名称/比对字段，如「标的物」';
 COMMENT ON COLUMN t_rule_result.dimension       IS '维度 A~F';
 COMMENT ON COLUMN t_rule_result.dimension_label IS '维度中文标签';
-COMMENT ON COLUMN t_rule_result.compare_type    IS '比对类型：single 单文件自校验 / pairwise 两两比对';
+COMMENT ON COLUMN t_rule_result.compare_type    IS '比对类型：single 单文件 / pairwise 两两 / multi 多文件';
+COMMENT ON COLUMN t_rule_result.operand_count   IS '参与比对的操作数个数（= 子表行数）';
 COMMENT ON COLUMN t_rule_result.rule_logic      IS '比对规则内容（人类可读说明）';
-COMMENT ON COLUMN t_rule_result.doc1_id         IS '文件1 -> t_doc.id';
-COMMENT ON COLUMN t_rule_result.doc1_type       IS '文件1类型码';
-COMMENT ON COLUMN t_rule_result.field1_key      IS '字段1英文键';
-COMMENT ON COLUMN t_rule_result.field1_name     IS '字段1中文名';
-COMMENT ON COLUMN t_rule_result.value1          IS '字段1的值';
-COMMENT ON COLUMN t_rule_result.doc2_id         IS '文件2 -> t_doc.id（两两比对时有）';
-COMMENT ON COLUMN t_rule_result.doc2_type       IS '文件2类型码';
-COMMENT ON COLUMN t_rule_result.field2_key      IS '字段2英文键';
-COMMENT ON COLUMN t_rule_result.field2_name     IS '字段2中文名';
-COMMENT ON COLUMN t_rule_result.value2          IS '字段2的值（单文件自校验时为空）';
 COMMENT ON COLUMN t_rule_result.status          IS '结果：pass 通过 / fail 不打 / warn 提示 / skip 专项移交';
 COMMENT ON COLUMN t_rule_result.why             IS '判定说明';
 COMMENT ON COLUMN t_rule_result.suggestion      IS '处理建议';
-COMMENT ON COLUMN t_rule_result.detail          IS '判定明细（多实例/多子规则结构化结果）';
+COMMENT ON COLUMN t_rule_result.detail          IS '判定明细（多子规则结构化结果）';
 COMMENT ON COLUMN t_rule_result.create_time     IS '创建时间';
 CREATE INDEX idx_rr_task_id ON t_rule_result(task_id);
 CREATE INDEX idx_rr_rule_id ON t_rule_result(rule_id);
 CREATE INDEX idx_rr_status  ON t_rule_result(status);
+
+-- 规则比对操作数子表：参与某条规则的每个『文件·字段·值』一行（1~N 个）
+CREATE TABLE t_rule_result_operand (
+    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    rule_result_id BIGINT       NOT NULL,     -- 所属规则结果 -> t_rule_result.id
+    operand_no     INTEGER      NOT NULL,     -- 操作数序号（1,2,3...，用于展示排序）
+    role           VARCHAR(16),               -- 角色：base 基准 / compare 比对对象（可选）
+    doc_id         BIGINT,                    -- 文件 -> t_doc.id（跨实例聚合时可空）
+    doc_type       VARCHAR(32),               -- 文件类型码
+    doc_code       VARCHAR(64),               -- 任务内单据编号（冗余，便于展示）
+    field_key      VARCHAR(64),               -- 字段英文键
+    field_name     VARCHAR(128),              -- 字段中文名
+    field_value    TEXT,                      -- 字段的值（可能为空）
+    field_id       BIGINT,                    -- 具体字段明细 -> t_doc_field.id（可空，便于定位原文）
+    create_time    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_rro_result FOREIGN KEY (rule_result_id) REFERENCES t_rule_result(id) ON DELETE CASCADE,
+    CONSTRAINT fk_rro_doc    FOREIGN KEY (doc_id)         REFERENCES t_doc(id),
+    CONSTRAINT fk_rro_field  FOREIGN KEY (field_id)       REFERENCES t_doc_field(id)
+);
+COMMENT ON TABLE  t_rule_result_operand                IS '规则比对操作数子表（每个参与比对的文件·字段·值一行，支持 1~N 个）';
+COMMENT ON COLUMN t_rule_result_operand.id             IS '自增主键';
+COMMENT ON COLUMN t_rule_result_operand.rule_result_id IS '所属规则结果 -> t_rule_result.id';
+COMMENT ON COLUMN t_rule_result_operand.operand_no     IS '操作数序号（1,2,3...）';
+COMMENT ON COLUMN t_rule_result_operand.role           IS '角色：base 基准 / compare 比对对象（可选）';
+COMMENT ON COLUMN t_rule_result_operand.doc_id         IS '文件 -> t_doc.id';
+COMMENT ON COLUMN t_rule_result_operand.doc_type       IS '文件类型码';
+COMMENT ON COLUMN t_rule_result_operand.doc_code       IS '任务内单据编号（冗余便于展示）';
+COMMENT ON COLUMN t_rule_result_operand.field_key      IS '字段英文键';
+COMMENT ON COLUMN t_rule_result_operand.field_name     IS '字段中文名';
+COMMENT ON COLUMN t_rule_result_operand.field_value    IS '字段的值（可能为空）';
+COMMENT ON COLUMN t_rule_result_operand.field_id       IS '具体字段明细 -> t_doc_field.id（便于定位原文）';
+COMMENT ON COLUMN t_rule_result_operand.create_time    IS '创建时间';
+CREATE INDEX        idx_rro_result_id  ON t_rule_result_operand(rule_result_id);
+CREATE UNIQUE INDEX uk_rro_result_no   ON t_rule_result_operand(rule_result_id, operand_no);
 
 -- ============================================================
 -- 七、待办/待处理项（需求 4）：智能审核针对任务生成的处置队列
@@ -391,6 +402,6 @@ CREATE UNIQUE INDEX uk_summary_task_version ON t_review_summary(task_id, version
 -- ============================================================
 -- 清理脚本（如需重建，按依赖倒序执行）：
 --   DROP TABLE IF EXISTS
---     t_review_summary, t_review_todo, t_rule_result, t_supplement,
+--     t_review_summary, t_review_todo, t_rule_result_operand, t_rule_result, t_supplement,
 --     t_doc_field, t_doc, t_doc_type, t_review_task, t_customer, t_user CASCADE;
 -- ============================================================

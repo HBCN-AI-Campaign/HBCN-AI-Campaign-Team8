@@ -21,7 +21,7 @@ from .models import (
     User,
 )
 from .rule_orchestrator import run_rules
-from .rule_engine.rule_meta import get_rule_meta
+from .rule_result_persistence import build_check_result
 from .security import hash_password
 
 BORROWER = "XX铜版纸制造有限公司"
@@ -45,22 +45,7 @@ def persist_initial_check_results(db, task: ReviewTask) -> int:
     for result in results:
         if result.status.value == "skip":
             continue
-        meta = get_rule_meta(result.rule_id)
-        db.add(CheckResult(
-            task_id=task.id,
-            rule_id=result.rule_id,
-            rule_name=result.rule_name,
-            dimension=result.dimension,
-            status=result.status.value,
-            why=result.why,
-            suggestion=result.suggestion,
-            detail=result.detail,
-            short_name=(meta or {}).get("short_name"),
-            rule_text=(meta or {}).get("rule_text"),
-            doc1_type=(meta or {}).get("doc1_type"),
-            doc2_type=(meta or {}).get("doc2_type"),
-            compare_type=("pairwise" if meta and meta.get("doc2_type") else "single") if meta else "multi",
-        ))
+        db.add(build_check_result(task, result))
         persisted += 1
     return persisted
 

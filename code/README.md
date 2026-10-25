@@ -176,6 +176,26 @@ npm run dev        # 启动开发服务器（http://localhost:5173）
 
 ---
 
+## 审核人员前端页面截图
+
+### 审核人员 · 工作台
+
+![审核人员工作台](docs/screenshots/reviewer-dashboard.png)
+
+### 审核人员 · 单据字段复核
+
+![审核人员单据字段复核](docs/screenshots/reviewer-doc-field-review.png)
+
+### 审核人员 · 智能审核
+
+![审核人员智能审核](docs/screenshots/reviewer-intelligent-review.png)
+
+### 审核人员 · 最终结果（回复邮件）
+
+![审核人员最终结果](docs/screenshots/reviewer-final-result.png)
+
+---
+
 ## 常用命令速查
 
 | 操作 | 命令（在对应目录执行） |

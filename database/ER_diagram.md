@@ -12,12 +12,14 @@ erDiagram
     t_customer   ||--o{ t_review_task    : "customer_id 所属客户"
     t_review_task ||--o{ t_doc           : "task_id 单据"
     t_review_task ||--o{ t_supplement    : "task_id 补件(可多次)"
-    t_review_task ||--o{ t_rule_result   : "task_id 规则比对明细"
+    t_review_task ||--o{ t_rule_result   : "task_id 规则比对结果"
+    t_rule_result ||--o{ t_rule_result_operand : "rule_result_id 操作数(1~N)"
     t_review_task ||--o{ t_review_todo   : "task_id 待办项"
     t_review_task ||--o{ t_review_summary: "task_id 审核总结(可多版本)"
     t_doc_type   ||--o{ t_doc            : "doc_type 类型字典"
     t_doc        ||--o{ t_doc_field      : "doc_id 字段明细"
-    t_doc        }o--o{ t_rule_result    : "doc1_id/doc2_id 比对文件"
+    t_doc        }o--o{ t_rule_result_operand : "doc_id 比对文件"
+    t_doc_field  }o--o{ t_rule_result_operand : "field_id 比对字段"
     t_supplement }o--o| t_doc            : "file_doc_id 补件生成文件"
     t_supplement }o--o| t_doc_field      : "target_field_id 针对字段"
     t_user       ||--o{ t_supplement     : "required_by/supplied_by"
@@ -118,22 +120,28 @@ erDiagram
         varchar(256) rule_name "规则名/比对字段"
         varchar(8) dimension "维度A~F"
         varchar(64) dimension_label "维度中文标签"
-        varchar(16) compare_type "single单文件/pairwise两两比对"
+        varchar(16) compare_type "single/pairwise/multi"
+        int operand_count "操作数个数(=子表行数)"
         text rule_logic "比对规则内容"
-        bigint doc1_id FK "文件1 -> t_doc.id"
-        varchar(32) doc1_type "文件1类型"
-        varchar(64) field1_key "字段1键"
-        varchar(128) field1_name "字段1中文名"
-        text value1 "字段1的值"
-        bigint doc2_id FK "文件2 -> t_doc.id"
-        varchar(32) doc2_type "文件2类型"
-        varchar(64) field2_key "字段2键"
-        varchar(128) field2_name "字段2中文名"
-        text value2 "字段2的值(可空)"
         varchar(8) status "pass/fail/warn/skip"
         text why "判定说明"
         text suggestion "处理建议"
         jsonb detail "判定明细"
+        timestamp create_time "创建时间"
+    }
+
+    t_rule_result_operand {
+        bigint id PK "主键"
+        bigint rule_result_id FK "所属规则结果 -> t_rule_result.id"
+        int operand_no "操作数序号1..N"
+        varchar(16) role "base基准/compare比对对象"
+        bigint doc_id FK "文件 -> t_doc.id"
+        varchar(32) doc_type "文件类型"
+        varchar(64) doc_code "单据编号(冗余)"
+        varchar(64) field_key "字段键"
+        varchar(128) field_name "字段中文名"
+        text field_value "字段值(可空)"
+        bigint field_id FK "字段明细 -> t_doc_field.id"
         timestamp create_time "创建时间"
     }
 
@@ -178,8 +186,9 @@ erDiagram
 | `t_review_task` → `t_doc` | 一对多 | `t_doc.task_id` | 一个任务包含多份单据 |
 | `t_doc` → `t_doc_field` | 一对多 | `t_doc_field.doc_id` | 一份单据识别出多个字段（级联删除） |
 | `t_review_task` → `t_supplement` | 一对多 | `t_supplement.task_id` | **需求1**：一个任务可多次补件 |
-| `t_review_task` → `t_rule_result` | 一对多 | `t_rule_result.task_id` | **需求6**：一个任务逐条规则比对明细（级联删除） |
-| `t_doc` → `t_rule_result` | 多对多(可空) | `doc1_id` / `doc2_id` | 每条比对指向 1~2 份文件（单文件自校验时 doc2 为空） |
+| `t_review_task` → `t_rule_result` | 一对多 | `t_rule_result.task_id` | **需求6**：一个任务逐条规则的比对结论（级联删除） |
+| `t_rule_result` → `t_rule_result_operand` | 一对多 | `rule_result_id` | 一条规则有 1~N 个参与比对的「文件·字段·值」（级联删除） |
+| `t_doc`/`t_doc_field` → `t_rule_result_operand` | 多对多(可空) | `doc_id` / `field_id` | 每个操作数指向其来源文件/字段（便于定位原文） |
 | `t_review_task` → `t_review_todo` | 一对多 | `t_review_todo.task_id` | **需求4**：智能审核生成多个待办项（级联删除） |
 | `t_review_task` → `t_review_summary` | 一对多 | `t_review_summary.task_id` | **需求5**：一个任务可多版本审核总结（级联删除） |
 | `t_supplement` → `t_doc`/`t_doc_field` | 可空引用 | `file_doc_id` / `target_doc_id` / `target_field_id` | 补件关联到生成的文件或针对的字段 |
@@ -196,8 +205,9 @@ erDiagram
 | `t_supplement.supplement_type` | `field`（字段值补件）、`file`（文件补件） |
 | `t_supplement.status` | `requested`、`supplied`、`accepted`、`rejected` |
 | `t_review_todo.todo_type` | `hint`（提示）、`special`（专项审核） |
-| `t_rule_result.compare_type` | `single`（单文件自校验，doc2/field2/value2 为空）、`pairwise`（两两比对） |
+| `t_rule_result.compare_type` | `single`（单文件自校验，1 个操作数）、`pairwise`（两两比对，2 个）、`multi`（多文件交叉，2~5+ 个） |
 | `t_rule_result.status` | `pass`（通过）、`fail`（不打）、`warn`（提示）、`skip`（专项移交） |
+| `t_rule_result_operand.role` | `base`（基准）、`compare`（比对对象）（可选） |
 | `t_review_todo.handle_status` | `pending`、`acknowledged`（已知悉记录在案）、`kept`（保留异常并继续）、`resolved` |
 
 ## 需求对照
@@ -209,6 +219,6 @@ erDiagram
 | 3. 每个识别字段一行（字段名/值/置信度/定位框） | `t_doc_field`（`field_key`/`field_value`/`confidence`/`bbox`/`page_no`） |
 | 4. 智能审核生成待办项 | `t_review_todo`（`todo_type`/`title`/`dimension`/`description`/`suggestion`/`review_opinion`/`handle_status`） |
 | 5. 多版本审核总结（标题/正文/版本/备注） | `t_review_summary`（`version`/`title`/`body`/`remark`/`is_current`） |
-| 6. 每个任务对应规则审核结果（比对字段、文件1字段1值1、文件2字段2值2、规则内容，值2可空） | `t_rule_result`（`compare_type` 区分单/双；`doc1_*`/`field1_*`/`value1` + `doc2_*`/`field2_*`/`value2`；`rule_logic`/`status`） |
+| 6. 每个任务对应规则审核结果（比对字段、参与文件/字段/值、规则内容；可 1~5+ 个文件） | `t_rule_result`（规则级结论：`compare_type`/`operand_count`/`rule_logic`/`status`） + `t_rule_result_operand`（每个「文件·字段·值」一行，1~N 个，支持单/双/多文件） |
 
 > `reference_by_zg.sql` 为同事参考用的 `t_loan_file` 方案，与本设计并存备查。

@@ -42,8 +42,8 @@ export function usePdfLocator(
   // 规则明细表「定位原文」—— 直接用行里的 source（含 bbox 高亮）
   const locateRow = useCallback(
     (source?: FieldSource | null) => {
-      if (!source?.pdf_file || !source?.bbox) {
-        message.info('该项暂无可定位的原文')
+      if (!source?.pdf_file) {
+        message.info('该项暂无原文 PDF')
         return
       }
       openWith(source)
@@ -56,16 +56,16 @@ export function usePdfLocator(
     (docId: number, fieldKey: string) => {
       const d = detail?.documents.find((x) => x.id === docId)
       const src = d?.field_sources?.[fieldKey]
-      if (!d?.pdf_file || !src?.bbox) {
-        message.info('该字段暂无可定位的原文')
+      if (!d?.pdf_file) {
+        message.info('该字段暂无原文 PDF')
         return
       }
       openWith({
         doc_code: d.doc_code,
         type_code: d.type_code,
         pdf_file: d.pdf_file,
-        page: src.page,
-        bbox: src.bbox,
+        page: src?.page || 1,
+        bbox: src?.bbox || [],
       })
     },
     [detail, message, openWith],

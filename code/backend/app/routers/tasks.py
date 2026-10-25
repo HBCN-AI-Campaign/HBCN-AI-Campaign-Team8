@@ -6,10 +6,11 @@ from .. import models
 from ..database import get_db
 from ..models import Role, TaskStatus, User
 from ..parse_agent import parse_files
-from ..review_agent import build_session
+from ..review_agent import run_review, build_session
 from ..rule_engine import run_all, summarize
-from ..rule_engine.rule_meta import get_rule_meta
 from ..rule_orchestrator import run_rules
+from ..rule_result_persistence import build_check_result, result_to_out
+from ..summary_agent_client import fetch_summary
 from ..schemas import (
     AIResolveIn,
     AIResolveOut,
@@ -18,8 +19,10 @@ from ..schemas import (
     DashboardStats,
     DocFieldsUpdateIn,
     ParseResult,
+    ReviewSummaryOut,
     RunSummary,
     StatusAction,
+    SummaryGenerateIn,
     SupplementIn,
     TaskCreate,
     TaskDetail,
@@ -28,21 +31,8 @@ from ..schemas import (
 from ..security import get_current_user, require_role
 
 
-def _result_out(r) -> CheckResultOut | None:
-    """把 CheckResult（ORM）映射为 DTO，附加展示用短字段/短规则/文件类型。
-
-    未登记（多方规则）返回 None，由调用方过滤掉——前端只展示单方/双方可比对项。
-    """
-    meta = get_rule_meta(r.rule_id)
-    if meta is None:
-        return None
-    status_value = r.status.value if hasattr(r.status, "value") else r.status
-    return CheckResultOut(
-        rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
-        status=status_value, why=r.why, suggestion=r.suggestion, detail=r.detail,
-        short_name=meta["short_name"], rule_text=meta["rule_text"],
-        doc1_type=meta["doc1_type"] or "", doc2_type=meta["doc2_type"] or "",
-    )
+def _result_out(r) -> CheckResultOut:
+    return result_to_out(r, CheckResultOut)
 
 
 def _task_out(task: "models.ReviewTask") -> TaskOut:
@@ -258,32 +248,9 @@ def _run_and_persist(db: Session, task: "models.ReviewTask") -> list:
     for r in results:
         if r.status.value == "skip":
             continue  # 不落库 skip，仅保留实际判定
-        meta = get_rule_meta(r.rule_id)  # None=多方规则，仍落库但展示时会被过滤
-        db.add(models.CheckResult(
-            task_id=task.id, rule_id=r.rule_id, rule_name=r.rule_name,
-            dimension=r.dimension, status=r.status.value,
-            why=r.why, suggestion=r.suggestion, detail=r.detail,
-            short_name=(meta or {}).get("short_name"),
-            rule_text=(meta or {}).get("rule_text"),
-            doc1_type=(meta or {}).get("doc1_type"),
-            doc2_type=(meta or {}).get("doc2_type"),
-            compare_type=("pairwise" if meta and meta.get("doc2_type") else "single") if meta else "multi",
-        ))
+        db.add(build_check_result(task, r))
         persisted.append(r)
     return persisted
-
-
-def _handoff_meta(task: models.ReviewTask, rule_id: str) -> dict | None:
-    """按 rule_id 取专项审核项（规则引擎 [专项] 移交）的元数据，用于首次处置时补建记录。"""
-    from ..rule_engine import run_all
-    from ..rule_engine.rules import HANDOFF
-    for r in run_all(task.documents):
-        if r.rule_id == rule_id and r.status.value == "skip" and (r.why or "").startswith(HANDOFF):
-            return {
-                "rule_id": r.rule_id, "rule_name": r.rule_name, "dimension": r.dimension,
-                "why": (r.why or "").removeprefix(HANDOFF).strip(), "suggestion": r.suggestion or "",
-            }
-    return None
 
 
 @router.get("/{task_code}", response_model=TaskDetail)
@@ -337,8 +304,106 @@ def run_checks(
     return RunSummary(
         task_code=task_code,
         counts=summarize(persisted),
-        results=[o for o in (_result_out(r) for r in persisted) if o is not None],
+        results=[_result_out(r) for r in task.results],
     )
+
+
+def _mock_review_summary(task: "models.ReviewTask", feedback: str = "") -> dict[str, str]:
+    counts = {"pass": 0, "fail": 0, "warn": 0}
+    for result in task.results:
+        key = result.status.value if hasattr(result.status, "value") else str(result.status)
+        if key in counts:
+            counts[key] += 1
+
+    failed = [r for r in task.results if (r.status.value if hasattr(r.status, "value") else str(r.status)) == "fail"]
+    warned = [r for r in task.results if (r.status.value if hasattr(r.status, "value") else str(r.status)) == "warn"]
+    pass_review = not failed
+    title = f"【境外贷款单据审核{'通过' if pass_review else '退回'}】{task.task_code} - {task.borrower}"
+
+    issue_lines = []
+    for index, result in enumerate(failed + warned, start=1):
+        status_value = result.status.value if hasattr(result.status, "value") else str(result.status)
+        status_name = {"fail": "不通过", "warn": "提示", "pass": "通过"}.get(status_value, status_value)
+        suggestion = f"（建议：{result.suggestion}）" if result.suggestion else ""
+        issue_lines.append(f"  {index}. [{status_name}] {result.rule_name}：{result.why}{suggestion}")
+
+    amount = f"{task.drawdown_currency} {float(task.drawdown_amount):,.2f}"
+    if pass_review:
+        body = (
+            f"您好，\n\n关于贷款审核任务 {task.task_code}（借款人：{task.borrower}，提款金额 {amount}）的单据审核已完成。\n\n"
+            f"经规则核对与智能审核，未发现不通过项。"
+            f"本次共有 {counts['pass']} 项规则通过，{counts['warn']} 项提示已记录，本次审核结论为：通过。\n\n"
+            "相关材料已归档，如有疑问请回复本邮件。\n\n此致\n审核人员"
+        )
+    else:
+        issues = "\n".join(issue_lines) or "  1. 存在需补充核实事项，请按审核意见处理。"
+        body = (
+            f"您好，\n\n关于贷款审核任务 {task.task_code}（借款人：{task.borrower}）的单据审核已完成，本次审核结论为：退回补件。\n\n"
+            f"存在以下 {counts['fail']} 项不通过及 {counts['warn']} 项提示，请核实后重新提交：\n{issues}\n\n"
+            "请在收到本邮件后尽快补充或更正相关材料。\n\n此致\n审核人员"
+        )
+
+    if feedback.strip():
+        body = f"{body}\n\n已根据审核人改进意见调整：{feedback.strip()}"
+    return {"title": title, "body": body, "remark": "mock summary_agent fallback"}
+
+
+def _summary_out(task: "models.ReviewTask", summary: "models.ReviewSummary") -> ReviewSummaryOut:
+    return ReviewSummaryOut(
+        id=summary.id,
+        task_code=task.task_code,
+        version=summary.version,
+        title=summary.title,
+        body=summary.body,
+        remark=summary.remark,
+        is_current=summary.is_current,
+        created_at=summary.created_at,
+    )
+
+
+def _generate_and_persist_summary(
+    db: Session,
+    task: "models.ReviewTask",
+    user: User,
+    feedback: str = "",
+) -> "models.ReviewSummary":
+    generated = fetch_summary(task.task_code, feedback=feedback) or _mock_review_summary(task, feedback=feedback)
+
+    latest = (
+        db.query(models.ReviewSummary)
+        .filter(models.ReviewSummary.task_id == task.id)
+        .order_by(models.ReviewSummary.version.desc())
+        .first()
+    )
+    for existing in task.summaries:
+        existing.is_current = False
+
+    summary = models.ReviewSummary(
+        task_id=task.id,
+        version=(latest.version + 1) if latest else 1,
+        title=generated["title"],
+        body=generated["body"],
+        remark=generated.get("remark") or (feedback.strip() or None),
+        is_current=True,
+        created_by=user.id,
+    )
+    db.add(summary)
+    db.flush()
+    return summary
+
+
+@router.post("/{task_code}/summary/regenerate", response_model=ReviewSummaryOut)
+def regenerate_review_summary(
+    task_code: str,
+    payload: SummaryGenerateIn | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(Role.REVIEWER)),
+):
+    task = _get_task(db, task_code)
+    summary = _generate_and_persist_summary(db, task, user, feedback=(payload.feedback if payload else ""))
+    db.commit()
+    db.refresh(summary)
+    return _summary_out(task, summary)
 
 
 @router.patch("/{task_code}/documents/{doc_id}/fields", response_model=TaskDetail)
@@ -451,6 +516,17 @@ def supplement_task(
 
 
 # ======================= 智能审核 Agent =======================
+@router.get("/{task_code}/ai/session", response_model=AISession)
+def ai_session(
+    task_code: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """读取已落库的智能审核需处理项，用于页面刷新后回显 t_review_todo。"""
+    task = _get_task(db, task_code)
+    return AISession(task_code=task_code, **build_session(db, task))
+
+
 @router.post("/{task_code}/ai/start", response_model=AISession)
 def ai_start(
     task_code: str,
@@ -458,37 +534,25 @@ def ai_start(
     # 智能审核由审核人员发起
     user: User = Depends(require_role(Role.REVIEWER)),
 ):
-    """启动 / 重跑智能处理：返回归集树、思考流与待处置项。
+    """启动智能处理：调用对方外部智能审核服务（只传 task_code），
+    由对方产出需处理项（风险 / 人工处理 / 执行失败事件），落库 t_review_todo 并返回。
 
-    若该任务尚无规则结果，则先执行一次规则核对（后端完成），
-    再据此合成智能处理会话。真实环境此处会驱动 LLM/推理引擎流式输出。
+    对方未配置 / 不可用时返回空需处理项，流程不阻断。
     """
     task = _get_task(db, task_code)
-
-    # 无结果则先跑规则，保证思考流有内容
-    if not task.results:
-        db.query(models.CheckResult).filter_by(task_id=task.id).delete()
-        results, _source = run_rules(task, task.documents)
-        for r in results:
-            if r.status.value == "skip":
-                continue
-            db.add(models.CheckResult(
-                task_id=task.id, rule_id=r.rule_id, rule_name=r.rule_name,
-                dimension=r.dimension, status=r.status.value,
-                why=r.why, suggestion=r.suggestion, detail=r.detail,
-            ))
-        task.needs_recheck = False
-        db.commit()
-        db.refresh(task)
 
     # 启动智能审核 → 任务进入「智能审核中」
     if task.status != models.TaskStatus.COMPLETED:
         task.status = models.TaskStatus.AI_REVIEWING
-        db.commit()
-        db.refresh(task)
 
-    session = build_session(task)
-    return AISession(task_code=task_code, **session)
+    # 调外部服务取需处理项 + 落库 t_review_todo，随后生成第一版回复邮件 summary
+    session = run_review(db, task)
+    summary = _generate_and_persist_summary(db, task, user)
+    db.commit()
+    db.refresh(task)
+    db.refresh(summary)
+
+    return AISession(task_code=task_code, summary=_summary_out(task, summary), **session)
 
 
 @router.post("/{task_code}/ai/complete", response_model=TaskOut)
@@ -515,57 +579,39 @@ def ai_resolve(
     task_code: str,
     payload: AIResolveIn,
     db: Session = Depends(get_db),
-    # 审核人对挂起项回复意见，智能处理方可继续
+    # 审核人对需处理项回复意见
     user: User = Depends(require_role(Role.REVIEWER)),
 ):
-    """审核人处置某待处理项：
-      - accept：确认无实质影响 → 该项判定为 pass（保留原始差异留痕于 why）
-      - keep  ：保留异常 → 维持 fail
-      - ack   ：已知悉提示 → warn 保持不变
-    专项审核项（规则引擎移交、库中原本无记录）在首次处置时按审核人意见落库，
-    并同步到「规则审核结果」。返回处置后的最新计数，前端据此继续播放思考流。
+    """审核人处置某需处理项（t_review_todo 里由智能审核产生的事件）：
+      - accept：确认无实质影响 / 外部核验通过
+      - keep  ：保留异常
+      - ack   ：已知悉、记录在案
+    仅更新 handle_status / review_opinion，返回处置后的最新未处置计数。
     """
+    import datetime as _dt
     task = _get_task(db, task_code)
-    row = (
-        db.query(models.CheckResult)
+    todo = (
+        db.query(models.ReviewTodo)
         .filter_by(task_id=task.id, rule_id=payload.pending_id)
         .first()
     )
-    if not row:
-        # 可能是专项审核项（run_all 中以 [专项] SKIP 移交、未落库）——据实时规则元数据补建
-        meta = _handoff_meta(task, payload.pending_id)
-        if not meta:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="待处置项不存在")
-        row = models.CheckResult(
-            task_id=task.id, rule_id=meta["rule_id"], rule_name=meta["rule_name"],
-            dimension=meta["dimension"], status="warn",
-            why=f"【专项审核】{meta['why']}", suggestion=meta["suggestion"], detail=[],
-        )
-        db.add(row)
+    if not todo:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="需处理项不存在")
 
-    if payload.kind == "accept":
-        row.status = "pass"
-        note = f"【人工判定】审核人确认该处异常无实质影响，判定为通过。"
-        if payload.comment:
-            note += f" 审核意见：{payload.comment}"
-        row.why = note + f"（原始判定：{row.why}）"
-    # keep / ack 不改变 status，仅记录意见
-    elif payload.comment:
-        row.why = f"{row.why}【审核意见：{payload.comment}】"
-
+    todo.handle_status = payload.kind            # accept / keep / ack
+    todo.review_opinion = payload.comment or None
+    todo.handled_by = user.id
+    todo.handle_time = _dt.datetime.utcnow()
     db.commit()
+    db.refresh(task)
 
-    # 最新计数
-    counts = {"pass": 0, "fail": 0, "warn": 0}
-    for r in task.results:
-        key = r.status.value if hasattr(r.status, "value") else str(r.status)
-        if key in counts:
-            counts[key] += 1
+    # 最新未处置计数（按事件类型）
+    counts = build_session(db, task)["counts"]
 
     return AIResolveOut(
         pending_id=payload.pending_id,
         kind=payload.kind,
-        new_status=row.status if isinstance(row.status, str) else row.status.value,
+        new_status=todo.handle_status,
         counts=counts,
     )
 
@@ -576,4 +622,4 @@ def get_results(
 ):
     task = _get_task(db, task_code)
     rows = db.query(models.CheckResult).filter_by(task_id=task.id).all()
-    return [o for o in (_result_out(r) for r in rows) if o is not None]
+    return [_result_out(r) for r in rows]

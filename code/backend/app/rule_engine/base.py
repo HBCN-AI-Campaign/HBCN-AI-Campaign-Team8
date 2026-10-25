@@ -55,22 +55,23 @@ class DocBundle:
         return self.by_type.get(type_code) or []
 
     def locate(self, type_code: str, field_key: str, idx: int = 0) -> dict | None:
-        """返回某类型第 idx 份单据中 field_key 字段的定位信息（含 pdf/页/框）。"""
+        """返回某类型第 idx 份单据中 field_key 字段的定位信息。"""
         metas = self.meta_by_type.get(type_code) or []
         if idx >= len(metas):
             return None
+        fields = self.by_type.get(type_code) or []
+        if idx >= len(fields) or field_key not in (fields[idx] or {}):
+            return None
         meta = metas[idx]
         src = (meta.get("field_sources") or {}).get(field_key)
-        if not src:
-            return None
         return {
             "doc_id": meta.get("doc_id"),
             "doc_code": meta.get("doc_code"),
             "type_code": type_code,
             "field_key": field_key,
             "pdf_file": meta.get("pdf_file"),
-            "page": src.get("page", 1),
-            "bbox": src.get("bbox"),
+            "page": (src or {}).get("page", 1),
+            "bbox": (src or {}).get("bbox") or [],
         }
 
 

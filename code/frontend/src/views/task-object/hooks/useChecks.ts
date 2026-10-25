@@ -36,10 +36,12 @@ export function useChecks(
   const [loading, setLoading] = useState(false)
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
+  const [summaryGenerating, setSummaryGenerating] = useState(false)
   const [comment, setComment] = useState('')
 
   // 回复邮件草稿
   const [mail, setMail] = useState({ to: '', subject: '', body: '' })
+  const [summaryFeedback, setSummaryFeedback] = useState('')
   const [includeAttachments, setIncludeAttachments] = useState(true)
 
   const counts = useMemo(() => {
@@ -127,6 +129,27 @@ export function useChecks(
     }
     setMail({ to, subject, body })
   }, [detail, counts, code, comment, attachmentBlock, displayName, flagged])
+
+  const applySummaryToMail = useCallback((summary: { title: string; body: string }) => {
+    setMail((prev) => ({
+      ...prev,
+      subject: summary.title,
+      body: `${summary.body}${attachmentBlock()}`,
+    }))
+  }, [attachmentBlock])
+
+  const regenerateMail = useCallback(async () => {
+    setSummaryGenerating(true)
+    try {
+      const summary = await api.regenerateReviewSummary(code, summaryFeedback)
+      applySummaryToMail(summary)
+      message.success(`已重新生成回复邮件草稿（第 ${summary.version} 版）`)
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setSummaryGenerating(false)
+    }
+  }, [applySummaryToMail, code, message, summaryFeedback])
 
   const copyMail = useCallback(async () => {
     let text = `收件人：${mail.to}\n主题：${mail.subject}\n\n${mail.body}`
@@ -240,10 +263,13 @@ export function useChecks(
     loading,
     running,
     acting,
+    summaryGenerating,
     comment,
     setComment,
     mail,
     setMail,
+    summaryFeedback,
+    setSummaryFeedback,
     includeAttachments,
     setIncludeAttachments,
     counts,
@@ -252,6 +278,8 @@ export function useChecks(
     docUrl,
     downloadDoc,
     genMail,
+    applySummaryToMail,
+    regenerateMail,
     copyMail,
     load,
     refreshResults,

@@ -1,8 +1,8 @@
 """ORM 模型 —— 与 database/schema_postgres.sql（改进版 v2，10 张表）对齐。
 
 表清单（__tablename__ 均采用 schema 的 t_ 前缀）：
-  t_user / t_customer / t_doc_type / t_review_task / t_doc / t_doc_field /
-  t_supplement / t_rule_result / t_review_todo / t_review_summary
+    t_user / t_customer / t_doc_type / t_review_task / t_doc / t_doc_field /
+    t_supplement / t_rule_result / t_rule_result_operand / t_review_todo / t_review_summary
 
 向后兼容设计：
   - 单据字段从内嵌 JSON 拆成独立表 t_doc_field（DocField），每字段一行
@@ -14,7 +14,7 @@
     因此 `Document(fields={...}, field_sources={...})` 与 `doc.fields` 读写照常可用。
   - CheckResult 映射 t_rule_result，保留原有列名（rule_id/rule_name/dimension/
     status/why/suggestion/detail）并补充 schema 的结构化比对列（compare_type/
-    doc1_* / value1 / doc2_* / value2 等，均可空，供需求 6 的「比对字段|值1|值2」展示）。
+    operand_count/rule_logic/t_rule_result_operand 参与项，以及历史 doc1/doc2 兼容列）。
 """
 import datetime as dt
 import enum
@@ -349,7 +349,9 @@ class CheckResult(Base):
     rule_name: Mapped[str] = mapped_column(String(256))
     dimension: Mapped[str] = mapped_column(String(8))                 # A~F
     dimension_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    compare_type: Mapped[str | None] = mapped_column(String(16), nullable=True)  # single/pairwise
+    compare_type: Mapped[str | None] = mapped_column(String(16), nullable=True)  # single/pairwise/multi
+    operand_count: Mapped[int] = mapped_column(Integer, default=0)
+    rule_logic: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # 展示用简短信息（前端规则审核表）
     short_name: Mapped[str | None] = mapped_column(String(64), nullable=True)    # 比对字段短名（取字段1名）
@@ -374,6 +376,32 @@ class CheckResult(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="results")
+    operands: Mapped[list["RuleResultOperand"]] = relationship(
+        back_populates="rule_result",
+        cascade="all, delete-orphan",
+        order_by="RuleResultOperand.operand_no",
+    )
+
+
+class RuleResultOperand(Base):
+    __tablename__ = "t_rule_result_operand"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_result_id: Mapped[int] = mapped_column(ForeignKey("t_rule_result.id"), index=True)
+    operand_no: Mapped[int] = mapped_column(Integer)
+    role: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    doc_id: Mapped[int | None] = mapped_column(ForeignKey("t_doc.id"), nullable=True)
+    doc_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    doc_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    field_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    field_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    field_value: Mapped[object] = mapped_column(JSON, nullable=True)
+    field_id: Mapped[int | None] = mapped_column(ForeignKey("t_doc_field.id"), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+    rule_result: Mapped["CheckResult"] = relationship(back_populates="operands")
+    document: Mapped["Document | None"] = relationship(foreign_keys=[doc_id])
+    field: Mapped["DocField | None"] = relationship(foreign_keys=[field_id])
 
 
 # ============================================================

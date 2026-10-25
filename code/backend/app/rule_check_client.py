@@ -2,31 +2,20 @@
 
 职责：
   1. health()  —— 探测对方服务是否 ready（带短期缓存，避免每次核对都探）。
-  2. check()   —— 把一个任务的单据字段提交给对方核对，返回 RuleResult 列表。
-  3. to_payload() —— 把 ORM Document 列表转成对方 API 的请求体（与本地 rule_engine
-                    的取数口径一致：type_code / fields / field_sources / pdf_file）。
+  2. check()   —— 把一个任务**只传 task_code** 提交给对方核对，返回 RuleResult 列表。
+
+对方可通过本平台暴露的只读接口按 task 查询全部 t_doc_field（见 routers/integration.py），
+因此本平台调用对方时**只需传 task_code**（与 review_agent_client 口径一致），不再在请求体里
+携带全部单据字段。
 
 约定的接口契约（对方 API 未最终确定前，先按合理约定实现；地址见 config）：
 
   GET  {RULE_CHECK_BASE_URL}{RULE_CHECK_HEALTH_PATH}
        → 200；body 可为空，或 {"status": "ok|ready|up|healthy"}。
+       （与 review_agent 为同部门同服务器同端口，health 路径共用。）
 
   POST {RULE_CHECK_BASE_URL}{RULE_CHECK_PATH}
-       请求 JSON:
-         {
-           "task_code": "2026-0001",
-           "drawdown_currency": "USD",
-           "drawdown_amount": 2000000.0,
-           "documents": [
-             {
-               "doc_code": "D1",
-               "type_code": "DRAWDOWN_INSTRUCTION",
-               "pdf_file": "set_9/drawdown_instruction.pdf",
-               "fields": {"currency": "USD", "amount": 2000000, ...},
-               "field_sources": {"currency": {"page": 1, "bbox": [..]}, ...}
-             }, ...
-           ]
-         }
+       请求 JSON: { "task_code": "2026-0001" }
        响应 JSON（任一形状都兼容）:
          {"results": [ {rule_id, rule_name, dimension, status, why, suggestion, detail}, ... ]}
          或直接是上述 results 列表。
@@ -97,27 +86,13 @@ def health(force: bool = False) -> bool:
 
 
 def to_payload(task, documents: list) -> dict:
-    """把 ORM 任务 + 单据列表转成对方 API 请求体。
+    """把 ORM 任务转成对方 API 请求体。
 
-    取数口径与本地 rule_engine.runner.build_bundle 完全一致：
-    type_code / fields(dict) / field_sources(dict) / doc_code / pdf_file。
+    与 review_agent 口径一致：**只传 task_code**。对方需要具体单据字段时，
+    通过本平台的只读接口 GET /api/integration/tasks/{task_code}/doc-fields 自取。
+    （documents 参数保留仅为签名兼容，不再序列化进请求体。）
     """
-    docs_payload = []
-    for d in documents:
-        type_code = d.type_code.value if hasattr(d.type_code, "value") else str(d.type_code)
-        docs_payload.append({
-            "doc_code": getattr(d, "doc_code", None),
-            "type_code": type_code,
-            "pdf_file": getattr(d, "pdf_file", None),
-            "fields": d.fields or {},
-            "field_sources": getattr(d, "field_sources", None) or {},
-        })
-    return {
-        "task_code": getattr(task, "task_code", None),
-        "drawdown_currency": getattr(task, "drawdown_currency", None),
-        "drawdown_amount": float(task.drawdown_amount) if getattr(task, "drawdown_amount", None) is not None else None,
-        "documents": docs_payload,
-    }
+    return {"task_code": getattr(task, "task_code", None)}
 
 
 _STATUS_MAP = {
@@ -155,7 +130,7 @@ def check(task, documents: list) -> list[RuleResult]:
     """
     url = settings.RULE_CHECK_BASE_URL.rstrip("/") + settings.RULE_CHECK_PATH
     payload = to_payload(task, documents)
-    log.info("rule_check POST %s  docs=%d", url, len(payload["documents"]))
+    log.info("rule_check POST %s  task_code=%s", url, payload.get("task_code"))
     try:
         resp = httpx.post(url, json=payload, timeout=settings.RULE_CHECK_TIMEOUT)
     except Exception as exc:

@@ -4,7 +4,7 @@ Python (FastAPI) + SQLAlchemy + SQLite/PostgreSQL 的后端服务，打通
 「文件解析(OCR) → 数据库 → 规则核对 → API → 鉴权」全链路。
 
 > 配套：前端 `../frontend/`（React18 + antd5 + Vite） · OCR 服务 `../ocr_service/`
-> 规则核对对接文档：[`docs/RULE_CHECK_API.md`](docs/RULE_CHECK_API.md)
+> 对外对接文档：[`docs/EXTERNAL_SERVICES_API.md`](docs/EXTERNAL_SERVICES_API.md)（规则核对 + 智能审核，同部门同端口，合并一份）
 
 ---
 
@@ -15,7 +15,9 @@ Python (FastAPI) + SQLAlchemy + SQLite/PostgreSQL 的后端服务，打通
 | 数据库 | 10 张表（`t_` 前缀，对齐 `database/schema_postgres.sql`）：用户/客户/单据类型/任务/单据/字段/补件/规则结果/待办/汇总 |
 | 文件解析 | `parse_agent.py` 调 OCR 服务（`/file/detailed`、`/extract`）识别 PDF → 按单据类型提取结构化字段并落库 |
 | 规则引擎 | 注册表模式，内置 **33 条**规则（`rules.py`）；作为对方服务不可用时的本地回退 |
-| 规则核对对接 | `rule_check_client.py` + `rule_orchestrator.py`：优先调用对方 rule_check API，不可用时回退本地引擎 |
+| 规则核对对接 | `rule_check_client.py` + `rule_orchestrator.py`：优先调用对方 rule_check API（**只传 task_code**），不可用时回退本地引擎 |
+| 智能审核对接 | `review_agent_client.py` + `review_agent.py`：点「开始智能处理」**只传 task_code** 调对方智能审核服务，产出需处理项（风险/人工/执行失败事件）落库 t_review_todo |
+| 对外集成 | `routers/integration.py`：按 task_code 只读查询全部 t_doc_field（供对方两服务取数，免鉴权） |
 | API | 登录、仪表盘、任务 CRUD、解析、触发核对、字段更正、AI 审核流、退回/完成/补件、结果查询 |
 | 鉴权 | JWT + bcrypt + 角色权限（operator 经办人 / reviewer 审核人） |
 
@@ -75,8 +77,10 @@ backend/
     security.py          JWT + bcrypt + require_role 依赖
     seed.py              种子数据（用户 / 客户 / 样本任务 2026-0001）
     parse_agent.py       文件解析 Agent：OCR 识别 + 字段提取 + 落库
-    rule_check_client.py 对接对方 rule_check API（health / check / to_payload）
+    rule_check_client.py 对接对方 rule_check API（health / check，只传 task_code）
     rule_orchestrator.py 核对编排：对方可用→远程，否则回退本地 rule_engine
+    review_agent_client.py 对接对方智能审核 API（health / fetch_events）
+    review_agent.py      智能审核编排：调外部服务取需处理项 → 落库 t_review_todo
     rule_engine/
       base.py            Rule 基类 / 注册表 / 结果结构（RuleResult / DocBundle）
       rules.py           33 条规则实现
@@ -86,8 +90,9 @@ backend/
       auth.py            登录 / me
       customers.py       客户搜索
       tasks.py           任务 CRUD / 解析 / run / 字段更正 / AI 流 / 结果
+      integration.py     对外集成：按 task 查询全部 t_doc_field（免鉴权）
   docs/
-    RULE_CHECK_API.md    规则核对服务接口文档（给对方同事）
+    EXTERNAL_SERVICES_API.md  外部服务合并接口文档（规则核对 + 智能审核，给对方同事）
   requirements.txt
   .env.example
 ```
@@ -105,15 +110,16 @@ backend/
 | GET  | `/{task_code}` | 任务详情（含单据字段 / 定位 / 置信度 / 结果统计） |
 | POST | `/{task_code}/run` | 触发规则核对（reviewer） |
 | PATCH| `/{task_code}/documents/{doc_id}/fields` | 更正字段值，保存后自动重核 |
-| POST | `/{task_code}/ai/start` | 启动智能审核（reviewer） |
-| POST | `/{task_code}/ai/complete` | 智能审核播放完成 |
-| POST | `/{task_code}/ai/resolve` | 处置 AI 待决项 |
+| POST | `/{task_code}/ai/start` | 启动智能审核（reviewer）：调对方外部服务产出需处理项 |
+| POST | `/{task_code}/ai/complete` | 智能审核完成，任务进入「待复核」 |
+| POST | `/{task_code}/ai/resolve` | 处置某需处理项（accept/keep/ack + 意见） |
 | POST | `/{task_code}/return` | 退回补件（reviewer） |
 | POST | `/{task_code}/complete` | 完成审核（reviewer） |
 | POST | `/{task_code}/supplement` | 经办人补件 |
 | GET  | `/{task_code}/results` | 查询核对结果明细 |
 
-> 另有 `/api/auth/*`（登录/me）、`/api/customers`（客户搜索）。
+> 另有 `/api/auth/*`（登录/me）、`/api/customers`（客户搜索）、
+> `/api/integration/tasks/{task_code}/doc-fields`（供对方服务按 task 查全部单据字段，免鉴权）。
 > 任务状态机：`pending → ai_reviewing → to_recheck → need_supplement → completed`。
 
 ---
@@ -128,20 +134,44 @@ OCR 服务不可达时字段值降级为 `None`、流程不阻断。OCR 服务�
 
 ---
 
-## 规则核对服务对接（对方同事）
+## 外部服务对接（规则核对 + 智能审核，同部门同事）
 
-本平台每次核对会把任务字段 POST 给对方 rule_check 服务；对方不可用时回退本地 `rule_engine`。
+两项服务由**同一部门同事**提供、部署在**同一服务器同一端口、共用 `/health`**。
+两个 POST 都**只传 `task_code`**；对方需要单据字段时，调本平台
+`GET /api/integration/tasks/{task_code}/doc-fields`（免鉴权）自取。
 
-- 对接契约见 **[`docs/RULE_CHECK_API.md`](docs/RULE_CHECK_API.md)**（请求/响应结构、字段枚举、curl 自测）。
-- 通过环境变量配置对方地址（`backend/.env`）：
+- **规则核对**：点「规则审核」时 POST 给对方 rule_check；对方不可用时回退本地 `rule_engine`。
+- **智能审核**：点「开始智能处理」时 POST 给对方 review_agent，产出需处理项
+  （风险/人工处理/执行失败事件）落库 `t_review_todo`；对方不可用时返回空、不阻断。
+- 合并对接契约见 **[`docs/EXTERNAL_SERVICES_API.md`](docs/EXTERNAL_SERVICES_API.md)**（请求/响应结构、字段枚举、curl 自测）。
+
+环境变量（`backend/.env`）——`RULE_CHECK_BASE_URL` 与 `REVIEW_AGENT_BASE_URL` 通常填相同值：
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
 | `RULE_CHECK_BASE_URL` | （空） | 对方服务根地址；**留空 = 走本地引擎** |
-| `RULE_CHECK_HEALTH_PATH` | `/health` | 健康探测路径（GET） |
-| `RULE_CHECK_PATH` | `/rule_check` | 核对路径（POST） |
+| `RULE_CHECK_HEALTH_PATH` | `/health` | 健康探测路径（GET，与 review 共用） |
+| `RULE_CHECK_PATH` | `/rule_check` | 核对路径（POST，body `{task_code}`） |
 | `RULE_CHECK_TIMEOUT` | `30.0` | 核对超时（秒） |
 | `RULE_CHECK_HEALTH_TIMEOUT` | `3.0` | 健康探测超时（秒） |
+| `REVIEW_AGENT_BASE_URL` | （空） | 对方服务根地址（通常同上）；**留空 = 不调用** |
+| `REVIEW_AGENT_HEALTH_PATH` | `/health` | 健康探测路径（GET，与 rule_check 共用） |
+| `REVIEW_AGENT_PATH` | `/review` | 智能审核路径（POST，body `{task_code}`） |
+| `REVIEW_AGENT_TIMEOUT` | `60.0` | 调用超时（秒） |
+| `REVIEW_AGENT_HEALTH_TIMEOUT` | `3.0` | 健康探测超时（秒） |
+
+对方 `POST /review` 未就绪时，可先用仓库外层的本地 mock 联调智能审核流程：
+
+```bash
+# 终端 1：启动 mock review_agent（/health + /review）
+/Users/I528406/Documents/agent/.venv/bin/python /Users/I528406/Documents/agent/mock_review_agent.py
+
+# 终端 2：后端指向 mock
+REVIEW_AGENT_BASE_URL=http://127.0.0.1:7890 \
+  /Users/I528406/Documents/agent/.venv/bin/python -m uvicorn app.main:app --port 8000
+```
+
+mock 会按 `task_code` 返回若干 `risk` / `manual` / `failure` 事件，本平台会将其落入 `t_review_todo`。
 
 ---
 

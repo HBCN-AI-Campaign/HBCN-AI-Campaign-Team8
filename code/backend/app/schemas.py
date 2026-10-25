@@ -63,15 +63,32 @@ class TaskOut(BaseModel):
 
 
 # --- check results ---
+class RuleResultOperandOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    operand_no: int
+    role: str | None = None
+    doc_id: int | None = None
+    doc_type: str | None = None
+    doc_code: str | None = None
+    field_key: str | None = None
+    field_name: str | None = None
+    field_value: object | None = None
+    field_id: int | None = None
+
+
 class CheckResultOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     rule_id: str
     rule_name: str
     dimension: str
+    compare_type: str = ""
+    operand_count: int = 0
+    rule_logic: str = ""
     status: str
     why: str
     suggestion: str
     detail: list = []
+    operands: list[RuleResultOperandOut] = []
     short_name: str = ""     # 比对字段短名（= 字段1名字）
     rule_text: str = ""      # 比对规则短说明
     doc1_type: str = ""      # 文件1 类型 code
@@ -87,6 +104,22 @@ class RunSummary(BaseModel):
     task_code: str
     counts: dict
     results: list[CheckResultOut]
+
+
+class ReviewSummaryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    task_code: str
+    version: int
+    title: str
+    body: str
+    remark: str | None = None
+    is_current: bool
+    created_at: datetime | None = None
+
+
+class SummaryGenerateIn(BaseModel):
+    feedback: str = ""
 
 
 # --- 状态流转（审核人操作）---
@@ -173,50 +206,35 @@ class ParseResult(BaseModel):
     documents: list[ParsedDocument]
 
 
-# --- 智能审核 Agent（mock）---
-class AITreeNode(BaseModel):
-    doc_code: str
-    type_code: str
-    level: int
-    summary: str
-
-
-class AIThought(BaseModel):
-    kind: str                       # phase/parse/pass/warn/fail/special
-    tag: str                        # 启动/解析/通过/记录/挂起/专项/结论
-    text: str
-    pending_id: str | None = None   # 关联待处置项（warn/fail/special）
-    pause: bool = False             # fail/special：需审核人处置后才能继续
-    parse_index: int | None = None
-    parse_total: int | None = None
-
-
-class AIPending(BaseModel):
-    id: str                         # = rule_id
-    rule_name: str
-    dimension: str
-    status: str                     # fail / warn / special（专项审核）
-    why: str
+# --- 智能审核（调用对方 review_agent 外部服务，产出需处理项）---
+class ReviewEvent(BaseModel):
+    """一个「需处理项」= 风险事件 / 人工处理事件 / 执行失败事件。"""
+    id: str                         # 事件唯一 ID（= t_review_todo.rule_id 承载）
+    event_type: str                 # risk（风险）/ manual（人工处理）/ failure（执行失败）
+    title: str
+    description: str = ""
     suggestion: str = ""
+    dimension: str = ""             # 维度 A~F（可空）
+    severity: str = ""              # high / medium / low（可空）
+    status: str = "pending"         # pending / accept / keep / ack（审核人处置状态）
 
 
 class AISession(BaseModel):
     task_code: str
-    tree: list[AITreeNode]
-    thoughts: list[AIThought]
-    pendings: list[AIPending]
-    counts: dict
+    events: list[ReviewEvent]       # 外部智能审核产出的需处理项
+    counts: dict                    # 各类型事件计数 {risk, manual, failure}
+    summary: ReviewSummaryOut | None = None
 
 
 class AIResolveIn(BaseModel):
-    pending_id: str
-    kind: str                       # accept（确认无问题→改判通过）/ keep（保留异常）/ ack（已知悉提示）
+    pending_id: str                 # = ReviewEvent.id
+    kind: str                       # accept（确认无问题）/ keep（保留异常）/ ack（已知悉）
     comment: str = ""               # 审核人回复意见
 
 
 class AIResolveOut(BaseModel):
     pending_id: str
     kind: str
-    new_status: str                 # 处置后该项状态：pass/fail/warn
-    counts: dict                    # 最新计数
+    new_status: str                 # 处置后该项状态
+    counts: dict                    # 最新未处置计数
 

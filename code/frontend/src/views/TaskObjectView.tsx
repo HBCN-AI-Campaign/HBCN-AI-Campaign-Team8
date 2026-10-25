@@ -13,7 +13,6 @@ import {
   Form,
   Input,
   Modal,
-  Progress,
   Result,
   Row,
   Space,
@@ -41,13 +40,25 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, fieldLabel, fmt, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import type { AIPending, CheckResult, DocumentOut } from '@/types'
-import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
+import type { ReviewEvent, CheckResult, DocumentOut, FieldSource, RuleResultOperand } from '@/types'
+import { useChecks, type RowData } from './task-object/hooks/useChecks'
 import { useAiSession } from './task-object/hooks/useAiSession'
 import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import ObjectGraph from './task-object/ObjectGraph'
+
+// 需处理项（智能审核事件）类型 / 严重度中文名
+const EVENT_TYPE_NAME: Record<string, string> = {
+  risk: '风险事件',
+  manual: '人工处理事件',
+  failure: '执行失败事件',
+}
+const SEVERITY_NAME: Record<string, string> = {
+  high: '高',
+  medium: '中',
+  low: '低',
+}
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -78,16 +89,21 @@ export default function TaskObjectView() {
     results,
     loading,
     acting,
+    summaryGenerating,
     comment,
     setComment,
     mail,
     setMail,
+    summaryFeedback,
+    setSummaryFeedback,
     includeAttachments,
     setIncludeAttachments,
     counts,
     attachableDocs,
     downloadDoc,
     genMail,
+    applySummaryToMail,
+    regenerateMail,
     copyMail,
     load,
     refreshResults,
@@ -96,12 +112,16 @@ export default function TaskObjectView() {
     doComplete,
   } = checks
 
+  const aiAlreadyStarted = !!detail && ['ai_reviewing', 'to_recheck', 'need_supplement', 'completed'].includes(detail.status)
+
   const ai = useAiSession(
     code,
     async () => {
       await refreshResults()
     },
     (status) => setDetail((prev) => (prev ? { ...prev, status } : prev)),
+    applySummaryToMail,
+    aiAlreadyStarted,
   )
 
   const pdf = usePdfLocator(detail, message)
@@ -111,6 +131,8 @@ export default function TaskObjectView() {
   const graph = useObjectGraph(detail, results)
 
   const canSupplement = !canReview && detail?.status === 'need_supplement'
+  const [leftAuditCollapsed, setLeftAuditCollapsed] = useState(false)
+  const [rightAuditCollapsed, setRightAuditCollapsed] = useState(false)
 
   // 初始加载：详情 + 结果
   useEffect(() => {
@@ -125,11 +147,10 @@ export default function TaskObjectView() {
   }, [results, detail, comment, includeAttachments])
 
   const aiStatusTag = useMemo(() => {
-    if (ai.aiWaiting) return { color: 'warning', label: '已挂起 · 等待处置' }
     if (ai.aiRunning) return { color: 'processing', label: '分析中' }
-    if (ai.thoughtLines.length) return { color: 'success', label: '分析完成' }
+    if (ai.started) return { color: 'success', label: '分析完成' }
     return { color: 'default', label: '待启动' }
-  }, [ai.aiWaiting, ai.aiRunning, ai.thoughtLines.length])
+  }, [ai.aiRunning, ai.started])
 
   // ======= Tab 1：规则审核结果 =======
   // 字段编辑（经办人/审核人皆可更正抓取内容）
@@ -391,46 +412,87 @@ export default function TaskObjectView() {
   }
   const typeCn = (code?: string) => (code ? TYPE_CN[code] || code : '')
 
-  // 单个 sheet 的列定义：比对字段 + 文件1列(+文件2列) + 比对规则 + 结果
-  // doc2 为空 → 单方校验，只有一列取值
-  const buildColumns = (doc1?: string, doc2?: string): ColumnsType<CheckResult> => {
+  const sourceFromOperand = (operand: RuleResultOperand): FieldSource | null => {
+    if (!operand.doc_id || !operand.field_key) return null
+    const doc = detail?.documents.find((item) => item.id === operand.doc_id)
+    if (!doc?.pdf_file) return null
+    const fieldSource = doc.field_sources?.[operand.field_key]
+    return {
+      doc_id: doc.id,
+      doc_code: doc.doc_code,
+      type_code: doc.type_code,
+      field_key: operand.field_key,
+      pdf_file: doc.pdf_file,
+      page: fieldSource?.page || 1,
+      bbox: fieldSource?.bbox || [],
+    }
+  }
+
+  const operandToRow = (operand: RuleResultOperand | undefined): RowData | undefined => {
+    if (!operand) return undefined
+    const source = sourceFromOperand(operand)
+    return {
+      key: operand.operand_no,
+      label: operand.field_name || operand.field_key || '',
+      value: operand.field_value ?? '',
+      flag: '',
+      source,
+    }
+  }
+
+  const renderOperandCell = (operand: RuleResultOperand | undefined) => {
+    if (!operand) return <span className="muted">—</span>
+    return (
+      <div className="rule-operand-cell">
+        {(operand.doc_type || operand.doc_code) && (
+          <div className="rule-doc-line">
+            {typeCn(operand.doc_type || undefined)}
+            {operand.doc_code && <span className="muted"> · {operand.doc_code}</span>}
+          </div>
+        )}
+        {renderRuleValue(operandToRow(operand))}
+      </div>
+    )
+  }
+
+  // 全量 rule_result 一张表：比对字段 + 涉及文件字段值 + 比对规则 + 结果
+  const ruleColumns = useMemo<ColumnsType<CheckResult>>(() => {
     const cols: ColumnsType<CheckResult> = [
       {
         title: '比对字段',
-        width: 110,
+        width: 128,
         render: (_, r) => (
           <Tooltip title={r.rule_name}>
-            <span className="rname-short">{r.short_name || r.rule_name}</span>
+            <span className="rname-short">{r.operands?.[0]?.field_name || r.short_name || r.rule_name}</span>
           </Tooltip>
         ),
       },
       {
-        title: typeCn(doc1) || '取值',
-        width: 160,
-        render: (_, r) => renderRuleValue(toRows(r.detail)[0]),
+        title: '涉及文件及字段值',
+        width: 220,
+        render: (_, r) => (
+          <div className="rule-operands-row">
+            {(r.operands || []).map((operand) => (
+              <div className="rule-operand-item" key={operand.operand_no}>
+                {renderOperandCell(operand)}
+              </div>
+            ))}
+          </div>
+        ),
       },
-    ]
-    if (doc2) {
-      cols.push({
-        title: typeCn(doc2),
-        width: 160,
-        render: (_, r) => renderRuleValue(toRows(r.detail)[1]),
-      })
-    }
-    cols.push(
       {
         title: '比对规则',
-        width: 150,
+        width: 112,
         render: (_, r) => (
           <Tooltip title={r.why || r.rule_name}>
-            <span className="rule-text-short">{r.rule_text || r.rule_name}</span>
+            <span className="rule-text-short">{r.rule_logic || r.rule_text || r.rule_name}</span>
           </Tooltip>
         ),
       },
       {
         title: '结果',
         dataIndex: 'status',
-        width: 72,
+        width: 64,
         align: 'center',
         render: (s: string) => (
           <Tag color={checkType(s)} style={{ fontWeight: 600 }}>
@@ -438,78 +500,36 @@ export default function TaskObjectView() {
           </Tag>
         ),
       },
-    )
+    ]
     return cols
-  }
+  }, [detail])
 
-  // 按 (doc1_type, doc2_type) 组合分组；单文件规则（doc2 为空）并入
-  // 「以其 doc1 为文件1」的第一个双方组合，不再单独成 sheet。
-  const ruleGroups = useMemo(() => {
-    const map = new Map<string, { doc1: string; doc2: string; rows: CheckResult[] }>()
-    // 第一遍：先建所有双方组合，确立 doc1 → 组合 key 的归属
-    const firstPairKeyByDoc1 = new Map<string, string>()
-    for (const r of results) {
-      const d1 = r.doc1_type || ''
-      const d2 = r.doc2_type || ''
-      if (!d2) continue // 单文件留到第二遍
-      const key = `${d1}__${d2}`
-      if (!map.has(key)) map.set(key, { doc1: d1, doc2: d2, rows: [] })
-      map.get(key)!.rows.push(r)
-      if (!firstPairKeyByDoc1.has(d1)) firstPairKeyByDoc1.set(d1, key)
-    }
-    // 第二遍：单文件规则并入同 doc1 的第一个双方组合；无则自成一组
-    for (const r of results) {
-      const d1 = r.doc1_type || ''
-      const d2 = r.doc2_type || ''
-      if (d2) continue
-      const target = firstPairKeyByDoc1.get(d1)
-      if (target) {
-        map.get(target)!.rows.push(r)
-      } else {
-        const key = `${d1}__`
-        if (!map.has(key)) map.set(key, { doc1: d1, doc2: '', rows: [] })
-        map.get(key)!.rows.push(r)
+  const objectGraphPane = (
+    <Card
+      size="small"
+      className="audit-col-card audit-side-card"
+      title={
+        <div className="card-head">
+          <span>🔗 对象链路</span>
+          <Button size="small" type="text" onClick={() => setLeftAuditCollapsed(true)}>
+            收起
+          </Button>
+        </div>
       }
-    }
-    return Array.from(map.entries()).map(([key, g]) => ({ key, ...g }))
-  }, [results])
+    >
+      {detail ? (
+        <ObjectGraph nodes={graph.nodes} supports={graph.supports} onView={(docId) => pdf.viewDoc(docId)} />
+      ) : (
+        <Empty description="加载中…" />
+      )}
+    </Card>
+  )
 
-  const renderRuleTable = (rows: CheckResult[], doc1?: string, doc2?: string) =>
-    rows.length ? (
-      <Table<CheckResult>
-        className="rule-result-table"
-        rowKey="rule_id"
-        dataSource={rows}
-        size="small"
-        bordered
-        pagination={false}
-        rowClassName={(r) =>
-          r.status === 'fail' ? 'rule-row-fail' : r.status === 'warn' ? 'rule-row-warn' : ''
-        }
-        columns={buildColumns(doc1, doc2)}
-      />
-    ) : (
-      <Empty description="本组暂无核对项" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-    )
-
-  const sheetCount = (rows: CheckResult[]) => {
-    const fail = rows.filter((r) => r.status === 'fail').length
-    const warn = rows.filter((r) => r.status === 'warn').length
-    const tags = []
-    if (fail) tags.push(<Tag key="f" color="error">{fail} 不通过</Tag>)
-    if (warn) tags.push(<Tag key="w" color="warning">{warn} 提示</Tag>)
-    return tags
-  }
-
-  // sheet 标题：双方「提款指令 × 授信函」；单方「支付指令 · 单文件校验」
-  const sheetTitle = (doc1: string, doc2: string) =>
-    doc2 ? `${typeCn(doc1)} × ${typeCn(doc2)}` : `${typeCn(doc1)} · 单文件`
-
-  const rulesTab = (
-    <>
+  const ruleResultsPane = (
+    <Card size="small" title="规则审核结果" className="audit-col-card">
       <div className="tab-head">
         {results.length ? (
-          <Space size="large">
+          <Space size="large" wrap>
             <Statistic title="通过" value={counts.pass || 0} valueStyle={{ color: statColor.pass }} />
             <Statistic title="不通过" value={counts.fail || 0} valueStyle={{ color: statColor.fail }} />
             <Statistic title="提示" value={counts.warn || 0} valueStyle={{ color: statColor.warn }} />
@@ -529,237 +549,178 @@ export default function TaskObjectView() {
         />
       )}
 
-      <Row gutter={16} style={{ marginTop: 10 }}>
-        {/* 左：规则核对结果，按「文件1 × 文件2」类型组合分 sheet */}
-        <Col xs={24} lg={16}>
-          {!results.length ? (
-            <Empty description="暂无核对结果" />
-          ) : (
-            <Tabs
-              className="rule-sheet-tabs"
-              defaultActiveKey={ruleGroups[0]?.key}
-              items={ruleGroups.map((g) => ({
-                key: g.key,
-                label: (
-                  <span>
-                    {sheetTitle(g.doc1, g.doc2)}{' '}
-                    <span className="muted">({g.rows.length})</span> {sheetCount(g.rows)}
-                  </span>
-                ),
-                children: renderRuleTable(g.rows, g.doc1, g.doc2),
-              }))}
-            />
-          )}
-        </Col>
-
-        {/* 右：对象链路树（可折叠；左侧规则很长时右侧可缩起避免失衡） */}
-        <Col xs={24} lg={8}>
-          <Collapse
-            defaultActiveKey={['graph']}
-            className="og-collapse"
-            items={[
-              {
-                key: 'graph',
-                label: <span className="og-collapse-title">🔗 对象链路（业务对象为主键）</span>,
-                children: detail ? (
-                  <ObjectGraph
-                    nodes={graph.nodes}
-                    supports={graph.supports}
-                    onView={(docId) => pdf.viewDoc(docId)}
-                  />
-                ) : (
-                  <Empty description="加载中…" />
-                ),
-              },
-            ]}
-          />
-        </Col>
-      </Row>
-    </>
+      {!results.length ? (
+        <Empty description="暂无核对结果" />
+      ) : (
+        <Table<CheckResult>
+          className="rule-result-table"
+          rowKey="rule_id"
+          dataSource={results}
+          size="small"
+          bordered
+          pagination={false}
+          tableLayout="fixed"
+          scroll={{ x: 524 }}
+          rowClassName={(r) =>
+            r.status === 'fail' ? 'rule-row-fail' : r.status === 'warn' ? 'rule-row-warn' : ''
+          }
+          columns={ruleColumns}
+        />
+      )}
+    </Card>
   )
 
-  // ======= Tab 2：智能审核 =======
-  const aiTab = (
-    <>
-      <div className="ai-head">
+  const aiEventsPane = (
+    <Card
+      size="small"
+      className="audit-col-card"
+      title={
+        <div className="card-head">
+          <span>🚦 需处理项</span>
+          <Space size={8}>
+            {ai.openEvents.length > 0 && (
+              <Button size="small" onClick={() => void ai.ackAll()}>
+                全部知悉
+              </Button>
+            )}
+            <Button size="small" type="text" onClick={() => setRightAuditCollapsed(true)}>
+              收起
+            </Button>
+          </Space>
+        </div>
+      }
+    >
+      <div className="ai-head compact">
         <div className="ai-status">
           <Tag color={aiStatusTag.color}>{aiStatusTag.label}</Tag>
-          {ai.aiTotal > 0 && (
+          {ai.started && (
             <span className="muted">
-              已解析 {ai.aiParsed} / {ai.aiTotal}
+              风险 {ai.counts.risk || 0} · 人工 {ai.counts.manual || 0} · 失败 {ai.counts.failure || 0}
             </span>
           )}
         </div>
-        <Space>
-          <Button
-            type="primary"
-            icon={<FileDoneOutlined />}
-            loading={ai.aiRunning && !ai.aiWaiting}
-            disabled={ai.aiRunning}
-            onClick={() => void ai.aiStart()}
-          >
-            开始智能处理
-          </Button>
-          <Button icon={<ReloadOutlined />} disabled={ai.aiRunning} onClick={ai.aiRestart}>
-            重跑
-          </Button>
-        </Space>
+        {canReview && (
+          <Space size={8} wrap>
+            <Button
+              type="primary"
+              size="small"
+              icon={<FileDoneOutlined />}
+              loading={ai.aiRunning}
+              disabled={ai.aiRunning}
+              onClick={() => void ai.aiStart()}
+            >
+              {ai.started ? '重新智能处理' : '开始智能处理'}
+            </Button>
+          </Space>
+        )}
       </div>
 
-      <Row gutter={16}>
-        {/* 左：关联归集树 */}
-        <Col span={10}>
-          <Card
-            size="small"
-            title={
-              <div className="card-head">
-                <span>🌳 关联归集树</span>
-                {ai.aiTotal > 0 && (
-                  <Progress
-                    percent={Math.round((ai.aiParsed / ai.aiTotal) * 100)}
-                    strokeWidth={8}
-                    style={{ width: 120 }}
-                    size="small"
-                  />
-                )}
-              </div>
-            }
-          >
-            {!ai.aiTree.length ? (
-              <Empty description="点击「开始智能处理」启动解析与归集" />
-            ) : (
-              <div className="tree">
-                {ai.aiTree.map((n, i) => {
-                  const st = ai.treeState[i]
-                  const tagColor = st === 'done' ? 'success' : st === 'parsing' ? 'warning' : 'default'
-                  const tagText = st === 'done' ? '已解析' : st === 'parsing' ? '解析中' : '待解析'
-                  return (
-                    <div key={n.doc_code} className="tnode" style={{ marginLeft: n.level * 16 }}>
-                      <Tag color={tagColor}>{tagText}</Tag>
-                      <span className="tcode">{n.doc_code}</span>
-                      <span className="ttype">{n.type_code}</span>
-                      {n.summary && <div className="tsum">{n.summary}</div>}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </Card>
-        </Col>
+      <Alert
+        type="info"
+        showIcon
+        style={{ margin: '4px 0 12px' }}
+        message="系统调用智能审核服务产出风险事件、人工处理事件、执行失败事件，请审核人逐项处置。"
+      />
 
-        {/* 右：Agent 思考流 */}
-        <Col span={14}>
-          <Card size="small" title="💭 Agent 推理 · 思考流">
-            <div ref={ai.thinkBoxRef} className="think">
-              {!ai.thoughtLines.length ? (
-                <div className="muted" style={{ textAlign: 'center', padding: 30 }}>
-                  点击「开始智能处理」启动解析与思考…
-                </div>
-              ) : (
-                ai.thoughtLines.map((l, i) => (
-                  <div key={i} className={`th-line ${l.kind}`}>
-                    <span className="th-tag">{l.tag}</span>
-                    <span className="th-tx">{l.text}</span>
-                  </div>
-                ))
+      {!ai.started ? (
+        <Empty description={canReview ? '点击「开始智能处理」启动智能审核' : '等待审核人启动智能审核'} />
+      ) : !ai.events.length ? (
+        <Empty description="智能审核未发现需处理项" />
+      ) : (
+        ai.events.map((e: ReviewEvent) => (
+          <div key={e.id} className={`pend ${e.event_type}${ai.resolved[e.id] ? ' resolved' : ''}`}>
+            <div className="pend-top">
+              <Tag
+                color={
+                  e.event_type === 'risk'
+                    ? 'error'
+                    : e.event_type === 'failure'
+                    ? 'volcano'
+                    : 'processing'
+                }
+              >
+                {EVENT_TYPE_NAME[e.event_type]}
+              </Tag>
+              <span className="pend-name">{e.title}</span>
+              {e.severity && <Tag>{SEVERITY_NAME[e.severity] || e.severity}</Tag>}
+              {e.dimension && (
+                <Tag>
+                  {e.dimension}
+                  {DIMENSION_NAME[e.dimension] ? ` · ${DIMENSION_NAME[e.dimension]}` : ''}
+                </Tag>
               )}
-              {ai.aiWaiting && (
-                <div className="th-line fail">
-                  <span className="th-tag">挂起</span>
-                  <span className="th-tx">已暂停，等待审核人在下方「需处理项」回复意见后继续…</span>
-                </div>
-              )}
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
-      {/* 需处理项 */}
-      <Card
-        size="small"
-        style={{ marginTop: 16 }}
-        title={
-          <div className="card-head">
-            <span>🚦 需处理项（人工处置队列）</span>
-            {ai.openPendings.length > 0 && (
-              <Button size="small" onClick={() => void ai.keepAll()}>
-                全部保留异常并继续
+              <Button
+                size="small"
+                type="link"
+                className="pend-assistant-btn"
+                onClick={() => navigate(`/tasks/${encodeURIComponent(code)}/assistant/${encodeURIComponent(e.id)}`)}
+              >
+                智慧助手
               </Button>
+            </div>
+            {e.description && <div className="pend-why">{e.description}</div>}
+            {e.suggestion && <div className="pend-sug">建议：{e.suggestion}</div>}
+
+            {!ai.resolved[e.id] && canReview ? (
+              <>
+                <Input.TextArea
+                  value={ai.pendComment[e.id] || ''}
+                  rows={2}
+                  placeholder="审核意见（可选，将记入处置记录）"
+                  style={{ margin: '8px 0' }}
+                  onChange={(ev) => ai.setPendCommentFor(e.id, ev.target.value)}
+                />
+                <div className="pend-act">
+                  <Button size="small" type="primary" onClick={() => void ai.resolve(e, 'accept')}>
+                    确认无问题
+                  </Button>
+                  <Button size="small" onClick={() => void ai.resolve(e, 'keep')}>
+                    保留异常
+                  </Button>
+                  <Button size="small" onClick={() => void ai.resolve(e, 'ack')}>
+                    已知悉
+                  </Button>
+                </div>
+              </>
+            ) : ai.resolved[e.id] ? (
+              <div className={`pend-done ${ai.resolved[e.id]}`}>{ai.resolvedLabel(e.id)}</div>
+            ) : (
+              <div className="pend-done ack">待审核人处置</div>
             )}
           </div>
-        }
-      >
-        {!ai.pendings.length ? (
-          <Empty description="解析推理过程中命中的「不通过 / 提示」将在此排队" />
+        ))
+      )}
+    </Card>
+  )
+
+  // ======= Tab 2：智能审核（对象链路 + 规则结果 + 需处理项） =======
+  const intelligentAuditTab = (
+    <div
+      className={`intelligent-audit-grid${leftAuditCollapsed ? ' left-collapsed' : ''}${
+        rightAuditCollapsed ? ' right-collapsed' : ''
+      }`}
+    >
+      <aside className="audit-panel audit-panel-left">
+        {leftAuditCollapsed ? (
+          <button className="audit-side-rail" type="button" onClick={() => setLeftAuditCollapsed(false)}>
+            <span>对象链路</span>
+          </button>
         ) : (
-          ai.pendings.map((p: AIPending) => (
-            <div key={p.id} className={`pend ${p.status}${ai.resolved[p.id] ? ' resolved' : ''}`}>
-              <div className="pend-top">
-                <Tag
-                  color={p.status === 'fail' ? 'error' : p.status === 'special' ? 'processing' : 'warning'}
-                >
-                  {p.status === 'fail' ? '不通过' : p.status === 'special' ? '专项审核' : '提示'}
-                </Tag>
-                <span className="pend-name">{p.rule_name}</span>
-                <Tag>
-                  {p.dimension} · {DIMENSION_NAME[p.dimension]}
-                </Tag>
-              </div>
-              <div className="pend-why">{p.why}</div>
-              {p.suggestion && <div className="pend-sug">建议：{p.suggestion}</div>}
-
-              {!ai.resolved[p.id] ? (
-                <>
-                  <Input.TextArea
-                    value={ai.pendComment[p.id] || ''}
-                    rows={2}
-                    placeholder="审核意见（可选，将记入核对结论）"
-                    style={{ margin: '8px 0' }}
-                    onChange={(e) => ai.setPendCommentFor(p.id, e.target.value)}
-                  />
-                  <div className="pend-act">
-                    {p.status === 'fail' && (
-                      <>
-                        <Button size="small" type="primary" onClick={() => void ai.resolve(p, 'accept')}>
-                          确认无问题，继续
-                        </Button>
-                        <Button size="small" onClick={() => void ai.resolve(p, 'keep')}>
-                          保留异常，继续
-                        </Button>
-                      </>
-                    )}
-                    {p.status === 'special' && (
-                      <>
-                        <Button size="small" type="primary" onClick={() => void ai.resolve(p, 'accept')}>
-                          外部核验通过，判为通过
-                        </Button>
-                        <Button size="small" onClick={() => void ai.resolve(p, 'ack')}>
-                          记录结论，继续
-                        </Button>
-                      </>
-                    )}
-                    {p.status === 'warn' && (
-                      <Button size="small" onClick={() => void ai.resolve(p, 'ack')}>
-                        已知悉，记录在案
-                      </Button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className={`pend-done ${ai.resolved[p.id]}`}>{ai.resolvedLabel(p.id)}</div>
-              )}
-            </div>
-          ))
+          objectGraphPane
         )}
-
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginTop: 14 }}
-          message="说明：智能审核由后端 Agent 执行，命中「不通过」会暂停并等待审核人回复意见后继续；「提示」仅记录不阻断。处置结果同步到「规则审核结果」与「最终结果」。"
-        />
-      </Card>
-    </>
+      </aside>
+      <main className="audit-panel audit-panel-main">{ruleResultsPane}</main>
+      <aside className="audit-panel audit-panel-right">
+        {rightAuditCollapsed ? (
+          <button className="audit-side-rail" type="button" onClick={() => setRightAuditCollapsed(false)}>
+            <span>需处理项</span>
+            {ai.openEvents.length > 0 && <Badge count={ai.openEvents.length} color="orange" />}
+          </button>
+        ) : (
+          aiEventsPane
+        )}
+      </aside>
+    </div>
   )
 
   // ======= Tab 3：最终结果 =======
@@ -792,8 +753,43 @@ export default function TaskObjectView() {
     },
   ]
 
+  const attachmentsCard = (
+    <Card
+      size="small"
+      title={
+        <div className="attach-head">
+          <span>
+            <PaperClipOutlined style={{ verticalAlign: -2 }} /> 附件证据链
+          </span>
+          <Checkbox
+            checked={includeAttachments}
+            onChange={(e) => setIncludeAttachments(e.target.checked)}
+          >
+            在邮件正文中列出附件清单
+          </Checkbox>
+        </div>
+      }
+    >
+      {!detail?.documents?.length ? (
+        <Empty description="本任务暂无单据" imageStyle={{ height: 60 }} />
+      ) : (
+        <Table
+          rowKey="id"
+          columns={attachColumns}
+          dataSource={detail.documents}
+          size="small"
+          bordered
+          pagination={false}
+        />
+      )}
+      <p className="attach-tip">
+        共 {attachableDocs.length} 份可随附原件。回复邮件时请将上述 PDF 作为附件一并发送给经办人。
+      </p>
+    </Card>
+  )
+
   const finalTab = (
-    <Row gutter={16}>
+    <Row gutter={16} align="top">
       {canReview && (
         <Col span={14}>
           <Card size="small" title="回复邮件草稿">
@@ -811,51 +807,25 @@ export default function TaskObjectView() {
                   onChange={(e) => setMail({ ...mail, body: e.target.value })}
                 />
               </Form.Item>
+              <Form.Item label="改进意见">
+                <Input.TextArea
+                  value={summaryFeedback}
+                  rows={3}
+                  placeholder="例如：语气更正式、补充不通过项处理建议、强调附件清单等"
+                  onChange={(e) => setSummaryFeedback(e.target.value)}
+                />
+              </Form.Item>
             </Form>
             <div style={{ textAlign: 'right' }}>
               <Space>
-                <Button icon={<ReloadOutlined />} onClick={genMail}>
-                  重新生成草稿
+                <Button icon={<ReloadOutlined />} loading={summaryGenerating} onClick={() => void regenerateMail()}>
+                  重新生成
                 </Button>
                 <Button type="primary" icon={<SendOutlined />} onClick={() => void copyMail()}>
                   复制邮件内容
                 </Button>
               </Space>
             </div>
-          </Card>
-
-          <Card
-            size="small"
-            style={{ marginTop: 16 }}
-            title={
-              <div className="attach-head">
-                <span>
-                  <PaperClipOutlined style={{ verticalAlign: -2 }} /> 附件原文（回复邮件随附）
-                </span>
-                <Checkbox
-                  checked={includeAttachments}
-                  onChange={(e) => setIncludeAttachments(e.target.checked)}
-                >
-                  在邮件正文中列出附件清单
-                </Checkbox>
-              </div>
-            }
-          >
-            {!detail?.documents?.length ? (
-              <Empty description="本任务暂无单据" imageStyle={{ height: 60 }} />
-            ) : (
-              <Table
-                rowKey="id"
-                columns={attachColumns}
-                dataSource={detail.documents}
-                size="small"
-                bordered
-                pagination={false}
-              />
-            )}
-            <p className="attach-tip">
-              共 {attachableDocs.length} 份可随附原件。回复邮件时请将上述 PDF 作为附件一并发送给经办人。
-            </p>
           </Card>
         </Col>
       )}
@@ -1017,6 +987,7 @@ export default function TaskObjectView() {
             />
           )}
         </Card>
+        <div style={{ marginTop: 16 }}>{attachmentsCard}</div>
       </Col>
     </Row>
   )
@@ -1033,29 +1004,16 @@ export default function TaskObjectView() {
       children: docFieldsTab,
     },
     {
-      key: 'rules',
+      key: 'ai',
       label: (
         <span className="tab-label">
-          <FileDoneOutlined /> 规则审核结果
+          ✨ 智能审核
           {counts.fail > 0 && <Badge count={counts.fail} />}
+          {ai.openEvents.length > 0 && <Badge count={ai.openEvents.length} color="orange" />}
         </span>
       ),
-      children: rulesTab,
+      children: intelligentAuditTab,
     },
-    ...(canReview
-      ? [
-          {
-            key: 'ai',
-            label: (
-              <span className="tab-label">
-                ✨ 智能审核
-                {ai.openPendings.length > 0 && <Badge count={ai.openPendings.length} color="orange" />}
-              </span>
-            ),
-            children: aiTab,
-          },
-        ]
-      : []),
     {
       key: 'final',
       label: (
@@ -1127,7 +1085,7 @@ export default function TaskObjectView() {
       </div>
 
       <Card loading={loading}>
-        <Tabs defaultActiveKey={canReview ? 'rules' : 'fields'} items={tabItems} />
+        <Tabs defaultActiveKey={canReview ? 'ai' : 'fields'} items={tabItems} />
       </Card>
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close} />

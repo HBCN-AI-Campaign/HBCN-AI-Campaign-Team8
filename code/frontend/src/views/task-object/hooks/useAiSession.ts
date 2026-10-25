@@ -1,186 +1,131 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
-import type { AIPending, AITreeNode } from '@/types'
+import type { ReviewEvent, ReviewSummary } from '@/types'
 
-export type ThoughtLine = { kind: string; tag: string; text: string }
-export type TreeState = Record<number, 'idle' | 'parsing' | 'done'>
 export type ResolveKind = 'accept' | 'keep' | 'ack'
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-
 /**
- * 智能审核会话：归集树解析动画 + Agent 思考流异步播放 + 命中不通过/专项时暂停
- * 等待审核人在「需处理项」里处置后放行继续。
+ * 智能审核会话：点「开始智能处理」→ 调后端 `/ai/start`，由后端调用对方外部智能
+ * 审核服务（只传 task_code）产出需处理项（风险 / 人工处理 / 执行失败事件），
+ * 落库后返回。审核人可在页面逐项处置（accept/keep/ack）。
  *
- * 对应 Vue 版的：thoughtQueue / waitResolver（纯 let 变量）→ 这里用 useRef，
- * 不触发重渲染；pause 判定用 resolvedRef 镜像避免闭包读到旧值。
+ * 已移除旧版的关联归集树动画与 Agent 思考流播放占位。
  */
 export function useAiSession(
   code: string,
   onResultsRefresh: () => void | Promise<void>,
   onStatusChange?: (status: string) => void,
+  onSummaryGenerated?: (summary: ReviewSummary) => void,
+  initialStarted = false,
 ) {
-  const [aiTree, setAiTree] = useState<AITreeNode[]>([])
-  const [treeState, setTreeState] = useState<TreeState>({})
-  const [aiParsed, setAiParsed] = useState(0)
-  const [aiTotal, setAiTotal] = useState(0)
-  const [thoughtLines, setThoughtLines] = useState<ThoughtLine[]>([])
+  const [events, setEvents] = useState<ReviewEvent[]>([])
+  const [counts, setCounts] = useState<Record<string, number>>({})
   const [aiRunning, setAiRunning] = useState(false)
-  const [aiWaiting, setAiWaiting] = useState(false)
+  const [started, setStarted] = useState(initialStarted)
 
-  const [pendings, setPendings] = useState<AIPending[]>([])
   const [resolved, setResolved] = useState<Record<string, ResolveKind>>({})
   const [pendComment, setPendComment] = useState<Record<string, string>>({})
-
-  // 非响应式：播放队列的暂停/放行门闩 + resolved 镜像
-  const waitResolverRef = useRef<(() => void) | null>(null)
   const resolvedRef = useRef<Record<string, ResolveKind>>({})
-  // 思考流容器（用于自动滚动到底）
-  const thinkBoxRef = useRef<HTMLDivElement | null>(null)
-
-  const scrollThink = useCallback(async () => {
-    // 等 DOM 更新后滚动到底
-    await Promise.resolve()
-    requestAnimationFrame(() => {
-      const el = thinkBoxRef.current
-      if (el) el.scrollTop = el.scrollHeight
-    })
-  }, [])
 
   const resetAi = useCallback(() => {
-    setAiTree([])
-    setTreeState({})
-    setAiParsed(0)
-    setAiTotal(0)
-    setThoughtLines([])
-    setPendings([])
+    setEvents([])
+    setCounts({})
     setResolved({})
     setPendComment({})
-    setAiWaiting(false)
     resolvedRef.current = {}
-    waitResolverRef.current = null
   }, [])
 
-  const waitForResolve = useCallback(
-    () =>
-      new Promise<void>((resolve) => {
-        waitResolverRef.current = resolve
-      }),
-    [],
-  )
+  useEffect(() => {
+    if (initialStarted) setStarted(true)
+  }, [initialStarted])
+
+  const applySession = useCallback((session: { events: ReviewEvent[]; counts?: Record<string, number> }) => {
+    setEvents(session.events)
+    setCounts(session.counts || {})
+    const done: Record<string, ResolveKind> = {}
+    for (const event of session.events) {
+      if (event.status === 'accept' || event.status === 'keep' || event.status === 'ack') {
+        done[event.id] = event.status
+      }
+    }
+    setResolved(done)
+    resolvedRef.current = done
+  }, [])
+
+  useEffect(() => {
+    if (!initialStarted || events.length > 0 || aiRunning) return
+    let disposed = false
+    void api.aiSession(code).then((session) => {
+      if (!disposed) applySession(session)
+    }).catch(() => {
+      /* 拦截器已提示 */
+    })
+    return () => {
+      disposed = true
+    }
+  }, [initialStarted, events.length, aiRunning, code, applySession])
 
   const aiStart = useCallback(async () => {
     if (aiRunning) return
     resetAi()
     setAiRunning(true)
     try {
-      const session = await api.aiStart(code)
-      setAiTree(session.tree)
-      setAiTotal(session.tree.length)
-      setPendings(session.pendings)
       // 启动即进入「智能审核中」
       onStatusChange?.('ai_reviewing')
+      const session = await api.aiStart(code)
+      applySession(session)
+      if (session.summary) onSummaryGenerated?.(session.summary)
+      setStarted(true)
 
-      // 逐条播放思考流
-      for (const t of session.thoughts) {
-        await sleep(120)
-        setThoughtLines((prev) => [...prev, { kind: t.kind, tag: t.tag, text: t.text }])
-        await scrollThink()
-
-        // 解析步骤：推进树节点状态与进度
-        if (t.kind === 'parse' && t.parse_index != null) {
-          const idx = t.parse_index - 1
-          setTreeState((prev) => ({ ...prev, [idx]: 'parsing' }))
-          await sleep(60)
-          setTreeState((prev) => ({ ...prev, [idx]: 'done' }))
-          setAiParsed(t.parse_index)
-        }
-
-        // 命中不通过/专项：暂停，等待审核人处置
-        if (t.pause && t.pending_id && !resolvedRef.current[t.pending_id]) {
-          setAiWaiting(true)
-          await waitForResolve()
-          setAiWaiting(false)
-        }
-      }
-
-      // 刷新规则结果（后端可能已在 start 时跑了规则）
       await onResultsRefresh()
 
-      // 智能审核播放完成 → 任务进入「待复核」
+      // 需处理项已产出 → 任务进入「待复核」
       try {
         const t = await api.aiComplete(code)
         onStatusChange?.(t.status)
       } catch {
-        /* 忽略，状态由后端兜底 */
+        /* 状态由后端兜底 */
       }
     } catch {
       /* 拦截器已提示 */
     } finally {
       setAiRunning(false)
-      setAiWaiting(false)
     }
-  }, [aiRunning, code, resetAi, scrollThink, waitForResolve, onResultsRefresh, onStatusChange])
+  }, [aiRunning, code, resetAi, onResultsRefresh, onStatusChange, onSummaryGenerated, applySession])
 
   const aiRestart = useCallback(() => {
-    // fire-and-forget，和 Vue 版一致
     void aiStart()
   }, [aiStart])
 
-  // 结论统计行（供主组件在 results 更新后补一行）
-  const appendSummary = useCallback(
-    async (counts: Record<string, number>) => {
-      setThoughtLines((prev) => [
-        ...prev,
-        {
-          kind: 'phase',
-          tag: '统计',
-          text: `规则结果：${counts.pass || 0} 条通过 / ${counts.fail || 0} 条不通过 / ${counts.warn || 0} 条提示。`,
-        },
-      ])
-      await scrollThink()
-    },
-    [scrollThink],
-  )
-
   const resolve = useCallback(
-    async (p: AIPending, kind: ResolveKind) => {
+    async (p: ReviewEvent, kind: ResolveKind) => {
       try {
-        await api.aiResolve(code, p.id, kind, pendComment[p.id] || '')
+        const out = await api.aiResolve(code, p.id, kind, pendComment[p.id] || '')
         setResolved((prev) => {
           const next = { ...prev, [p.id]: kind }
           resolvedRef.current = next
           return next
         })
-        resolvedRef.current = { ...resolvedRef.current, [p.id]: kind }
+        setCounts(out.counts || {})
         await onResultsRefresh()
       } catch {
         /* 拦截器已提示 */
-      }
-      // 若正暂停等待该项，放行继续（无论成功失败都尝试放行）
-      if (waitResolverRef.current) {
-        const r = waitResolverRef.current
-        waitResolverRef.current = null
-        r()
       }
     },
     [code, pendComment, onResultsRefresh],
   )
 
-  const openPendings = useMemo(
-    () =>
-      pendings.filter(
-        (p) => (p.status === 'fail' || p.status === 'special') && !resolved[p.id],
-      ),
-    [pendings, resolved],
+  const openEvents = useMemo(
+    () => events.filter((e) => !resolved[e.id]),
+    [events, resolved],
   )
 
-  const keepAll = useCallback(async () => {
-    for (const p of openPendings) {
+  const ackAll = useCallback(async () => {
+    for (const e of openEvents) {
       // eslint-disable-next-line no-await-in-loop
-      await resolve(p, 'keep')
+      await resolve(e, 'ack')
     }
-  }, [openPendings, resolve])
+  }, [openEvents, resolve])
 
   const setPendCommentFor = useCallback((id: string, v: string) => {
     setPendComment((prev) => ({ ...prev, [id]: v }))
@@ -189,39 +134,27 @@ export function useAiSession(
   const resolvedLabel = useCallback(
     (id: string) => {
       const k = resolved[id]
-      const p = pendings.find((x) => x.id === id)
-      if (k === 'accept') {
-        return p?.status === 'special'
-          ? '✓ 专项审核外部核验通过 · 判为「通过」'
-          : '✓ 人工确认无实质影响 · 已改判为「通过」'
-      }
-      if (k === 'keep') return '■ 人工保留异常 · 维持「不通过」'
-      if (k === 'ack' && p?.status === 'special') return '✓ 专项审核结论已记录在案'
-      return '✓ 已知悉 · 作为提示项记录在案'
+      if (k === 'accept') return '✓ 已确认 · 判定无实质影响'
+      if (k === 'keep') return '■ 已保留异常 · 待进一步处理'
+      return '✓ 已知悉 · 记录在案'
     },
-    [resolved, pendings],
+    [resolved],
   )
 
   return {
     // state
-    aiTree,
-    treeState,
-    aiParsed,
-    aiTotal,
-    thoughtLines,
+    events,
+    counts,
     aiRunning,
-    aiWaiting,
-    pendings,
+    started,
     resolved,
     pendComment,
-    openPendings,
-    thinkBoxRef,
+    openEvents,
     // actions
     aiStart,
     aiRestart,
     resolve,
-    keepAll,
-    appendSummary,
+    ackAll,
     setPendCommentFor,
     resolvedLabel,
   }

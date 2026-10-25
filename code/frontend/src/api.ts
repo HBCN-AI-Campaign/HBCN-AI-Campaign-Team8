@@ -8,6 +8,7 @@ import type {
   DashboardStats,
   LoginResp,
   ParseResult,
+  ReviewSummary,
   RunSummary,
   TaskCreate,
   TaskDetail,
@@ -118,6 +119,13 @@ export const api = {
     return data
   },
 
+  async regenerateReviewSummary(code: string, feedback = ''): Promise<ReviewSummary> {
+    const { data } = await http.post<ReviewSummary>(
+      `/api/tasks/${encodeURIComponent(code)}/summary/regenerate`, { feedback }, { timeout: 60000 },
+    )
+    return data
+  },
+
   // 上传材料 → 文件解析 Agent
   async parseFiles(files: File[]): Promise<ParseResult> {
     const form = new FormData()
@@ -159,11 +167,16 @@ export const api = {
     return data
   },
 
-  // 智能审核：启动 / 重跑，返回归集树 + 思考流 + 待处置项
+  // 智能审核：启动，调对方外部服务产出需处理项（风险/人工/执行失败事件）
   async aiStart(code: string): Promise<AISession> {
     const { data } = await http.post<AISession>(
       `/api/tasks/${encodeURIComponent(code)}/ai/start`, {}, { timeout: 60000 },
     )
+    return data
+  },
+
+  async aiSession(code: string): Promise<AISession> {
+    const { data } = await http.get<AISession>(`/api/tasks/${encodeURIComponent(code)}/ai/session`)
     return data
   },
 

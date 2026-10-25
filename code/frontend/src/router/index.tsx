@@ -5,6 +5,7 @@ import LoginView from '@/views/LoginView'
 import DashboardView from '@/views/DashboardView'
 import CreateTaskView from '@/views/CreateTaskView'
 import TaskObjectView from '@/views/TaskObjectView'
+import AssistantPlaceholderView from '@/views/AssistantPlaceholderView'
 
 // 侧边菜单元数据（对应 Vue 路由 meta.title / meta.icon）
 export interface NavItem {
@@ -43,6 +44,7 @@ export const router = createBrowserRouter([
         ),
       },
       { path: 'tasks/:code', element: <TaskObjectView /> },
+      { path: 'tasks/:code/assistant/:todoId', element: <AssistantPlaceholderView /> },
     ],
   },
   { path: '*', element: <Navigate to="/dashboard" replace /> },
