@@ -355,7 +355,7 @@ class ProviderTests(unittest.TestCase):
                     text="123",page_number=None,coordinates=[.1,.1,.4,.1,.4,.2,.1,.2],
                     metadata=None,char_details=None)])
         provider=TextInSdkProvider(ParserSettings(_env_file=None,textin_upload_authorized=True),client=SimpleNamespace(parse=Parse()))
-        self.assertEqual(provider.analyze(page())[0].score,0.0)
+        self.assertIsNone(provider.analyze(page())[0].score)
 
     def test_textin_scanned_pdf_is_sent_once_as_document(self):
         class Parse:
