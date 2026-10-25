@@ -71,6 +71,14 @@ export function typeLabel(code: string): string {
   return TYPE_LABEL[code] || code
 }
 
+/** Build the API path used to load an uploaded or bundled PDF. */
+export function documentUrl(pdfFile: string): string {
+  if (pdfFile.startsWith('uploads/')) {
+    return '/' + pdfFile.split('/').map(encodeURIComponent).join('/')
+  }
+  return `/pdf/${encodeURIComponent(pdfFile)}`
+}
+
 /**
  * 审核决定提示。业务审核的未决项与强规则不通过项都必须阻断放行提示，
  * 只按强规则结果判断会让含未决项的初审显示为“可审核通过”。
