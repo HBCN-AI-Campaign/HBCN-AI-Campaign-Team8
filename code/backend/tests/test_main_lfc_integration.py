@@ -1,6 +1,7 @@
 """Exercise main's business changes alongside lfc's assistant in the real app."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -20,6 +21,12 @@ from app.security import create_access_token
 
 class MainLfcIntegrationTests(unittest.TestCase):
     def setUp(self):
+        # Receipts belong outside the repo: parser_data/runs holds real material evidence.
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.default_runs_dir = os.environ.get("PARSER_RUNS_DIR")
+        os.environ["PARSER_RUNS_DIR"] = str(Path(self.tmp.name) / "runs")
+        self.addCleanup(self.restore_runs_dir)
         self.engine = create_engine(
             "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
         )
@@ -52,6 +59,12 @@ class MainLfcIntegrationTests(unittest.TestCase):
         self.engine_patch.stop()
         app.dependency_overrides.clear()
         self.engine.dispose()
+
+    def restore_runs_dir(self):
+        if self.default_runs_dir is None:
+            os.environ.pop("PARSER_RUNS_DIR", None)
+        else:
+            os.environ["PARSER_RUNS_DIR"] = self.default_runs_dir
 
     def create_task(self):
         response = self.client.post("/api/tasks", headers=self.operator, json={

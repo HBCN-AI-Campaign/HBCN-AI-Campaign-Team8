@@ -53,6 +53,8 @@ def main():
         from app.parsing import jobs
         cfg = get_settings()
         def pipeline(progress=None):
+            # Despite the name this provider carries both roles: the pipeline calls extract()
+            # with visual=False for field mapping and visual=True for pixel verification.
             return ParsingPipeline(cfg, semantic=OpenAICompatibleVisionProvider(cfg, client=SshModelClient(tunnel)), progress=progress)
         jobs.ParsingPipeline = pipeline
         from app.main import app

@@ -1,6 +1,7 @@
 """Typed routing is an operator assertion, not automatically extracted fact."""
 from copy import deepcopy
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -16,6 +17,19 @@ from app.schemas import DocumentIn
 
 
 class DocumentTypeSelectionTests(unittest.TestCase):
+    def setUp(self):
+        # Receipts go to a temp directory: parser_data/runs holds real material evidence.
+        self.tmp=tempfile.TemporaryDirectory()
+        self.default_runs_dir=os.environ.get('PARSER_RUNS_DIR')
+        os.environ['PARSER_RUNS_DIR']=str(Path(self.tmp.name)/'runs')
+        self.addCleanup(self.restore_runs_dir)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def restore_runs_dir(self):
+        if self.default_runs_dir is None:os.environ.pop('PARSER_RUNS_DIR',None)
+        else:os.environ['PARSER_RUNS_DIR']=self.default_runs_dir
     def test_commercial_document_types_share_registered_money_amount(self):
         expected={"商业合同.pdf":"COMMERCIAL_CONTRACT","商业订单.pdf":"COMMERCIAL_ORDER",
                   "形式发票.pdf":"PROFORMA_INVOICE"}
@@ -59,7 +73,10 @@ class DocumentTypeSelectionTests(unittest.TestCase):
             classification=dict(method='operator_selected',type_code='COMMERCIAL_CONTRACT',reason='原件销售合同标题',selected_by=7,selected_at='test time')
             page=Page(1,100,100,b'',[],needs_ocr=False)
             with patch('app.parsing.pipeline.prepare',return_value=[page]):
-                result=ParsingPipeline(ParserSettings(_env_file=None),ocr=object(),semantic=Semantic()).parse([
+                # Keep the parse cache inside this test's temp dir: parser_data/ holds real
+                # material receipts and must not collect test artifacts.
+                settings=ParserSettings(_env_file=None,result_cache_dir=str(Path(tmp)/'cache'))
+                result=ParsingPipeline(settings,ocr=object(),semantic=Semantic()).parse([
                     dict(path=str(p),filename=p.name,type_code='COMMERCIAL_CONTRACT',classification=classification)])
             doc=result['documents'][0]
             self.assertEqual(doc['source_filename'],'DD notice.pdf')
@@ -75,7 +92,7 @@ class DocumentTypeSelectionTests(unittest.TestCase):
             doc=dict(doc_code='CONTRACT-01',type_code='COMMERCIAL_CONTRACT',source_filename='合同.pdf',pdf_file='uploads/sample.pdf',
                      source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),schema_version='test',classification=classification,
                      fields=[dict(key='amount',label='金额',data_type='money',value='100.01',status='accepted',required=True)])
-            with patch('app.parsing.jobs.DATA_DIR',root/'runs'),patch('app.config.UPLOAD_DIR',root/'uploads'):
+            with patch('app.config.UPLOAD_DIR',root/'uploads'):
                 receipt=jobs.save_completed(dict(documents=[doc]),7)
                 submitted=DocumentIn(doc_code=doc['doc_code'],type_code=doc['type_code'],pdf_file=doc['pdf_file'],parse_run_id=receipt['parse_run_id'],
                     fields={'amount':'100.01','_parsing':{'classification':{'selected_by':999}}})

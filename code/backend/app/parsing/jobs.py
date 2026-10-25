@@ -19,13 +19,21 @@ _PROCESS=uuid.uuid4().hex
 def now(): return datetime.now(timezone.utc).isoformat()
 
 
+def data_dir():
+    """Receipt directory: `PARSER_RUNS_DIR` when set, else parser_data/runs beside the code."""
+    from .config import get_settings
+    configured=get_settings().runs_dir
+    return Path(configured) if configured else DATA_DIR
+
+
 def _path(run_id):
     if len(run_id)!=32 or any(c not in "0123456789abcdef" for c in run_id): raise FileNotFoundError
-    return DATA_DIR/(run_id+".json")
+    return data_dir()/(run_id+".json")
 
 
 def _write(run):
-    DATA_DIR.mkdir(parents=True,exist_ok=True)
+    dest_dir=data_dir()
+    dest_dir.mkdir(parents=True,exist_ok=True)
     dest=_path(run["id"])
     temp=dest.with_suffix(".tmp")
     with _LOCK:
@@ -61,7 +69,22 @@ def save_completed(result,owner_id):
     result["parse_run_id"]=run_id
     _write(dict(id=run_id,owner_id=owner_id,process=_PROCESS,state="completed",
                 created_at=now(),updated_at=now(),result=result))
+    _name_cache_origin(result,run_id)
     return result
+
+
+def _name_cache_origin(result,run_id):
+    """Reused results must name the receipt they came from, even on this path."""
+    try:
+        from .cache import ResultCache
+        from .config import get_settings
+        from .registry import SCHEMA_VERSION
+        cfg=get_settings()
+        digests=[document.get("source_sha256") for document in result.get("documents",[])]
+        ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None).attribute(
+            digests,cfg.ocr_provider,cfg.vision_model,SCHEMA_VERSION,run_id)
+    except Exception:
+        pass
 
 
 def _execute(run,uploads):
@@ -72,7 +95,7 @@ def _execute(run,uploads):
     try:
         progress(stage="preparing")
         pipeline=ParsingPipeline(progress=progress)
-        result=pipeline.parse(uploads)
+        result=pipeline.parse(uploads,run_id=run["id"])
         result["parse_run_id"]=run["id"]
         run.update(state="completed",result=result,updated_at=now())
     except Exception:
