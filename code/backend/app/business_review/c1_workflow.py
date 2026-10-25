@@ -15,8 +15,13 @@ SOFT_NODES = {
     "SUPPORTING__GOODS_OR_SERVICE": (
         {"COMMERCIAL_CONTRACT": "goods_or_service", "COMMERCIAL_ORDER": "goods_or_service",
          "PROFORMA_INVOICE": "goods_or_service", "WAYBILL": "goods_or_service",
+         "CUSTOMS_DECLARATION": "goods_or_service"},
+        "仅按明细规则第53行核对：所列贸易单据商品及关键规格相互一致，或合同涵盖订单、订单涵盖发票，发票与运单、报关单一致。中英文和详略差异本身不是不一致；不能忽略规格矛盾，不能以缺少说明推定相同。证据不足回答unknown。本项不判定提款用途是否涵盖商品。"),
+    "SUPPORTING__PURPOSE_COVERAGE": (
+        {"COMMERCIAL_CONTRACT": "goods_or_service", "COMMERCIAL_ORDER": "goods_or_service",
+         "PROFORMA_INVOICE": "goods_or_service", "WAYBILL": "goods_or_service",
          "CUSTOMS_DECLARATION": "goods_or_service", "DRAWDOWN_INSTRUCTION": "purpose"},
-        "按明细规则第53、57行核对：各贸易单据商品及关键规格相互一致，或合同涵盖订单、订单涵盖发票，发票与运单、报关单一致；提款用途涵盖实际商品。中英文和详略差异本身不是不一致；不能忽略规格矛盾，不能以缺少说明推定相同。证据不足回答unknown。"),
+        "仅按明细规则第57行核对：提款指令填写的概括贷款用途涵盖所列实际商品。不能以贸易单据商品相互一致代替用途覆盖核实，证据不足回答unknown。"),
 }
 
 
@@ -88,7 +93,10 @@ def run_c1(task, findings, valid_location):
                     continue
                 evidence.append({"doc_code": doc.doc_code, "type_code": type_code,
                                  "field_key": key, "value": value, "source": source})
-            if gaps or len(evidence) < 2 or (finding["rule_id"].endswith("__FACILITY") and
+            required_types = ({"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}
+                              if finding["rule_id"].endswith("__FACILITY") else
+                              {"DRAWDOWN_INSTRUCTION"} if finding["rule_id"] == "SUPPORTING__PURPOSE_COVERAGE" else set())
+            if gaps or len(evidence) < 2 or not required_types.issubset({e["type_code"] for e in evidence}) or (finding["rule_id"].endswith("__FACILITY") and
                     {e["type_code"] for e in evidence} != {"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}):
                 skip(finding, "evidence_incomplete", "缺少完整可信字段及定位，保留待复核",
                      gaps=gaps, evidence_count=len(evidence))

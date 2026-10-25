@@ -844,21 +844,33 @@ class R_SupportingGoods(Rule):
                               why="各单据采购标的物字面无包含关系，尚不能确定语义是否一致（可能存在中英文或规格详略差异）。",
                               suggestion="依据明细规则第53行核对商品及规格的一致/包含关系，交由C1语义研判；证据不足保留人工核实，不直接通过。",
                               detail=rows)
-        # seq5（must_do=1）：提款指令用途相对概括，与实际标的应为包含关系（用途 ⊇ 标的）
+        return RuleResult(self.id, self.name, self.dimension, Status.PASS,
+                          why=f"所提供贸易单据的采购标的物字面一致或互为包含（{base}）；本项不判定提款用途覆盖。", detail=rows)
+
+
+@register
+class R_SupportingPurposeCoverage(Rule):
+    """Workbook row 57 is independent of trade-to-trade goods, row 53."""
+    id = "SUPPORTING__PURPOSE_COVERAGE"
+    name = "提款用途涵盖实际商品"
+    dimension = "C"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
         dd = docs.first("DRAWDOWN_INSTRUCTION")
         dd_purpose = _norm(dd.get("purpose")) if dd else ""
-        if dd_purpose and base:
-            loc_pp = docs.locate("DRAWDOWN_INSTRUCTION", "purpose")
-            contains = base in dd_purpose or dd_purpose in base
-            if not contains:
-                rows.append(["提款用途", dd_purpose, "bad", loc_pp])
-                return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                                  why=f"各单据标的物一致（{base}），但与提款用途“{dd_purpose}”字面无包含关系，需确认用途是否涵盖该标的。",
-                                  suggestion="核对提款用途应概括涵盖贸易标的（用途 ⊇ 标的）；措辞差异较大时由专项审核语义研判。",
-                                  detail=rows)
-            rows.append(["提款用途", dd_purpose, "", loc_pp])
-        return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                          why=f"各单据采购标的物一致（{base}），且被提款用途涵盖；跨语种/监管受限品名由专项审核翻译研判。", detail=rows)
+        goods = [_norm(doc.get("goods_or_service"))
+                 for kind in ("COMMERCIAL_CONTRACT", "COMMERCIAL_ORDER", "PROFORMA_INVOICE", "WAYBILL", "CUSTOMS_DECLARATION")
+                 for doc in docs.all(kind) if doc.get("goods_or_service")]
+        rows = [["提款用途", dd_purpose or "—", "", docs.locate("DRAWDOWN_INSTRUCTION", "purpose")]]
+        rows.extend(["贸易商品", value, ""] for value in goods)
+        if not dd_purpose or not goods:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                why="缺少必需的提款用途或实际商品证据，尚不能核实用途覆盖；不影响独立的贸易单据商品比较。",
+                suggestion="补充或核实提款用途及其原文依据后重跑本项。", detail=rows,
+                automation_blocked=True)
+        return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+            why="已取得提款用途与商品描述，须按明细规则第57行核实概括用途是否涵盖实际商品。",
+            suggestion="独立进行用途覆盖语义判断，不以商品单据一致代替用途核验。", detail=rows)
 
 
 @register

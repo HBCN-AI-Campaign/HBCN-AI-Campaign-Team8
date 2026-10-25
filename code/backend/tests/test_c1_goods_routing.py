@@ -22,6 +22,7 @@ from app.rule_engine.runner import run_all
 
 
 GOODS = 'SUPPORTING__GOODS_OR_SERVICE'
+PURPOSE = 'SUPPORTING__PURPOSE_COVERAGE'
 SOURCE = {'page': 1, 'bbox': [10, 10, 80, 25], 'confidence': .99}
 
 
@@ -58,11 +59,11 @@ class C1GoodsRoutingTests(unittest.TestCase):
         def respond(request):
             body = json.loads(request.content)
             if request.url.path.endswith('/systemone'):
-                return httpx.Response(200, json={'answers': {GOODS: {'noul': .7}}})
+                return httpx.Response(200, json={'answers': {key: {'noul': .7} for key in body['questions']}})
             # Deliberate disagreement: Jev true -> DS false -> GLM independent result.
             value = 'no' if body['model'] == 'deepseek-v4.1-flash' else answer
             return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
-                'message': {'content': json.dumps({'answers': {GOODS: value}})}}]})
+                'message': {'content': json.dumps({'answers': {GOODS: value, PURPOSE: value}})}}]})
         return C1Client('https://jev.test/v1', 'synthetic', 'https://llm.test/v1',
                         'synthetic', transport=httpx.MockTransport(respond))
 
@@ -89,11 +90,11 @@ class C1GoodsRoutingTests(unittest.TestCase):
             db.expire_all()
             saved = db.get(models.BusinessReviewRun, run.id)
             self.assertEqual(saved.decision_model['status'], 'completed')
-            self.assertEqual(len(saved.decision_model['calls']), 3)
+            self.assertEqual(len(saved.decision_model['calls']), 6)
             goods = next(f for f in saved.findings if f['rule_id'] == GOODS)
             self.assertEqual(goods['status'], 'pass')
             self.assertEqual(goods['c1']['items'][GOODS]['stage'], 'glm')
-            self.assertEqual(len(goods['c1_evidence']), 5)
+            self.assertEqual(len(goods['c1_evidence']), 4)
             self.assertEqual(goods['raw_status'], 'warn')
             amount = next(f for f in saved.findings if f['rule_id'] == 'SUPPORTING__AMOUNT')
             self.assertEqual(amount['status'], 'fail')
@@ -110,9 +111,9 @@ class C1GoodsRoutingTests(unittest.TestCase):
                 f = next(f for f in fs if f['rule_id'] == GOODS)
                 self.assertEqual(f['status'], status)
                 self.assertTrue(f['requires_resolution'])
-                self.assertEqual(len(out['calls']), 3)
+                self.assertEqual(len(out['calls']), 6)
                 self.assertEqual(out['status'], 'awaiting_review' if answer == 'unknown' else 'completed')
-                self.assertEqual(out['unknown_nodes'], int(answer == 'unknown'))
+                self.assertEqual(out['unknown_nodes'], 2 * int(answer == 'unknown'))
 
     def test_unverified_semantic_warn_is_blocked_before_client_creation(self):
         docs = documents()
@@ -134,7 +135,7 @@ class C1GoodsRoutingTests(unittest.TestCase):
                 fs = [{'finding_id': GOODS, 'rule_id': GOODS, 'raw_status': 'warn',
                        'status': 'needs_review', 'requires_resolution': True}]
                 if gap == 'value':
-                    docs[-1].fields['purpose'] = None
+                    docs[0].fields['goods_or_service'] = None
                 elif gap == 'location':
                     docs[0].field_sources['goods_or_service'] = {'page': 1}
                 elif gap == 'projection':
@@ -162,16 +163,42 @@ class C1GoodsRoutingTests(unittest.TestCase):
         with patch('app.business_review.c1_workflow.C1Client') as client:
             out = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
             self.assertEqual({s['code'] for s in out['skipped']},
-                             {'not_semantic_node', 'raw_status_not_warn', 'completion_blocked'})
-            self.assertEqual(len(out['skipped']), len(findings))
+                             {'not_semantic_node', 'raw_status_not_warn', 'completion_blocked', 'node_not_emitted'})
+            self.assertEqual(len(out['skipped']), len(findings) + 1)
             empty = run_c1(SimpleNamespace(documents=[]), [], _has_complete_source_location)
             self.assertIn('no_findings', [s['code'] for s in empty['skipped']])
-            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 2)
+            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 3)
             with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
                 disabled = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
                 self.assertEqual(disabled['status'], 'not_configured')
                 self.assertTrue(all(s['code'] == 'disabled' for s in disabled['skipped']))
             client.assert_not_called()
+
+    def test_missing_unverified_purpose_does_not_block_four_document_goods_comparison(self):
+        docs = documents()
+        docs[-1].fields['purpose'] = None
+        docs[-1].fields['_parsing']['unresolved_fields'] = ['purpose']
+        fs = self.findings(docs)
+        with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
+            out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+        goods = next(f for f in fs if f['rule_id'] == GOODS)
+        purpose = next(f for f in fs if f['rule_id'] == PURPOSE)
+        self.assertEqual((goods['status'], len(goods['c1_evidence'])), ('pass', 4))
+        self.assertIsNotNone(blocking_reason(purpose))
+        self.assertTrue(purpose['requires_resolution'])
+        self.assertEqual(len(out['calls']), 3)
+        self.assertEqual(out['executed_nodes'], 1)
+        self.assertNotIn('purpose', [e['field_key'] for e in goods['c1_evidence']])
+
+    def test_matching_goods_does_not_imply_missing_purpose_is_verified(self):
+        docs = documents()
+        for doc in docs[:-1]:
+            doc.fields['goods_or_service'] = 'same product'
+            doc.fields['_parsing']['fields']['goods_or_service']['final_value'] = 'same product'
+        docs[-1].fields['purpose'] = None
+        fs = self.findings(docs)
+        self.assertEqual(next(f for f in fs if f['rule_id'] == GOODS)['status'], 'pass')
+        self.assertIsNotNone(blocking_reason(next(f for f in fs if f['rule_id'] == PURPOSE)))
 
 
 if __name__ == '__main__':

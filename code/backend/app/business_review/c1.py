@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import httpx
 
 
-VERSION = "c1-v2-20261025"
+VERSION = "c1-v3-20261025"
 
 
 @dataclass(frozen=True)
