@@ -138,6 +138,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
   const pending = review.findings.filter((finding) => finding.requires_resolution && !finding.resolution).length
   const modelStatus = review.decision_model.status
   const modelStatusText: Record<string, string> = {
+    not_run: '尚未运行',
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
@@ -149,6 +150,14 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
     configured: 'blue', completed: 'success', partial: 'processing', awaiting_review: 'warning',
     no_eligible_nodes: 'default', not_configured: 'default',
   }
+  const statusLabelText = review.status === 'not_run'
+    ? '尚未运行审核'
+    : !current
+      ? '材料已变更，结论失效'
+      : pending
+        ? `${pending} 项待处置`
+        : '审核项已处理'
+  const statusColorName = review.status === 'not_run' ? 'default' : current ? (pending ? 'warning' : 'success') : 'error'
   const items = review.findings.map((finding) => {
     const advisory = review.advisories[finding.finding_id]
     const evidence = evidenceRows(finding.evidence)
@@ -219,7 +228,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
             onChange={(event) => setQuestions((value) => ({ ...value, [finding.finding_id]: event.target.value }))}
           />
           <Button icon={<QuestionCircleOutlined />} loading={acting} disabled={acting || !(questions[finding.finding_id] ?? defaultQuestion).trim()}
-            onClick={() => void askAdvice(finding)}>AI analysis</Button>
+            onClick={() => void askAdvice(finding)}>请求 AI 参考</Button>
           <Space wrap>
           {finding.requires_resolution && !finding.resolution && <Button
             type={finding.status === 'fail' ? 'default' : 'primary'}
@@ -235,9 +244,10 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
 
   return <div>
     <Space wrap style={{ marginBottom: 12 }}>
-      <Tag color={current ? (pending ? 'warning' : 'success') : 'error'}>
-        {current ? (pending ? `${pending} 项待处置` : '审核项已处理') : '材料已变更，结论失效'}
-      </Tag>
+      <Tag color={statusColorName}>{statusLabelText}</Tag>
+      <Typography.Text type="secondary">
+        检查项 {review.findings.length} · 待处置 {pending} · AI 已分析 {review.decision_model.decided_nodes ?? 0}
+      </Typography.Text>
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
@@ -245,7 +255,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
         重新运行审核
       </Button>}
     </Space>
-    {modelStatus === 'not_configured' && <Alert
+    {review.status !== 'not_run' && modelStatus === 'not_configured' && <Alert
       type="warning"
       showIcon
       style={{ marginBottom: 12 }}
@@ -269,7 +279,14 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
       message="本轮没有适用的自动 AI 节点"
       description="规则仍已执行；不适用、证据不足或未满足路由条件的项目会保留在规则和待处理事项中。"
     />}
-    {!current && <Alert
+    {review.status === 'not_run' && <Alert
+      type="info"
+      showIcon
+      style={{ marginBottom: 12 }}
+      message="本任务尚未生成业务审核版本"
+      description="请由审核人员运行审核；运行前不展示材料变更或模型失败提示。"
+    />}
+    {review.status !== 'not_run' && !current && <Alert
       type="error"
       showIcon
       style={{ marginBottom: 12 }}
@@ -278,7 +295,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
     {review.findings.length ? <Collapse items={items} /> : <Empty description="暂无业务审核项" />}
     {resolving && <Card size="small" title={resolving.status === 'fail' ? '登记人工例外' : '确认人工核实'} style={{ marginTop: 12 }}>
       <Typography.Paragraph>{resolving.rule_name}：{resolving.why}</Typography.Paragraph>
-      <Input.TextArea value={reason} rows={3} maxLength={2000} placeholder="填写核实依据或例外理由（可空，操作仍会留痕）" onChange={(event) => setReason(event.target.value)} />
+      <Input.TextArea value={reason} rows={3} maxLength={2000} placeholder="填写核实依据或例外审批理由" onChange={(event) => setReason(event.target.value)} />
       <Space style={{ marginTop: 8 }}>
         <Button type="primary" loading={acting} onClick={() => void submit()}>保存处置</Button>
         <Button onClick={() => setResolving(null)}>取消</Button>
