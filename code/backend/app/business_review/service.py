@@ -180,6 +180,11 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
     for doc in task.documents:
         sources = doc.field_sources or {}
         for field_key, value in (doc.fields or {}).items():
+            # `_parsing` 等下划线开头的是解析元数据容器（run_id/source_sha256/schema_version…），
+            # 不是抽取字段，构造上不可能有页码/坐标证据。若当成字段进来，每份单据都会
+            # 凭空多出一条 OCR_QUALITY__<doc>___parsing，要求人工处置并污染"待人工"计数。
+            if field_key.startswith("_"):
+                continue
             if value is None or value == "":
                 continue
             source = sources.get(field_key)
