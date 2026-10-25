@@ -11,7 +11,7 @@ import httpx
 from app.parsing.config import ParserSettings
 from app.parsing.contracts import Block, InlineObject, Page, ParseError
 from app.parsing.normalization import normalize
-from app.parsing.pipeline import ParsingPipeline, field_quality, page_quality, resolve, validate_candidate
+from app.parsing.pipeline import ParsingPipeline, apply_facility_applicability, field_quality, page_quality, resolve, validate_candidate
 from app.parsing.providers import OpenAICompatibleVisionProvider, PaddleHttpProvider, RoutedOcrProvider, TextInSdkProvider, safe_endpoint
 from app.parsing.records import validate_record
 from app.parsing.registry import A, FIELDS, guess_type, spec
@@ -240,6 +240,18 @@ class EvidenceTests(unittest.TestCase):
     def test_low_ocr_score_requires_review(self):
         p=page();p.blocks[0].score=.5
         self.assertIn("LOW_OCR_SCORE",validate_candidate(candidate(),A,[p],"vision")["issues"])
+
+    def test_unresolved_borrower_does_not_clear_clean_facility_amount(self):
+        fields=[dict(key='borrower',status='missing',value=None),
+                dict(key='facility_amount',status='accepted',value='60000000',
+                     effective_value='60000000',suggested_value='60000000',issues=[])]
+        apply_facility_applicability(fields)
+        amount=fields[1]
+        self.assertEqual(amount['status'],'accepted')
+        self.assertEqual(amount['value'],'60000000')
+        self.assertEqual(amount['effective_value'],'60000000')
+        self.assertEqual(amount['suggested_value'],'60000000')
+        self.assertIn('BORROWER_FACILITY_APPLICABILITY_UNRESOLVED',amount['issues'])
     def test_unknown_filename_is_not_facility_letter(self): self.assertIsNone(guess_type("random.pdf"))
 
     def test_table_cell_cannot_hide_hallucination_in_valid_row_evidence(self):
