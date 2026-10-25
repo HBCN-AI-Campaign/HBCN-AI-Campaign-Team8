@@ -609,9 +609,14 @@ class PipelineTests(unittest.TestCase):
     def test_missing_fields_block_rules_instead_of_becoming_zero(self):
         d=SimpleNamespace(doc_code="DD1",fields={"amount":None,"_parsing":{"unresolved_required":["amount"]}},type_code="DRAWDOWN_INSTRUCTION")
         result=run_all([d])
-        self.assertEqual(len(result),1)
+        # 门禁调整（2026-10-25，架构师会话裁定 A）后不再整体早退：
+        # PARSING_READY 降级为**首条 WARN**，业务规则照跑，且取自未核实字段的规则判为未核验。
+        # 本用例要守的不变量不变——**未识别的金额不得被当成 0 判通过**。
         self.assertEqual(result[0].rule_id,"PARSING_READY")
         self.assertEqual(result[0].status.value,"warn")
+        self.assertGreater(len(result),1,"业务规则必须照跑，不再只有 PARSING_READY")
+        self.assertFalse([r for r in result if r.status.value=="pass"],
+                         "存在未核实必填字段时，不得有任何规则判通过")
 
 
 if __name__=="__main__": unittest.main()

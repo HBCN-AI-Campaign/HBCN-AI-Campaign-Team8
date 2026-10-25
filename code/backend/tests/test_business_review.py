@@ -292,16 +292,28 @@ class BusinessReviewApiTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 409)
         self.assertIn(finding["finding_id"], blocked.json()["detail"])
 
-    def test_unverified_documents_yield_only_parsing_ready_and_run_no_rules(self):
-        """未核实单据存在时：只给 PARSING_READY，业务规则一条都不跑。
+    def test_unverified_documents_run_all_rules_and_flag_dependent_ones_as_unverified(self):
+        """未核实单据存在时：业务规则**照跑**；取自未核实数据的规则判为未核验(warn)。
 
-        这条**专门锁当前的门禁行为**（runner.run_all 在任一单据带未决识别标记时整体早退），
-        用来在日后调整门禁粒度时看见行为漂移；不要用它替换上面的金额链用例——
-        金额链用例必须真的跑到规则，这条锁的恰恰是「规则没跑」。
+        2026-10-25 门禁调整（架构师会话裁定 A）：原先 runner.run_all 在任一单据带未决标记时
+        整体早退、只给 PARSING_READY，导致业务规则一条都不跑。现在 PARSING_READY 降级为
+        结果列表里的一条 WARN，其余规则照跑；**取自未核实单据/字段的规则降为 WARN**，
+        不得 PASS、不得 FAIL（依据 `AGENTS.md:25`、`AGENTS.md:40`）。
+        整批单据都无解析回执时才维持整体停摆（见 tests.test_rule_runner_gate）。
         """
         code = self.create_task()
         with self.sessions() as db:
             task = db.query(models.ReviewTask).filter_by(task_code=code).first()
+            # 给 FOL 一个分行、并补一份提款指令：让「提款分行==FOL指定分行」这条规则
+            # 真的读到 FOL 的未核实字段（原判会是 PASS，必须被降级）
+            fol = next(doc for doc in task.documents if doc.doc_code == "FOL-1")
+            fol.fields = {**(fol.fields or {}), "lender_branch": "上海分行"}
+            task.documents.append(
+                models.Document(
+                    doc_code="DD-1", type_code=models.DocumentType.DRAWDOWN_INSTRUCTION,
+                    fields={"branch": "上海分行"}, field_sources={},
+                ),
+            )
             task.documents.extend([
                 models.Document(
                     doc_code="CT-1", type_code=models.DocumentType.COMMERCIAL_CONTRACT,
@@ -317,14 +329,28 @@ class BusinessReviewApiTests(unittest.TestCase):
         run = self.client.post(f"/api/tasks/{code}/business-review/run", headers=self.reviewer)
         self.assertEqual(run.status_code, 200, run.text)
         findings = run.json()["findings"]
-        strong_rules = [item for item in findings if item["tier"] == "strong_rule"]
-        self.assertEqual([item["rule_id"] for item in strong_rules], ["PARSING_READY"])
-        ready = strong_rules[0]
+        by_rule = {item["rule_id"]: item for item in findings}
+
+        # 1) PARSING_READY 仍出现，且作为一条 WARN；未决单据清单必须写全
+        ready = by_rule["PARSING_READY"]
         self.assertEqual(ready["raw_status"], "warn")
         self.assertEqual(ready["status"], "needs_review")
         self.assertTrue(ready["requires_resolution"])
         self.assertIn("FOL-1", ready["why"], "未决单据清单必须写全")
-        self.assertNotIn("SUPPORTING__AMOUNT", [item["rule_id"] for item in findings])
+
+        # 2) 业务规则确实跑了（不再只有 PARSING_READY 一条）
+        strong_rules = [item for item in findings if item["tier"] == "strong_rule"]
+        self.assertGreater(len(strong_rules), 1, "业务规则必须照跑")
+        self.assertIn("SUPPORTING__AMOUNT", by_rule)
+        self.assertEqual(by_rule["SUPPORTING__AMOUNT"]["raw_status"], "warn",
+                         "不依赖未核实单据的规则应保持自己的判定")
+
+        # 3) 取自未核实 FOL 字段的规则 → WARN 且写明"未核验"，不得 PASS/FAIL
+        dependent = by_rule["DRAWDOWN_VS_FACILITY_LETTER__BRANCH"]
+        self.assertEqual(dependent["raw_status"], "warn")
+        self.assertNotIn(dependent["raw_status"], ("pass", "fail"))
+        self.assertIn("未核验", dependent["why"])
+        self.assertIn("FOL-1", dependent["why"])
 
     def test_low_confidence_fields_require_review_before_archive(self):
         code = self.create_task()
