@@ -3,11 +3,14 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# The one approved semantic model for the current Team8 scope; AGENTS.md assigns
-# it both field mapping and image review. Every entry point (service, smoke and
-# evaluation scripts, docs) must name this value, so a check can never validate a
-# different model than the service runs.
+# Two approved models with two different jobs (user ruling 2026-10-25; AGENTS.md):
+#   text generation + field semantic normalisation -> APPROVED_SEMANTIC_MODEL
+#   image / multimodal verification                -> APPROVED_VISION_MODEL
+# deepseek-v4.1-flash is NOT multimodal and must never be used for image review.
+# Every entry point (service, smoke and evaluation scripts, docs) must name these
+# constants, so a check can never validate a model other than the one that runs.
 APPROVED_SEMANTIC_MODEL = "deepseek-v4.1-flash"
+APPROVED_VISION_MODEL = "qwen3.8-flash"
 
 
 class ParserSettings(BaseSettings):

@@ -147,6 +147,11 @@ def search_evidence(context: dict[str, Any], query: str) -> list[dict[str, Any]]
     return (overview + hits)[:8]
 
 
+def _is_sample_set_dir(name: str) -> bool:
+    """样本目录自 main 合入后按 set_8/set_9/set_10 分组，不再全部平铺在样本根下。"""
+    return name.startswith("set_") and name[4:].isdigit()
+
+
 def _safe_task_pdf_file(value: Any) -> str | None:
     """Accept only database-backed sample PDFs or uploader-generated paths."""
     if not isinstance(value, str) or not value or len(value) > 256:
@@ -158,14 +163,29 @@ def _safe_task_pdf_file(value: Any) -> str | None:
     if path.is_absolute() or any(part in {"", ".", ".."} for part in parts):
         return None
     sample_pdf = len(parts) == 1
+    grouped_sample_pdf = len(parts) == 2 and _is_sample_set_dir(parts[0])
     uploaded_pdf = len(parts) == 3 and parts[0] == "uploads"
-    return value if (sample_pdf or uploaded_pdf) and parts[-1].lower().endswith(".pdf") else None
+    allowed = sample_pdf or grouped_sample_pdf or uploaded_pdf
+    return value if allowed and parts[-1].lower().endswith(".pdf") else None
 
 
 def _task_pdf_is_available(value: str) -> bool:
     path = PurePosixPath(value)
-    root = (UPLOAD_DIR if path.parts[0] == "uploads" else SAMPLE_PDF_DIR).resolve()
-    candidate = root.joinpath(*path.parts[1:]) if path.parts[0] == "uploads" else root / value
+    parts = path.parts
+    if parts and parts[0] == "uploads":
+        root = UPLOAD_DIR.resolve()
+        candidate = root.joinpath(*parts[1:])
+    else:
+        root = SAMPLE_PDF_DIR.resolve()
+        candidate = root.joinpath(*parts)
+        if len(parts) == 1 and not candidate.is_file():
+            # 扁平名继续兼容：样本已按 set_N/ 分组，按文件名在各分组下解析。
+            # 都找不到时保留原候选，交给下面的 strict resolve 明确判"取不到"，
+            # 不静默返回任何路径。
+            candidate = next(
+                (folder / value for folder in sorted(root.glob("set_*")) if (folder / value).is_file()),
+                candidate,
+            )
     try:
         resolved = candidate.resolve(strict=True)
         resolved.relative_to(root)
