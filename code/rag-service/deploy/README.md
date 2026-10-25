@@ -108,6 +108,7 @@ CI workflow [`.github/workflows/rag-ci.yml`](../../.github/workflows/rag-ci.yml)
 ```bash
 python scripts/provision-local-reviewer.py --subject local-rag-operator --scope law --scope business_rules --scope project_design --days 7
 # 先将下列两个文件的读取权限限制到服务账号，再启动本机服务。
+# 8012 仅是本机复核实例（本文件此处专用），不是本轮验收版本端口；验收/部署端口统一为 8011。
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8012 --env-file data/local-review.env
 ```
 
