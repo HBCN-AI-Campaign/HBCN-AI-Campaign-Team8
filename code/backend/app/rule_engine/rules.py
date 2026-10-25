@@ -131,13 +131,13 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         if dd_ccy in allowed:
             return RuleResult(
                 self.id, self.name, self.dimension, Status.PASS,
-                why=f"提款币种 {dd_ccy} 在授信段“{tranche}”允许范围内。",
+                why=f'提款币种 {dd_ccy} 在授信段"{tranche}"允许范围内。',
                 detail=[["提款币种", dd_ccy, "", loc_ccy], ["FOL 授信段", tranche, "", loc_tranche],
                         ["该段币种范围", "/".join(allowed), "", loc_allowed]],
             )
         return RuleResult(
             self.id, self.name, self.dimension, Status.FAIL,
-            why=f"提款指令选定授信段“{tranche}”限 {'/'.join(allowed) or '—'}，提款币种填 {dd_ccy} 超出条款范围。",
+            why=f"""提款指令选定授信段"{tranche}"限 {'/'.join(allowed) or '—'}，提款币种填 {dd_ccy} 超出条款范围。""",
             suggestion="要求客户改用允许币种提款，或改选可用该币种的授信段后重新提交。",
             detail=[["提款币种", dd_ccy, "bad", loc_ccy], ["FOL 授信段", tranche, "", loc_tranche],
                     ["该段币种范围", "/".join(allowed) or "—", "bad", loc_allowed]],
@@ -214,14 +214,14 @@ class R_DrawdownBranch(Rule):
                               suggestion="请审核人核对本次提款分行是否属于 FOL 允许的分支行。")
         if not dd_branch:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"提款指令未单列分行，默认沿用 FOL 指定分行“{fol_branch}”。",
+                              why=f'提款指令未单列分行，默认沿用 FOL 指定分行"{fol_branch}"。',
                               detail=[["FOL 分行", fol_branch, ""]])
         if dd_branch == fol_branch:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                               why=f"提款分行与 FOL 指定分行一致（{fol_branch}）。",
                               detail=[["提款分行", dd_branch, ""], ["FOL 分行", fol_branch, ""]])
         return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"提款分行“{dd_branch}”与 FOL 指定分行“{fol_branch}”不一致。",
+                          why=f'提款分行"{dd_branch}"与 FOL 指定分行"{fol_branch}"不一致。',
                           suggestion="核实提款分行，须与 FOL 指定分行一致。",
                           detail=[["提款分行", dd_branch, "bad"], ["FOL 分行", fol_branch, "bad"]])
 
@@ -252,10 +252,10 @@ class R_DrawdownTranche(Rule):
                 why="FOL适用授信品种尚未核实，不能因空字符串包含关系判定授信段存在。")
         if tranche == fol_facility or tranche in fol_facility or fol_facility in tranche:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"提款所选授信段“{tranche}”在 FOL 授信品种中存在。",
+                              why=f'提款所选授信段"{tranche}"在 FOL 授信品种中存在。',
                               detail=[["提款授信段", tranche, ""], ["FOL 授信品种", fol_facility, ""]])
         return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"提款授信段“{tranche}”未在 FOL 授信品种“{fol_facility}”中找到。",
+                          why=f'提款授信段"{tranche}"未在 FOL 授信品种"{fol_facility}"中找到。',
                           suggestion="核实授信段名称，须与 FOL 对应授信品种一致。",
                           detail=[["提款授信段", tranche, "bad"], ["FOL 授信品种", fol_facility, "bad"]])
 
@@ -279,13 +279,61 @@ class R_DrawdownPurpose(Rule):
         hit = [p for p in FORBIDDEN_PURPOSES if p in purpose]
         if hit:
             return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                              why=f"提款用途“{purpose}”命中禁止用途：{'、'.join(hit)}。",
+                              why=f"""提款用途"{purpose}"命中禁止用途：{'、'.join(hit)}。""",
                               suggestion="资金不得用于禁止用途，要求更正用途或驳回。",
                               detail=[["提款用途", purpose, "bad"], ["命中禁止项", "、".join(hit), "bad"]])
         # 禁止清单硬核对通过；但"是否落在 FOL 用途范围内"属语义包含判断 → 由专项审核兜底
         return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                          why=f"提款用途“{purpose}”未命中禁止用途清单；与 FOL 用途范围的语义包含关系由专项审核进一步研判。",
+                          why=f'提款用途"{purpose}"未命中禁止用途清单；与 FOL 用途范围的语义包含关系由专项审核进一步研判。',
                           detail=[["提款用途", purpose, ""], ["FOL 用途范围", _norm(fol.get("purpose")), ""]])
+
+
+@register
+class R_PurposeInFOLScope(Rule):
+    """Row34: 提款用途在 FOL 约定范围内（语义判断）。"""
+    id = "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE_SCOPE"
+    name = "提款用途在 FOL 约定范围内"
+    dimension = "A"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        from ..semantic_checker import check_purpose_in_fol_scope
+        return check_purpose_in_fol_scope(docs, self.id, self.name, self.dimension)
+
+
+@register
+class R_PurposeCoversGoods(Rule):
+    """Row57: 贷款用途与实际标的为包含关系（语义判断）。"""
+    id = "SUPPORTING__PURPOSE_COVERS_GOODS"
+    name = "贷款用途与实际标的为包含关系"
+    dimension = "C"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        from ..semantic_checker import check_purpose_covers_goods
+        return check_purpose_covers_goods(docs, self.id, self.name, self.dimension)
+
+
+@register
+class R_GoodsMatchFOLPurpose(Rule):
+    """Row60: 标的是否符合 FOL 贷款用途（语义判断）。"""
+    id = "SUPPORTING__GOODS_MATCH_FOL_PURPOSE"
+    name = "标的符合 FOL 贷款用途"
+    dimension = "C"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        from ..semantic_checker import check_goods_match_fol_purpose
+        return check_goods_match_fol_purpose(docs, self.id, self.name, self.dimension)
+
+
+@register
+class R_GoodsRegulatoryCompliance(Rule):
+    """Row59: 标的是否满足监管法规要求（语义判断 + RAG）。"""
+    id = "SUPPORTING__GOODS_REGULATORY"
+    name = "标的监管法规符合性"
+    dimension = "E"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        from ..semantic_checker import check_goods_regulatory_compliance
+        return check_goods_regulatory_compliance(docs, self.id, self.name, self.dimension)
 
 
 @register
@@ -307,14 +355,14 @@ class R_DrawdownDisbursementThreshold(Rule):
         if amt > _dec(threshold):
             if "受托" in method:
                 return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                                  why=f"提款金额 {amt:,.2f} 超阈值，已勾选“银行受托支付”。",
+                                  why=f'提款金额 {amt:,.2f} 超阈值，已勾选"银行受托支付"。',
                                   detail=[["提款金额", f"{amt:,.2f}", ""], ["放款方式", method, ""]])
             return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                              why=f"提款金额 {amt:,.2f} 超过阈值 {_dec(threshold):,.2f}，但放款方式为“{method}”而非银行受托支付。",
+                              why=f'提款金额 {amt:,.2f} 超过阈值 {_dec(threshold):,.2f}，但放款方式为"{method}"而非银行受托支付。',
                               suggestion="大额放款须采用银行受托支付。",
                               detail=[["提款金额", f"{amt:,.2f}", "bad"], ["放款方式", method or "—", "bad"]])
         return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                          why=f"提款金额 {amt:,.2f} 未超阈值，放款方式“{method}”无强制要求。",
+                          why=f'提款金额 {amt:,.2f} 未超阈值，放款方式"{method}"无强制要求。',
                           detail=[["提款金额", f"{amt:,.2f}", ""], ["放款方式", method, ""]])
 
 
@@ -359,6 +407,71 @@ class R_DrawdownLoanTenor(Rule):
 
 
 @register
+class R_DrawdownDateVsFOLDate(Rule):
+    id = "DRAWDOWN__DATE_VS_FOL_DATE"
+    name = "提款指令申请日期不早于授信函订立日期"
+    dimension = "A"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        dd = docs.first("DRAWDOWN_INSTRUCTION")
+        fol = docs.first("FACILITY_LETTER")
+        if not dd or not fol:
+            return _skip(self.id, self.name, self.dimension, "缺少提款指令或授信函，无法校验。")
+        dd_date = _d(dd.get("date"))
+        fol_date = _d(fol.get("date"))
+        if not dd_date:
+            return _skip(self.id, self.name, self.dimension, "提款指令申请日期为空，跳过。")
+        if not fol_date:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why="授信函订立日期未识别，无法比较申请日期先后。",
+                              suggestion="核实 FOL 授信函订立日期。")
+        loc_dd = docs.locate("DRAWDOWN_INSTRUCTION", "date")
+        loc_fol = docs.locate("FACILITY_LETTER", "date")
+        if dd_date >= fol_date:
+            return RuleResult(self.id, self.name, self.dimension, Status.PASS,
+                              why=f"提款指令申请日期 {dd_date} 不早于授信函订立日期 {fol_date}。",
+                              detail=[["申请日期", str(dd_date), "", loc_dd],
+                                      ["授信函订立日期", str(fol_date), "", loc_fol]])
+        return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
+                          why=f"提款指令申请日期 {dd_date} 早于授信函订立日期 {fol_date}，逻辑异常。",
+                          suggestion="申请日期不应早于授信函订立日期，请核实。",
+                          detail=[["申请日期", str(dd_date), "bad", loc_dd],
+                                  ["授信函订立日期", str(fol_date), "bad", loc_fol]])
+
+
+@register
+class R_DrawdownDateVsUtilizationDate(Rule):
+    id = "DRAWDOWN__DATE_VS_UTILIZATION_DATE"
+    name = "提款指令申请日期不早于拟授信使用日"
+    dimension = "A"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        dd = docs.first("DRAWDOWN_INSTRUCTION")
+        if not dd:
+            return _skip(self.id, self.name, self.dimension, "缺少提款指令，无法校验。")
+        dd_date = _d(dd.get("date"))
+        util_date = _d(dd.get("drawdown_date"))
+        if not dd_date:
+            return _skip(self.id, self.name, self.dimension, "提款指令申请日期为空，跳过。")
+        if not util_date:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why="拟授信使用日（提款日）未识别，无法比较。",
+                              suggestion="核实提款指令中的拟授信使用日。")
+        loc_dd = docs.locate("DRAWDOWN_INSTRUCTION", "date")
+        loc_util = docs.locate("DRAWDOWN_INSTRUCTION", "drawdown_date")
+        if dd_date >= util_date:
+            return RuleResult(self.id, self.name, self.dimension, Status.PASS,
+                              why=f"提款指令申请日期 {dd_date} 不早于拟授信使用日 {util_date}。",
+                              detail=[["申请日期", str(dd_date), "", loc_dd],
+                                      ["拟授信使用日", str(util_date), "", loc_util]])
+        return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
+                          why=f"提款指令申请日期 {dd_date} 早于拟授信使用日 {util_date}，逻辑异常。",
+                          suggestion="申请日期不应早于拟授信使用日，请核实。",
+                          detail=[["申请日期", str(dd_date), "bad", loc_dd],
+                                  ["拟授信使用日", str(util_date), "bad", loc_util]])
+
+
+@register
 class R_DrawdownDates(Rule):
     id = "DRAWDOWN__DRAWDOWN_DATE"
     name = "提款日/到期日节假日与时效校验"
@@ -372,8 +485,8 @@ class R_DrawdownDates(Rule):
         return _handoff(
             self.id, self.name, self.dimension,
             why=f"拟提款日 {_norm(dd.get('drawdown_date')) or '—'}、到期日 {_norm(dd.get('maturity_date')) or '—'} "
-                f"是否为中国及 {_norm(dd.get('currency')) or '对应币种'} 节假日，需联网节假日日历判定；提款日不应早于当前日期。",
-            suggestion="由专项审核调用节假日日历核验提款日/到期日，并校验期限是否超出 FOL 要求。",
+                f"是否为中国及 {_norm(dd.get('currency')) or '对应币种'} 节假日，需联网节假日日历判定。",
+            suggestion="由专项审核调用节假日日历核验提款日/到期日。",
         )
 
 
@@ -395,7 +508,7 @@ class R_RemitterEqualsBorrower(Rule):
         mismatched = [p for p in payments if _norm(p.get("remitter_name")) != borrower]
         if not mismatched:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"全部 {len(payments)} 笔支付指令汇款人均与借款人“{borrower}”一致。",
+                              why=f'全部 {len(payments)} 笔支付指令汇款人均与借款人"{borrower}"一致。',
                               detail=[["FOL 借款人", borrower, ""], ["支付指令笔数", str(len(payments)), ""]])
         return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
                           why=f"{len(mismatched)} 笔支付指令汇款人与借款人不一致。",
@@ -563,7 +676,7 @@ class R_SupportingBillOfLading(Rule):
         cd_bl = _norm(cd.get("bill_of_lading_no"))
         if not wb_bl or wb_bl != cd_bl:
             return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                              why=f"运单提单号“{wb_bl}”与报关单“{cd_bl}”不一致。",
+                              why=f'运单提单号"{wb_bl}"与报关单"{cd_bl}"不一致。',
                               suggestion="核实提单号，并做真伪验证（海关网站/船公司/FIATA）。",
                               detail=[
                                   _field_row(docs, "WAYBILL", "bill_of_lading_no", "运单 提单号", wb_bl, "bad"),
@@ -809,7 +922,7 @@ class R_SupportingSeller(Rule):
                               suggestion="核实卖方主体一致性。", detail=rows)
         if payee_bad:
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why=f"卖方“{base}”与支付收款人不完全匹配，需人工确认收款主体。",
+                              why=f'卖方"{base}"与支付收款人不完全匹配，需人工确认收款主体。',
                               suggestion="确认收款人是否为贸易卖方。", detail=rows)
         return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                           why=f"卖方一致（{base}）且与支付收款人相符；是否为借款人关联方由专项审核研判。", detail=rows)
@@ -850,7 +963,7 @@ class R_SupportingBuyer(Rule):
                               why="单据买方/收货方与借款人名称不一致，但 V2 与字段梳理表的该项口径存在冲突，转人工和 AI 参考。",
                               suggestion="查阅冲突原文并结合交易关系核实；不得由 AI 自动放行或自动判退。", detail=rows)
         return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                          why=f"各单据买方一致且与借款人“{borrower}”相符。", detail=rows)
+                          why=f'各单据买方一致且与借款人"{borrower}"相符。', detail=rows)
 
 
 @register
@@ -896,10 +1009,10 @@ class R_SupportingPaymentMethod(Rule):
         allowed = ["转账", "TT", "T/T", "现金"]
         if any(a.lower() in method.lower() for a in allowed):
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"合同约定支付方式“{method}”属允许范围（转账/TT/现金）。",
+                              why=f'合同约定支付方式"{method}"属允许范围（转账/TT/现金）。',
                               detail=[["支付方式", method, ""]])
         return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                          why=f"合同约定支付方式“{method}”不属常规转账/TT/现金，需人工确认。",
+                          why=f'合同约定支付方式"{method}"不属常规转账/TT/现金，需人工确认。',
                           suggestion="确认支付方式合规性。", detail=[["支付方式", method, "bad"]])
 
 
@@ -975,7 +1088,7 @@ class R_RegulationCheck(Rule):
             return _skip(self.id, self.name, self.dimension, "缺少标的物信息，跳过。")
         return _handoff(
             self.id, self.name, self.dimension,
-            why=f"采购标的物“{goods}”是否涉及进出口监管/许可或禁止领域，需检索法规库（如北大法宝）判定。",
+            why=f'采购标的物"{goods}"是否涉及进出口监管/许可或禁止领域，需检索法规库（如北大法宝）判定。',
             suggestion="由专项审核检索法规库，确认标的物监管与许可要求。",
         )
 
@@ -1020,10 +1133,10 @@ class R_DrawdownPaymentAccountFormat(Rule):
                               why="放款账号为空。", suggestion="补填我行 12 位放款账号。")
         if self._pat.match(acc):
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"放款账号“{acc}”符合 12 位格式（xxx-xxxxxx-xxx 或 xxxxxxxxxxxx）。",
+                              why=f'放款账号"{acc}"符合 12 位格式（xxx-xxxxxx-xxx 或 xxxxxxxxxxxx）。',
                               detail=[["放款账号", acc, ""]])
         return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"放款账号“{acc}”不符合我行 12 位账号格式。",
+                          why=f'放款账号"{acc}"不符合我行 12 位账号格式。',
                           suggestion="核对账号格式：xxx-xxxxxx-xxx 或 12 位纯数字。",
                           detail=[["放款账号", acc, "bad"]])
 
