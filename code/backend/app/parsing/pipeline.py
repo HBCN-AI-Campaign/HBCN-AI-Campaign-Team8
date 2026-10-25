@@ -341,6 +341,47 @@ def apply_facility_applicability(fields):
     return fields
 
 
+def refresh_cached_decisions(document):
+    """Re-evaluate legacy cached candidates after confidence handling changes.
+
+    Older receipts encoded missing TextIn confidence as zero and attached only
+    ``LOW_OCR_SCORE``.  Remove that synthetic issue only when every cited block
+    is TextIn with an unknown/zero score; real OCR scores and all other issues
+    remain untouched.
+    """
+    type_code=document.get("type_code")
+    specs={s["key"]:s for s in FIELDS.get(type_code, [])}
+    for field in document.get("fields") or []:
+        spec=specs.get(field.get("key"))
+        candidates=field.get("candidates") or []
+        if not spec or not candidates:
+            continue
+        changed=False
+        normalized=[]
+        for candidate in candidates:
+            candidate=dict(candidate)
+            evidence=candidate.get("evidence") or []
+            methods={e.get("method") for e in evidence if isinstance(e,dict)}
+            scores=[e.get("score") for e in evidence if isinstance(e,dict)]
+            synthetic=("textin_sdk" in methods and methods <= {"textin_sdk"} and evidence and
+                       all(score in (None,0,0.0) for score in scores) and
+                       set(candidate.get("issues") or []) <= {"LOW_OCR_SCORE"})
+            if synthetic and candidate.get("issues"):
+                candidate["issues"]=[]
+                changed=True
+            normalized.append(candidate)
+        if not changed:
+            continue
+        active=[c for c in normalized if not c.get("superseded")]
+        refreshed=resolve(spec,active)
+        refreshed["candidates"]=normalized
+        refreshed["effective_value"]=refreshed.get("value")
+        refreshed["verification_status"]=refreshed.get("status")
+        field.update(refreshed)
+    apply_facility_applicability(document.get("fields") or [])
+    return document
+
+
 class ParsingPipeline:
     def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None):
         self.cfg=cfg or get_settings()
@@ -633,6 +674,7 @@ class ParsingPipeline:
             record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
             if record is not None:
                 doc=cache.reused(record,item["filename"],item.get("pdf_url"))
+                refresh_cached_decisions(doc)
             else:
                 try:
                     doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
