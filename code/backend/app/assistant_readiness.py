@@ -85,18 +85,6 @@ async def rag_readiness(client: httpx.AsyncClient, base_url: str, token: str) ->
             return {"ready": False, "code": version_problem, "http_status": response.status_code}
         info = response.json()
         ready = response.is_success and isinstance(info, dict) and info.get('status') == 'ready'
-        # The local acceptance engine intentionally has no PostgreSQL readiness
-        # route, but it can still provide authenticated ingestion and retrieval.
-        if not ready and response.status_code == 503:
-            capabilities = await client.get(
-                f"{base_url.rstrip('/')}/api/v1/capabilities",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            capability_info = capabilities.json()
-            ready = (capabilities.is_success and isinstance(capability_info, dict)
-                     and capability_info.get("engine") == "local"
-                     and capability_info.get("retrieval") is True
-                     and capability_info.get("document_ingestion") is True)
         return {"ready": ready, "code": "ready" if ready else "not_ready",
                 "http_status": response.status_code, "contract_version": version}
     except (httpx.HTTPError, ValueError):

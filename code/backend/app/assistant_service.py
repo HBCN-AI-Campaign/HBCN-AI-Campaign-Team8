@@ -190,10 +190,19 @@ def _rag_search(
             warnings.append(warning)
 
     for index, item in enumerate(result.get("evidence", []), start=1):
+        qualifications = []
+        if result.get('evidence_status') in {'insufficient', 'clarification'}:
+            qualifications.append('检索覆盖未完整核实，仅供参考，不能据此生成确定性审核结论')
+        metadata = item.get('metadata') or {}
+        if metadata.get('quality_status') == 'quality_review' or metadata.get('quality_review_status') == 'pending':
+            qualifications.append('解析文字尚未与原件核实，不能视为已核实事实')
+        text = str(item.get("content") or item.get("text") or item.get("chunk") or "")
+        if qualifications:
+            text = '【知识库候选提示：' + '；'.join(qualifications) + '】\n' + text
         hits.append({
             "type": "knowledge",
             "id": str(item.get("chunk_id") or item.get("id") or item.get("document_id") or f"kb-{index}"),
-            "text": str(item.get("content") or item.get("text") or item.get("chunk") or ""),
+            "text": text,
             "source": str(item.get("document_name") or item.get("source_name") or item.get("title") or "知识库"),
             "page": item.get("page"),
         })
