@@ -1,5 +1,4 @@
-import { useMemo } from 'react'
-import { typeLabel } from '@/utils'
+import { useMemo, useState } from 'react'`r`nimport { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
@@ -89,6 +88,44 @@ function validLocator(source: ParsedField['source']): source is NonNullable<Pars
     && bbox[2] > bbox[0] && bbox[3] > bbox[1]
 }
 
+/**
+ * 候选原文默认收敛（防止把解析器内部材料整摊在表格里）：
+ *   默认只给「最终采用值 + 与它不一致的候选」，其余折成「另有 N 条候选（展开）」——
+ *   与采用值一致的候选没有信息量，而"不一致"的候选才是要人看一眼"是不是选错了"的。
+ *   这里收敛的只是**显示**：解析回执、审计与导出报告里仍是全量候选，候选没有被丢弃。
+ *   采用值本身在左侧「保存值」列已显示，故不在这里另造一条；若采用值也出现在候选里，则把它排在最前。
+ */
+const MAX_INLINE_CANDIDATES = 3
+
+function CandidateCell({ row }: { row: FieldRow }) {
+  const [expanded, setExpanded] = useState(false)
+  const norm = (value: string) => value.replace(/\s+/g, '').toLowerCase()
+  const adopted = row.value == null || row.value === '' ? '' : textValue(row.value).trim()
+  const ordered = (() => {
+    if (!row.candidates.length) return []
+    if (!adopted) return row.candidates
+    const same = row.candidates.filter((candidate) => norm(candidate) === norm(adopted))
+    const differs = row.candidates.filter((candidate) => norm(candidate) !== norm(adopted))
+    return same.length ? [same[0], ...differs] : differs
+  })()
+  if (!ordered.length) return <Typography.Text type="secondary">暂无候选原文</Typography.Text>
+  const shown = expanded ? ordered : ordered.slice(0, MAX_INLINE_CANDIDATES)
+  const hidden = ordered.length - shown.length
+  return (
+    <Space direction="vertical" size={2}>
+      {shown.map((candidate, index) => (
+        <Typography.Text key={`${row.key}-${index}`}>{candidate}</Typography.Text>
+      ))}
+      {hidden > 0 && (
+        <Typography.Link onClick={() => setExpanded(true)}>另有 {hidden} 条候选（展开）</Typography.Link>
+      )}
+      {expanded && hidden === 0 && ordered.length > MAX_INLINE_CANDIDATES && (
+        <Typography.Link onClick={() => setExpanded(false)}>收起其余候选</Typography.Link>
+      )}
+    </Space>
+  )
+}
+
 function getRows(document: DocumentOut): FieldRow[] {
   const audit = document.fields?._parsing?.fields
   if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return []
@@ -143,11 +180,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
     {
       title: '候选原文',
       width: 260,
-      render: (_, row) => row.candidates.length
-        ? <Space direction="vertical" size={2}>{row.candidates.map((candidate, index) =>
-            <Typography.Text key={`${row.key}-${index}`}>{candidate}</Typography.Text>,
-          )}</Space>
-        : <Typography.Text type="secondary">暂无候选原文</Typography.Text>,
+      render: (_, row) => <CandidateCell row={row} />,
     },
     {
       title: '待核实原因',
@@ -244,3 +277,4 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
     />
   </div>
 }
+
