@@ -139,6 +139,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
   const modelStatus = review.decision_model.status
   const modelStatusText: Record<string, string> = {
     not_run: '尚未运行',
+    pending: '等待审核运行',
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
@@ -246,7 +247,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate, onRevie
     <Space wrap style={{ marginBottom: 12 }}>
       <Tag color={statusColorName}>{statusLabelText}</Tag>
       <Typography.Text type="secondary">
-        检查项 {review.findings.length} · 待处置 {pending} · AI 已分析 {review.decision_model.decided_nodes ?? 0}
+        检查项 {review.findings.length} · 待处置 {pending} · AI 已执行 {review.decision_model.executed_nodes ?? 0} · 正式判定 {review.decision_model.decided_nodes ?? 0}
       </Typography.Text>
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
