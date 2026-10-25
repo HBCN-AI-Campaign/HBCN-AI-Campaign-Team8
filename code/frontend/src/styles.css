@@ -560,3 +560,67 @@ tr:hover .rule-edit-btn,
   margin-left: auto;
 }
 
+/* 汇丰反馈：待办流程总览与三栏审核工作台。 */
+.todo-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.todo-stat {
+  padding: 20px;
+  border: 1px solid #dce2eb;
+  border-top: 3px solid var(--blue);
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.todo-stat:hover, .todo-stat.active { border-color: var(--blue); background: #f0f5ff; }
+.todo-stat:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.review-workspace {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  align-items: start;
+  gap: 16px;
+}
+.review-workspace > * { min-width: 0; }
+.workspace-materials h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.workspace-comparisons > .ant-card > .ant-card-body { padding: 16px; }
+.material-group { margin-top: 12px; border-top: 1px solid #edf0f5; padding-top: 8px; }
+.material-sidebar .material-button {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 3px;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+  padding: 10px 8px;
+  overflow-wrap: anywhere;
+}
+.material-button > span { font-size: 12px; color: var(--muted); }
+.material-button.selected { background: #edf3ff; box-shadow: inset 3px 0 var(--blue); }
+.material-supports { margin-left: 10px; padding-left: 8px; border-left: 2px solid #dce2eb; }
+.material-supports > .muted { font-size: 12px; }
+.comparison-group { margin: 18px 0; }
+.comparison-group h3 { font-size: 14px; }
+.selected-material-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.review-workspace .ant-collapse-header-text,
+.review-workspace .why, .review-workspace .sug { overflow-wrap: anywhere; }
+.review-workspace .ant-collapse-content-box { padding: 12px; }
+.review-workspace .ant-table-wrapper { overflow-x: auto; }
+.review-workspace .ant-tabs-nav { max-width: 100%; }
+.page-head .title-row { flex-wrap: wrap; }
+@media (max-width: 1100px) {
+  .review-workspace { grid-template-columns: 230px minmax(0, 1fr); }
+  .workspace-materials { grid-row: span 2; }
+  .workspace-special { grid-column: 2; }
+}
+@media (max-width: 900px) {
+  .todo-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace-materials { grid-row: auto; }
+  .workspace-special { grid-column: auto; }
+}
+

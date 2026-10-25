@@ -1,8 +1,10 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
-import type { CheckResult, FieldSource, TaskDetail } from '@/types'
-import { checkText, fmt, typeLabel } from '@/utils'
+import type { BusinessReviewFinding, CheckResult, FieldSource, TaskDetail } from '@/types'
+import { documentUrl } from '@/utils'
+import { useAuthStore } from '@/stores/auth'
+import { createFeedbackMail, mailText, mailEml, type MailLanguage } from '../feedbackMail'
 
 export type RowData = {
   key: number
@@ -31,6 +33,8 @@ export function useChecks(
   displayName: string,
   message: MessageInstance,
   reviewPending = 0,
+  reviewFindings: BusinessReviewFinding[] = [],
+  reviewVerified = false,
 ) {
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [results, setResults] = useState<CheckResult[]>([])
@@ -42,6 +46,7 @@ export function useChecks(
   // 回复邮件草稿
   const [mail, setMail] = useState({ to: '', subject: '', body: '' })
   const [includeAttachments, setIncludeAttachments] = useState(true)
+  const [mailLanguage, setMailLanguage] = useState<MailLanguage>('en')
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { pass: 0, fail: 0, warn: 0 }
@@ -64,14 +69,6 @@ export function useChecks(
     [],
   )
 
-  const attachmentBlock = useCallback(() => {
-    if (!includeAttachments || !attachableDocs.length) return ''
-    const lines = attachableDocs
-      .map((d, i) => `  ${i + 1}. ${d.doc_code}（${typeLabel(d.type_code)}）`)
-      .join('\n')
-    return `\n随附单据原件 ${attachableDocs.length} 份：\n${lines}\n`
-  }, [includeAttachments, attachableDocs])
-
   // 下载 / 新标签页打开某单据原件
   const downloadDoc = useCallback(
     (d: { doc_code: string; pdf_file?: string | null }) => {
@@ -79,77 +76,47 @@ export function useChecks(
         message.info('该单据暂无原件 PDF')
         return
       }
-      const url = docUrl(d.pdf_file)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${d.doc_code}.pdf`
-      a.target = '_blank'
-      a.rel = 'noopener'
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
+      void (async () => {
+        try {
+          const response = await fetch(documentUrl(d.pdf_file!), {
+            headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
+          })
+          if (!response.ok) throw new Error(String(response.status))
+          const url = URL.createObjectURL(await response.blob())
+          const a = document.createElement('a')
+          a.href = url; a.download = `${d.doc_code}.pdf`; a.click()
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
+          message.success('原件已下载，请核对后手动添加到邮件附件')
+        } catch { message.error('原件下载失败，请确认访问权限及原件是否存在') }
+      })()
     },
     [docUrl, message],
   )
 
-  // 根据当前结果生成通过/退回邮件草稿
+  // Only explicit regeneration replaces an edited draft; recipients are never guessed.
   const genMail = useCallback(() => {
-    const d = detail
-    const borrower = d?.borrower ?? ''
-    const pass = d?.status === 'completed' && !counts.fail && !counts.warn && reviewPending === 0
-    const to = '经办人 <operator@example.com>'
-    const subject = `【境外贷款单据${pass ? '审核通过' : '初审待复核（草稿）'}】${code} - ${borrower}`
-    const issues = flagged
-      .map(
-        (r, i) =>
-          `  ${i + 1}. [${checkText(r.status)}] ${r.rule_name}：${r.why}${
-            r.suggestion ? `（建议：${r.suggestion}）` : ''
-          }`,
-      )
-      .join('\n')
-    let body: string
-    if (!pass) {
-      body = `您好，\n\n任务 ${code} 的初审已形成待复核记录，当前状态为 ${d?.status ?? '未核验'}。本邮件为草稿，不构成审批结论，未自动通过或归档。\n\n`
-        + `已记录 ${counts.fail || 0} 项不一致、${counts.warn || 0} 项待核验提示，业务审核另有 ${reviewPending} 项未决（解析质量、必填字段与专项检查）。字段缺失、低置信、缺少原文坐标和 OCR/规则错误影响的比较均为无法比较或未核验，其他检查继续。\n\n`
-        + (issues ? `需处理事项：\n${issues}\n\n` : '请查看业务审核页的解析质量、必填字段与专项检查未决项。\n\n')
-        + `各套预设差异及共同金额覆盖缺口以对应初审过程报告为准；请先核对金额链证据，未经核验不得放行。\n\n`
-        + (comment ? `审核说明：${comment}\n\n` : '') + attachmentBlock()
-        + `\n审核人员 ${displayName}`
-    } else {
-      body =
-        `您好，\n\n关于贷款审核任务 ${code}（借款人：${borrower}，提款金额 ${d?.drawdown_currency} ${fmt(
-          d?.drawdown_amount,
-        )}）的单据审核已完成。\n\n` +
-        `经规则核对与智能审核，各项单据一致性良好，未发现不通过项，` +
-        `${counts.warn ? `另有 ${counts.warn} 项提示已记录。` : ''}本次审核结论为：通过，相关材料已归档。\n\n` +
-        (comment ? `审核意见：${comment}\n\n` : '') +
-        attachmentBlock() +
-        `\n如有疑问请回复本邮件。\n\n此致\n审核人员 ${displayName}`
-    }
-    setMail({ to, subject, body })
-  }, [detail, counts, code, comment, attachmentBlock, displayName, flagged, reviewPending])
+    const draft = createFeedbackMail({ code, detail, results, reviewPending,
+      reviewFindings, reviewVerified, comment, displayName, language: mailLanguage,
+      attachments: includeAttachments ? attachableDocs : [],
+    })
+    setMail((previous) => ({ ...draft, to: previous.to }))
+  }, [code, detail, results, reviewPending, reviewFindings, reviewVerified, comment,
+    displayName, mailLanguage, includeAttachments, attachableDocs])
 
   const copyMail = useCallback(async () => {
-    let text = `收件人：${mail.to}\n主题：${mail.subject}\n\n${mail.body}`
-    const list = attachableDocs
-    if (list.length) {
-      const links = list
-        .map(
-          (dd, i) =>
-            `  ${i + 1}. ${dd.doc_code}（${typeLabel(dd.type_code)}）：${location.origin}${docUrl(
-              dd.pdf_file as string,
-            )}`,
-        )
-        .join('\n')
-      text += `\n\n—— 附件原件链接 ——\n${links}`
-    }
     try {
-      await navigator.clipboard.writeText(text)
-      message.success('邮件内容已复制到剪贴板')
-    } catch {
-      message.error('复制失败，请手动选择复制')
-    }
-  }, [attachableDocs, docUrl, mail, message])
+      await navigator.clipboard.writeText(mailText(mail))
+      message.success('邮件草稿已复制；附件需手动添加')
+    } catch { message.error('复制失败，请手动选择复制') }
+  }, [mail, message])
+
+  const downloadMail = useCallback(() => {
+    const url = URL.createObjectURL(new Blob([mailEml(mail)], { type: 'message/rfc822' }))
+    const a = document.createElement('a')
+    a.href = url; a.download = `feedback-${code}.eml`; a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    message.success('邮件草稿已下载，未发送；附件需手动添加')
+  }, [mail, code, message])
 
   // 初始化：并行拉取详情 + 结果
   const load = useCallback(async () => {
@@ -213,7 +180,7 @@ export function useChecks(
     try {
       const t = await api.returnTask(code, comment)
       setDetail((prev) => (prev ? { ...prev, status: t.status } : prev))
-      message.warning('已退回，经办人将收到补件提醒')
+      message.warning('已退回待补件，请通过邮件草稿通知经办人')
     } catch {
       /* ignore */
     } finally {
@@ -253,6 +220,9 @@ export function useChecks(
     docUrl,
     downloadDoc,
     genMail,
+    mailLanguage,
+    setMailLanguage,
+    downloadMail,
     copyMail,
     load,
     refreshResults,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Bubble, Conversations, Sender, ThoughtChain, XProvider } from '@ant-design/x'
-import { Alert, App, Badge, Button, Collapse, Drawer, Empty, Input, List, Modal, Progress, Segmented, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd'
+import { Alert, App, Badge, Button, Collapse, Drawer, Empty, List, Modal, Progress, Segmented, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd'
 import { CheckCircleOutlined, DeleteOutlined, DownOutlined, FileSearchOutlined, HistoryOutlined, LoadingOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SafetyCertificateOutlined, ThunderboltOutlined, UploadOutlined, UserOutlined } from '@ant-design/icons'
 import { renderMarkdownWithEvidence } from '@/assistant/markdown'
 import { useAssistant } from '@/assistant/useAssistant'
@@ -44,8 +44,8 @@ function ReviewModal({ doc, onClose }: { doc: RagDoc; onClose: () => void }) {
     {error && <Alert type="error" showIcon message={error} />}
     <div className="hy-review-banner">内容来自 RAG 文档接口；缺少有效坐标时明确显示无法定位，不生成示例高亮。</div>
     <div className="hy-review-columns">
-      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>原文内容</span><span>{pages.length} 个单元</span></div><div className="hy-pdf-paper">{pages.map((page, index) => <div key={`${page.page}-${index}`} className="hy-ocr-block">第 {page.page || index + 1} 页：{page.text || '无法定位：接口未返回可显示原文'}</div>)}</div></section>
-      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${visible.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item, index) => <div key={`${item.page}-${index}`} className="hy-review-item"><div className="hy-review-item-title"><strong>第 {item.page || index + 1} 页</strong></div><div className="hy-review-machine">机器识别：{item.text || '无文本'}</div><div className="hy-review-reason">原文坐标由 RAG 返回；当前接口未提供坐标时无法定位。</div></div>)}</div></section>
+      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>原文内容</span><span>{pages.length} 个单元</span></div><div className="hy-pdf-paper">{pages.map((page, index) => <div key={`${page.page}-${index}`} className="hy-ocr-block">{page.page ? `第 ${page.page} 页` : '页码未知'}：{page.text || '无法定位：接口未返回可显示原文'}</div>)}</div></section>
+      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${visible.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item, index) => <div key={`${item.page}-${index}`} className="hy-review-item"><div className="hy-review-item-title"><strong>{item.page ? `第 ${item.page} 页` : '页码未知'}</strong></div><div className="hy-review-machine">机器识别：{item.text || '无文本'}</div><div className="hy-review-reason">原文坐标由 RAG 返回；当前接口未提供坐标时无法定位。</div></div>)}</div></section>
     </div><div className="hy-review-footer"><span>{doc.state === 'review' ? '待复核内容来自真实质量门禁' : '只读浏览原文'}</span><Space><Button onClick={onClose}>关闭</Button><Button type="primary" disabled>保存复核（需质量复核接口）</Button></Space></div>
   </Modal>
 }

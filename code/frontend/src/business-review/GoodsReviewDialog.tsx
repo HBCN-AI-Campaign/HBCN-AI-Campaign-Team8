@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Collapse, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd'
-import { api } from '@/api'
+import { businessReviewApi as api } from '@/business-review/api'
 import { goodsColumns, type GoodsCellSource, type GoodsColumn, type GoodsReadRow, type GoodsReviewContext, type ReviewEvidence } from './types'
 
 const labels: Record<GoodsColumn, string> = { description: '货物说明', quantity: '数量', unit: '数量单位', line_no: '原件行号', unit_price: '单价', amount: '商品金额', currency: '商品币种' }

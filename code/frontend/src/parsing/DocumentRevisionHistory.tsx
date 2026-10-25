@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Collapse, Descriptions, Drawer, Empty, Space, Spin, Table, Tag, Typography } from 'antd'
-import { api } from '@/api'
+import { businessReviewApi as api } from '@/business-review/api'
 import type { ReviewAudit } from '@/business-review/types'
 import type { FieldSource } from '@/types'
 import { typeLabel } from '@/utils'

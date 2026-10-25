@@ -58,7 +58,7 @@ interface TaskForm {
   customer_name: string | null
   borrower: string
   drawdown_currency: string
-  drawdown_amount: number | null
+  drawdown_amount: string | null
 }
 
 function lowConfCount(doc: ParsedDocument): number {
@@ -79,11 +79,10 @@ function hasValidSource(source: ParsedField['source']): source is NonNullable<Pa
     && bbox[2] > bbox[0] && bbox[3] > bbox[1]
 }
 
-function parseAmount(value: ParseResult['suggested_amount']): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value !== 'string' || !value.trim()) return null
-  const amount = Number(value)
-  return Number.isFinite(amount) ? amount : null
+function parseAmount(value: ParseResult['suggested_amount']): string | null {
+  if (value == null || String(value).trim() === '') return null
+  const literal = String(value).trim()
+  return /^\d+(?:\.\d+)?$/.test(literal) ? literal : null
 }
 
 function summarizeParse(result: ParseResult) {
@@ -669,7 +668,7 @@ export default function CreateTaskView() {
       render: (_, row) => hasValidSource(row.source) && doc.pdf_file ? (
         <Space direction="vertical" size={0}>
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-            第 {row.source!.page} 页 · [{row.source!.bbox.map((value) => Number(value.toFixed(4))).join(', ')}]
+            第 {row.source!.page} 页 · [{row.source!.bbox!.map((value) => Number(value.toFixed(4))).join(', ')}]
           </span>
           <Button type="link" size="small" onClick={() => locateParsed(doc, row)}>
             <EyeOutlined style={{ marginRight: 2 }} />
@@ -947,8 +946,9 @@ export default function CreateTaskView() {
                 />
               </Form.Item>
               <Form.Item label="提款金额">
-                <InputNumber
-                  min={0}
+                <InputNumber<string>
+                  stringMode
+                  min="0"
                   step={100000}
                   controls={false}
                   style={{ width: 180 }}

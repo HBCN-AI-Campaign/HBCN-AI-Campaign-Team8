@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Collapse, Drawer, Empty, Spin, Table, Tag } from 'antd'
-import { api } from '@/api'
+import { businessReviewApi as api } from '@/business-review/api'
 import type { ReviewAudit, ReviewFinding } from './types'
 
 const labels = { pass: '通过', fail: '存在差异', pending: '待处理', not_applicable: '不适用' }

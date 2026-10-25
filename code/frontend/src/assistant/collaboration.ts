@@ -10,9 +10,11 @@ export interface Member { user_id: number; name: string; role: 'owner' | 'contri
 export interface Run { id: string; status: string; user_id: number; session_id: number; client_message_id: string }
 export interface RoomEvent extends AssistantStreamEvent { id: number; run_id?: string; user_message?: AssistantMessage; status?: string }
 export interface EventPage { events: RoomEvent[]; cursor: number; has_more: boolean; active_run: Run | null }
-export interface LibrarySkill extends AssistantSkill { source: string; installed: boolean; update_available: boolean }
+export interface LibrarySkill extends AssistantSkill { source: string; can_edit?: boolean; installed: boolean; update_available: boolean }
 export interface CustomSkillInput { name: string; desc: string; instructions: string }
 export interface CustomSkillDetail extends AssistantSkill { instructions: string; revision: number }
+export type SkillInput = CustomSkillInput
+export interface SkillDetail extends CustomSkillDetail { can_edit: boolean; license: string; version: string }
 export interface ExpertProfile { specialty: string; bio: string; tags: string[] }
 
 export class CollaborationApiError extends Error {
@@ -47,6 +49,11 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) 
 })
 
 export const collaborationApi = {
+  skill: (id: string) => request<SkillDetail>(`/skills/${encodeURIComponent(id)}`),
+  createSkill: (input: SkillInput) => request<SkillDetail>('/skills', 'POST', input),
+  updateSkill: (id: string, input: SkillInput & { revision: number }) => request<SkillDetail>(`/skills/${encodeURIComponent(id)}`, 'PUT', input),
+  deleteSkill: (id: string, revision: number) => request(`/skills/${encodeURIComponent(id)}?revision=${revision}`, 'DELETE'),
+  exportSkill: (id: string) => request<{ filename: string; content: string }>(`/skills/${encodeURIComponent(id)}/export`),
   library: () => request<LibrarySkill[]>('/skill-library'),
   installSkill: (skillId: string) => request(`/skill-library/${encodeURIComponent(skillId)}`, 'PUT'),
   uninstallSkill: (skillId: string) => request(`/skill-library/${encodeURIComponent(skillId)}`, 'DELETE'),

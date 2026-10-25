@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  Alert,
+  Statistic,
   Button,
   Card,
   Form,
@@ -28,7 +30,8 @@ interface SearchState {
   status: string
   customerNo: string
   borrower: string
-  contract: string
+  taskCode: string
+  loanContract: string
   dateRange: [Dayjs, Dayjs] | null
 }
 
@@ -36,7 +39,8 @@ const EMPTY_SEARCH: SearchState = {
   status: '',
   customerNo: '',
   borrower: '',
-  contract: '',
+  taskCode: '',
+  loanContract: '',
   dateRange: null,
 }
 
@@ -61,8 +65,6 @@ function matchTab(status: string, t: string): boolean {
   // 经办人「进行中」= 待处理 + 智能审核中 + 待复核
   if (t === 'progress')
     return status === 'pending' || status === 'ai_reviewing' || status === 'to_recheck'
-  // 审核人「待复核」= 待复核 + 退回待补件（均在复核流程内）
-  if (t === 'to_review') return status === 'to_recheck' || status === 'need_supplement'
   return status === t
 }
 
@@ -74,6 +76,9 @@ export default function DashboardView() {
   const [tasks, setTasks] = useState<TaskOut[]>([])
   const [tab, setTab] = useState('all')
   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH)
+  const [appliedSearch, setAppliedSearch] = useState<SearchState>(EMPTY_SEARCH)
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
 
   // 列表右上角状态 tab（经办人 / 审核人 视角不同）
   const tabs = isOperator
@@ -87,7 +92,8 @@ export default function DashboardView() {
         { value: 'all', label: '全部' },
         { value: 'pending', label: '待处理' },
         { value: 'ai_reviewing', label: '智能审核中' },
-        { value: 'to_review', label: '待复核' },
+        { value: 'to_recheck', label: '待复核' },
+        { value: 'need_supplement', label: '退回待补件' },
         { value: 'completed', label: '已完成' },
       ]
 
@@ -95,23 +101,26 @@ export default function DashboardView() {
 
   // 单条任务是否命中搜索条件
   const matchSearch = (x: TaskOut): boolean => {
-    if (search.status && x.status !== search.status) return false
-    if (search.borrower) {
-      const k = search.borrower.toLowerCase()
-      const inBorrower = x.borrower.toLowerCase().includes(k)
+    if (appliedSearch.loanContract && !(x.loan_contract_numbers ?? []).some(
+      (number) => number.toLowerCase().includes(appliedSearch.loanContract.trim().toLowerCase()),
+    )) return false
+    if (appliedSearch.status && x.status !== appliedSearch.status) return false
+    if (appliedSearch.borrower) {
+      const k = appliedSearch.borrower.toLowerCase()
+      const inBorrower = (x.borrower ?? '').toLowerCase().includes(k)
       const inCustName = (x.customer_name ?? '').toLowerCase().includes(k)
       if (!inBorrower && !inCustName) return false
     }
-    if (search.contract && !x.task_code.toLowerCase().includes(search.contract.toLowerCase()))
+    if (appliedSearch.taskCode && !x.task_code.toLowerCase().includes(appliedSearch.taskCode.toLowerCase()))
       return false
-    if (search.customerNo) {
-      const k = search.customerNo.toLowerCase()
+    if (appliedSearch.customerNo) {
+      const k = appliedSearch.customerNo.toLowerCase()
       if (!(x.customer_no ?? '').toLowerCase().includes(k)) return false
     }
-    if (search.dateRange && search.dateRange[0] && search.dateRange[1]) {
+    if (appliedSearch.dateRange && appliedSearch.dateRange[0] && appliedSearch.dateRange[1]) {
       const dk = dateKey(x.created_at)
-      const start = search.dateRange[0].format('YYYY-MM-DD')
-      const end = search.dateRange[1].format('YYYY-MM-DD')
+      const start = appliedSearch.dateRange[0].format('YYYY-MM-DD')
+      const end = appliedSearch.dateRange[1].format('YYYY-MM-DD')
       if (!dk || dk < start || dk > end) return false
     }
     return true
@@ -121,18 +130,30 @@ export default function DashboardView() {
   const filteredTasks = useMemo(
     () => tasks.filter((x) => matchTab(x.status, tab) && matchSearch(x)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, tab, search],
+    [tasks, tab, appliedSearch],
   )
 
   const goTask = (code: string) => navigate(`/tasks/${encodeURIComponent(code)}`)
-  const resetSearch = () => setSearch(EMPTY_SEARCH)
+  const resetSearch = () => {
+    setSearch(EMPTY_SEARCH)
+    setAppliedSearch(EMPTY_SEARCH)
+    setTab('all')
+  }
 
   useEffect(() => {
-    api.listTasks(isOperator).then(setTasks) // 经办人只拉自己的
+    let active = true
+    setLoading(true)
+    setTasks([])
+    setLoadError(false)
+    api.listTasks(isOperator).then((rows) => { if (active) setTasks(rows) })
+      .catch(() => { if (active) setLoadError(true) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [isOperator])
 
   const columns: TableColumnsType<TaskOut> = [
     { title: '任务编号', dataIndex: 'task_code', width: 130 },
+    { title: '贷款合同', width: 180, render: (_, row) => row.loan_contract_numbers?.join('、') || '未提取到合同号' },
     {
       title: '客户号',
       dataIndex: 'customer_no',
@@ -144,7 +165,7 @@ export default function DashboardView() {
           <span style={{ color: 'var(--muted)' }}>—</span>
         ),
     },
-    { title: '借款人（客户名）', dataIndex: 'borrower',
+    { title: '借款人（客户名）', dataIndex: 'borrower', width: 180,
       render: (_, row) =>
         row.borrower ? row.borrower : <span style={{ color: 'var(--muted)' }}>待核实</span> },
     {
@@ -211,9 +232,25 @@ export default function DashboardView() {
         </div>
       )}
 
+      <div className="todo-overview" aria-label="流程数量总览">
+        {[
+          { value: 'pending', label: '待处理' },
+          { value: 'ai_reviewing', label: '智能审核中' },
+          { value: 'to_recheck', label: '待复核' },
+          { value: 'completed', label: '已完成' },
+        ].map((item) => (
+          <button key={item.value} type="button"
+            className={`todo-stat${tab === item.value ? ' active' : ''}`}
+            aria-pressed={tab === item.value} onClick={() => setTab(item.value)}>
+            <Statistic title={item.label} value={loading || loadError ? '—' : tabCount(item.value)} suffix="件" />
+          </button>
+        ))}
+      </div>
+      <p className="muted">数量按当前账号可见任务的原始节点统计；退回待补件单独列示 {loading || loadError ? '—' : tabCount('need_supplement')} 件。</p>
+      {loadError && <Alert type="error" showIcon message="任务列表加载失败，请刷新页面重试" style={{ marginBottom: 12 }} />}
       {/* 搜索 / 筛选栏 */}
       <Card size="small" styles={{ body: { padding: '16px 16px 4px' } }}>
-        <Form layout="inline" style={{ rowGap: 12 }}>
+        <Form layout="inline" style={{ rowGap: 12 }} onFinish={() => setAppliedSearch(search)}>
           <Form.Item label="节点/状态" style={{ marginBottom: 12 }}>
             <Select
               value={search.status || undefined}
@@ -244,12 +281,16 @@ export default function DashboardView() {
           </Form.Item>
           <Form.Item label="任务编号" style={{ marginBottom: 12 }}>
             <Input
-              value={search.contract}
+              value={search.taskCode}
               placeholder="任务编号"
               allowClear
               style={{ width: 180 }}
-              onChange={(e) => setSearch((s) => ({ ...s, contract: e.target.value }))}
+              onChange={(e) => setSearch((s) => ({ ...s, taskCode: e.target.value }))}
             />
+          </Form.Item>
+          <Form.Item label="贷款合同" style={{ marginBottom: 12 }}>
+            <Input value={search.loanContract} placeholder="贷款合同号" allowClear style={{ width: 220 }}
+              onChange={(e) => setSearch((s) => ({ ...s, loanContract: e.target.value }))} />
           </Form.Item>
           <Form.Item label="提交时间" style={{ marginBottom: 12 }}>
             <DatePicker.RangePicker
@@ -261,7 +302,7 @@ export default function DashboardView() {
           </Form.Item>
           <Form.Item style={{ marginBottom: 12, marginInlineEnd: 0 }}>
             <Space>
-              <Button type="primary" icon={<SearchOutlined />}>
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
                 查询
               </Button>
               <Button icon={<ReloadOutlined />} onClick={resetSearch}>
@@ -270,6 +311,7 @@ export default function DashboardView() {
             </Space>
           </Form.Item>
         </Form>
+        <p className="muted">贷款合同仅检索授信函中实际提取的合同号；未提取到合同号的任务不会命中此条件。</p>
       </Card>
 
       {/* 任务列表 */}
@@ -297,6 +339,8 @@ export default function DashboardView() {
         }
       >
         <Table<TaskOut>
+          loading={loading}
+          scroll={{ x: 1200 }}
           rowKey="task_code"
           dataSource={filteredTasks}
           columns={columns}

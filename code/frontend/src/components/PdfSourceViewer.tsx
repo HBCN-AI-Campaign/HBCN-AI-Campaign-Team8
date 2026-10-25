@@ -288,6 +288,17 @@ export default function PdfSourceViewer({
 
   const hitPage = source?.page ?? 1
   const browsing = mode === 'browse'
+  const focusHit = useCallback(() => {
+    const scroller = scrollRef.current
+    if (!scroller || !validLocator || !bbox || browsing || curPage !== hitPage) return
+    scroller.scrollTo({
+      top: Math.max(0, 16 + bbox[1] * cssH - scroller.clientHeight / 3),
+      left: Math.max(0, 16 + bbox[0] * cssW - scroller.clientWidth / 3),
+    })
+  }, [validLocator, bbox, browsing, curPage, hitPage, cssH, cssW])
+  useEffect(() => {
+    if (visible && !loading) focusHit()
+  }, [visible, loading, focusHit])
 
   const pageStack = (
     <div
@@ -407,7 +418,7 @@ export default function PdfSourceViewer({
                 </Button>
               </div>
             )}
-            <Button size="small" type="link" onClick={() => goto(hitPage)}>
+            <Button size="small" type="link" onClick={() => { void goto(hitPage); focusHit() }}>
               回到命中页
             </Button>
           </>
@@ -426,6 +437,7 @@ export default function PdfSourceViewer({
           pageStack
         ) : (
           <div
+            ref={scrollRef}
             style={{
               maxHeight: SCROLL_MAX_HEIGHT,
               overflow: 'auto',
@@ -441,6 +453,7 @@ export default function PdfSourceViewer({
                 position: 'relative',
                 width: cssW,
                 height: cssH,
+                flexShrink: 0,
                 boxShadow: '0 2px 12px rgba(0, 0, 0, 0.12)',
                 background: '#fff',
               }}

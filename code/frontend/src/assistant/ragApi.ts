@@ -11,6 +11,17 @@ export type RagDocument = {
   [key: string]: unknown
 }
 
+export type RagTextPage = { page?: number; text?: string }
+function textPages(value: unknown): RagTextPage[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value.filter((item): item is Record<string, unknown> =>
+    item !== null && typeof item === 'object' && !Array.isArray(item),
+  ).map((item) => ({
+    page: typeof item.page === 'number' && Number.isInteger(item.page) && item.page > 0 ? item.page : undefined,
+    text: typeof item.text === 'string' ? item.text : undefined,
+  }))
+}
+
 const base = '/api/assistant/v1/rag'
 function headers(json = false): HeadersInit {
   const token = useAuthStore.getState().token
@@ -34,8 +45,14 @@ export const ragApi = {
     return request<{ document: RagDocument; status_url?: string }>(`${base}/documents`, { method: 'POST', headers: headers(), body })
   },
   document(id: string) { return request<RagDocument>(`${base}/documents/${encodeURIComponent(id)}`, { headers: headers() }) },
-  quality(id: string) { return request<{ document: RagDocument; pages?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/quality`, { headers: headers() }) },
-  content(id: string) { return request<{ pages?: unknown[]; chunks?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/content`, { headers: headers() }) },
+  async quality(id: string) {
+    const result = await request<{ document: RagDocument; pages?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/quality`, { headers: headers() })
+    return { ...result, pages: textPages(result.pages) }
+  },
+  async content(id: string) {
+    const result = await request<{ pages?: unknown[]; chunks?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/content`, { headers: headers() })
+    return { ...result, pages: textPages(result.pages) }
+  },
   async source(id: string): Promise<Blob> {
     const response = await fetch(`${base}/documents/${encodeURIComponent(id)}/source`, { headers: headers() })
     if (!response.ok) throw new Error(`原件读取失败（${response.status}）`)

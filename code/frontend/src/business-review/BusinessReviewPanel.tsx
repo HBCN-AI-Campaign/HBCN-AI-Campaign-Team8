@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Descriptions, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, Tag } from 'antd'
-import { api } from '@/api'
+import { businessReviewApi as api } from '@/business-review/api'
 import type { BusinessReview, ReviewEvidence, ReviewFinding } from './types'
 import RiskDiscussion from './RiskDiscussion'
 import ReviewHistory from './ReviewHistory'
