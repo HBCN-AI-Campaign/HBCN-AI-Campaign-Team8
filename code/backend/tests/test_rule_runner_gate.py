@@ -32,17 +32,12 @@ class _Probe(Rule):
                           why=f"探针读到 {self.last_value!r}")
 
 
-def _doc(fields, parsing=None, doc_code="DD-1", verifications=None):
+def _doc(fields, parsing=None, doc_code="DD-1"):
     data = dict(fields)
     if parsing is not None:
         data["_parsing"] = parsing
     return SimpleNamespace(id=1, doc_code=doc_code, type_code="DRAWDOWN_INSTRUCTION",
-                           fields=data, field_sources={},
-                           field_verifications=list(verifications or []))
-
-
-def _vrec(rec_id, field_key, status):
-    return SimpleNamespace(id=rec_id, field_key=field_key, status=status)
+                           fields=data, field_sources={})
 
 
 class RuleRunnerGateTests(unittest.TestCase):
@@ -104,51 +99,9 @@ class RuleRunnerGateTests(unittest.TestCase):
         result = self._run(lambda d: d.get("purpose"), [doc])
         self.assertEqual(result.status, Status.WARN)
 
-    # 附：人工核实层契约（人工核实层-接口设计-20261025.md §一）
-    #     终态 absent_in_source → 不再阻塞门禁，但消费它的规则不得升格为通过
-    def test_absent_in_source_stops_blocking_but_never_passes(self):
-        doc = _doc({"purpose": "采购原材料"},
-                   parsing={"unresolved_required": ["purpose"], "fields": {}},
-                   verifications=[_vrec(1, "purpose", "absent_in_source")])
-        probe = _Probe(lambda d: d.get("purpose"))
-        RULES.append(probe)
-        try:
-            results = run_all([doc])
-        finally:
-            RULES.remove(probe)
-        self.assertNotIn("PARSING_READY", [r.rule_id for r in results], "终态不应再阻塞门禁")
-        got = next(r for r in results if r.rule_id == _Probe.id)
-        self.assertEqual(got.status, Status.WARN, "原件无此字段不得判通过")
-
-    # 附：confirmed → 不再阻塞，且允许正常判 PASS
-    def test_confirmed_verification_allows_pass(self):
-        doc = _doc({"purpose": "采购原材料"},
-                   parsing={"unresolved_required": ["purpose"], "fields": {}},
-                   verifications=[_vrec(1, "purpose", "confirmed")])
-        probe = _Probe(lambda d: d.get("purpose"))
-        RULES.append(probe)
-        try:
-            results = run_all([doc])
-        finally:
-            RULES.remove(probe)
-        self.assertNotIn("PARSING_READY", [r.rule_id for r in results])
-        got = next(r for r in results if r.rule_id == _Probe.id)
-        self.assertEqual(got.status, Status.PASS)
-
-    # 附：同一字段多条核实记录 → 取 id 最大的一条为当前态
-    def test_latest_verification_record_wins(self):
-        doc = _doc({"purpose": "采购原材料"},
-                   parsing={"unresolved_required": ["purpose"], "fields": {}},
-                   verifications=[_vrec(1, "purpose", "confirmed"),
-                                  _vrec(2, "purpose", "absent_in_source")])
-        probe = _Probe(lambda d: d.get("purpose"))
-        RULES.append(probe)
-        try:
-            results = run_all([doc])
-        finally:
-            RULES.remove(probe)
-        got = next(r for r in results if r.rule_id == _Probe.id)
-        self.assertEqual(got.status, Status.WARN, "应以 id 最大的 absent_in_source 为当前态")
+    # 说明：**人工核实层本晚未接线**，故本文件不含"终态解除阻断 / confirmed 可 PASS"
+    # 一类用例——那些前提随该层的接线一起回来（届时由调用方以可选 kwargs 传入核实态）。
+    # 相关用例见历史提交 e130cc8 与 %TEMP%\ruleid\runner.with-veriflayer.py。
 
     # 附：整批单据都无解析回执 → 仍只给 PARSING_READY（门禁第 4 条）
     def test_whole_batch_without_receipt_yields_only_parsing_ready(self):

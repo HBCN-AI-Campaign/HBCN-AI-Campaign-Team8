@@ -9,31 +9,21 @@
     的构造口径一致：该用例正是靠移除 `_parsing` 来表示"已核实"）。
   - 其余情况**照跑全部规则**；`PARSING_READY` / `FACILITY_APPLICABILITY` 都降级为
     结果列表里的**一条 WARN**，不再作为唯一输出。
-  - **输入取自未核实/终态字段的规则降级为 WARN（"无法比较"）**，不得 PASS、不得 FAIL。
+  - **输入取自未核实字段的规则降级为 WARN（"无法比较"）**，不得 PASS、不得 FAIL。
     依据：`AGENTS.md:25`「不得伪造框或把未核实字段当成通过」、
     `AGENTS.md:40`「不得绕过强规则、访问控制、缺失必需证据或明确的未核验阻断」。
   - 未核实判定是**逐单据 + 逐字段**的。对无法归因到具体字段的读取路径
     （批量读取 `items()/values()/迭代/dict()/**`、以及页面级 `document_errors`）
     **fail-closed**：按"整份单据已被触碰"处理，宁可降级也不能漏放一个 PASS。
 
-字段口径**消费**业务审核线的人工核实层契约
-（`docs/business-review/人工核实层-接口设计-20261025.md` §一，架构师已确认版），不另写一套判断：
-
-    resolved(doc, field) = machine_status ∈ {accepted, confirmed}
-                           OR verification(doc, field).status ∈ {confirmed, absent_in_source, masked_in_source}
-    unresolved(doc)      = (unresolved_required ∪ unresolved_fields) \\ {有核实记录的字段}
-
-  - 有核实记录的字段**不再计入 unresolved**（门禁不再因它早退）；
-  - 但 `absent_in_source` / `masked_in_source`（终态）**不得升格为通过** → 消费它的规则必须 WARN；
-  - `document_errors` **不在可解除之列**（回执不可抹，只能靠重新解析消除）→ 其所属单据的字段仍不得 PASS。
-
 > 作废说明：`docs/business-review/人工核实层-接口设计-20261025.md` §九 那句「即使字段全核实完，
 > 门禁仍会整任务早退」是**旧门禁语义、写于本次改动之前**，**已按新四条要求作废**——
 > 本实现不再整体早退，`document_errors` 只导致"该单据字段不得判 PASS"并留一条 WARN。
 
-**消费约定（给人工核实层的实现方）**：本模块按每份单据对象上的可选属性
-`field_verifications` 读取该层——一个记录列表，每条含 `id` / `field_key` / `status`，
-当前态取 `id` 最大的一条；属性缺失或为 None 时按"无核实记录"处理。
+**人工核实层本晚未接线**：本模块**只依据机器回执 `_parsing`** 判定未核实字段——
+不读核实表、不自开数据库会话。将来接的时候由**调用方**把核实态以可选 kwargs 传给 `run_all`
+（`confirmed` / `absent_in_source` / `masked_in_source` 解除阻塞，后两者仍不得升格为通过），
+**规则层保持"输入 documents/fields、输出 RuleResult"的契约形状**，以便将来抽成独立服务。
 """
 from __future__ import annotations
 
@@ -48,11 +38,6 @@ _UNRESOLVED_KEYS = ("unresolved_required", "unresolved_fields")
 
 # 建单时未取得服务器解析回执的标记（`app/parsing/jobs.py:91`）
 _NO_RECEIPT_MARKER = "NO_SERVER_PARSING_RECEIPT"
-
-# 人工核实层：三种终态都算"已解决"（不再阻塞门禁）
-_VERIFICATION_RESOLVED = {"confirmed", "absent_in_source", "masked_in_source"}
-# 其中这两种是"原件无此字段 / 被 mask"的终态：不得升格为通过
-_VERIFICATION_NO_PASS = {"absent_in_source", "masked_in_source"}
 
 
 class _DocTracker:
@@ -109,55 +94,30 @@ class _TrackedFields(Mapping):
         return _TrackedFields({**self._data, **extra}, self._tracker)
 
 
-def _status_text(value) -> str:
-    return value.value if hasattr(value, "value") else ("" if value is None else str(value))
+def _field_state(fields: dict) -> tuple[set[str], set[str]]:
+    """一份单据的 (仍然阻塞门禁的字段, 不得判 PASS 的字段)。
 
+    只依据**机器回执** `_parsing`：
+      - 阻塞集合 = `unresolved_required` ∪ `unresolved_fields` ∪ 被改过的字段
+        （回执字段值与 audit 记录不一致 ⇒ 回执对它的判定已失效）；
+      - 页面级 `document_errors` 不可解除（回执不可抹）→ 该单据所有字段都不得 PASS。
 
-def _verification_latest(documents: list) -> dict[int, dict[str, str]]:
-    """人工核实层当前态：单据下标 → {字段 key: 最新 status}（取 id 最大的一条）。"""
-    latest: dict[int, dict[str, str]] = {}
-    for idx, d in enumerate(documents):
-        rows: list[tuple[float, str, str]] = []
-        for record in getattr(d, "field_verifications", None) or []:
-            key = str(getattr(record, "field_key", "") or "")
-            status = _status_text(getattr(record, "status", None))
-            if not key or status not in _VERIFICATION_RESOLVED:
-                continue
-            try:
-                record_id = float(getattr(record, "id", 0) or 0)
-            except (TypeError, ValueError):
-                record_id = 0.0
-            rows.append((record_id, key, status))
-        per_field: dict[str, str] = {}
-        for _, key, status in sorted(rows, key=lambda row: row[0]):
-            per_field[key] = status  # 按 id 升序覆盖，最后一条即当前态
-        latest[idx] = per_field
-    return latest
-
-
-def _field_state(fields: dict, verification: dict[str, str]) -> tuple[set[str], set[str]]:
-    """按契约算出一份单据的 (仍然阻塞门禁的字段, 不得判 PASS 的字段)。"""
+    **人工核实层本晚未接线**：将来由**调用方**把核实态以可选 kwargs 传给 `run_all`，
+    届时在此处按契约减去"已解决"字段（`confirmed` / `absent_in_source` / `masked_in_source`），
+    并让后两者继续留在"不得 PASS"集合里。**规则层不自己取核实态、不开 DB 会话**
+    （保持"输入 documents/fields、输出 RuleResult"的契约形状，以便将来抽成独立服务）。
+    """
     parsing = fields.get("_parsing") or {}
-    listed: set[str] = set()
+    blocking: set[str] = set()
     for key in _UNRESOLVED_KEYS:
-        listed.update(str(value) for value in (parsing.get(key) or []))
-    # 回执字段值与 audit 记录不一致（建单后被改过）：回执对它的判定已失效，按未核实处理
-    edited = {
+        blocking.update(str(value) for value in (parsing.get(key) or []))
+    blocking.update(
         key for key, audit in (parsing.get("fields") or {}).items()
         if fields.get(key) != (audit or {}).get("final_value")
-    }
-    verified_resolved = {key for key, status in verification.items() if status in _VERIFICATION_RESOLVED}
-    blocking = (listed | edited) - verified_resolved
-
-    no_pass: set[str] = set(blocking)
-    # 终态（原件无 / 被 mask）：不再阻塞门禁，但不得升格为通过
-    no_pass.update(key for key, status in verification.items() if status in _VERIFICATION_NO_PASS)
-    # 页面级错误不可解除（回执不可抹）→ 整份单据的字段都不得 PASS
+    )
+    no_pass = set(blocking)
     if parsing.get("document_errors"):
         no_pass.update(key for key in fields if not key.startswith("_"))
-    else:
-        # 人工已确认的字段可以正常判 PASS
-        no_pass -= {key for key, status in verification.items() if status == "confirmed"}
     return blocking, no_pass
 
 
@@ -218,7 +178,6 @@ def _unverified_result(result: RuleResult, docs: list[str]) -> RuleResult:
 
 def run_all(documents: list) -> list[RuleResult]:
     """按注册顺序执行所有规则，返回结果列表（SKIP 的也保留以便排查）。"""
-    verification = _verification_latest(documents)
     pending: list[str] = []
     trackers: dict[int, _DocTracker] = {}
     without_receipt = 0
@@ -228,7 +187,7 @@ def run_all(documents: list) -> list[RuleResult]:
         if _NO_RECEIPT_MARKER in (parsing.get("document_errors") or []):
             without_receipt += 1
         doc_code = getattr(d, "doc_code", None) or "未命名单据"
-        blocking, no_pass = _field_state(fields, verification.get(idx, {}))
+        blocking, no_pass = _field_state(fields)
         trackers[idx] = _DocTracker(doc_code, no_pass)
         if blocking or parsing.get("document_errors"):
             pending.append(doc_code)
