@@ -159,14 +159,14 @@ export default function DashboardView() {
         ),
     },
     {
-      title: '状态（节点）',
-      width: 120,
-      render: (_, row) => <Tag color={statusType(row.status)}>{statusText(row.status, role)}</Tag>,
-    },
-    {
       title: '提交时间',
       width: 160,
       render: (_, row) => <span style={{ color: 'var(--muted)' }}>{fmtDate(row.created_at)}</span>,
+    },
+    {
+      title: '状态（节点）',
+      width: 120,
+      render: (_, row) => <Tag color={statusType(row.status)}>{statusText(row.status, role)}</Tag>,
     },
     {
       title: '操作',
@@ -277,7 +277,7 @@ export default function DashboardView() {
         style={{ marginTop: 16 }}
         title={
           <span>
-            {isOperator ? '我的任务' : '最近任务'}
+            我的待办
             <Tag style={{ marginLeft: 8 }}>共 {filteredTasks.length} 条</Tag>
           </span>
         }

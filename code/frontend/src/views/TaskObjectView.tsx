@@ -813,9 +813,13 @@ export default function TaskObjectView() {
         style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 12 }}
       >
         <div>
+          <div style={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3 }}>案件工作台</div>
+          <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 8 }}>
+            以业务对象为主键·三色灯为语言·人机协作为闭环
+          </div>
           <div className="title-row">
             <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/dashboard')}>
-              返回工作台
+              返回待办
             </Button>
             <h2>{code}</h2>
             {(counts.fail > 0 || counts.warn > 0) && (

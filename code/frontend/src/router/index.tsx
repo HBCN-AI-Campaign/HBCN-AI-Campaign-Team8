@@ -19,7 +19,7 @@ export interface NavItem {
 }
 
 export const navItems: NavItem[] = [
-  { path: '/dashboard', title: '审核工作台', icon: 'DataBoard' },
+  { path: '/dashboard', title: '我的待办', icon: 'DataBoard' },
   { path: '/create', title: '发起审核任务', icon: 'Upload', operatorOnly: true },
   { path: '/assistant', title: '慧眼助手', icon: 'Robot' },
 ]
