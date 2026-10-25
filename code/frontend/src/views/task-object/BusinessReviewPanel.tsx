@@ -91,6 +91,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   useEffect(() => { void load() }, [load])
 
   const runReview = async () => {
+    const startedRunId = review?.run_id ?? null
     setActing(true)
     message.info('智能审核正在处理，请勿重复提交')
     try {
@@ -100,18 +101,27 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       // The POST may time out after the backend has already persisted a run.
       // Read the current snapshot only; never retry the mutating POST here.
       let recovered: BusinessReviewRun | null = null
+      let newRun: BusinessReviewRun | null = null
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
-          recovered = await api.businessReview(code)
-          if (recovered.decision_model.status !== 'pending') break
+          const snapshot = await api.businessReview(code)
+          recovered = snapshot
+          const isNewRun = snapshot.run_id != null && snapshot.run_id !== startedRunId
+          if (isNewRun && snapshot.decision_model.status !== 'pending') {
+            newRun = snapshot
+            break
+          }
         } catch {
           // Keep the last known snapshot and try the bounded read once more.
         }
         await new Promise((resolve) => window.setTimeout(resolve, 1000))
       }
-      if (recovered) {
+      if (newRun) {
+        applyReview(newRun)
+        message.warning('请求响应超时，已读取本次新的审核结果；未重复提交审核')
+      } else if (recovered) {
         applyReview(recovered)
-        message.warning('请求响应超时，已读取当前审核结果；未重复提交审核')
+        message.warning('仍显示上轮审核结果，本次审核完成待确认；未重复提交审核')
       } else {
         message.warning('审核请求未返回，当前结果未改变；请稍后刷新查看')
       }
