@@ -98,10 +98,15 @@ class ParallelRetrievalTests(unittest.TestCase):
     def test_dependency_failure_never_publishes_sufficiency(self):
         runtime = self.runtime()
         engine = Mock(retrieve=Mock(side_effect=RuntimeError("synthetic dependency failure")))
-        with patch.object(settings, "RAG_RETRIEVAL_CONCURRENCY", 1), self.assertRaises(RuntimeError):
-            build_answer_graph(engine, runtime, generate_answer=False).invoke(self.state())
+        with patch.object(settings, "RAG_RETRIEVAL_CONCURRENCY", 1):
+            result = build_answer_graph(engine, runtime, generate_answer=False).invoke(self.state())["result"]
         self.assertEqual(runtime.complete.call_count, 1)
-        self.assertEqual(engine.retrieve.call_count, 1, "queued I/O continued after a dependency failure")
+        self.assertEqual(engine.retrieve.call_count, 3)
+        self.assertEqual(result["source_status"]["knowledge_base"], "unavailable")
+        self.assertEqual(result["evidence_status"], "insufficient")
+        self.assertEqual(result["stop_reason"], "retrieval_unavailable")
+        self.assertFalse(result["sources"])
+        self.assertTrue(result["missing"])
 
     def test_total_deadline_stops_queued_io_and_model_assessment(self):
         clock = [100.0]
