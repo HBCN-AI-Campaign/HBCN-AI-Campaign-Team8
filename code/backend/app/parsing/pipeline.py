@@ -263,9 +263,25 @@ def resolve(spec,candidates,page_failed=False):
         status="needs_review"
     else:
         status="accepted"
-    value=chosen["normalized_value"] if chosen and status=="accepted" else None
+    # Keep a usable suggestion separate from the effective rule value.  A field
+    # with evidence but unresolved issues must remain prefillable without becoming
+    # an accepted fact.
+    suggested_value=chosen["normalized_value"] if chosen else None
+    value=suggested_value if chosen and status=="accepted" else None
+    selected_candidate_id=(chosen.get("candidate_id") if chosen else None)
+    if selected_candidate_id is None and chosen:
+        selected_candidate_id="|".join([
+            str(chosen.get("method") or "unknown"),
+            ",".join(str(x) for x in (chosen.get("block_ids") or [])),
+            str((chosen.get("source") or {}).get("page") or ""),
+        ])
+    pages=sorted({e.get("page") for e in (chosen.get("evidence") or []) if isinstance(e,dict) and isinstance(e.get("page"),int)}) if chosen else []
     kind={"money":"currency","decimal":"number","list":"list","rows":"json"}.get(spec["data_type"],"text")
-    return dict(key=spec["key"],label=spec["label"],value=value,kind=kind,
+    return dict(key=spec["key"],label=spec["label"],value=value,
+        suggested_value=suggested_value,effective_value=value,
+        verification_status=status,selected_candidate_id=selected_candidate_id,
+        evidence_refs=chosen.get("evidence",[]) if chosen else [],
+        scope={"pages":pages} if pages else None,revision=1,kind=kind,
         data_type=spec["data_type"],status=status,required=spec["required"],
         confidence=0.9 if status=="accepted" else 0.0,
         source=chosen.get("source") if chosen else None,
@@ -330,10 +346,8 @@ class ParsingPipeline:
                     # A successful retry must actually cite the new regional OCR.
                     if not any(i in {b.id for b in new_blocks} for i in c['block_ids']):
                         c['issues'].append('REGIONAL_EVIDENCE_NOT_USED')
-                    if not c['issues']:
-                        for old in candidates[spec['key']]:
-                            if field_equivalent(old.get('normalized_value'),c['normalized_value'],spec):
-                                old.update(superseded=True,superseded_reason='REGIONAL_OCR_REVALIDATED')
+                    # Revalidation adds evidence; it does not discard an
+                    # existing same-value candidate with a possibly better scope.
                     candidates[spec['key']].append(c)
                 attempt.update(status='completed',blocks=len(new_blocks))
             except ParseError as exc:
@@ -361,10 +375,8 @@ class ParsingPipeline:
                     self.progress(stage='vision_correction',page=crop.number,total_pages=len(pages))
                     transcription=transcribe(crop,spec)
                     c=validate_transcription(original,spec,transcription,source)
-                    if not c['issues']:
-                        for old in candidates[spec['key']]:
-                            if field_equivalent(old.get('normalized_value'),c['normalized_value'],spec):
-                                old.update(superseded=True,superseded_reason='BLIND_PIXEL_REVALIDATED')
+                    # Keep the original candidate and append the independent
+                    # pixel reading for an auditable comparison.
                     candidates[spec['key']].append(c)
                     attempt.update(status='accepted' if not c['issues'] else 'needs_review',issues=c['issues'])
                 except ParseError as exc:attempt.update(status='failed',code=str(exc))
@@ -457,11 +469,10 @@ class ParsingPipeline:
                     visual_by_key[spec["key"]].append(validate_candidate(candidate,spec,chunk,"vision"))
                 for key,items in visual_by_key.items():
                     key_spec=next(s for s in specs if s['key']==key)
-                    # Keep both channels when values differ. Otherwise a pixel verification
-                    # replaces the same OCR hypothesis; retain its full provenance in candidates.
-                    for old in candidates[key]:
-                        if any(field_equivalent(old.get("normalized_value"),v.get("normalized_value"),key_spec) for v in items):
-                            old["superseded"]=True
+                    # Keep same-value hypotheses from both channels. A later visual
+                    # response must not erase an earlier, better-grounded candidate;
+                    # resolve() can choose the clean candidate while retaining both
+                    # evidence trails for review.
                     candidates[key].extend(items)
             except ParseError as exc:
                 if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
@@ -472,6 +483,8 @@ class ParsingPipeline:
         regional_attempts=self._retry_regions(pages,tcode,specs,candidates)
         regional_attempts.extend(self._correct_from_pixels(pages,specs,candidates))
         fields=[]
+        error_pages={e.get('page') for e in errors if isinstance(e,dict) and isinstance(e.get('page'),int)}
+        nonfatal_error_codes={'VISION_IMAGE_NOT_AUTHORIZED'}
         for spec in specs:
             all_candidates=candidates[spec["key"]]
             active=[c for c in all_candidates if not c.get("superseded")]
@@ -481,8 +494,15 @@ class ParsingPipeline:
             if f["status"]=="accepted" and not any(c["method"]=="vision" and not c["issues"] for c in active):
                 f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNVERIFIED)
                 f["issues"].append("PIXEL_VERIFICATION_REQUIRED")
-            if errors and f["status"]=="accepted":
-                # Missing pages/chunks may contain a conflicting or limiting clause.
+            affected_by_error=(not error_pages or any(
+                e.get('page') in error_pages
+                for c in active for e in (c.get('evidence') or [])
+                if isinstance(e,dict)
+            ))
+            blocking_errors=[e for e in errors if e.get('code') not in nonfatal_error_codes]
+            if blocking_errors and f["status"]=="accepted" and affected_by_error:
+                # Missing pages/chunks may contain a conflicting or limiting clause;
+                # do not spread a page-local failure to unrelated evidence.
                 f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNREADABLE)
                 f["issues"].append("DOCUMENT_INCOMPLETE")
             fields.append(f)
@@ -531,11 +551,21 @@ class ParsingPipeline:
             from .term_facts import derive_term_facts
             terms['term_facts']=derive_term_facts(terms['row_results'],terms['status'],errors)
             fields.extend(structured)
+        # Keep the compatibility `value` as the effective value, while ensuring
+        # the explicit decision fields reflect every later gate (pixel review,
+        # document completeness, unit coupling and facility applicability).
+        for f in fields:
+            f["effective_value"] = f.get("value")
+            f["verification_status"] = f.get("status")
+            f.setdefault("suggested_value", None)
         unresolved=[f["key"] for f in fields if f["required"] and f["status"]!="accepted"]
         pending=[f["key"] for f in fields if f["status"] in {"conflict","needs_review"}]
+        # Keep non-fatal capability diagnostics in the receipt for the UI; field
+        # scoping above prevents them from erasing unrelated candidates.
+        report_errors=errors
         return dict(doc_code="",type_code=tcode,type_label=TYPE_LABELS[tcode],source_filename=filename,
-            pdf_file=pdf_url,fields=fields,status="needs_review" if unresolved or pending or errors else "ready",
-            issues=errors,unresolved_required=unresolved,page_count=len(pages),
+            pdf_file=pdf_url,fields=fields,status="needs_review" if unresolved or pending or report_errors else "ready",
+            issues=report_errors,unresolved_required=unresolved,page_count=len(pages),
             source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION,
             regional_attempts=regional_attempts,
             structure_attempts=structure_attempts,
@@ -553,7 +583,9 @@ class ParsingPipeline:
             except OSError: digest=None
             # A file already parsed by the same OCR provider and vision model is reused as-is;
             # never re-upload it just to obtain the same result again.
-            cache_version=context_version(self.cfg,SCHEMA_VERSION,item.get("type_code") or guess_type(item["filename"]))
+            from .rule_fields import RULE_FIELD_SCHEMA_VERSION
+            cache_version=context_version(self.cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
+                item.get("type_code") or guess_type(item["filename"]))
             record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
             if record is not None:
                 doc=cache.reused(record,item["filename"],item.get("pdf_url"))
