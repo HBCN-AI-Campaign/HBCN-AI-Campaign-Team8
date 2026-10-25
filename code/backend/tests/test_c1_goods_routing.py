@@ -48,6 +48,7 @@ def documents():
 
 class C1GoodsRoutingTests(unittest.TestCase):
     def setUp(self):
+        self.seen_states = []
         self.enabled = patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', True)
         self.enabled.start()
         self.addCleanup(self.enabled.stop)
@@ -59,6 +60,7 @@ class C1GoodsRoutingTests(unittest.TestCase):
         def respond(request):
             body = json.loads(request.content)
             if request.url.path.endswith('/systemone'):
+                self.seen_states.append(json.loads(body['state']))
                 return httpx.Response(200, json={'answers': {key: {'noul': .7} for key in body['questions']}})
             # Deliberate disagreement: Jev true -> DS false -> GLM independent result.
             value = 'no' if body['model'] == 'deepseek-v4.1-flash' else answer
@@ -115,17 +117,100 @@ class C1GoodsRoutingTests(unittest.TestCase):
                 self.assertEqual(out['status'], 'awaiting_review' if answer == 'unknown' else 'completed')
                 self.assertEqual(out['unknown_nodes'], 2 * int(answer == 'unknown'))
 
-    def test_unverified_semantic_warn_is_blocked_before_client_creation(self):
+    def test_suggestions_enter_same_c1_chain_but_never_replace_verified_facts(self):
+        docs = documents()
+        for doc in docs[:-1]:
+            value = doc.fields['goods_or_service']
+            doc.fields['goods_or_service'] = None
+            doc.fields['_parsing']['fields']['goods_or_service'] = {
+                'status': 'conflict', 'final_value': None, 'machine': {
+                    'suggested_value': value, 'source': deepcopy(SOURCE),
+                    'issues': ['LOW_OCR_SCORE', 'CONFLICTING_VALUES'], 'selected_candidate_id': 'real-candidate-id',
+                    'candidates': [{'normalized_value': value, 'raw_value': value, 'source': deepcopy(SOURCE),
+                                    'issues': ['LOW_OCR_SCORE']} ]}}
+            doc.fields['_parsing']['unresolved_fields'] = ['goods_or_service']
+        originals = deepcopy([doc.fields for doc in docs])
+        fs = self.findings(docs)
+        self.assertEqual(next(f for f in fs if f['rule_id'] == GOODS)['raw_status'], 'skip')
+        with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
+            out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+        self.assertEqual((out['executed_nodes'], out['provisional_nodes'], len(out['calls'])), (2, 2, 6))
+        for rule_id in (GOODS, PURPOSE):
+            finding = next(f for f in fs if f['rule_id'] == rule_id)
+            self.assertEqual(finding['status'], 'needs_review')
+            self.assertTrue(finding['requires_resolution'])
+            self.assertIsNotNone(blocking_reason(finding))
+            self.assertTrue(finding['candidate_reference']['value'])
+            self.assertIn('未核实', finding['candidate_reference']['notice'])
+        self.assertEqual([doc.fields for doc in docs], originals)
+        self.assertEqual(out['status'], 'awaiting_review')
+        state = self.seen_states[0]
+        self.assertTrue(state['analysis_only'])
+        candidate = state['evidence'][0]
+        self.assertEqual(candidate['value_kind'], 'parser_suggestion')
+        self.assertEqual(candidate['verification_status'], 'unverified')
+        self.assertEqual(candidate['issues'], ['LOW_OCR_SCORE', 'CONFLICTING_VALUES'])
+        self.assertEqual(candidate['selected_candidate_id'], 'real-candidate-id')
+        self.assertEqual(candidate['source']['bbox'], SOURCE['bbox'])
+        self.assertEqual(candidate['candidates'][0]['normalized_value'], originals[0]['_parsing']['fields']['goods_or_service']['machine']['suggested_value'])
+        self.assertEqual(candidate['candidates'][0]['issues'], ['LOW_OCR_SCORE'])
+        # Exercise the real snapshot service and JSON persistence, including an
+        # unknown model answer, rather than only testing the adapter in isolation.
+        engine = create_engine('sqlite://')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            task = models.ReviewTask(task_code='SYNTHETIC-SUGGESTED', borrower='合成客户',
+                                    drawdown_currency='CNY', drawdown_amount=100)
+            for doc in docs:
+                task.documents.append(models.Document(doc_code=doc.doc_code,
+                    type_code=models.DocumentType(doc.type_code), fields=deepcopy(doc.fields),
+                    field_sources=deepcopy(doc.field_sources)))
+            db.add(task)
+            db.flush()
+            with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('unknown')):
+                run = create_review_run(db, task)
+            db.commit()
+            db.expire_all()
+            saved = db.get(models.BusinessReviewRun, run.id)
+            goods = next(f for f in saved.findings if f['rule_id'] == GOODS)
+            self.assertEqual(goods['candidate_reference']['status'], 'unverified')
+            self.assertIsNone(goods['candidate_reference']['value'])
+            self.assertIn('无法判断', goods['candidate_reference']['why'])
+            self.assertEqual(goods['status'], 'needs_review')
+            from app.business_review.report import render_business_review_report
+            report = render_business_review_report(task, saved, process_report=True)
+            self.assertIn('基于未核实建议值的AI初审参考', report)
+            self.assertIn('LOW_OCR_SCORE', report)
+
+    def test_truly_missing_node_inputs_explain_gap_without_stopping_other_nodes(self):
+        docs = documents()
+        for doc in docs[:-1]:
+            doc.fields['goods_or_service'] = None
+        fs = self.findings(docs)
+        with patch('app.business_review.c1_workflow.C1Client') as client:
+            out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+        client.assert_not_called()
+        reason = next(s for s in out['skipped'] if s['rule_id'] == GOODS)
+        self.assertEqual(reason['code'], 'evidence_incomplete')
+        self.assertEqual(reason['evidence_count'], 0)
+        self.assertEqual(reason['gaps'][0]['codes'], ['missing_value'])
+
+    def test_unverified_semantic_warn_is_analyzed_without_becoming_pass(self):
         docs = documents()
         docs[0].fields['_parsing']['unresolved_fields'] = ['goods_or_service']
         fs = self.findings(docs)
         goods = next(f for f in fs if f['rule_id'] == GOODS)
         self.assertEqual(goods['raw_status'], 'warn')
         self.assertTrue(goods['automation_blocked'])
-        with patch('app.business_review.c1_workflow.C1Client') as client:
+        with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
             out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
-        client.assert_not_called()
-        self.assertEqual(next(s for s in out['skipped'] if s['rule_id'] == GOODS)['code'], 'completion_blocked')
+        self.assertEqual(len(out['calls']), 6)
+        self.assertEqual(out['provisional_nodes'], 2)
+        self.assertEqual(goods['status'], 'needs_review')
+        self.assertTrue(goods['automation_blocked'])
+        self.assertTrue(goods['c1_analysis_only'])
+        self.assertEqual(goods['candidate_reference']['status'], 'unverified')
 
     def test_current_confirmation_overrides_stale_projection_in_c1_without_rewriting_it(self):
         docs = documents()
@@ -139,7 +224,7 @@ class C1GoodsRoutingTests(unittest.TestCase):
         self.assertEqual(next(f for f in fs if f['rule_id'] == GOODS)['status'], 'pass')
         self.assertEqual(docs[0].fields['_rule_fields'], stale)
 
-    def test_missing_value_location_and_projection_never_call_model(self):
+    def test_local_gaps_allow_partial_analysis_with_explicit_unverified_result(self):
         for gap in ('value', 'location', 'projection', 'audit', 'quality'):
             with self.subTest(gap=gap):
                 docs = documents()
@@ -157,12 +242,11 @@ class C1GoodsRoutingTests(unittest.TestCase):
                 else:
                     fs.append({'finding_id': f'OCR_QUALITY__{docs[0].doc_code}__goods_or_service',
                                'rule_id': 'OCR_PARSE_QUALITY_REVIEW', 'raw_status': 'warn'})
-                with patch('app.business_review.c1_workflow.C1Client') as client:
+                with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
                     out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
-                client.assert_not_called()
-                reason = next(s for s in out['skipped'] if s['rule_id'] == GOODS)
-                self.assertEqual(reason['code'], 'evidence_incomplete')
-                self.assertTrue(reason['gaps'])
+                self.assertEqual(len(out['calls']), 3)
+                self.assertEqual(out['provisional_nodes'], 1)
+                self.assertTrue(fs[0]['candidate_reference']['gaps'])
                 self.assertEqual(fs[0]['status'], 'needs_review')
 
     def test_every_pre_route_exit_is_explained_including_disabled_empty_and_absent_nodes(self):
