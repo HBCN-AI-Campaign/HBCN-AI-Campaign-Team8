@@ -44,9 +44,11 @@ class LocalEngine:
             raise RAGFlowError(extracted["error"])
         from .document_quality import assess_pages
         report = assess_pages([{"page": None, "text": extracted["text"], "extraction": {
-            "method": extracted.get("method", "ocr_unknown" if extracted.get("via_ocr") else "text_decode")}}])
-        if report["status"] != "mechanically_checked":
-            raise RAGFlowError("解析结果需要质量复核；请使用支持受控复核的 PostgreSQL 入库接口")
+            "method": extracted.get("method", "ocr_unknown" if extracted.get("via_ocr") else "text_decode"),
+            "ocr_blocks": extracted.get("ocr_blocks", []),
+        }}])
+        if report["status"] == "quarantined" or report["units"][0]["retrieval_action"] == "exclude":
+            raise RAGFlowError("解析结果没有可检索文本，已隔离；请核对原件后重试")
 
         chunks = [
             {
@@ -56,6 +58,10 @@ class LocalEngine:
                     "source": filename,
                     "knowledge_scope": scope,
                     "via_ocr": bool(extracted.get("via_ocr")),
+                    "quality_status": report["status"],
+                    "quality_review_status": "pending" if report["status"] == "quality_review" else "not_required",
+                    "quality_review_reasons": report["review_reasons"],
+                    "source_available": False,
                 },
             }
             for piece in chunk_text(extracted["text"])
@@ -67,7 +73,7 @@ class LocalEngine:
         for chunk, vector in zip(chunks, vectors):
             chunk["embedding"] = vector
 
-        document_id = self.store.add_document(filename, scope, chunks)
+        document_id = self.store.add_document(filename, scope, chunks, quality_report=report)
         return [document_id]
 
 

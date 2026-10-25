@@ -135,4 +135,5 @@ def query_business_knowledge(query: str, *, top_k: int = 6) -> dict:
         })
     if len(payload.sources) > limit:
         warnings.append('知识库返回候选超过本轮输入预算，已限制数量。')
-    return {'scope': payload.scope, 'evidence': evidence, 'warnings': list(dict.fromkeys(warnings))}
+    return {'scope': payload.scope, 'evidence': evidence, 'warnings': list(dict.fromkeys(warnings)),
+            'evidence_status': payload.evidence_status, 'context_coverage': payload.context_coverage}

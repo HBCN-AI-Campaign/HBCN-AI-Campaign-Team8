@@ -1,12 +1,29 @@
 import json
+import asyncio
 import unittest
+from unittest.mock import patch
+
+import httpx
 
 from app.assistant_evidence import prepare_evidence
-from app.assistant_service import _safe_final_answer, search_evidence
+from app.assistant_service import _rag_search, _safe_final_answer, search_evidence
 from app.assistant_execution import _safe_final_answer as execution_final_answer
+from app.assistant_readiness import rag_readiness
 
 
 class AssistantCoreBlockerTests(unittest.TestCase):
+    def test_failed_readiness_is_not_overridden_by_configured_capabilities(self):
+        paths = []
+        def handler(request):
+            paths.append(request.url.path)
+            return httpx.Response(503, json={'status': 'unavailable'},
+                                  headers={'X-RAG-Contract-Version': '1.3.3'})
+        async def probe():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await rag_readiness(client, 'http://offline', 'offline-token')
+        self.assertFalse(asyncio.run(probe())['ready'])
+        self.assertEqual(paths, ['/api/v1/ready'])
+
     def test_many_rules_do_not_starve_existing_document_fields(self):
         context = {
             'task': {'task_code': 'synthetic'},
@@ -48,6 +65,19 @@ class AssistantCoreBlockerTests(unittest.TestCase):
                        'Reasoning:\nWe should examine the task.'):
             with self.subTest(answer=answer):
                 self.assertIsNone(_safe_final_answer(answer))
+
+    def test_pending_ocr_and_incomplete_coverage_reach_the_model_payload(self):
+        retrieval = {'evidence_status': 'insufficient', 'warnings': ['upstream warning'],
+                     'evidence': [{'document_id': '1', 'chunk_id': '2', 'document_name': 'policy.pdf',
+                                   'content': '用途须一致', 'metadata': {'quality_status': 'quality_review'}}]}
+        with patch('app.assistant_service.settings.RAG_BASE_URL', 'http://offline'), patch(
+                'app.assistant_service.query_business_knowledge', return_value=retrieval):
+            payload = prepare_evidence(_rag_search({}, '用途'), [])
+        self.assertEqual(payload[0]['id'], '2')
+        self.assertIn('用途须一致', payload[0]['text'])
+        self.assertIn('尚未与原件核实', payload[0]['text'])
+        self.assertIn('检索覆盖未完整核实', payload[0]['text'])
+        self.assertNotIn('upstream warning', payload[0]['text'])
 
 
 if __name__ == '__main__':

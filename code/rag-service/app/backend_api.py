@@ -98,6 +98,14 @@ def ready(request: Request):
             "status": "unavailable", "message": startup_error,
         })
     try:
+        if engine_kind() == "local":
+            engine = get_engine()
+            if not engine.embedding.configured:
+                raise RuntimeError("local embedding is unconfigured")
+            resources = engine.store.readiness()
+            return {"status": "ready", "engine": "local", **resources,
+                    "embedding": "configured_not_probed",
+                    "note": "已检查本地存储及配置；未调用模型、Embedding或OCR，不代表真实业务验收通过"}
         resources = postgres_engine().readiness()
         runtime_ready = SDKRuntime().health()
         fully_ready = runtime_ready and resources.get("unverified_ready_documents", 0) == 0
@@ -146,7 +154,7 @@ async def ingest(
             engine.upload, scope=scope, filename=filename, content=content,
             content_type=file.content_type or "application/octet-stream",
         )
-        document = {"id": document_ids[0], "name": filename, "scope": scope, "state": "ready"}
+        document = await run_in_threadpool(engine.store.get_document, document_ids[0])
         created = True
     else:
         engine = await run_in_threadpool(postgres_engine)
@@ -159,6 +167,11 @@ async def ingest(
 
 @router.get("/documents/{document_id}")
 def document_status(document_id: str):
+    if engine_kind() == "local":
+        row = get_engine().store.get_document(document_id)
+        if not row:
+            raise HTTPException(404, "文档不存在")
+        return row
     engine = postgres_engine()
     row = engine.documents.get(valid_uuid(document_id))
     if not row:
@@ -168,6 +181,8 @@ def document_status(document_id: str):
 
 @router.post("/documents/{document_id}/retry", status_code=202)
 def retry_document(document_id: str):
+    if engine_kind() == "local":
+        raise HTTPException(409, "本地引擎同步完成入库，不支持异步重试；请核对失败原因后重新上传")
     return {"document": postgres_engine().retry(valid_uuid(document_id))}
 
 
@@ -254,7 +269,10 @@ def withdraw_document(document_id: str, payload: DocumentWithdrawal):
 @router.get("/documents/{document_id}/content")
 def document_content(document_id: str, chunk_id: str | None = Query(default=None)):
     try:
-        result = postgres_engine().content(valid_uuid(document_id), valid_uuid(chunk_id) if chunk_id else None)
+        if engine_kind() == "local":
+            result = get_engine().store.content(document_id, chunk_id)
+        else:
+            result = postgres_engine().content(valid_uuid(document_id), valid_uuid(chunk_id) if chunk_id else None)
     except LookupError:
         raise HTTPException(404, "片段不属于该文档或不存在") from None
     if result is None:
@@ -264,6 +282,8 @@ def document_content(document_id: str, chunk_id: str | None = Query(default=None
 
 @router.get("/documents/{document_id}/source")
 def document_source(document_id: str):
+    if engine_kind() == "local":
+        raise HTTPException(404, "本地引擎未保存原件，仅支持查看已入库解析片段")
     engine = postgres_engine()
     row = engine.documents.get(valid_uuid(document_id))
     if not row or row["state"] == "withdrawn" or not engine.documents.original_path(document_id).is_file():
@@ -308,15 +328,20 @@ async def enhanced_retrieval(payload: AnswerRequest, request: Request, web_key: 
                 continue
             sources.append({"citation": index, "content": str(chunk.get("content") or ""),
                             "document_id": document_id, "document_name": document_name,
+                            "chunk_id": chunk.get("chunk_id"),
                             "page": chunk.get("page_num"), "score": chunk.get("similarity"),
                             "metadata": {**metadata, "scope": payload.scope}})
+        warnings = (["已返回候选片段，但本地检索未评估问题覆盖完整性；请核对来源，不据此自动通过审核"]
+                    if sources else ["没有检索到证据；不应据此生成确定性审核结论"])
+        if any(item["metadata"].get("quality_status") == "quality_review" for item in sources):
+            warnings.append("候选片段含未经原件核对的OCR结果，请与原件核实后使用")
         return {"query": payload.query, "scope": payload.scope, "sources": sources,
-                "warnings": [] if sources else ["没有检索到证据；不应据此生成确定性审核结论"],
+                "warnings": warnings,
                 "retrieval_rounds": 1,
-                "evidence_status": "sufficient" if sources else "insufficient",
-                "stop_reason": "completed" if sources else "no_evidence",
+                "evidence_status": "insufficient",
+                "stop_reason": "coverage_not_assessed" if sources else "no_evidence",
                 "source_status": {"knowledge_base": "ready" if sources else "empty"},
-                "context_coverage": {"input_complete": bool(sources)}}
+                "context_coverage": {"input_complete": False, "assessment": "not_run"}}
     return await graph_response(payload, request, generate_answer=False, web_key=web_key)
 
 
