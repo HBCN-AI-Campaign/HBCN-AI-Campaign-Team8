@@ -41,7 +41,7 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, fmt, reviewDecisionHint, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import type { BusinessReviewFinding, CheckResult, DocumentOut } from '@/types'
+import type { BusinessReviewFinding, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
 import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
@@ -193,7 +193,29 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       return
     }
     setEditRow({ docId: s.doc_id, fieldKey: s.field_key, label: row.label })
-    setEditValue(row.value)
+    setEditValue(serializeFieldValue(row.value))
+  }
+
+  const serializeFieldValue = (value: unknown) => {
+    if (value != null && typeof value === 'object') return JSON.stringify(value, null, 2)
+    return value == null ? '' : String(value)
+  }
+
+  const parseFieldValue = (value: string): unknown => {
+    const trimmed = value.trim()
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try { return JSON.parse(trimmed) } catch { /* keep as text until backend validation */ }
+    }
+    return value
+  }
+
+  const fieldSource = (document: DocumentOut, key: string, machineSource?: FieldSource | null) => {
+    const decision = document.field_decisions?.[key]
+    if (decision) return decision.source ?? document.field_sources?.[key] ?? null
+    const edited = Array.isArray(document.fields?._field_edits)
+      && document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === key)
+    if (edited && !document.field_sources?.[key]) return null
+    return document.field_sources?.[key] ?? machineSource ?? null
   }
 
   const saveEdit = async () => {
@@ -201,7 +223,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setSavingEdit(true)
     try {
       const updated = await api.updateDocFields(code, editRow.docId, [
-        { field_key: editRow.fieldKey, value: editValue },
+        { field_key: editRow.fieldKey, value: parseFieldValue(editValue) },
       ])
       setDetail(updated) // 后端已自动重跑核对
       // 先即时把该字段显示值换成新值，再拉取最新核对结果
@@ -217,12 +239,26 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }
 
   const confirmParsedField = async (document: DocumentOut, row: FieldRow) => {
-    const source = document.field_evidence?.[row.key]?.source ?? row.machine.source
+    const source = fieldSource(document, row.key, row.machine.source)
     if (!source?.page || !source.bbox) {
       message.warning('缺少有效页码或坐标，无法把该值确认成可信事实')
       return
     }
     try {
+      const current = document.fields?.[row.key]
+      const suggested = row.value
+      const sourceSha = document.fields?._parsing?.source_sha256
+      // A suggestion is not yet the document's effective value. Persist it with
+      // the selected real source before recording the verification.
+      if (current == null || current === '') {
+        const updated = await api.updateDocFields(code, document.id, [{
+          field_key: row.key,
+          value: suggested,
+          source,
+          source_sha256: sourceSha,
+        }])
+        setDetail(updated)
+      }
       const updated = await api.verifyDocumentFields(code, document.id, [{
         field_key: row.key,
         status: 'confirmed',
@@ -665,7 +701,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         onBrowseDocument={pdf.browseDocument}
         onEditField={(document, row) => {
           setEditRow({ docId: document.id, fieldKey: row.key, label: row.label })
-          setEditValue(row.value == null ? '' : String(row.value))
+          setEditValue(serializeFieldValue(row.value))
         }}
         onConfirmField={(document, row) => void confirmParsedField(document, row)} /></>,
     },

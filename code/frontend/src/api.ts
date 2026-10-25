@@ -19,6 +19,7 @@ import type {
   SupplementIn,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
+  FieldSource,
 } from '@/types'
 
 export interface BusinessCase {
@@ -191,7 +192,7 @@ export const api = {
   async updateDocFields(
     code: string,
     docId: number,
-    updates: { field_key: string; value: unknown }[],
+    updates: { field_key: string; value: unknown; source?: FieldSource | null; source_sha256?: string | null }[],
   ): Promise<TaskDetail> {
     const { data } = await http.patch<TaskDetail>(
       `/api/tasks/${encodeURIComponent(code)}/documents/${docId}/fields`,

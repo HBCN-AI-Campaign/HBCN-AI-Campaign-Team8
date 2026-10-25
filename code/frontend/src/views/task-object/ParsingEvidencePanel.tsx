@@ -217,7 +217,12 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       title: '原文位置',
       width: 170,
       render: (_, row) => {
-        const source = row.document.field_evidence?.[row.key]?.source ?? row.machine.source
+        const decision = row.document.field_decisions?.[row.key]
+        const edited = Array.isArray(row.document.fields?._field_edits)
+          && row.document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === row.key)
+        const source = decision
+          ? (decision.source ?? row.document.field_sources?.[row.key] ?? null)
+          : (row.document.field_sources?.[row.key] ?? (edited ? null : row.machine.source))
         if (validLocator(source)) {
           return <Button type="link" size="small" onClick={() => onLocate({
             doc_code: row.document.doc_code,

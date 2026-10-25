@@ -77,6 +77,8 @@ field_sources?: Record<string, FieldSource>
     evidence?: unknown
     scope?: unknown
     revision?: number
+    source?: FieldSource | null
+    source_sha256?: string | null
   }>
   verification_statuses?: Record<string, string>
   field_evidence?: Record<string, {
