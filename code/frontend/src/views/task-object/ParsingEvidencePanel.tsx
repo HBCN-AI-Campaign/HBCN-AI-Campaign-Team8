@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'`r`nimport { typeLabel } from '@/utils'
+import { useMemo, useState } from 'react'
+import { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
