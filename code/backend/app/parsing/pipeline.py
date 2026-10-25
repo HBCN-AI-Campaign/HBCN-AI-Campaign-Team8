@@ -7,6 +7,7 @@ import time
 import uuid
 
 from .config import ParserSettings, get_settings
+from .cache import ResultCache, file_digest, context_version
 from .contracts import ParseError
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
 from .preprocess import prepare
@@ -203,7 +204,46 @@ def validate_candidate(candidate,spec,pages,method):
     return result
 
 
-def resolve(spec,candidates):
+# Why a field ended without an accepted value. Kept apart from the field status
+# so "the original does not carry it" is never reported as "we could not read it".
+ABSENCE_NOT_PRESENT = "not_present"
+ABSENCE_LOW_SCORE = "low_ocr_score"
+ABSENCE_OBSCURED = "obscured"
+ABSENCE_UNVERIFIED = "visual_unverified"
+ABSENCE_UNREADABLE = "ocr_unreadable"
+ABSENCE_UNKNOWN = "unknown"
+
+# A page/chunk failure means nothing can be concluded about the original text.
+_READ_FAILURE_CODES = {
+    "OCR_NOT_CONFIGURED","OCR_REQUEST_FAILED","OCR_NO_TEXT","OCR_INVALID_RESPONSE","OCR_INVALID_BLOCK",
+    "TEXTIN_NOT_CONFIGURED","TEXTIN_SDK_UNAVAILABLE","TEXTIN_UPLOAD_NOT_AUTHORIZED","TEXTIN_REQUEST_FAILED",
+    "TEXTIN_INVALID_RESPONSE","TEXTIN_INVALID_BLOCK","TEXTIN_INVALID_PAGE",
+    "IFC_OCR_HAS_NO_TEXT","VISION_IMAGE_NOT_AUTHORIZED","SEMANTIC_MODEL_NOT_CONFIGURED",
+}
+
+
+def absence_kind(spec,candidates,page_failed=False):
+    """Evidence-based reason a field has no accepted value.
+
+    `not_present` means the page text was read and carries no groundable value;
+    a read failure is reported separately and never downgraded to `not_present`.
+    """
+    codes={code for candidate in candidates for code in (candidate.get("issues") or [])}
+    located=any(candidate.get("evidence") for candidate in candidates)
+    if codes & _READ_FAILURE_CODES or (page_failed and not located):
+        return ABSENCE_UNREADABLE
+    if "LOW_OCR_SCORE" in codes:
+        return ABSENCE_LOW_SCORE
+    if "VISUAL_AMBIGUOUS" in codes or any(candidate.get("visual_state")=="ambiguous" for candidate in candidates):
+        return ABSENCE_OBSCURED
+    if not located and codes and codes <= {"EVIDENCE_MISSING_OR_UNKNOWN","NO_VALUE","NOT_FOUND","RAW_VALUE_NOT_GROUNDED"}:
+        return ABSENCE_NOT_PRESENT
+    if not candidates or located:
+        return ABSENCE_NOT_PRESENT
+    return ABSENCE_UNKNOWN
+
+
+def resolve(spec,candidates,page_failed=False):
     def inactive(c):
         state=c.get('visual_state')
         return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
@@ -232,15 +272,16 @@ def resolve(spec,candidates):
         raw_value=chosen.get("raw_value") if chosen else None,
         candidates=candidates,
         issues=[] if status=="accepted" else ((["CONFLICTING_VALUES"] if conflict else list(dict.fromkeys(i for c in candidates for i in c["issues"]))) or ([] if chosen else ["NOT_FOUND"])),
-        method=chosen.get("method") if chosen else None,choices=list(spec.get('choices',{})))
+        method=chosen.get("method") if chosen else None,choices=list(spec.get('choices',{})),
+        absence_kind=(absence_kind(spec,candidates,page_failed) if status in {"missing","needs_review"} else None))
 
 
 class ParsingPipeline:
     def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None):
         self.cfg=cfg or get_settings()
-        self.progress=progress or (lambda **kwargs:None)
-        self.ocr=ocr or RoutedOcrProvider(self.cfg,progress=self.progress)
+        self.ocr=ocr or RoutedOcrProvider(self.cfg)
         self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
+        self.progress=progress or (lambda **kwargs:None)
 
     def close(self):
         for provider in (self.ocr,self.semantic):
@@ -342,6 +383,9 @@ class ParsingPipeline:
         numbered_invoice = tcode=='PROFORMA_INVOICE' and len(pages)>1
         candidates=defaultdict(list)
         errors=[]
+        for page in pages:
+            if page.needs_ocr:
+                self.progress(stage="ocr",filename=filename,page=page.number,total_pages=len(pages))
         if hasattr(self.ocr,"analyze_pages"):
             outcomes=self.ocr.analyze_pages(path,pages)
             for page in pages:
@@ -367,7 +411,9 @@ class ParsingPipeline:
             specs=[dict(s,note=s.get('note','')+' 提取本文件完整合同编号（包括所有后缀），不要截短编号，也不要用正文引用的发票号替代合同号。')
                    if s['key']=='contract_no' else s for s in specs]
         visual_pages=set()
-        for chunk in _chunks(pages,self.cfg.max_vision_pages_per_call):
+        pending=list(_chunks(pages,self.cfg.max_vision_pages_per_call))
+        while pending:
+            chunk=pending.pop(0)
             self.progress(stage="mapping",filename=filename,page=chunk[0].number,total_pages=len(pages))
             try:
                 raw=self.semantic.extract(chunk,tcode,specs,visual=False)
@@ -385,9 +431,17 @@ class ParsingPipeline:
                     # high-score OCR beneath a strike-through, even on text-layer PDFs.
                     visual_pages.update(e["page"] for e in c["evidence"])
             except ParseError as exc:
+                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
+                    # Hitting the output token budget loses every field on those pages, so split the
+                    # chunk and retry; a single page that still truncates stays an explicit error.
+                    middle=len(chunk)//2
+                    pending[0:0]=[chunk[:middle],chunk[middle:]]
+                    continue
                 errors.append(dict(page=chunk[0].number,code=str(exc)))
             visual_pages.update(p.number for p in chunk if p.needs_ocr or p.errors)
-        for chunk in _chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call):
+        pending=list(_chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call))
+        while pending:
+            chunk=pending.pop(0)
             self.progress(stage="vision",filename=filename,page=chunk[0].number,total_pages=len(pages))
             try:
                 raw=self.semantic.extract(chunk,tcode,specs,visual=True)
@@ -410,6 +464,10 @@ class ParsingPipeline:
                             old["superseded"]=True
                     candidates[key].extend(items)
             except ParseError as exc:
+                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
+                    middle=len(chunk)//2
+                    pending[0:0]=[chunk[:middle],chunk[middle:]]
+                    continue
                 errors.append(dict(page=chunk[0].number,code=str(exc)))
         regional_attempts=self._retry_regions(pages,tcode,specs,candidates)
         regional_attempts.extend(self._correct_from_pixels(pages,specs,candidates))
@@ -417,17 +475,21 @@ class ParsingPipeline:
         for spec in specs:
             all_candidates=candidates[spec["key"]]
             active=[c for c in all_candidates if not c.get("superseded")]
-            f=resolve(spec,active)
+            f=resolve(spec,active,page_failed=bool(errors))
             f["candidates"]=all_candidates
             # Every critical or marked field must pass an actual pixel check.
             if f["status"]=="accepted" and not any(c["method"]=="vision" and not c["issues"] for c in active):
-                f.update(status="needs_review",value=None,confidence=0.0)
+                f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNVERIFIED)
                 f["issues"].append("PIXEL_VERIFICATION_REQUIRED")
             if errors and f["status"]=="accepted":
                 # Missing pages/chunks may contain a conflicting or limiting clause.
-                f.update(status="needs_review",value=None,confidence=0.0)
+                f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNREADABLE)
                 f["issues"].append("DOCUMENT_INCOMPLETE")
             fields.append(f)
+        for f in fields:
+            # Every unresolved field states why, so a reader never sees a bare empty value.
+            if f["status"] in {"missing","needs_review"} and f.get("absence_kind") is None:
+                f["absence_kind"]=ABSENCE_UNKNOWN
         by_key={f['key']:f for f in fields}
         for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
                                    ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
@@ -482,17 +544,32 @@ class ParsingPipeline:
             **({'goods_table_scope':goods_scope} if goods_scope is not None else {}),
             seconds=round(time.monotonic()-start,3))
 
-    def parse(self,uploads:list[dict]):
+    def parse(self,uploads:list[dict],run_id=None):
         documents=[];type_seq=defaultdict(int)
+        cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
         for item in uploads:
-            try:
-                doc=self.parse_document(Path(item["path"]),item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
-            except ParseError as exc:
-                doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
-                    type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
-                    fields=[],status="needs_review",issues=[str(exc)],
-                    source_sha256=hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest(),
-                    schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[])
+            path=Path(item["path"])
+            try: digest=file_digest(path)
+            except OSError: digest=None
+            # A file already parsed by the same OCR provider and vision model is reused as-is;
+            # never re-upload it just to obtain the same result again.
+            cache_version=context_version(self.cfg,SCHEMA_VERSION,item.get("type_code") or guess_type(item["filename"]))
+            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
+            if record is not None:
+                doc=cache.reused(record,item["filename"],item.get("pdf_url"))
+            else:
+                try:
+                    doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
+                except ParseError as exc:
+                    doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
+                        type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
+                        fields=[],status="needs_review",issues=[str(exc)])
+                else:
+                    # A receipt that recorded a parse-level error is never cached: re-uploading the
+                    # file must actually retry it, otherwise the error could never be cleared.
+                    if not doc.get("issues"):
+                        try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
+                        except OSError: pass
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             if item.get('classification'):
@@ -505,12 +582,23 @@ class ParsingPipeline:
         from .facility import analyze_facility
         context=analyze_facility(documents)
         association_pending=any(d['type_code']=='FACILITY_LETTER' for d in documents) and context['status']!='ready'
-        usage_summary=getattr(self.semantic,"usage_summary",None)
-        model_usage=usage_summary() if callable(usage_summary) else None
+        def suggested_borrower():
+            # (value, source). This is a prefill suggestion only, never a judgement. The payment
+            # remitter fallback is a business assumption — the rule table still asks where the
+            # borrower comes from — so it is labelled as such and decides nothing.
+            for tcode in ("DRAWDOWN_INSTRUCTION","FACILITY_LETTER"):
+                name=find(tcode,"borrower")
+                if name:return name,"document_field:"+tcode
+            selected=next((row for row in context["borrowers"] if row["id"]==context["selected_borrower_id"]),None)
+            row_value=(selected or {}).get("value") or {}
+            if row_value.get("name_local") or row_value.get("name"):
+                return (row_value.get("name_local") or row_value["name"]),"fol_borrower_registry"
+            remitter=find("PAYMENT_INSTRUCTION","remitter_name")
+            return (remitter,"payment_remitter_assumption") if remitter else ("","none")
+        borrower_value,borrower_source=suggested_borrower()
         return dict(suggested_task_code="OCR-"+uuid.uuid4().hex[:12].upper(),
-            suggested_borrower=find("DRAWDOWN_INSTRUCTION","borrower") or find("FACILITY_LETTER","borrower") or "",
+            suggested_borrower=borrower_value,suggested_borrower_source=borrower_source,
             suggested_currency=find("DRAWDOWN_INSTRUCTION","currency") or "",
             suggested_amount=find("DRAWDOWN_INSTRUCTION","amount"),documents=documents,
             facility_context=context,
-            schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d["status"]!="ready" for d in documents) else "ready",
-            **({"model_usage":model_usage} if model_usage is not None else {}))
+            schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d["status"]!="ready" for d in documents) else "ready")

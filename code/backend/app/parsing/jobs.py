@@ -121,7 +121,7 @@ def verified_document(document,owner_id):
     original=matches[0]
     if original["type_code"]!=document.type_code or original.get("pdf_file")!=document.pdf_file:
         raise ValueError("识别凭据与原件不匹配")
-    if document.type_code=="UNKNOWN" or (not original["fields"] and not original.get("issues")):
+    if document.type_code=="UNKNOWN" or not original["fields"]:
         raise ValueError("文件尚未完成识别，请核实后重新解析")
     # Do not accept a replaced original under the same receipt.
     from ..config import UPLOAD_DIR

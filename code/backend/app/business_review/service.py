@@ -9,7 +9,7 @@ from decimal import Decimal
 from enum import Enum
 from pathlib import Path
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .. import models
 from ..rule_engine.base import RuleResult
@@ -58,9 +58,7 @@ def _json_safe(value):
     return value
 
 
-def _canonical_decimal(value) -> str | None:
-    if value is None:
-        return None
+def _canonical_decimal(value) -> str:
     try:
         return format(Decimal(str(value)).normalize(), "f")
     except (ArithmeticError, TypeError, ValueError):
@@ -86,49 +84,7 @@ def _has_complete_source_location(source) -> bool:
         x0, y0, x1, y1 = (float(value) for value in bbox)
     except (OverflowError, TypeError, ValueError):
         return False
-    return (
-        all(math.isfinite(value) and 0 <= value <= 1 for value in (x0, y0, x1, y1))
-        and x1 > x0
-        and y1 > y0
-    )
-
-
-def _review_source(doc: models.Document, field_key: str, source) -> dict:
-    result = {
-        "doc_id": doc.id,
-        "doc_code": doc.doc_code,
-        "type_code": _json_safe(doc.type_code),
-        "field_key": field_key,
-    }
-    if doc.pdf_file:
-        result["pdf_file"] = doc.pdf_file
-    if not isinstance(source, dict):
-        return result
-
-    page = source.get("page")
-    if not isinstance(page, bool):
-        try:
-            page_number = int(page)
-        except (OverflowError, TypeError, ValueError):
-            page_number = 0
-        if page_number > 0:
-            result["page"] = page_number
-
-    if _has_complete_source_location(source):
-        bbox = [float(value) for value in source["bbox"]]
-        if all(0 <= value <= 1 for value in bbox):
-            result["page"] = int(source["page"])
-            result["bbox"] = bbox
-    method = source.get("method")
-    if isinstance(method, str):
-        result["method"] = method
-    try:
-        confidence = float(source["confidence"])
-    except (KeyError, OverflowError, TypeError, ValueError):
-        confidence = None
-    if confidence is not None and math.isfinite(confidence) and 0 <= confidence <= 1:
-        result["confidence"] = confidence
-    return result
+    return all(math.isfinite(value) for value in (x0, y0, x1, y1)) and x1 > x0 and y1 > y0
 
 
 def _pdf_content_fingerprint(pdf_file: str | None) -> str | None:
@@ -223,28 +179,17 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
     findings = []
     for doc in task.documents:
         sources = doc.field_sources or {}
-        fields = doc.fields if isinstance(doc.fields, dict) else {}
-        parsing = fields.get("_parsing")
-        parsing = parsing if isinstance(parsing, dict) else {}
-        audit_fields = parsing.get("fields")
-        audit_fields = audit_fields if isinstance(audit_fields, dict) else {}
-        unresolved_required = parsing.get("unresolved_required")
-        unresolved_required = {
-            key for key in unresolved_required
-            if isinstance(key, str) and key and key != "_parsing"
-        } if isinstance(unresolved_required, list) else set()
-
-        for field_key, value in fields.items():
-            if field_key == "_parsing" or field_key in unresolved_required:
+        for field_key, value in (doc.fields or {}).items():
+            # `_parsing` 等下划线开头的是解析元数据容器（run_id/source_sha256/schema_version…），
+            # 不是抽取字段，构造上不可能有页码/坐标证据。若当成字段进来，每份单据都会
+            # 凭空多出一条 OCR_QUALITY__<doc>___parsing，要求人工处置并污染"待人工"计数。
+            if field_key.startswith("_"):
                 continue
             if value is None or value == "":
                 continue
             source = sources.get(field_key)
             if not isinstance(source, dict):
-                field_audit = audit_fields.get(field_key)
-                machine = field_audit.get("machine") if isinstance(field_audit, dict) else None
-                source = machine.get("source") if isinstance(machine, dict) else None
-            source = source if isinstance(source, dict) else {}
+                source = {}
             method = source.get("method")
             try:
                 confidence = float(source["confidence"])
@@ -258,7 +203,6 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             if not is_missing_location and not is_vision_candidate and not is_low_confidence:
                 continue
             finding_id = f"OCR_QUALITY__{doc.doc_code}__{field_key}"[:96]
-            review_source = _review_source(doc, field_key, source)
             reasons = []
             if is_missing_location:
                 reasons.append("缺少可核验的页码或有效坐标框")
@@ -281,97 +225,24 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                 "evidence": [
                     ["单据", doc.doc_code, ""],
                     ["字段", field_key, ""],
-                    ["页码", str(review_source.get("page") or "待定位"), "", review_source],
-                ],
-                "resolution": None,
-            })
-
-        for field_key in sorted(unresolved_required):
-            field_audit = audit_fields.get(field_key)
-            field_audit = field_audit if isinstance(field_audit, dict) else {}
-            machine = field_audit.get("machine")
-            machine = machine if isinstance(machine, dict) else {}
-            source = sources.get(field_key)
-            if not isinstance(source, dict):
-                source = machine.get("source")
-            source = source if isinstance(source, dict) else {}
-            label = machine.get("label") or field_audit.get("label") or field_key
-            status = field_audit.get("status") or machine.get("status") or "unresolved"
-            why = f"{doc.doc_code} 的必填字段“{label}”尚未被解析接受或由经办人确认，当前状态：{status}。"
-            issues = machine.get("issues")
-            if isinstance(issues, list) and issues:
-                issue_codes = [str(code) for code in issues if isinstance(code, str) and code]
-                if issue_codes:
-                    why += " 解析提示：" + "、".join(issue_codes) + "。"
-            review_source = _review_source(doc, field_key, source)
-            findings.append({
-                "finding_id": f"OCR_REQUIRED__{doc.doc_code}__{field_key}"[:96],
-                "tier": "parse_quality",
-                "rule_id": "OCR_REQUIRED_FIELD_REVIEW",
-                "rule_name": "必填字段复核",
-                "dimension": "E",
-                "status": "needs_review",
-                "raw_status": "warn",
-                "requires_resolution": True,
-                "why": why,
-                "suggestion": "请对照原始 PDF 核验；字段缺失时补件或更正后重新运行审核。",
-                "evidence": [
-                    ["单据", doc.doc_code, ""],
-                    ["字段", str(label), "待核实", review_source],
-                    ["识别状态", str(status), ""],
+                    ["页码", str(source.get("page") or "待定位"), ""],
                 ],
                 "resolution": None,
             })
     return findings
 
 
-def _candidate_comparisons(task, findings):
-    """Compare grounded OCR text for reviewer reference, without confirming fields.
+def eager_load_verifications(db: Session, task: models.ReviewTask) -> None:
+    """把单据的人工核实层随对象预加载好，使 `run_all` 内的属性访问不触发查询。
 
-    Reuse the existing strong rules on an isolated input. Never persist candidate
-    values as accepted data or copy these reference statuses into rule decisions.
+    契约（架构师 2026-10-25）：**规则层只读已随对象加载好的属性，不触发 DB 查询**。
+    `Document.field_verifications` 默认惰性加载——规则层一旦访问就会把一次查询
+    偷偷推进规则层，违背上述契约；因此由**调用方**（本层与路由的 run_all 入口）
+    负责预加载。同 session 身份映射共享，加载的是 `task.documents` 上同一批实例。
     """
-    from types import SimpleNamespace
-    from ..parsing.registry import FIELDS
-    comparison_docs = []
-    used = 0
-    for doc in task.documents:
-        values = dict(doc.fields or {})
-        audit = values.pop('_parsing', {})
-        sources = dict(doc.field_sources or {})
-        specs = {spec['key']: spec for spec in FIELDS.get(getattr(doc.type_code, 'value', doc.type_code), [])}
-        for key, entry in (audit.get('fields') or {}).items():
-            if values.get(key) is not None or specs.get(key, {}).get('visual'):
-                continue
-            machine = entry.get('machine') or {}
-            candidates = [candidate for candidate in machine.get('candidates', [])
-                if not candidate.get('superseded') and not candidate.get('issues')
-                and candidate.get('normalized_value') is not None
-                and _has_complete_source_location(candidate.get('source'))]
-            unique = {json.dumps(candidate['normalized_value'], sort_keys=True, ensure_ascii=False) for candidate in candidates}
-            if len(unique) != 1 or machine.get('status') == 'conflict':
-                continue
-            candidate = candidates[0]
-            values[key] = candidate['normalized_value']
-            sources[key] = candidate['source']
-            used += 1
-        comparison_docs.append(SimpleNamespace(type_code=doc.type_code, fields=values,
-            field_sources=sources, doc_code=doc.doc_code, pdf_file=doc.pdf_file))
-    if not used:
-        return
-    target_ids = {'SUPPORTING__CONTRACT_NO', 'SUPPORTING__SELLER', 'SUPPORTING__BUYER',
-        'SUPPORTING__AMOUNT', 'SUPPORTING__QUANTITY', 'SUPPORTING__UNIT_PRICE',
-        'DRAWDOWN_VS_PAYMENT__AMOUNT', 'DRAWDOWN_VS_PAYMENT__ACCOUNT'}
-    by_id = {finding['rule_id']: finding for finding in findings}
-    for result in run_all(comparison_docs):
-        if result.rule_id not in target_ids or result.status.value == 'skip':
-            continue
-        finding = by_id.get(result.rule_id)
-        if finding is None or finding['status'] == 'pass':
-            continue
-        finding['candidate_reference'] = dict(status='unverified',
-            why=result.why, evidence=_json_safe(result.detail or []),
-            notice='仅对原文证据校验后的文字候选做比对；图像/业务核实未完成，不是正式审核结论。')
+    db.query(models.ReviewTask).options(
+        selectinload(models.ReviewTask.documents).selectinload(models.Document.field_verifications)
+    ).filter_by(id=task.id).one()
 
 
 def create_review_run(
@@ -381,8 +252,9 @@ def create_review_run(
     results: list[RuleResult] | None = None,
     actor_id: int | None = None,
 ) -> models.BusinessReviewRun:
+    if results is None:
+        eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
     findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
-    _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))
     blocked = any(item["requires_resolution"] for item in findings)
     row = models.BusinessReviewRun(
@@ -500,8 +372,9 @@ def record_resolution(
     reason: str,
     actor: models.User,
 ) -> dict:
-    if not reason or not reason.strip():
-        raise ValueError("处置理由不能为空")
+    # 理由可空但必须留痕（用户 2026-10-25 裁决）：不强制填写，但一律记录谁、何时、
+    # 依据哪次审核版本处置了哪一条；未填理由会被标出，便于事后筛出来复核。
+    reason_text = (reason or "").strip()
     run = _lock_current_run(db, task, run)
     findings = deepcopy(run.findings or [])
     finding = next((item for item in findings if item.get("finding_id") == finding_id), None)
@@ -519,10 +392,11 @@ def record_resolution(
     now = datetime.now(timezone.utc).isoformat()
     finding["resolution"] = {
         "action": action,
-        "reason": reason.strip(),
+        "reason": reason_text,
         "actor_id": actor.id,
         "actor_name": actor.display_name,
         "recorded_at": now,
+        "reason_provided": bool(reason_text),
     }
     run.findings = findings
     refresh_run_status(run)
@@ -532,7 +406,8 @@ def record_resolution(
         finding_id=finding_id,
         actor_id=actor.id,
         action=action,
-        reason=reason.strip(),
+        reason=reason_text,
+        detail={"reason_provided": bool(reason_text), "input_hash": run.input_hash},
     ))
     return finding
 
@@ -584,7 +459,7 @@ def archive_review_task(
         raise ValueError("任务尚未进入审核人复核环节")
     unresolved = unresolved_findings(run)
     if unresolved:
-        ids = "、".join(item["finding_id"] for item in unresolved)
+        ids = "、".join(item["finding_id"] for item in unresolved[:8])
         raise ValueError(f"仍有未处置的审核项，不能归档：{ids}")
 
     task.status = models.TaskStatus.COMPLETED
