@@ -163,4 +163,6 @@ def verified_document(document,owner_id):
     if original.get('classification'):
         from copy import deepcopy
         fields['_parsing']['classification']=deepcopy(original['classification'])
+    from .rule_fields import project_rule_fields
+    fields['_rule_fields'] = project_rule_fields(document.type_code, fields)
     return fields,sources

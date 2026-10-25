@@ -214,6 +214,12 @@ def build_bundle(documents: list, trackers: dict[int, _DocTracker] | None = None
         raw_type = getattr(d, "type_code", None)
         type_code = raw_type.value if hasattr(raw_type, "value") else ("" if raw_type is None else str(raw_type))
         fields = d.fields or {}
+        # Prefer the server-owned projection when present. Legacy/manual records
+        # receive an in-memory projection and keep their flat keys for compatibility.
+        if not isinstance(fields.get("_rule_fields"), dict):
+            from ..parsing.rule_fields import project_rule_fields
+            fields = dict(fields)
+            fields["_rule_fields"] = project_rule_fields(type_code, fields)
         if trackers is not None:
             by_type[type_code].append(_TrackedFields(fields, trackers[idx]))
         else:

@@ -732,7 +732,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                         <span className="supp-doc-type">{typeLabel(d.type_code)}</span>
                       </div>
                       <Row gutter={12}>
-                        {Object.entries(d.fields).filter(([key]) => key !== '_parsing').map(([key, val]) => (
+                        {Object.entries(d.fields).filter(([key]) => !key.startsWith('_')).map(([key, val]) => (
                           <Col span={12} key={key}>
                             <Form.Item label={key} style={{ marginBottom: 12 }}>
                               <Input
