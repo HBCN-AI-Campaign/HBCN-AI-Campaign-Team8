@@ -214,6 +214,49 @@ class RuleRunnerGateTests(unittest.TestCase):
         db.close()
         engine.dispose()
 
+    # 附：两种阻断原因必须分开表述（审核员下一步动作不同）
+    def test_blocking_reasons_are_worded_separately(self):
+        # (1) 仅"尚未核实"
+        doc = _doc({"purpose": "采购原材料"}, parsing={"unresolved_fields": ["purpose"], "fields": {}})
+        got = self._run(lambda d: d.get("purpose"), [doc])
+        self.assertIn("尚未核实", got.why)
+        self.assertNotIn("已声明原件不存在", got.why)
+
+        # (2) 仅"已声明原件不存在"（终态）→ 必须写明不属于待补件
+        doc = _doc({"purpose": "采购原材料"},
+                   parsing={"unresolved_required": ["purpose"], "fields": {}},
+                   verifications=[_vrec(1, "purpose", "absent_in_source")])
+        got = self._run(lambda d: d.get("purpose"), [doc])
+        self.assertIn("已声明原件不存在", got.why)
+        self.assertIn("待补件", got.why)
+        self.assertNotIn("尚未核实", got.why)
+        self.assertIn("无需补件", got.suggestion or "")
+
+        # (3) 两者同时存在 → 并列且可区分
+        d1 = _doc({"purpose": "采购原材料"}, parsing={"unresolved_fields": ["purpose"], "fields": {}},
+                  doc_code="DD-A")
+        d2 = _doc({"purpose": "采购原材料"},
+                  parsing={"unresolved_required": ["purpose"], "fields": {}}, doc_code="DD-B",
+                  verifications=[_vrec(2, "purpose", "masked_in_source")])
+
+        class _ProbeAll(_Probe):
+            def evaluate(self, docs):
+                values = [doc.get("purpose") for doc in docs.all("DRAWDOWN_INSTRUCTION")]
+                return RuleResult(self.id, self.name, self.dimension, Status.PASS,
+                                  why=f"读到 {values!r}")
+
+        probe = _ProbeAll(lambda d: None)
+        RULES.append(probe)
+        try:
+            results = run_all([d1, d2])
+        finally:
+            RULES.remove(probe)
+        got = next(r for r in results if r.rule_id == _Probe.id)
+        self.assertIn("尚未核实", got.why)
+        self.assertIn("已声明原件不存在", got.why)
+        self.assertIn("DD-A", got.why)
+        self.assertIn("DD-B", got.why)
+
     # 附：整批单据都无解析回执 → 仍只给 PARSING_READY（门禁第 4 条）
     def test_whole_batch_without_receipt_yields_only_parsing_ready(self):
         marker = {"document_errors": ["NO_SERVER_PARSING_RECEIPT"], "fields": {}}
