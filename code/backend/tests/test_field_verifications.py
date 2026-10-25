@@ -82,6 +82,67 @@ class FieldVerificationTests(unittest.TestCase):
             headers=headers or self.reviewer, json=items,
         )
 
+    def install_projected_fields(self, doc_id):
+        from app.parsing.rule_fields import project_rule_fields
+        fields = {"borrower": "旧借款人", "purpose": "采购货物", "_parsing": {
+            "fields": {"borrower": {"status": "accepted", "final_value": "旧借款人",
+                                      "machine": {"label": "借款人", "value": "旧借款人"}}},
+            "unresolved_required": [], "unresolved_fields": [], "document_errors": [],
+        }}
+        fields["_rule_fields"] = project_rule_fields("DRAWDOWN_INSTRUCTION", fields)
+        with self.sessions() as db:
+            db.get(models.Document, doc_id).fields = fields
+            db.commit()
+
+    def assert_corrected_bundle(self, code, doc_id, receipt_digest):
+        from app.rule_engine.runner import build_bundle, _field_state
+        with self.sessions() as db:
+            doc = db.get(models.Document, doc_id)
+            self.assertEqual(doc.fields["borrower"], "新借款人")
+            self.assertEqual(build_bundle([doc]).first("DRAWDOWN_INSTRUCTION")["borrower"], "新借款人")
+            self.assertIn("borrower", _field_state(doc.fields, {})[1], "更正不等于人工确认")
+        self.assertEqual(_parsing_digest(self.sessions, code), receipt_digest)
+
+    def test_field_correction_refreshes_rule_projection_without_mutating_receipt(self):
+        code, doc_id = self.make_task()
+        self.install_projected_fields(doc_id)
+        digest = _parsing_digest(self.sessions, code)
+        response = self.client.patch(f"/api/tasks/{code}/documents/{doc_id}/fields",
+            headers=self.reviewer, json={"updates": [{"field_key": "borrower", "value": "新借款人"}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assert_corrected_bundle(code, doc_id, digest)
+
+    def test_supplement_refreshes_rule_projection_without_mutating_receipt(self):
+        code, doc_id = self.make_task()
+        self.install_projected_fields(doc_id)
+        digest = _parsing_digest(self.sessions, code)
+        self.assertEqual(self.client.post(f"/api/tasks/{code}/return", headers=self.reviewer,
+                                         json={"comment": "补件"}).status_code, 200)
+        response = self.client.post(f"/api/tasks/{code}/supplement", headers=self.operator,
+            json={"field_updates": [{"doc_code": "DD-1", "field_key": "borrower", "value": "新借款人"}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assert_corrected_bundle(code, doc_id, digest)
+
+    def test_editing_endpoints_reject_server_metadata(self):
+        code, doc_id = self.make_task()
+        for key in ("_parsing", "_rule_fields"):
+            with self.subTest(key=key):
+                response = self.client.patch(f"/api/tasks/{code}/documents/{doc_id}/fields",
+                    headers=self.reviewer, json={"updates": [{"field_key": key, "value": {}}]})
+                self.assertEqual(response.status_code, 400, response.text)
+        self.client.post(f"/api/tasks/{code}/return", headers=self.reviewer, json={})
+        response = self.client.post(f"/api/tasks/{code}/supplement", headers=self.operator,
+            json={"field_updates": [{"doc_code": "DD-1", "field_key": "_parsing", "value": {}}]})
+        self.assertEqual(response.status_code, 400, response.text)
+
+    def test_manual_task_cannot_supply_a_rule_projection(self):
+        from app.parsing.jobs import verified_document
+        from app.schemas import DocumentIn
+        fields, _ = verified_document(DocumentIn(doc_code="DD", type_code="DRAWDOWN_INSTRUCTION",
+            fields={"borrower": "实际值", "_rule_fields": {"borrower": {"value": "伪造值"}}}), 1)
+        self.assertNotIn("_rule_fields", fields)
+        self.assertIn("NO_SERVER_PARSING_RECEIPT", fields["_parsing"]["document_errors"])
+
     def test_两类终态可分别登记且只追加不覆盖(self):
         code, doc_id = self.make_task()
         first = self.post(code, doc_id, [{

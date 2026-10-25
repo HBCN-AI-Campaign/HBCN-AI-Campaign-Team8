@@ -394,10 +394,7 @@ def update_document_fields(
     if not doc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="单据不存在")
 
-    new_fields = dict(doc.fields or {})
-    for upd in payload.updates:
-        new_fields[upd.field_key] = upd.value
-    doc.fields = new_fields
+    doc.fields = _updated_document_fields(doc, payload.updates)
 
     # 字段变更 → 立即自动重新核对（改完即触发）；保持当前任务状态不变
     db.flush()
@@ -407,6 +404,20 @@ def update_document_fields(
     db.refresh(task)
 
     return get_task_detail(task_code, db=db, user=user)
+
+
+def _updated_document_fields(doc, updates):
+    """Edit business values, preserving receipts and refreshing their rule view."""
+    from ..parsing.rule_fields import project_rule_fields
+
+    fields = dict(doc.fields or {})
+    for update in updates:
+        if not update.field_key.strip() or update.field_key.startswith("_"):
+            raise HTTPException(400, detail="只能更正业务字段，不可修改服务器解析证据或规则元数据")
+        fields[update.field_key] = update.value
+    type_code = getattr(doc.type_code, "value", doc.type_code)
+    fields["_rule_fields"] = project_rule_fields(type_code, fields)
+    return fields
 
 
 @router.post("/{task_code}/documents/{doc_id}/field-verifications", response_model=TaskDetail)
@@ -544,9 +555,7 @@ def supplement_task(
         d = docs_by_code.get(upd.doc_code)
         if not d:
             continue
-        new_fields = dict(d.fields or {})
-        new_fields[upd.field_key] = upd.value
-        d.fields = new_fields
+        d.fields = _updated_document_fields(d, [upd])
 
     if payload.added_files:
         note_files = "；".join(payload.added_files)

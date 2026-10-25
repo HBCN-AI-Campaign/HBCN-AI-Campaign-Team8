@@ -14,7 +14,7 @@ def document_path(pdf_file):
     # Same allowed roots as the existing uploaded/sample document API.
     if str(pdf_file).startswith("uploads/"):
         root=Path(UPLOAD_DIR).resolve()
-        candidate=(root.parent / pdf_file).resolve()
+        candidate=root.joinpath(*Path(pdf_file).parts[1:]).resolve()
     else:
         root=Path(SAMPLE_PDF_DIR).resolve()
         candidate=(root / pdf_file).resolve()

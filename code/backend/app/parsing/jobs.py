@@ -111,7 +111,7 @@ def verified_document(document,owner_id):
     """Bind editable task input to an immutable, server-owned parsing receipt."""
     if not document.parse_run_id:
         # Legacy/manual entry stays possible, with explicit unverified quality.
-        fields={k:v for k,v in document.fields.items() if k!="_parsing"}
+        fields={k:v for k,v in document.fields.items() if not k.startswith("_")}
         fields["_parsing"]=dict(document_errors=["NO_SERVER_PARSING_RECEIPT"],fields={})
         return fields,document.field_sources
     run=read_run(document.parse_run_id,owner_id)

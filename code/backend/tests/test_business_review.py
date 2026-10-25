@@ -589,5 +589,22 @@ class BusinessReviewPersistenceTests(unittest.TestCase):
                 engine.dispose()
 
 
+class DocumentPathTests(unittest.TestCase):
+    def test_custom_upload_root_keeps_original_and_hash_accessible(self):
+        import hashlib
+        from app.business_review.adapter import document_path, document_sha256
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "private-originals"
+            source = root / "batch" / "original.pdf"
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"synthetic original")
+            with patch("app.config.UPLOAD_DIR", root):
+                self.assertEqual(document_path("uploads/batch/original.pdf"), source.resolve())
+                self.assertEqual(document_sha256("uploads/batch/original.pdf"),
+                                 hashlib.sha256(source.read_bytes()).hexdigest())
+                self.assertIsNone(document_path("uploads/../outside.pdf"))
+
+
+
 if __name__ == "__main__":
     unittest.main()
