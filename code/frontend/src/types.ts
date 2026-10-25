@@ -235,6 +235,9 @@ export interface ParsedField {
   candidates?: ParsedCandidate[]
   raw_value?: string | null
   machine_value?: ParsedField["value"]
+  suggested_value?: ParsedField["value"]
+  effective_value?: ParsedField["value"]
+  verification_status?: string
   choices?: string[]
   confirmation_reason?: string
   row_results?: ParsedRowResult[]
