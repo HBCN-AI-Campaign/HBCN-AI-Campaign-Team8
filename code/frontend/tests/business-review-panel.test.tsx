@@ -106,4 +106,19 @@ describe('business review panel', () => {
     expect(screen.queryByRole('button', { name: '请求 AI 参考' })).toBeNull()
     expect(screen.queryByRole('button', { name: '确认已核实' })).toBeNull()
   })
+
+  it('recovers the persisted review after a run timeout without reposting', async () => {
+    const recovered: BusinessReviewRun = {
+      ...base,
+      decision_model: { status: 'awaiting_review', threshold: 0.9, executed_nodes: 3, decided_nodes: 0, provisional_nodes: 3, unknown_nodes: 2 },
+    }
+    vi.mocked(api.runBusinessReview).mockRejectedValueOnce(new Error('timeout'))
+    vi.mocked(api.businessReview).mockResolvedValueOnce(base).mockResolvedValueOnce(recovered)
+    mount()
+    await screen.findByText('待人工核实')
+    fireEvent.click(screen.getByRole('button', { name: /重新运行审核/ }))
+    await waitFor(() => expect(screen.getByText(/AI 已执行 3/)).toBeTruthy(), { timeout: 5000 })
+    expect(api.runBusinessReview).toHaveBeenCalledTimes(1)
+    expect(api.businessReview).toHaveBeenCalledTimes(2)
+  })
 })

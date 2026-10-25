@@ -325,7 +325,7 @@ export const api = {
 
   async runBusinessReview(code: string): Promise<BusinessReviewRun> {
     const { data } = await http.post<BusinessReviewRun>(
-      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: 60000 },
+      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: 300000 },
     )
     return data
   },
