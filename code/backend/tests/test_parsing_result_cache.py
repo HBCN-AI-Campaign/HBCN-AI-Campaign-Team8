@@ -22,12 +22,14 @@ def fake_document(filename, pdf_file):
                 issues=[], source_sha256="0" * 64, schema_version="test")
 
 
-def counting_document():
+def counting_document(issues=None):
     counter = {"calls": 0}
 
     def _fake(self, path, filename, pdf_url=None, type_code=None):
         counter["calls"] += 1
-        return fake_document(filename, pdf_url)
+        document = fake_document(filename, pdf_url)
+        document["issues"] = list(issues or [])
+        return document
 
     return counter, _fake
 
@@ -97,6 +99,29 @@ class ResultCacheTests(unittest.TestCase):
         self.source.write_bytes(b"document one, edited")
         run_parse(self.settings(), self.upload, fake, "b" * 32)
         self.assertEqual(counter["calls"], 2)
+
+    def test_receipt_that_recorded_a_parse_error_is_never_reused(self):
+        # Re-uploading a file whose receipt carries a parse-level error must really retry it,
+        # otherwise something like SEMANTIC_OUTPUT_TRUNCATED could never be cleared.
+        counter, fake = counting_document([{"page": 7, "code": "SEMANTIC_OUTPUT_TRUNCATED"}])
+        first = run_parse(self.settings(), self.upload, fake, "a" * 32)
+        second = run_parse(self.settings(), self.upload, fake, "b" * 32)
+
+        self.assertEqual(counter["calls"], 2)
+        self.assertEqual(first["documents"][0]["issues"], [{"page": 7, "code": "SEMANTIC_OUTPUT_TRUNCATED"}])
+        self.assertNotIn("cache", second["documents"][0])
+        self.assertEqual(list(self.cache_dir.glob("*.json")), [])
+
+    def test_clean_receipt_is_still_reused_after_an_errored_one(self):
+        errored, bad = counting_document([{"page": 7, "code": "SEMANTIC_OUTPUT_TRUNCATED"}])
+        run_parse(self.settings(), self.upload, bad, "a" * 32)
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "b" * 32)
+        run_parse(self.settings(), self.upload, fake, "c" * 32)
+
+        self.assertEqual(errored["calls"], 1)
+        self.assertEqual(counter["calls"], 1)
+        self.assertTrue(list(self.cache_dir.glob("*.json")))
 
     def test_disabled_cache_always_parses(self):
         counter, fake = counting_document()

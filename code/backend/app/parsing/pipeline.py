@@ -564,8 +564,11 @@ class ParsingPipeline:
                         type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
                         fields=[],status="needs_review",issues=[str(exc)])
                 else:
-                    try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,SCHEMA_VERSION,doc,run_id)
-                    except OSError: pass
+                    # A receipt that recorded a parse-level error is never cached: re-uploading the
+                    # file must actually retry it, otherwise the error could never be cleared.
+                    if not doc.get("issues"):
+                        try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,SCHEMA_VERSION,doc,run_id)
+                        except OSError: pass
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             if item.get('classification'):
