@@ -142,6 +142,22 @@ export default function TaskObjectView() {
     return { color: 'default', label: '待启动' }
   }, [ai.aiWaiting, ai.aiRunning, ai.thoughtLines.length])
 
+  /**
+   * 页头状态：任务节点状态说"智能审核中"时，必须看**实际运行态**再决定怎么写。
+   * 后端任务状态可能是历史遗留（例如上次跑完挂起后没人继续），若页头照抄"智能审核中"，
+   * 会让人以为现在正在跑，与「智能审核」标签里的"待启动"自相矛盾。
+   */
+  const headerStatus = useMemo(() => {
+    const status = detail?.status || ''
+    if (status !== 'ai_reviewing') return { color: statusType(status), label: statusText(status, role) }
+    if (ai.aiRunning) return { color: 'processing', label: '智能审核中' }
+    if (ai.aiWaiting) return { color: 'warning', label: '智能审核已挂起 · 待人工处置' }
+    return {
+      color: 'default',
+      label: ai.thoughtLines.length ? '智能审核已完成，待继续' : '待启动智能审核',
+    }
+  }, [detail?.status, role, ai.aiRunning, ai.aiWaiting, ai.thoughtLines.length])
+
   // ======= Tab 1：规则审核结果 =======
   // 字段编辑（经办人/审核人皆可更正抓取内容）
   const [editRow, setEditRow] = useState<{
@@ -844,7 +860,7 @@ export default function TaskObjectView() {
             {detail?.customer_name && (
               <span className="hdr-customer">客户：{detail.customer_name}</span>
             )}
-            {detail && <Tag color={statusType(detail.status)}>{statusText(detail.status, role)}</Tag>}
+            {detail && <Tag color={headerStatus.color}>{headerStatus.label}</Tag>}
           </div>
           {detail && (
             <div className="hdr-facts">
