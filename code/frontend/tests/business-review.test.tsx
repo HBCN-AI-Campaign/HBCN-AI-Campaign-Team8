@@ -3,9 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BusinessReviewPanel from '../src/business-review/BusinessReviewPanel'
 import type { BusinessReview } from '../src/business-review/types'
-import { api } from '../src/api'
+import { businessReviewApi as api } from '../src/business-review/api'
 
-vi.mock('../src/api', () => ({ api: { businessReview: vi.fn(), runBusinessReview: vi.fn(), disposeBusinessReview: vi.fn(), correctBusinessField: vi.fn(), reviewTradeTermsScope: vi.fn(), retryBusinessReview: vi.fn(), recoverBusinessReview: vi.fn(), businessReviewAudit: vi.fn() } }))
+vi.mock('../src/business-review/api', () => ({ businessReviewApi: { businessReview: vi.fn(), runBusinessReview: vi.fn(), disposeBusinessReview: vi.fn(), correctBusinessField: vi.fn(), reviewTradeTermsScope: vi.fn(), retryBusinessReview: vi.fn(), recoverBusinessReview: vi.fn(), businessReviewAudit: vi.fn() } }))
 const empty: BusinessReview = { status: 'not_started', stale: false, report: null }
 function review(ready = false): BusinessReview {
   return { id: 'run', status: 'completed', stale: false, revision: 1, input_digest: 'input', report: {

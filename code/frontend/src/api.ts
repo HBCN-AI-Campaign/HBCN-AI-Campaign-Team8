@@ -64,7 +64,7 @@ export interface MaterialDocumentsResponse {
   documents: MaterialDocumentInfo[]
 }
 
-const http = axios.create({ baseURL: '/', timeout: 20000 })
+export const http = axios.create({ baseURL: '/', timeout: 20000 })
 
 // 由 App 注入的导航回调（替代 Vue 的 router.push）——避免在非组件环境直接依赖 react-router
 let navigate: ((path: string) => void) | null = null
@@ -150,6 +150,10 @@ http.interceptors.response.use(
 )
 
 export const api = {
+  async verifyDocumentFields(code: string, docId: number, items: { field_key: string; status: 'confirmed' | 'absent_in_source' | 'masked_in_source'; basis_note: string; source_ref: string }[]): Promise<TaskDetail> {
+    const { data } = await http.post<TaskDetail>(`/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`, items)
+    return data
+  },
   async login(username: string, password: string): Promise<LoginResp> {
     const form = new URLSearchParams()
     form.append('username', username)

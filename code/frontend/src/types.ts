@@ -10,6 +10,7 @@ export interface LoginResp {
 export interface TaskOut {
   id: number
   task_code: string
+  loan_contract_numbers?: string[]
   customer_no?: string | null
   customer_name?: string | null
   borrower: string
@@ -37,6 +38,7 @@ export interface SupplementFieldUpdate {
 }
 
 export interface SupplementIn {
+  documents?: SupplementDocumentInput[]
   note?: string
   field_updates?: SupplementFieldUpdate[]
   added_files?: string[]
@@ -201,7 +203,9 @@ export interface ParsedField {
   status?: 'accepted' | 'missing' | 'needs_review' | 'conflict'
   absence_kind?: AbsenceKind | null
   required?: boolean
-  candidates?: Record<string, unknown>[]
+  candidates?: ParsedCandidate[]
+  raw_value?: string | null
+  machine_value?: ParsedField["value"]
   choices?: string[]
   confirmation_reason?: string
   row_results?: ParsedRowResult[]
@@ -220,6 +224,7 @@ export interface ParsedDocument {
   status?: string
   issues?: unknown[]
   page_count?: number
+  page_diagnostics?: { block_count: number; recognized_character_count: number; error_codes: string[] }[]
   classification?: { method: 'operator_selected'; type_code: string; reason: string; selected_by: number; selected_at: string }
 }
 
@@ -365,3 +370,35 @@ export interface TaskCreate {
   documents: DocumentIn[]
   facility_selection?: FacilitySelection | null
 }
+
+export interface ParsedCandidate {
+  verification?: string
+  pixel_evidence?: Record<string, unknown> | null
+  reason?: string
+  value?: unknown
+  normalized_value?: unknown
+  raw_value?: string | null
+  method?: string
+  issues?: string[]
+  superseded?: boolean
+  visual_state?: string
+}
+
+export interface ParseRunStatus {
+  run_id?: string
+  state: ParseRunState
+  progress?: ParseRunProgress
+  result?: ParseResult | null
+  error?: string | null
+}
+
+export interface ParseRunProgress {
+  stage?: string
+  filename?: string
+  page?: number
+  total_pages?: number
+}
+
+export type ParseRunState = 'queued' | 'running' | 'completed' | 'failed' | 'interrupted'
+
+export interface SupplementDocumentInput extends DocumentIn { replaces_doc_code?: string | null }

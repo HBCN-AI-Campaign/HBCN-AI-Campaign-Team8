@@ -23,7 +23,8 @@ export function useSupplement(
     const current = ++generation.current
     setSuppEdits({}); setSuppDocuments([]); setSuppNote(''); setInputDigest(''); setSupping(false); setParsing(false)
     api.businessReview(code).then(data => {
-      if (current === generation.current) setInputDigest(data.current_input_digest ?? '')
+      const digest = 'current_input_digest' in data ? data.current_input_digest : null
+      if (current === generation.current) setInputDigest(typeof digest === 'string' ? digest : '')
     }).catch(() => { if (current === generation.current) message.error('未能读取材料版本，请刷新页面后补件') })
     return () => { generation.current++ }
   }, [code, message])

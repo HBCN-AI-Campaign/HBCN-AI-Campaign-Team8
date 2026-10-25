@@ -2,9 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GoodsReviewDialog from '../src/business-review/GoodsReviewDialog'
 import type { GoodsReviewContext } from '../src/business-review/types'
-import { api } from '../src/api'
+import { businessReviewApi as api } from '../src/business-review/api'
 
-vi.mock('../src/api', () => ({ api: { goodsReviewContext: vi.fn(), reviewGoods: vi.fn() } }))
+vi.mock('../src/business-review/api', () => ({ businessReviewApi: { goodsReviewContext: vi.fn(), reviewGoods: vi.fn() } }))
 const context: GoodsReviewContext = { input_digest: 'a'.repeat(64), documents: [
   { doc_code: 'CT1', type_code: 'COMMERCIAL_CONTRACT', pdf_file: 'uploads/contract.pdf', file_sha256: 'b'.repeat(64), page_count: 2, verification: 'unreviewed', review: null },
   { doc_code: 'IV1', type_code: 'PROFORMA_INVOICE', pdf_file: 'uploads/invoice.pdf', file_sha256: 'c'.repeat(64), page_count: 1, verification: 'unreviewed', review: null },

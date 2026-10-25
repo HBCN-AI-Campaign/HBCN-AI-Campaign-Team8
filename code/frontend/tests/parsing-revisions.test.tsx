@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api } from '@/api'
+import { businessReviewApi as api } from '@/business-review/api'
 import { DocumentRevisionHistory } from '@/parsing/DocumentRevisionHistory'
 import type { ReviewAudit } from '@/business-review/types'
 
-vi.mock('../src/api', () => ({ api: { businessReviewAudit: vi.fn() } }))
+vi.mock('../src/business-review/api', () => ({ businessReviewApi: { businessReviewAudit: vi.fn() } }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 const history: ReviewAudit = {
   id: 'old-material', user_id: 7, kind: 'supplement', reason: '仅为测试的原件重复提交', created_at: '2026-10-23T12:00:00Z',
