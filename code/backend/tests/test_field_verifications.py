@@ -168,6 +168,51 @@ class FieldVerificationTests(unittest.TestCase):
                 offenders.append(str(path.relative_to(root)))
         self.assertEqual(offenders, [], f"解析层不得引用人工核实层：{offenders}")
 
+    def test_单据对象暴露核实层_且门禁契约成立(self):
+        """门禁按 `doc.field_verifications` 取当前态（runner._verification_latest）。
+
+        这条锁的是**跨模块接口**：只把记录存进独立表还不够，必须挂到单据对象上，
+        否则终态对门禁完全无效（实测踩过：写入 200 但规则状态不变）。
+        """
+        from app.rule_engine.runner import _field_state, _verification_latest
+
+        code, doc_id = self.make_task()
+        self.post(code, doc_id, [{
+            "field_key": "borrower", "status": "absent_in_source",
+            "basis_note": "原件无此字段", "source_ref": "字段识别（授信部分）.xlsx sheet1!A2:A16",
+        }])
+        with self.sessions() as db:
+            doc = db.query(models.Document).filter_by(id=doc_id).one()
+            rows = doc.field_verifications
+            self.assertEqual(len(rows), 1, "ORM 必须把核实层挂到单据对象上，门禁才读得到")
+            self.assertEqual(rows[0].field_key, "borrower")
+            self.assertEqual(rows[0].status.value, "absent_in_source")
+
+            latest = _verification_latest([doc])
+            self.assertEqual(latest[0], {"borrower": "absent_in_source"})
+
+            # 契约：终态**解除阻断**，但**进 no_pass**（不得升格为通过）
+            fields = {"_parsing": {"unresolved_required": ["borrower", "purpose"],
+                                   "unresolved_fields": [], "document_errors": []},
+                      "borrower": "", "purpose": ""}
+            blocking, no_pass = _field_state(fields, latest[0])
+            self.assertNotIn("borrower", blocking, "终态必须解除阻断")
+            self.assertIn("purpose", blocking, "未核实的其它字段仍应阻断")
+            self.assertIn("borrower", no_pass, "终态字段不得判 PASS")
+
+    def test_回执错误不可被终态解除(self):
+        """`document_errors` 是机器证据：该单据全部字段都不得 PASS，且不在 blocking 里被终态清掉。"""
+        from app.rule_engine.runner import _field_state
+
+        fields = {"_parsing": {"unresolved_required": [], "unresolved_fields": [],
+                               "document_errors": [{"page": 7, "code": "SEMANTIC_OUTPUT_TRUNCATED"}]},
+                  "borrower": "x", "facility_amount": "y"}
+        verification = {"borrower": "absent_in_source", "facility_amount": "confirmed"}
+        blocking, no_pass = _field_state(fields, verification)
+        self.assertEqual({"borrower", "facility_amount"} - no_pass, set(),
+                         "有回执错误时该单据所有字段都不得 PASS")
+        self.assertEqual(blocking, set(), "终态与已确认字段都不应再阻断")
+
 
 if __name__ == "__main__":
     unittest.main()
