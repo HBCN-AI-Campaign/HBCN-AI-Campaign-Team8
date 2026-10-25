@@ -84,22 +84,27 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
     document_rows = []
     coverage_rows = []
     for document in task.documents:
+        from .verifications import field_decisions
+        decisions = field_decisions(document)
         fields = []
         sources = document.field_sources or {}
         audit = (document.fields or {}).get("_parsing", {})
         audit_fields = audit.get("fields", {})
         for key, value in sorted((document.fields or {}).items()):
-            if key == "_parsing":
+            if key.startswith("_"):
                 continue
             field_audit = audit_fields.get(key, {})
             machine = field_audit.get("machine", {})
-            quality = field_audit.get("status", "unverified")
+            quality = (decisions.get(key) or {}).get("verification_status", "unverified")
             issues = machine.get("issues", [])
             source = sources.get(key) or machine.get("source")
             location = _location(source) or "无法定位"
             candidates = [candidate.get("raw_value") for candidate in machine.get("candidates", [])
                           if isinstance(candidate, dict) and not candidate.get("superseded") and candidate.get("raw_value")]
             if machine.get("raw_value"): candidates.insert(0, machine["raw_value"])
+            suggested = (decisions.get(key) or {}).get("suggested_value")
+            if suggested is not None:
+                candidates.insert(0, suggested)
             candidate_text = "；".join(dict.fromkeys(str(candidate) for candidate in candidates)) or "—"
             fields.append(
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
@@ -116,7 +121,7 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
         error_codes = sorted({str(item.get("code", "UNKNOWN")) if isinstance(item, dict) else str(item) for item in errors})
         error_note = "；".join(error_codes) or "无文档级错误码；字段仍按各自状态复核"
         document_rows.append(
-            "<section><h3>{} · {}</h3><p>原件：{}</p><p>材料 SHA-256：{} · 解析回执：{}</p><p>解析提示：{}</p><table><thead><tr><th>字段</th><th>已确认值</th><th>候选原文（未确认）</th><th>原文位置</th><th>核验状态 / 原因</th></tr></thead><tbody>{}</tbody></table></section>".format(
+            "<section><h3>{} · {}</h3><p>原件：{}</p><p>材料 SHA-256：{} · 解析回执：{}</p><p>解析提示：{}</p><table><thead><tr><th>字段</th><th>当前保存值（以核验状态为准）</th><th>建议值／候选原文（待核实不作通过依据）</th><th>原文位置</th><th>核验状态 / 原因</th></tr></thead><tbody>{}</tbody></table></section>".format(
                 escape(str(document.doc_code)),
                 escape(str(getattr(document.type_code, "value", document.type_code))),
                 escape(_display(document.pdf_file)),

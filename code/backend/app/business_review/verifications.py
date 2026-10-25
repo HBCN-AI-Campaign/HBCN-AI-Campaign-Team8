@@ -11,6 +11,9 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
+
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -20,12 +23,130 @@ from ..models import VerificationStatus
 _REQUIRE_SOURCE_REF = {VerificationStatus.ABSENT_IN_SOURCE, VerificationStatus.MASKED_IN_SOURCE}
 
 _VALID = {s.value for s in VerificationStatus}
+_BINDINGS_KEY = "_field_verification_bindings"
+
+
+def _binding(doc, field_key: str) -> dict:
+    """Bind the assertion to the current value and supplied source, without I/O."""
+    fields = doc.fields or {}
+    parsing = fields.get("_parsing") or {}
+    audit = (parsing.get("fields") or {}).get(field_key) or {}
+    payload = {
+        "field_key": field_key,
+        "value": fields.get(field_key),
+        "source": (getattr(doc, "field_sources", None) or {}).get(field_key),
+        "receipt_sha256": parsing.get("source_sha256"),
+        "receipt_run_id": parsing.get("run_id"),
+        "schema_version": parsing.get("schema_version"),
+        "field_revision": (audit.get("machine") or {}).get("revision"),
+        "pdf_file": getattr(doc, "pdf_file", None),
+    }
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                         separators=(",", ":"), default=str, allow_nan=False)
+    return {"version": 1, "field_key": field_key,
+            "sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest()}
+
+
+def _loaded_records(doc) -> list:
+    """Never cause an ORM lazy load from rule or evidence evaluation."""
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy.exc import NoInspectionAvailable
+
+    try:
+        state = sa_inspect(doc)
+    except NoInspectionAvailable:
+        return list(getattr(doc, "field_verifications", None) or [])
+    if "field_verifications" in state.unloaded:
+        return []
+    return list(doc.field_verifications or [])
+
+
+def effective_statuses(doc, records=None) -> dict[str, str]:
+    """Latest human assertion per field, only while its bound input is current.
+
+    An expired latest assertion never revives an older confirmation. Legacy
+    assertions without a binding are accepted only for unchanged machine values
+    already recorded as accepted/confirmed; other legacy assertions need renewal.
+    This function performs no SQL, file reads or network requests.
+    """
+    records = _loaded_records(doc) if records is None else records
+    latest = {}
+    for row in records:
+        key = str(getattr(row, "field_key", "") or "")
+        status = getattr(row, "status", None)
+        status = getattr(status, "value", status)
+        if not key or status not in _VALID:
+            continue
+        previous = latest.get(key)
+        if previous is None or (getattr(row, "id", 0) or 0) >= (getattr(previous, "id", 0) or 0):
+            latest[key] = row
+    fields = doc.fields or {}
+    bindings = fields.get(_BINDINGS_KEY) or {}
+    result = {}
+    for key, row in latest.items():
+        saved = bindings.get(str(getattr(row, "id", "")))
+        if saved is not None:
+            current = saved == _binding(doc, key)
+        else:
+            audit = ((fields.get("_parsing") or {}).get("fields") or {}).get(key) or {}
+            current = (audit.get("status") in {"accepted", "confirmed"}
+                       and "final_value" in audit and fields.get(key) == audit["final_value"])
+        if current:
+            status = getattr(row, "status", None)
+            result[key] = getattr(status, "value", status)
+    return result
 
 
 def parse_status(raw: str) -> VerificationStatus:
     if raw not in _VALID:
         raise ValueError(f"核实状态只能是 {'/'.join(sorted(_VALID))}")
     return VerificationStatus(raw)
+
+
+def facility_dtos(documents):
+    """Overlay current human facts onto a copy, never change machine receipts."""
+    from ..parsing.facility import verified_dtos
+    result = verified_dtos(documents)
+    for doc, dto in zip(documents, result):
+        effective = effective_statuses(doc)
+        for field in dto["fields"]:
+            key = field["key"]
+            status = effective.get(key)
+            if status == "confirmed":
+                field["status"] = "confirmed"
+                field["source"] = (doc.field_sources or {}).get(key)
+            elif status in {"absent_in_source", "masked_in_source"}:
+                field["status"] = "needs_review"
+                field["value"] = None
+    return result
+
+
+def field_decisions(doc):
+    """Expose provisional suggestions separately from current rule facts."""
+    fields = doc.fields or {}
+    audit = (fields.get("_parsing") or {}).get("fields") or {}
+    verified = effective_statuses(doc)
+    result = {}
+    keys = {key for key in fields if not key.startswith("_")} | set(audit)
+    for key in keys:
+        entry = audit.get(key) or {}
+        machine = entry.get("machine") or {}
+        current = fields.get(key)
+        state = verified.get(key) or entry.get("status") or "needs_review"
+        if current != entry.get("final_value") and key not in verified:
+            state = "needs_review"
+        trusted = state in {"accepted", "confirmed"}
+        suggestion = current if current is not None else machine.get("suggested_value")
+        result[key] = {
+            "value": current, "suggested_value": suggestion,
+            "effective_value": current if trusted else None,
+            "verification_status": state,
+            "selected_candidate_id": machine.get("selected_candidate_id"),
+            "evidence_refs": machine.get("evidence_refs") or [],
+            "source": (getattr(doc, "field_sources", None) or {}).get(key),
+            "scope": machine.get("scope"), "revision": machine.get("revision", 1),
+        }
+    return result
 
 
 def validate(status: VerificationStatus, source_ref: str) -> None:
@@ -50,6 +171,15 @@ def record(
 ) -> models.FieldVerification:
     """追加一条核实记录（永不覆盖历史）。返回新记录。"""
     validate(status, source_ref)
+    # A write endpoint may load the document here; pure consumers never do so.
+    from sqlalchemy import inspect as sa_inspect
+    if "documents" not in sa_inspect(task).unloaded:
+        doc = next((item for item in task.documents if item.id == doc_id), None)
+    else:
+        doc = db.get(models.Document, doc_id)
+    if doc is None or doc.task_id != task.id:
+        raise ValueError("核实单据不属于当前任务")
+    binding = _binding(doc, field_key)
     row = models.FieldVerification(
         task_id=task.id,
         doc_id=doc_id,
@@ -61,6 +191,15 @@ def record(
     )
     db.add(row)
     db.flush()
+    fields = dict(doc.fields or {})
+    bindings = dict(fields.get(_BINDINGS_KEY) or {})
+    bindings[str(row.id)] = binding
+    fields[_BINDINGS_KEY] = bindings
+    doc.fields = fields
+    db.flush()
+    # The next service eager load must see this appended assertion even if the
+    # collection was already loaded before record() was called.
+    db.expire(doc, ["field_verifications"])
     return row
 
 
@@ -84,7 +223,11 @@ def resolved_keys(db: Session, task_id: int) -> set[tuple[int, str]]:
     契约：字段"已解决"＝机器状态 accepted/confirmed **或** 本层有记录。
     本函数只提供后半边；前半边仍在机器回执里。门禁的实现公式见设计 §一。
     """
-    return set(latest_by_field(db, task_id).keys())
+    documents = db.query(models.Document).filter_by(task_id=task_id).all()
+    latest = latest_by_field(db, task_id)
+    return {(doc.id, key) for doc in documents
+            for key in effective_statuses(doc, [row for (doc_id, _), row in latest.items()
+                                                if doc_id == doc.id])}
 
 
 def history_for(db: Session, task_id: int, doc_id: int, field_key: str) -> list[models.FieldVerification]:

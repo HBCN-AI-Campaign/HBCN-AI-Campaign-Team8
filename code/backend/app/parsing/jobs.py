@@ -142,10 +142,9 @@ def verified_document(document,owner_id):
         key=f["key"]
         supplied=document.fields.get(key)
         reason=document.field_confirmations.get(key,"").strip()
+        evidence=(getattr(document,'field_evidence',None) or {}).get(key) or {}
         changed=supplied!=f["value"]
-        confirmed=bool(reason) and supplied is not None and supplied!=""
-        if changed and not confirmed: raise ValueError(f"字段 {f['label']} 更正需填写核实说明")
-        if confirmed:
+        if changed or reason or evidence:
             from .normalization import normalize, normalize_choice
             try:
                 supplied=normalize(supplied,f["data_type"])
@@ -157,13 +156,47 @@ def verified_document(document,owner_id):
             except (ValueError,TypeError): raise ValueError(f"字段 {f['label']} 格式不正确") from None
         else:
             supplied=f["value"]
-        status="confirmed" if confirmed else f["status"]
+        changed=supplied!=f["value"]
+        # Client coordinates or an explanation alone are not new source evidence.
+        # Select only a clean, active value/source pair already present in this
+        # server-owned receipt. Keep arbitrary corrections visible but unverified.
+        selected_source=None
+        if evidence and evidence.get('source_sha256')==original['source_sha256']:
+            import math
+            choices=list(f.get('candidates') or [])
+            if f.get('status') in {'accepted','confirmed'} and not f.get('issues'):
+                choices.append(dict(normalized_value=f['value'],source=f.get('source'),issues=[]))
+            for candidate in choices:
+                if (not isinstance(candidate,dict) or candidate.get('superseded') or candidate.get('issues')
+                        or candidate.get('normalized_value')!=supplied):
+                    continue
+                candidate_source=candidate.get('source')
+                if not isinstance(candidate_source,dict) or candidate_source!=evidence.get('source'):
+                    continue
+                page=candidate_source.get('page');box=candidate_source.get('bbox')
+                if type(page) is not int or page<1 or not isinstance(box,(list,tuple)) or len(box)!=4:
+                    continue
+                if not all(type(v) in (int,float) and math.isfinite(v) for v in box):
+                    continue
+                if not (0<=box[0]<box[2]<=1 and 0<=box[1]<box[3]<=1):
+                    continue
+                from copy import deepcopy
+                selected_source=deepcopy(candidate_source)
+                break
+        # Unchanged, previously accepted machine facts may keep their existing
+        # source. A plain note must not promote an unresolved machine field.
+        confirmed=(supplied not in (None,'') and (selected_source is not None or
+            (not changed and bool(reason) and f['status'] in {'accepted','confirmed'} and bool(f.get('source')))))
+        status='confirmed' if confirmed else 'needs_review' if changed else f['status']
         fields[key]=supplied
-        if f.get("source"): sources[key]=f["source"]
+        if selected_source is not None:sources[key]=selected_source
+        elif not changed and f.get("source"):sources[key]=f["source"]
         if f["required"] and status not in {"accepted","confirmed"}: unresolved.append(key)
         if status in {"needs_review","conflict"}: pending.append(key)
         audit[key]=dict(machine=f,final_value=supplied,status=status,confirmation_reason=reason if confirmed else None,
-            confirmed_by=owner_id if confirmed else None,confirmed_at=now() if confirmed else None)
+            confirmed_by=owner_id if confirmed else None,confirmed_at=now() if confirmed else None,
+            correction_reason=reason if changed else None,source=sources.get(key),
+            evidence_selection=evidence if selected_source is not None else None)
     fields["_parsing"]=dict(run_id=run["id"],source_sha256=original["source_sha256"],schema_version=original["schema_version"],
         fields=audit,unresolved_required=unresolved,unresolved_fields=pending,document_errors=original.get("issues",[]))
     if original.get('classification'):

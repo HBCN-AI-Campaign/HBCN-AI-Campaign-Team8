@@ -96,13 +96,15 @@ class ReceiptTests(unittest.TestCase):
         (self.root/'uploads'/'sample.pdf').write_bytes(b'changed original')
         with self.assertRaisesRegex(ValueError,'重新解析'):jobs.verified_document(self.doc,7)
 
-    def test_correction_requires_reason_and_keeps_machine_value(self):
+    def test_correction_keeps_machine_value_but_note_is_not_evidence(self):
         self.doc.fields['amount']='543.21'
-        with self.assertRaises(ValueError):jobs.verified_document(self.doc,7)
+        fields,_=jobs.verified_document(self.doc,7)
+        self.assertEqual(fields['_parsing']['fields']['amount']['status'],'needs_review')
         self.doc.field_confirmations={'amount':'原件第1页人工核对金额，纠正识别错误'}
         fields,_=jobs.verified_document(self.doc,7)
         audit=fields['_parsing']['fields']['amount']
-        self.assertEqual((audit['machine']['value'],audit['final_value'],audit['confirmed_by']),('123.45','543.21',7))
+        self.assertEqual((audit['machine']['value'],audit['final_value'],audit['confirmed_by']),('123.45','543.21',None))
+        self.assertEqual(audit['status'],'needs_review')
 
     def test_new_receipt_for_changed_bytes_does_not_inherit_old_confirmation(self):
         self.doc.field_confirmations={'amount':'隔离测试：旧原件金额核实记录'}
@@ -143,7 +145,8 @@ class ReceiptTests(unittest.TestCase):
         self.result=jobs.save_completed({'documents':[self.original]},7);self.doc.parse_run_id=self.result['parse_run_id']
         self.doc.fields={'borrower_allocations':[{'facility_name':'Facility A','borrower_name':'Alpha',
             'amount':'9007199254740993.01','currency':'USD'}]}
-        with self.assertRaisesRegex(ValueError,'核实说明'):jobs.verified_document(self.doc,7)
+        fields,_=jobs.verified_document(self.doc,7)
+        self.assertEqual(fields['_parsing']['fields']['borrower_allocations']['status'],'needs_review')
         self.doc.field_confirmations={'borrower_allocations':'原件补正后核对额度，测试说明'}
         fields,_=jobs.verified_document(self.doc,7)
         self.assertEqual(fields['borrower_allocations'][0]['amount'],'9007199254740993.01')

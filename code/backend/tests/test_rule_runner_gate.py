@@ -36,9 +36,16 @@ def _doc(fields, parsing=None, doc_code="DD-1", verifications=None):
     data = dict(fields)
     if parsing is not None:
         data["_parsing"] = parsing
-    return SimpleNamespace(id=1, doc_code=doc_code, type_code="DRAWDOWN_INSTRUCTION",
+    doc = SimpleNamespace(id=1, doc_code=doc_code, type_code="DRAWDOWN_INSTRUCTION",
                            fields=data, field_sources={},
                            field_verifications=list(verifications or []))
+    # These fixtures represent newly recorded human assertions, not unbound
+    # historical rows. Historical expiry is covered in test_verification_binding.
+    from app.business_review.verifications import _binding
+    if verifications:
+        data["_field_verification_bindings"] = {
+            str(row.id): _binding(doc, row.field_key) for row in verifications}
+    return doc
 
 
 def _vrec(rec_id, field_key, status):

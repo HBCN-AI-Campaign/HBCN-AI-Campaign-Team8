@@ -309,6 +309,7 @@ def get_task_detail(
     task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
     task = _get_task(db, task_code)
+    eager_load_verifications(db, task)
     counts = {"pass": 0, "fail": 0, "warn": 0}
     for r in task.results:
         key = r.status.value if hasattr(r.status, "value") else str(r.status)
@@ -330,7 +331,9 @@ def get_task_detail(
              "type_code": d.type_code.value if hasattr(d.type_code, "value") else str(d.type_code),
              "fields": d.fields,
              "pdf_file": d.pdf_file,
-             "field_sources": d.field_sources or {}}
+             "field_sources": d.field_sources or {},
+             "verification_statuses": verifications.effective_statuses(d),
+             "field_decisions": verifications.field_decisions(d)}
             for d in task.documents
         ],
         result_counts=counts,
@@ -394,7 +397,16 @@ def update_document_fields(
     if not doc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="单据不存在")
 
+    old_fields = dict(doc.fields or {})
+    old_sources = dict(doc.field_sources or {})
     doc.fields = _updated_document_fields(doc, payload.updates)
+    from datetime import datetime, timezone
+    edits = list(doc.fields.get("_field_edits") or [])
+    edits.extend({"field_key": item.field_key, "old_value": old_fields.get(item.field_key),
+                  "value": doc.fields.get(item.field_key), "old_source": old_sources.get(item.field_key),
+                  "source": (doc.field_sources or {}).get(item.field_key), "actor_id": user.id,
+                  "at": datetime.now(timezone.utc).isoformat()} for item in payload.updates)
+    doc.fields = {**doc.fields, "_field_edits": edits}
 
     # 字段变更 → 立即自动重新核对（改完即触发）；保持当前任务状态不变
     db.flush()
@@ -411,12 +423,34 @@ def _updated_document_fields(doc, updates):
     from ..parsing.rule_fields import project_rule_fields
 
     fields = dict(doc.fields or {})
+    sources = dict(doc.field_sources or {})
+    from ..parsing.registry import FIELDS
+    from ..parsing.normalization import normalize
+    specs = {spec["key"]: spec for spec in FIELDS.get(getattr(doc.type_code, "value", doc.type_code), [])}
     for update in updates:
         if not update.field_key.strip() or update.field_key.startswith("_"):
             raise HTTPException(400, detail="只能更正业务字段，不可修改服务器解析证据或规则元数据")
-        fields[update.field_key] = update.value
+        value = update.value
+        spec = specs.get(update.field_key)
+        if spec:
+            try:
+                value = normalize(value, spec["data_type"])
+            except (ValueError, TypeError, ArithmeticError):
+                raise HTTPException(400, detail=f"字段{update.field_key}格式不正确") from None
+        if value != fields.get(update.field_key):
+            sources.pop(update.field_key, None)
+        source = getattr(update, "source", None)
+        if source is not None:
+            from ..business_review.service import _has_complete_source_location
+            expected_sha = (fields.get("_parsing") or {}).get("source_sha256")
+            if (not expected_sha or getattr(update, "source_sha256", None) != expected_sha
+                    or not _has_complete_source_location(source)):
+                raise HTTPException(400, detail="更正证据必须定位到当前原件并提供对应SHA")
+            sources[update.field_key] = source
+        fields[update.field_key] = value
     type_code = getattr(doc.type_code, "value", doc.type_code)
     fields["_rule_fields"] = project_rule_fields(type_code, fields)
+    doc.field_sources = sources
     return fields
 
 
@@ -479,12 +513,15 @@ def list_field_verifications(
     """当前有效态（每 (单据, 字段) 取 id 最大的一条），含操作人与出处。只读。"""
     task = _get_task(db, task_code)
     latest = verifications.latest_by_field(db, task.id)
+    eager_load_verifications(db, task)
+    effective = {d.id: verifications.effective_statuses(d) for d in task.documents}
     names = {u.id: u.display_name for u in db.query(models.User).all()}
     return [
         FieldVerificationOut(
             id=row.id, doc_id=row.doc_id, field_key=row.field_key, status=row.status.value,
             basis_note=row.basis_note, source_ref=row.source_ref, actor_id=row.actor_id,
             actor_name=names.get(row.actor_id), created_at=row.created_at,
+            is_current=effective.get(row.doc_id, {}).get(row.field_key) == row.status.value,
         )
         for row in sorted(latest.values(), key=lambda r: (r.doc_id, r.field_key))
     ]
@@ -766,6 +803,7 @@ def _render_business_review_report(db: Session, task, review_run, *, process_rep
     并在材料已变化（`is_current=False`）时写明"基于历史版本"。
     """
     from ..business_review.report import render_business_review_report
+    eager_load_verifications(db, task)
 
     rows = db.query(models.BusinessReviewEvent).filter_by(
         task_id=task.id, run_id=review_run.id

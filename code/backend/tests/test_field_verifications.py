@@ -94,6 +94,26 @@ class FieldVerificationTests(unittest.TestCase):
             db.get(models.Document, doc_id).fields = fields
             db.commit()
 
+    def test_correct_confirm_correct_again_expires_binding_and_records_edits(self):
+        code, doc_id = self.make_task()
+        self.install_projected_fields(doc_id)
+        url = f"/api/tasks/{code}/documents/{doc_id}/fields"
+        changed = self.client.patch(url, headers=self.operator,
+            json={"updates": [{"field_key": "borrower", "value": "新借款人"}]})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        confirmed = self.post(code, doc_id, [{"field_key": "borrower", "status": "confirmed"}])
+        self.assertEqual(confirmed.status_code, 200, confirmed.text)
+        self.assertEqual(confirmed.json()["documents"][0]["verification_statuses"]["borrower"], "confirmed")
+        changed = self.client.patch(url, headers=self.operator,
+            json={"updates": [{"field_key": "borrower", "value": "另一借款人"}]})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        doc = changed.json()["documents"][0]
+        self.assertNotIn("borrower", doc["verification_statuses"])
+        self.assertEqual(doc["field_decisions"]["borrower"]["verification_status"], "needs_review")
+        self.assertEqual(len(doc["fields"]["_field_edits"]), 2)
+        current = self.client.get(f"/api/tasks/{code}/field-verifications", headers=self.operator)
+        self.assertFalse(current.json()[0]["is_current"])
+
     def assert_corrected_bundle(self, code, doc_id, receipt_digest):
         from app.rule_engine.runner import build_bundle, _field_state
         with self.sessions() as db:

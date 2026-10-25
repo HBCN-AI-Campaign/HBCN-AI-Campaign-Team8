@@ -42,6 +42,7 @@ class FieldVerificationOut(FieldVerificationIn):
     actor_id: int
     actor_name: str | None = None
     created_at: datetime
+    is_current: bool = True
 
 
 class DocumentIn(BaseModel):
@@ -53,6 +54,8 @@ class DocumentIn(BaseModel):
     field_confidences: dict = {}      # {field_key: confidence(0~1)} 识别置信度
     parse_run_id: str | None = None
     field_confirmations: dict[str, str] = {}
+    # Human selection must match server-owned candidate value/source and PDF SHA.
+    field_evidence: dict[str, dict] = {}
     # 人工核实层的终态（absent/masked 只能人工设，模型不得设）
     field_verifications: list[FieldVerificationIn] = []
 
@@ -60,6 +63,8 @@ class DocumentIn(BaseModel):
 class DocumentOut(DocumentIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    verification_statuses: dict[str, str] = {}
+    field_decisions: dict[str, dict] = {}
 
 
 # --- tasks ---
@@ -155,6 +160,8 @@ class SupplementIn(BaseModel):
 class DocFieldUpdate(BaseModel):
     field_key: str          # 字段键
     value: object = None    # 新值（字符串 / 数字 / 列表等）
+    source: dict | None = None
+    source_sha256: str | None = None
 
 
 class DocFieldsUpdateIn(BaseModel):

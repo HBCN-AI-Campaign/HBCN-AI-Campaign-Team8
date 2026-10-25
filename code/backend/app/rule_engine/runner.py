@@ -142,25 +142,10 @@ def _loaded_verifications(d) -> list:
 
 
 def _verification_latest(documents: list) -> dict[int, dict[str, str]]:
-    """人工核实层当前态：单据下标 → {字段 key: 最新 status}（取 id 最大的一条）。"""
-    latest: dict[int, dict[str, str]] = {}
-    for idx, d in enumerate(documents):
-        rows: list[tuple[float, str, str]] = []
-        for record in _loaded_verifications(d):
-            key = str(getattr(record, "field_key", "") or "")
-            status = _status_text(getattr(record, "status", None))
-            if not key or status not in _VERIFICATION_RESOLVED:
-                continue
-            try:
-                record_id = float(getattr(record, "id", 0) or 0)
-            except (TypeError, ValueError):
-                record_id = 0.0
-            rows.append((record_id, key, status))
-        per_field: dict[str, str] = {}
-        for _, key, status in sorted(rows, key=lambda row: row[0]):
-            per_field[key] = status  # 按 id 升序覆盖，最后一条即当前态
-        latest[idx] = per_field
-    return latest
+    """Only current value/source-bound assertions; no implicit SQL."""
+    from ..business_review.verifications import effective_statuses
+    return {idx: effective_statuses(doc, _loaded_verifications(doc))
+            for idx, doc in enumerate(documents)}
 
 
 def _field_state(fields: dict, verification: dict[str, str]) -> tuple[set[str], set[str]]:
@@ -327,12 +312,13 @@ def run_all(documents: list) -> list[RuleResult]:
         if "borrowers" in (((d.fields or {}).get("_parsing") or {}).get("fields") or {})
     ]
     if facility_candidates:
-        from ..parsing.facility import analyze_facility, saved_selection, verified_dtos
+        from ..parsing.facility import analyze_facility, saved_selection
+        from ..business_review.verifications import facility_dtos
         stored = [((d.fields or {}).get("_parsing") or {}).get("facility_context") for d in documents]
         stored = [c for c in stored if c]
         try:
             context = analyze_facility(
-                verified_dtos(documents), saved_selection(documents),
+                facility_dtos(documents), saved_selection(documents),
                 stored[0].get("task_request") if stored else None,
             )
         except ValueError:

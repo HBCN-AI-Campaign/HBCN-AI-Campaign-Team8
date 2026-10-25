@@ -181,9 +181,11 @@ def _finding(result: RuleResult) -> dict:
 
 
 def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
+    from .verifications import effective_statuses
     findings = []
     for doc in task.documents:
         sources = doc.field_sources or {}
+        verified = effective_statuses(doc)
         for field_key, value in (doc.fields or {}).items():
             # `_parsing` 等下划线开头的是解析元数据容器（run_id/source_sha256/schema_version…），
             # 不是抽取字段，构造上不可能有页码/坐标证据。若当成字段进来，每份单据都会
@@ -205,6 +207,8 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             is_vision_candidate = method == "vision_ocr"
             is_low_confidence = confidence is not None and confidence < 0.8
             is_missing_location = not _has_complete_source_location(source)
+            if verified.get(field_key) == "confirmed" and not is_missing_location:
+                is_vision_candidate = is_low_confidence = False
             if not is_missing_location and not is_vision_candidate and not is_low_confidence:
                 continue
             finding_id = f"OCR_QUALITY__{doc.doc_code}__{field_key}"[:96]
@@ -275,6 +279,9 @@ def _candidate_comparisons(task, findings):
             values[key] = candidates[0]['normalized_value']
             sources[key] = candidates[0]['source']
             used += 1
+        # Candidate values need a candidate projection. Reusing the persisted
+        # missing/conflicting projection would mask them again inside run_all.
+        values.pop('_rule_fields', None)
         comparison_docs.append(SimpleNamespace(type_code=doc.type_code, fields=values, field_sources=sources, doc_code=doc.doc_code, pdf_file=doc.pdf_file))
     if not used:
         return
