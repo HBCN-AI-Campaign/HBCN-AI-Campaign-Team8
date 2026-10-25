@@ -453,6 +453,35 @@ class BusinessReviewApiTests(unittest.TestCase):
                     f"/api/tasks/{code}/business-review/process-report", headers=self.operator)
                 self.assertEqual(unreadable.status_code, 200, unreadable.text)
 
+    def test_short_advice_contract_and_oversized_response_not_persisted_as_available(self):
+        code = self.create_task()
+        current = self.client.get(f"/api/tasks/{code}/business-review", headers=self.reviewer).json()
+        finding_id = current['findings'][0]['finding_id']
+        seen = []
+        response = {'answer': '部分字段尚未核实[E1]。请对照原件确认后重跑本项。'}
+        async def fake(*args, **kwargs):
+            seen.append(kwargs['instructions'])
+            yield {'event': 'assistant_result', **response, 'citations': [{'id': 'E1'}]}
+        with patch('app.assistant_service.run_agent_events', fake):
+            url = f'/api/tasks/{code}/business-review/advice'
+            accepted = self.client.post(url, headers=self.reviewer, json={'finding_id': finding_id, 'question': '请给短意见'})
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            self.assertEqual(accepted.json()['answer'], response['answer'])
+            self.assertEqual(accepted.json()['status'], 'available')
+            self.assertIn('不超过240', seen[-1])
+            response['answer'] = '长篇意见。' * 80
+            rejected = self.client.post(url, headers=self.reviewer, json={'finding_id': finding_id, 'question': '请给短意见'})
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertIsNone(rejected.json()['answer'])
+        self.assertEqual(rejected.json()['error'], 'advice_format_invalid')
+        saved = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
+        self.assertEqual(saved['advisories'][finding_id]['status'], 'unavailable')
+        self.assertIsNone(saved['advisories'][finding_id]['answer'])
+        # An unavailable opinion or unresolved findings must not block an initial report.
+        report = self.client.get(f'/api/tasks/{code}/business-review/process-report', headers=self.operator)
+        self.assertEqual(report.status_code, 200, report.text)
+        self.assertIn('不构成审核通过结论', report.text)
+
 
 class BusinessReviewPersistenceTests(unittest.TestCase):
     def test_same_pdf_path_with_replaced_bytes_invalidates_snapshot(self):
