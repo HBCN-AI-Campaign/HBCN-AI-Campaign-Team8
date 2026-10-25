@@ -88,6 +88,7 @@ class TaskOut(BaseModel):
     task_code: str
     customer_no: str | None = None         # 客户号
     customer_name: str | None = None       # 客户名称
+    loan_contract_numbers: list[str] = Field(default_factory=list)
     borrower: str
     drawdown_currency: str
     # 金额未提取到时必须能落空：否则一条 NULL 任务会让列表/详情接口整体 500

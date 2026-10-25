@@ -23,6 +23,7 @@ from ..models import Role, TaskStatus, User
 from ..parse_agent import parse_files
 from ..review_agent import build_session
 from ..rule_engine import run_all, summarize
+from ..rule_engine.rule_meta import get_rule_meta
 from ..schemas import (
     AIResolveIn,
     AIResolveOut,
@@ -45,10 +46,23 @@ from ..schemas import (
 from ..security import get_current_user, require_role
 
 
+def _loan_contract_numbers(task: "models.ReviewTask") -> list[str]:
+    """Only actual facility contract fields; never substitute a task/commercial code."""
+    numbers = []
+    for doc in task.documents:
+        if doc.type_code != models.DocumentType.FACILITY_LETTER:
+            continue
+        value = (doc.fields or {}).get("contract_no")
+        if isinstance(value, str) and value.strip() and value.strip() not in numbers:
+            numbers.append(value.strip())
+    return numbers
+
+
 def _task_out(task: "models.ReviewTask") -> TaskOut:
     """统一构建 TaskOut DTO，避免各处重复。"""
     return TaskOut(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
+        loan_contract_numbers=_loan_contract_numbers(task),
         customer_no=task.customer.customer_no if task.customer else None,
         customer_name=task.customer.name if task.customer else None,
         drawdown_currency=task.drawdown_currency,
@@ -302,6 +316,7 @@ def get_task_detail(
             counts[key] += 1
     return TaskDetail(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
+        loan_contract_numbers=_loan_contract_numbers(task),
         customer_no=task.customer.customer_no if task.customer else None,
         customer_name=task.customer.name if task.customer else None,
         drawdown_currency=task.drawdown_currency,
@@ -346,6 +361,7 @@ def run_checks(
             CheckResultOut(
                 rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
                 status=r.status.value, why=r.why, suggestion=r.suggestion, detail=r.detail,
+                **{k: v or "" for k, v in (get_rule_meta(r.rule_id) or {}).items()},
             )
             for r in persisted
         ],
@@ -709,6 +725,7 @@ def get_results(
         CheckResultOut(
             rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
             status=r.status.value, why=r.why, suggestion=r.suggestion, detail=r.detail,
+            **{k: v or "" for k, v in (get_rule_meta(r.rule_id) or {}).items()},
         )
         for r in rows
     ]

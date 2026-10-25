@@ -229,10 +229,9 @@ export function useObjectGraph(
   const headerFacts: HeaderFacts = useMemo(() => {
     const fac = byType['FACILITY_LETTER']?.[0]
     const dd = byType['DRAWDOWN_INSTRUCTION']?.[0]
-    const ct = byType['COMMERCIAL_CONTRACT']?.[0]
     return {
-      // 合同号优先取商务合同 contract_no，其次授信函字段
-      contractNo: fieldOf(ct, 'contract_no') || fieldOf(fac, 'contract_no'),
+      // 贷款合同号仅取授信函，商务合同编号不属于贷款合同。
+      contractNo: fieldOf(fac, 'contract_no'),
       facilityAmount: fmtAmount(fieldOf(fac, 'facility_amount')),
       purpose: fieldOf(dd, 'purpose') || fieldOf(fac, 'purpose'),
       rate: fieldOf(fac, 'rate') || fieldOf(fac, 'interest_rate'),
