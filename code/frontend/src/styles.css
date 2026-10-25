@@ -616,9 +616,17 @@ tr:hover .rule-edit-btn,
 .review-workspace .ant-collapse-content-box { padding: 12px; }
 .review-workspace .ant-table-wrapper { overflow-x: auto; }
 .review-workspace .ant-tabs-nav { max-width: 100%; }
+.review-tab-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.review-actions-column { min-width: 0; position: sticky; top: 12px; max-height: calc(100vh - 30px); overflow: auto; }
+.review-actions-card .ant-card-body { padding: 12px; }
+.review-actions-card .ant-collapse { border-inline: 0; }
+.review-actions-intro { font-size: 12px; line-height: 1.5; }
+.selected-material-tag { font-weight: 600; font-size: 14px; padding: 5px 10px; }
 .page-head .title-row { flex-wrap: wrap; }
 @media (max-width: 1100px) {
   .review-workspace { grid-template-columns: 150px minmax(0, 1fr); }
+  .review-tab-layout { grid-template-columns: minmax(0, 1fr); }
+  .review-actions-column { position: static; max-height: none; }
 }
 @media (max-width: 900px) {
   .todo-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }

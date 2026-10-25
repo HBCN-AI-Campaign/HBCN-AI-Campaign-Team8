@@ -67,6 +67,22 @@ field_sources?: Record<string, FieldSource>
   field_confidences?: Record<string, number>
   // 人工核实层（追加式：最新一条为当前有效态）；机器回执 `_parsing` 不受影响
   field_verifications?: FieldVerificationInput[]
+  /** New parser/verification projection; older tasks omit these fields. */
+  field_decisions?: Record<string, {
+    value?: unknown
+    suggested_value?: unknown
+    effective_value?: unknown
+    verification_status?: string
+    candidate?: unknown
+    evidence?: unknown
+    scope?: unknown
+    revision?: number
+  }>
+  verification_statuses?: Record<string, string>
+  field_evidence?: Record<string, {
+    source_sha256?: string
+    source?: FieldSource | null
+  }>
 }
 
 // 人工核实终态：只允许三种；absent/masked 只解除"阻断比对"，不得作为通过依据
@@ -152,7 +168,20 @@ export interface BusinessReviewRun {
   input_hash?: string
   created_at?: string
   findings: BusinessReviewFinding[]
-  decision_model: { status: string; threshold: number }
+  decision_model: {
+    status: 'configured' | 'not_configured' | 'completed' | 'partial' | 'awaiting_review' | 'no_eligible_nodes' | string
+    threshold: number
+    version?: string | null
+    executed_nodes?: number
+    decided_nodes?: number
+    unknown_nodes?: number
+    executed_node_ids?: string[]
+    decided_node_ids?: string[]
+    unknown_node_ids?: string[]
+    runs?: unknown[]
+    calls?: unknown[]
+    skipped?: { rule_id?: string; code?: string; reason: string }[]
+  }
   advisories: Record<string, BusinessReviewAdvisory>
 }
 

@@ -8,6 +8,9 @@ import { CandidateText } from '@/parsing/CandidateText'
 interface FieldAudit {
   machine?: ParsedField
   final_value?: unknown
+  suggested_value?: unknown
+  effective_value?: unknown
+  verification_status?: string
   status?: string
   confirmation_reason?: string | null
 }
@@ -143,8 +146,10 @@ function getRows(document: DocumentOut): FieldRow[] {
       key,
       document,
       label: machine.label || key,
-      status: fieldAudit.status || machine.status || 'needs_review',
-      value: fieldAudit.final_value,
+      // New parser receipts may provide a useful suggestion before human
+      // confirmation. Show it as a suggestion and keep the row unresolved.
+      status: fieldAudit.verification_status || fieldAudit.status || machine.status || 'needs_review',
+      value: fieldAudit.final_value ?? fieldAudit.effective_value ?? fieldAudit.suggested_value,
       machine,
       audit: fieldAudit,
       candidates,
@@ -172,11 +177,11 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       </Space>,
     },
     {
-      title: '已确认值',
+      title: '识别值 / 建议值',
       dataIndex: 'value',
       width: 180,
       render: (value) => value == null || value === ''
-        ? <Typography.Text type="secondary">尚未确认</Typography.Text>
+        ? <Typography.Text type="secondary">未识别到</Typography.Text>
         : textValue(value),
     },
     {
