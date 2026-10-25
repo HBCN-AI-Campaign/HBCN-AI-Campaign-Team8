@@ -24,27 +24,29 @@ const suggestions = [
 type RagDocState = 'processing' | 'ready' | 'review'
 type RagDoc = { id: string; name: string; state: RagDocState; stage: number; reason?: string }
 const ragStages = ['文件已接收', '正在提取原文', '正在切分片段', '正在生成向量', '正在提交索引', '已可检索']
+const stageIndex: Record<string, number> = { received: 0, parsing: 1, splitting: 2, embedding: 3, indexing: 4, ready: 5 }
+const mapRagDoc = (item: Record<string, unknown>): RagDoc => {
+  const rawState = String(item.state || item.ingestion_status || 'processing')
+  const state: RagDocState = rawState === 'ready' || rawState === 'complete' ? 'ready' : rawState === 'quality_review' || rawState === 'quality_rejected' || rawState === 'review' ? 'review' : 'processing'
+  const rawStage = String(item.stage || '')
+  return { id: String(item.id), name: String(item.name || item.filename || item.id), state, stage: typeof item.stage === 'number' ? item.stage : stageIndex[rawStage] ?? 0, reason: typeof item.error === 'string' ? item.error : undefined }
+}
 
 function ReviewModal({ doc, onClose }: { doc: RagDoc; onClose: () => void }) {
   const [mode, setMode] = useState<'pending' | 'full'>('pending')
-  const [selected, setSelected] = useState('amount')
-  const [saved, setSaved] = useState(false)
-  const [checked, setChecked] = useState<string[]>([])
-  const items = [
-    { id: 'amount', label: '参考金额', source: '参考金额：100,000.00 USD', value: '参考金额：100,O00.00 USD', reason: '字母 O 与数字 0 可能混淆' },
-    { id: 'check', label: '附件勾选', source: '是否提供附件：☑ 是　☐ 否', value: '是否提供附件：未勾选', reason: '勾选状态需要核对' },
-    { id: 'date', label: '资料日期', source: '资料日期：2026 年 10 月 25 日', value: '资料日期：2026 年 10 月 25 日' },
-    { id: 'body', label: '正文内容', source: '经办人员应核对资料名称、日期及附件，并保留完整的原始记录。', value: '经办人员应核对资料名称、日期及附件，并保留完整的原始记录。' },
-  ]
-  const pending = items.filter((item) => item.reason)
-  const visible = mode === 'pending' ? pending : items
-  const focus = (id: string) => setSelected(id)
+  const [content, setContent] = useState<{ pages?: Array<{ page?: number; text?: string }> } | null>(null)
+  const [quality, setQuality] = useState<{ pages?: Array<{ page?: number; text?: string }> } | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { void ragApi.content(doc.id).then(setContent).catch((cause: Error) => setError(cause.message)); if (doc.state === 'review') void ragApi.quality(doc.id).then(setQuality).catch((cause: Error) => setError(cause.message)) }, [doc.id, doc.state])
+  const pages = quality?.pages || content?.pages || []
+  const visible = mode === 'pending' ? pages.filter((page) => !page.text || page.text.length === 0) : pages
   return <Modal open title={`原文与识别内容 · ${doc.name}`} width={1180} footer={null} onCancel={onClose} className="hy-review-modal">
-    <div className="hy-review-banner">点击右侧整项即可定位左侧原文；左侧框也会反向定位右侧内容</div>
+    {error && <Alert type="error" showIcon message={error} />}
+    <div className="hy-review-banner">内容来自 RAG 文档接口；缺少有效坐标时明确显示无法定位，不生成示例高亮。</div>
     <div className="hy-review-columns">
-      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>原文 PDF</span><span>第 3 页 · 100%</span></div><div className="hy-pdf-paper"><h2>资料信息确认表</h2><p>境外贷款业务资料</p>{items.map((item) => <button key={item.id} className={`hy-ocr-block ${item.reason ? 'issue' : ''} ${selected === item.id ? 'selected' : ''}`} onClick={() => focus(item.id)}>{item.source}</button>)}<div className="hy-pdf-body">请将页面内容与原件逐项核对。信息存在差异时，以原始资料为依据记录修订。</div></div></section>
-      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${pending.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item) => <div key={item.id} className={`hy-review-item ${selected === item.id ? 'focused' : ''}`} onClick={() => focus(item.id)}><div className="hy-review-item-title"><strong>{item.label}{item.reason ? ' · 待核对' : ''}</strong></div>{item.reason && <div className="hy-review-reason">{item.reason}</div>}<div className="hy-review-machine">机器识别：{item.value}</div><Input.TextArea value={item.value} rows={2} aria-label={`识别内容：${item.label}`} onChange={() => setSaved(false)} />{item.reason && <label className="hy-review-check"><input type="checkbox" checked={checked.includes(item.id)} onChange={(event) => setChecked((old) => event.target.checked ? [...old, item.id] : old.filter((id) => id !== item.id))} /> 已对照原文核对</label>}</div>)}</div></section>
-    </div><div className="hy-review-footer"><span>{saved ? '修改已暂存' : `待核对 ${pending.length - checked.length} 项`}</span><Space><Button onClick={onClose}>原件不清，重新处理</Button><Button onClick={() => setSaved(true)}>保存修改</Button><Button type="primary" disabled={checked.length !== pending.length || !saved} onClick={onClose}>确认解析并继续入库</Button></Space></div>
+      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>原文内容</span><span>{pages.length} 个单元</span></div><div className="hy-pdf-paper">{pages.map((page, index) => <div key={`${page.page}-${index}`} className="hy-ocr-block">第 {page.page || index + 1} 页：{page.text || '无法定位：接口未返回可显示原文'}</div>)}</div></section>
+      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${visible.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item, index) => <div key={`${item.page}-${index}`} className="hy-review-item"><div className="hy-review-item-title"><strong>第 {item.page || index + 1} 页</strong></div><div className="hy-review-machine">机器识别：{item.text || '无文本'}</div><div className="hy-review-reason">原文坐标由 RAG 返回；当前接口未提供坐标时无法定位。</div></div>)}</div></section>
+    </div><div className="hy-review-footer"><span>{doc.state === 'review' ? '待复核内容来自真实质量门禁' : '只读浏览原文'}</span><Space><Button onClick={onClose}>关闭</Button><Button type="primary" disabled>保存复核（需质量复核接口）</Button></Space></div>
   </Modal>
 }
 
@@ -55,11 +57,11 @@ function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [error, setError] = useState('')
   useEffect(() => {
     if (!open) return
-    void ragApi.documents().then((items) => setDocs(items.map((item) => ({ id: item.id, name: String(item.name || item.filename || item.id), state: item.state === 'ready' ? 'ready' : item.state === 'review' ? 'review' : 'processing', stage: Number(item.stage || 0), reason: typeof item.reason === 'string' ? item.reason : undefined })))).catch((cause: Error) => setError(cause.message))
+    void ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message))
   }, [open])
   const addFiles = (files: File[]) => {
     setError('')
-    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => ragApi.documents().then((items) => setDocs(items.map((item) => ({ id: item.id, name: String(item.name || item.filename || item.id), state: item.state === 'ready' ? 'ready' : item.state === 'review' ? 'review' : 'processing', stage: Number(item.stage || 0), reason: typeof item.reason === 'string' ? item.reason : undefined })))).catch((cause: Error) => setError(cause.message)))
+    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message)))
   }
   const tabDocs = docs.filter((doc) => doc.state === tab)
   const counts = { processing: docs.filter((doc) => doc.state === 'processing').length, ready: docs.filter((doc) => doc.state === 'ready').length, review: docs.filter((doc) => doc.state === 'review').length }
