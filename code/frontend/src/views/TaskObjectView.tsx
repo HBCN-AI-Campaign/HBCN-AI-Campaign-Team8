@@ -715,7 +715,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       key: 'review',
       label: (
         <span className="tab-label">
-          <FileDoneOutlined /> 审核
+          <FileDoneOutlined /> 智能审核
           {comparisonChecks.some((item) => item.status === 'fail') &&
             <Badge count={comparisonChecks.filter((item) => item.status === 'fail').length} />}
         </span>
