@@ -79,11 +79,13 @@ def _name_cache_origin(result,run_id):
         from .cache import ResultCache, context_version
         from .config import get_settings
         from .registry import SCHEMA_VERSION
+        from .rule_fields import RULE_FIELD_SCHEMA_VERSION
         cfg=get_settings()
         cache=ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None)
         for document in result.get("documents",[]):
             cache.attribute([document.get("source_sha256")],cfg.ocr_provider,cfg.vision_model,
-                context_version(cfg,SCHEMA_VERSION,document.get("type_code")),run_id)
+                context_version(cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
+                    document.get("type_code")),run_id)
     except Exception:
         pass
 

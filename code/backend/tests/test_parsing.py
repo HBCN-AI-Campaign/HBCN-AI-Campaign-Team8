@@ -127,6 +127,14 @@ class EvidenceTests(unittest.TestCase):
         self.assertIsNone(result['source'])
         quality=page_quality(p)
         self.assertEqual((quality['valid_box_count'],quality['missing_box_count']),(0,1))
+    def test_review_candidate_keeps_suggestion_separate_from_effective_value(self):
+        p=page();p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
+        c=validate_candidate(candidate(),A,[p],'vision')
+        result=resolve(A,[c])
+        self.assertEqual(result['suggested_value'],'123456.78')
+        self.assertIsNone(result['effective_value'])
+        self.assertEqual(result['verification_status'],'needs_review')
+        self.assertEqual(result['scope'],{'pages':[1]})
     def test_missing_bbox_and_low_confidence_do_not_block_other_fields(self):
         amount_block=Block('p1b0','123,456.78',None,.99,'paddle_http','EVIDENCE_BBOX_MISSING')
         date_block=Block('p1b1','2026-10-24',[.1,.2,.3,.25],.5,'paddle_http')
