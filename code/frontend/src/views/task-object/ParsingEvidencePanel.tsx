@@ -136,6 +136,8 @@ function getRows(document: DocumentOut): FieldRow[] {
   if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return []
 
   return Object.entries(audit as Record<string, FieldAudit>).map(([key, fieldAudit]) => {
+    const decision = document.field_decisions?.[key]
+    const mergedAudit: FieldAudit = { ...fieldAudit, ...decision }
     const machine = fieldAudit.machine ?? ({ key, label: key, value: null, kind: 'text', confidence: 0 } as ParsedField)
     const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
       candidate.raw_value?.trim() || textValue(candidate.value),
@@ -148,10 +150,11 @@ function getRows(document: DocumentOut): FieldRow[] {
       label: machine.label || key,
       // New parser receipts may provide a useful suggestion before human
       // confirmation. Show it as a suggestion and keep the row unresolved.
-      status: fieldAudit.verification_status || fieldAudit.status || machine.status || 'needs_review',
-      value: fieldAudit.final_value ?? fieldAudit.effective_value ?? fieldAudit.suggested_value,
+      status: mergedAudit.verification_status || mergedAudit.status || machine.verification_status || machine.status || 'needs_review',
+      value: mergedAudit.final_value ?? mergedAudit.effective_value ?? mergedAudit.suggested_value
+        ?? machine.effective_value ?? machine.suggested_value,
       machine,
-      audit: fieldAudit,
+      audit: mergedAudit,
       candidates,
       issues: [...new Set(machine.issues ?? [])],
     }
