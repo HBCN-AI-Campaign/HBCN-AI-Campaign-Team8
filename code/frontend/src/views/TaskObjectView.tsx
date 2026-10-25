@@ -68,6 +68,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [reviewPending, setReviewPending] = useState(0)
   const [reviewVerified, setReviewVerified] = useState(false)
   const [reviewFindings, setReviewFindings] = useState<BusinessReviewFinding[]>([])
+  const [refreshingParsing, setRefreshingParsing] = useState(false)
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
@@ -247,7 +248,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     try {
       const current = document.fields?.[row.key]
       const suggested = row.value
-      const sourceSha = document.fields?._parsing?.source_sha256
+      const parsing = document.fields?._parsing_current ?? document.fields?._parsing
+      const sourceSha = parsing?.source_sha256
       // A suggestion is not yet the document's effective value. Persist it with
       // the selected real source before recording the verification.
       if (current == null || current === '') {
@@ -270,6 +272,22 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       message.success('字段已确认，并刷新规则与审核状态')
     } catch {
       // The shared API interceptor displays the server error.
+    }
+  }
+
+  const refreshParsing = async () => {
+    setRefreshingParsing(true)
+    try {
+      const response = await api.refreshParsing(code)
+      setDetail(response.task)
+      await refreshResults()
+      message.success(response.changed
+        ? '字段识别结果已更新；请重新运行智能审核以生成新的 AI 结论'
+        : '字段识别结果没有变化，保留当前审核状态')
+    } catch {
+      // Shared API interceptor displays the server error.
+    } finally {
+      setRefreshingParsing(false)
     }
   }
 
@@ -698,6 +716,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       key: 'parsing-evidence',
       label: <span className="tab-label"><EyeOutlined /> 识别与证据</span>,
       children: <>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="可更新字段识别结果"
+          description="使用已有解析回执重新整理字段，不会重新上传材料或调用 OCR。若结果有变化，旧的 AI 结论不会沿用。"
+          action={<Button size="small" loading={refreshingParsing} onClick={() => void refreshParsing()}>更新识别结果</Button>}
+        />
         {selectedDocumentId != null && <div className="selected-material-head">
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>
