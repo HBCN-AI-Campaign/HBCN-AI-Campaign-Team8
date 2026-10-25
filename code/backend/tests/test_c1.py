@@ -62,6 +62,58 @@ class C1Tests(unittest.TestCase):
             with self.assertRaises(ValueError):decide('state',[Question('q','a'),Question('q','b')],client)
         finally:client.close()
 
+    def test_glm_has_separate_read_budget_and_keeps_thinking_with_compact_structured_state(self):
+        seen = []
+        original = {'evidence': [{'value': '同一商品', 'issues': ['LOW_OCR_SCORE'],
+                                  'source': {'page': 1, 'bbox': [.1, .1, .2, .2]}}], 'analysis_only': True}
+        def handle(request):
+            body = json.loads(request.content)
+            seen.append((body, request.extensions['timeout']))
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+                'message': {'content': '{"answers":{"q":"unknown"}}'}}]})
+        client = self.client(handle)
+        try:
+            for model in ('deepseek-v4.1-flash', 'glm-5.3'):
+                answer, trace = client.llm(model, json.dumps(original, ensure_ascii=False), [Question('q', '核对')])
+                self.assertIsNone(answer['q'])
+                self.assertIsNone(trace['error'])
+                self.assertEqual(trace['answer_states']['q'], 'unknown')
+            self.assertEqual(seen[0][1]['read'], 60)
+            self.assertEqual(seen[1][1]['read'], 120)
+            self.assertEqual(seen[1][1]['connect'], 10)
+            self.assertTrue(seen[1][0]['enable_thinking'])
+            self.assertEqual(seen[1][0]['max_tokens'], 8192)
+            self.assertEqual(json.loads(seen[1][0]['messages'][1]['content'])['state'], original)
+            self.assertEqual(client.calls[1]['read_timeout_seconds'], 120)
+            self.assertTrue(client.calls[1]['thinking_enabled'])
+            self.assertGreater(client.calls[1]['request_chars'], 0)
+            self.assertEqual(len(client.calls), 2)
+        finally:
+            client.close()
+
+    def test_glm_timeout_is_service_failure_not_evidence_failure_and_does_not_retry(self):
+        requests = []
+        def handle(request):
+            body = json.loads(request.content)
+            requests.append(body['model'])
+            if body['model'] == 'jev-latest':
+                return httpx.Response(200, json={'answers': {'q': {'noul': .5}}})
+            if body['model'] == 'glm-5.3':
+                raise httpx.ReadTimeout('private details', request=request)
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+                'message': {'content': '{"answers":{"q":"unknown"}}'}}]})
+        client = self.client(handle)
+        try:
+            row = decide('state', [Question('q', '核对')], client)['items']['q']
+            self.assertIsNone(row['value'])
+            self.assertEqual(row['service_error'], 'timeout')
+            self.assertIn('可重试AI', row['reason'])
+            self.assertNotIn('private details', str(row))
+            self.assertEqual(client.calls[-1]['timeout_phase'], 'read')
+            self.assertEqual(requests, ['jev-latest', 'deepseek-v4.1-flash', 'glm-5.3'])
+        finally:
+            client.close()
+
     @patch('app.business_review.c1_workflow.decide')
     @patch('app.business_review.c1_workflow.settings')
     def test_production_adapter_preserves_hard_fail_and_missing_evidence(self,settings,decide_mock):

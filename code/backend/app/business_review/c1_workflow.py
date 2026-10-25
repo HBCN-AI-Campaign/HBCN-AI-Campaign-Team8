@@ -144,7 +144,8 @@ def run_c1(task, findings, valid_location):
                                   settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(),
                                   settings.BUSINESS_REVIEW_LLM_BASE_URL,
                                   settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(),
-                                  timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT)
+                                  timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT,
+                                  glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
             if provisional:
                 proposition += (" 本次仅对未核实识别建议作初审参考分析，不是已核实事实或放行结论。"
                                 "保留冲突、识别质量及缺失证据的不确定性，不根据缺口推定一致；乱码字段不可臆测，无法判断回答unknown。")

@@ -442,9 +442,10 @@ def update_document_fields(
                   "at": datetime.now(timezone.utc).isoformat()} for item in payload.updates)
     doc.fields = {**doc.fields, "_field_edits": edits}
 
-    # 字段变更 → 立即自动重新核对（改完即触发）；保持当前任务状态不变
+    # Save corrections and deterministic results immediately; explicit /run owns
+    # model execution after the final input (including human confirmation) is ready.
     db.flush()
-    _run_and_persist(db, task, actor_id=user.id)
+    _run_and_persist(db, task, actor_id=user.id, run_models=False)
     task.needs_recheck = False
     db.commit()
     db.refresh(task)
@@ -531,7 +532,7 @@ def create_field_verifications(
             basis_note=basis_note, source_ref=source_ref, actor=user,
         )
 
-    _run_and_persist(db, task, actor_id=user.id)
+    _run_and_persist(db, task, actor_id=user.id, run_models=False)
     task.needs_recheck = False
     db.commit()
     db.refresh(task)

@@ -158,3 +158,29 @@ class TaskParsingRefreshTests(unittest.TestCase):
                                             _has_complete_source_location, [], {})
             self.assertEqual(evidence[0]['value'], '200')
             self.assertEqual(evidence[0]['verification_status'], 'unverified')
+
+    def test_patch_then_verify_commit_current_input_without_implicit_ai_and_explicit_run_consumes_it(self):
+        code, doc_id, raw, dto = self.prepare()
+        with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', True), \
+                patch('app.business_review.c1_workflow.run_c1', return_value={
+                    'status': 'no_eligible_nodes', 'runs': [], 'calls': [], 'skipped': []}) as ai:
+            edit = self.client.patch(f'/api/tasks/{code}/documents/{doc_id}/fields', headers=self.operator,
+                json={'updates': [{'field_key': 'amount', 'value': '75', 'source': SOURCE, 'source_sha256': 'same-source'}]})
+            self.assertEqual(edit.status_code, 200, edit.text)
+            snapshot = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
+            self.assertEqual(snapshot['decision_model']['status'], 'pending')
+            verify = self.client.post(f'/api/tasks/{code}/documents/{doc_id}/field-verifications',
+                headers=self.reviewer, json=[{'field_key': 'amount', 'status': 'confirmed'}])
+            self.assertEqual(verify.status_code, 200, verify.text)
+            doc = verify.json()['documents'][0]
+            self.assertEqual(doc['fields']['amount'], '75')
+            self.assertEqual(doc['field_sources']['amount'], SOURCE)
+            self.assertEqual(doc['verification_statuses']['amount'], 'confirmed')
+            self.assertEqual(doc['field_decisions']['amount']['effective_value'], '75')
+            self.assertTrue(verify.json()['result_counts'])
+            ai.assert_not_called()
+            snapshot = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
+            self.assertEqual(snapshot['decision_model']['status'], 'pending')
+            run = self.client.post(f'/api/tasks/{code}/run', headers=self.reviewer)
+            self.assertEqual(run.status_code, 200, run.text)
+            ai.assert_called_once()
