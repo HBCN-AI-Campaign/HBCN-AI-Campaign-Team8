@@ -15,7 +15,7 @@ from .config import settings
 from .config import SAMPLE_PDF_DIR as _SAMPLE_PDF_DIR
 from .config import UPLOAD_DIR as _UPLOAD_DIR
 from .database import Base, engine
-from .routers import assistant, auth, customers, files, materials, parsing, tasks
+from .routers import assistant, assistant_rag, auth, customers, files, materials, parsing, tasks
 
 
 @asynccontextmanager
@@ -43,6 +43,7 @@ app.include_router(parsing.router)
 app.include_router(files.router)
 app.include_router(materials.router)
 app.include_router(assistant.router)
+app.include_router(assistant_rag.router)
 
 # 静态托管样本 PDF —— 前端 pdfjs 据此拉取原件做预览/高亮
 if _SAMPLE_PDF_DIR.is_dir():

@@ -11,6 +11,7 @@ import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
 import { SkillLibraryDrawer } from '@/assistant/SkillLibraryDrawer'
 import { collaborationApi } from '@/assistant/collaboration'
+import { ragApi } from '@/assistant/ragApi'
 import { useAuthStore } from '@/stores/auth'
 import './AssistantView.css'
 
@@ -50,16 +51,19 @@ function ReviewModal({ doc, onClose }: { doc: RagDoc; onClose: () => void }) {
 function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState('processing')
   const [reviewDoc, setReviewDoc] = useState<RagDoc | null>(null)
-  const [docs, setDocs] = useState<RagDoc[]>([
-    { id: 'rules', name: '业务规则示例.pdf', state: 'processing', stage: 1 },
-    { id: 'guide', name: '业务资料示例.docx', state: 'processing', stage: 0 },
-    { id: 'law', name: '境外贷款业务指引.pdf', state: 'ready', stage: 5 },
-    { id: 'review', name: '扫描资料示例.pdf', state: 'review', stage: 1, reason: '第 3 页经过 OCR，需对照原文' },
-  ])
-  const addFiles = (files: File[]) => setDocs((old) => [...files.map((file, index) => ({ id: `${Date.now()}-${index}`, name: file.name, state: 'processing' as const, stage: 0 })), ...old])
+  const [docs, setDocs] = useState<RagDoc[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    void ragApi.documents().then((items) => setDocs(items.map((item) => ({ id: item.id, name: String(item.name || item.filename || item.id), state: item.state === 'ready' ? 'ready' : item.state === 'review' ? 'review' : 'processing', stage: Number(item.stage || 0), reason: typeof item.reason === 'string' ? item.reason : undefined })))).catch((cause: Error) => setError(cause.message))
+  }, [open])
+  const addFiles = (files: File[]) => {
+    setError('')
+    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => ragApi.documents().then((items) => setDocs(items.map((item) => ({ id: item.id, name: String(item.name || item.filename || item.id), state: item.state === 'ready' ? 'ready' : item.state === 'review' ? 'review' : 'processing', stage: Number(item.stage || 0), reason: typeof item.reason === 'string' ? item.reason : undefined })))).catch((cause: Error) => setError(cause.message)))
+  }
   const tabDocs = docs.filter((doc) => doc.state === tab)
   const counts = { processing: docs.filter((doc) => doc.state === 'processing').length, ready: docs.filter((doc) => doc.state === 'ready').length, review: docs.filter((doc) => doc.state === 'review').length }
-  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer"><Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${counts.processing}` }, { key: 'ready', label: `可检索 ${counts.ready}` }, { key: 'review', label: `待复核 ${counts.review}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger><List dataSource={tabDocs} locale={{ emptyText: tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[doc.stage]} · {doc.stage + 1}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link">浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
+  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${counts.processing}` }, { key: 'ready', label: `可检索 ${counts.ready}` }, { key: 'review', label: `待复核 ${counts.review}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger><List dataSource={tabDocs} locale={{ emptyText: tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
 }
 
 function AssistantReply({ message }: { message: AssistantMessage }) {
@@ -203,6 +207,7 @@ export default function AssistantView() {
   const [collaborationOpen, setCollaborationOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [messageMode, setMessageMode] = useState('问 AI')
+  const [knowledgeResult, setKnowledgeResult] = useState<{ sources: Array<Record<string, unknown>>; warnings?: string[] } | null>(null)
   const role = useAuthStore((state) => state.role)
   const scrollArea = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -315,7 +320,11 @@ export default function AssistantView() {
     }
     follow.current = true
     setShowJumpToLatest(false)
-    if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
+    if (messageMode === '查知识库') {
+      setKnowledgeResult(null)
+      void ragApi.retrieval(value).then((result) => setKnowledgeResult(result)).catch((cause: Error) => assistant.setError(cause.message))
+      setDraft('')
+    } else if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
     else void assistant.send(value, () => { setDraft(''); assistant.setSkillId(undefined) })
   }
 
@@ -425,6 +434,7 @@ export default function AssistantView() {
           {assistant.shared && <div className="hy-collab-mode"><Segmented aria-label="消息发送方式" options={['问 AI', '发给成员']} value={messageMode} onChange={setMessageMode} disabled={assistant.sending} /><span className="hy-muted">{messageMode === '问 AI' ? '本轮回答将对全部会话成员可见' : '仅发给会话成员，不调用模型'}</span></div>}
           {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage ? <Button size="small" onClick={() => { void collaborationApi.cancel(assistant.activeId!, assistant.activeRun!.id).then(assistant.refreshSession).catch((cause: Error) => assistant.setError(cause.message)) }}>停止运行</Button> : undefined} />}
           {assistant.error && <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />}
+          {knowledgeResult && <Alert type="info" showIcon message={`知识库返回 ${knowledgeResult.sources.length} 条原文依据`} description={<div>{knowledgeResult.sources.slice(0, 5).map((item, index) => <div key={`${String(item.document_id)}-${index}`}><strong>{String(item.document_name || item.document_id || '来源')}</strong>：{String(item.content || '')}</div>)}{knowledgeResult.warnings?.map((warning) => <div key={warning}>提示：{warning}</div>)}</div>} />}
           {assistant.notice && <Alert type="warning" showIcon message={assistant.notice} />}
           {!assistant.loading && assistant.capabilities?.configured && !assistant.capabilities.rag_available &&
             <Alert type="warning" showIcon message={assistant.capabilities.message} />}
