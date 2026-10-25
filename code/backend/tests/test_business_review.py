@@ -69,6 +69,16 @@ class BusinessReviewApiTests(unittest.TestCase):
 
     def test_business_review_requires_reviewer_resolution_before_archive(self):
         code = self.create_task()
+        # Exercise an allowed human judgement, separate from evidence blockers.
+        # The hard/missing-evidence rejection paths are tested below.
+        with self.sessions() as db:
+            task = db.query(models.ReviewTask).filter_by(task_code=code).first()
+            task.documents[0].fields = {}
+            create_review_run(db, task, results=[RuleResult(
+                rule_id="SYNTHETIC_HUMAN_JUDGEMENT", rule_name="合成语义待复核项",
+                dimension="语义", status=Status.WARN, why="语义需人工判断", suggestion="核实后登记",
+            )])
+            db.commit()
         fetched = self.client.get(f"/api/tasks/{code}/business-review", headers=self.operator)
         self.assertEqual(fetched.status_code, 200)
         self.assertEqual(fetched.json()["decision_model"]["status"], "not_configured")
@@ -242,7 +252,12 @@ class BusinessReviewApiTests(unittest.TestCase):
                     response = self.client.post(f"/api/tasks/{code}/business-review/resolve", headers=self.reviewer, json={
                         "finding_id": other["finding_id"], "action": action, "reason": "API 回归：只保留目标定位缺口未处置",
                     })
-                    self.assertEqual(response.status_code, 200, response.text)
+                    expected = 409 if other.get("completion_blocked_reason") else 200
+                    self.assertEqual(response.status_code, expected, response.text)
+                rejected = self.client.post(f"/api/tasks/{code}/business-review/resolve", headers=self.reviewer, json={
+                    "finding_id": finding["finding_id"], "action": "acknowledge", "reason": "",
+                })
+                self.assertEqual(rejected.status_code, 409)
                 blocked = self.client.post(f"/api/tasks/{code}/complete", headers=self.reviewer, json={"comment": ""})
                 self.assertEqual(blocked.status_code, 409)
                 self.assertIn(finding["finding_id"], blocked.json()["detail"])
@@ -288,7 +303,12 @@ class BusinessReviewApiTests(unittest.TestCase):
             response = self.client.post(f"/api/tasks/{code}/business-review/resolve", headers=self.reviewer, json={
                 "finding_id": other["finding_id"], "action": action, "reason": "API 回归：只保留支付指令缺件未处置",
             })
-            self.assertEqual(response.status_code, 200, response.text)
+            expected = 409 if other.get("completion_blocked_reason") else 200
+            self.assertEqual(response.status_code, expected, response.text)
+        rejected = self.client.post(f"/api/tasks/{code}/business-review/resolve", headers=self.reviewer, json={
+            "finding_id": finding["finding_id"], "action": "acknowledge", "reason": "",
+        })
+        self.assertEqual(rejected.status_code, 409)
         blocked = self.client.post(f"/api/tasks/{code}/complete", headers=self.reviewer, json={"comment": ""})
         self.assertEqual(blocked.status_code, 409)
         self.assertIn(finding["finding_id"], blocked.json()["detail"])
@@ -422,14 +442,16 @@ class BusinessReviewApiTests(unittest.TestCase):
                     f"/api/tasks/{code}/business-review/process-report", headers=self.operator)
                 self.assertEqual(report.status_code, 200, report.text)
             self.assertIn("贷款文件业务审核过程报告", report.text)
-            self.assertIn("不构成审批结论", report.text)
+            self.assertIn("不构成审核通过结论", report.text)
 
             malformed = Path(directory) / "broken.json"
             malformed.write_text("{not json", encoding="utf-8")
             with patch.object(settings, "BUSINESS_REVIEW_CASES_FILE", str(malformed)):
-                unreadable = self.client.get("/api/tasks/cases", headers=self.reviewer)
+                from app.business_review.cases import case_bindings
+                self.assertEqual(case_bindings(), [])
+                unreadable = self.client.get(
+                    f"/api/tasks/{code}/business-review/process-report", headers=self.operator)
                 self.assertEqual(unreadable.status_code, 200, unreadable.text)
-                self.assertEqual(unreadable.json(), [])
 
 
 class BusinessReviewPersistenceTests(unittest.TestCase):

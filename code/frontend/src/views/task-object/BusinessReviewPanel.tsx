@@ -117,7 +117,9 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
   if (!review) return <Alert type="error" showIcon message="业务审核结果暂不可用" />
 
   const current = review.is_current
-  const pending = review.findings.filter((finding) => finding.requires_resolution && !finding.resolution).length
+  const modelState = review.decision_model.status
+  const modelReady = ['configured', 'completed', 'no_eligible_nodes'].includes(modelState)
+  const pending = review.findings.filter((finding) => finding.completion_blocked_reason || (finding.requires_resolution && !finding.resolution)).length
   const items = review.findings.map((finding) => {
     const advisory = review.advisories[finding.finding_id]
     const evidence = evidenceRows(finding.evidence)
@@ -133,6 +135,9 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
       children: <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Typography.Paragraph style={{ margin: 0 }}>{finding.why}</Typography.Paragraph>
         {finding.suggestion && <Typography.Text type="secondary">处理建议：{finding.suggestion}</Typography.Text>}
+        {finding.completion_blocked_reason && <Alert type="warning" showIcon
+          message={finding.completion_blocked_reason}
+          description="请在材料中核实、更正或补充证据，然后重新运行审核。此项不能通过登记已处理解除。" />}
         {evidence.length > 0 && <div>
           <Typography.Text strong>材料证据</Typography.Text>
           {evidence.map((line, index) => <Space key={index} wrap>
@@ -176,7 +181,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
             icon={<QuestionCircleOutlined />}
             onClick={() => { setSelected(finding); setModalMode('advice') }}
           >请求 AI 参考</Button>}
-          {finding.requires_resolution && !finding.resolution && <Button
+          {finding.requires_resolution && !finding.resolution && !finding.completion_blocked_reason && <Button
             type={finding.status === 'fail' ? 'default' : 'primary'}
             danger={finding.status === 'fail'}
             icon={<CheckOutlined />}
@@ -192,14 +197,14 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
       <Tag color={current ? (pending ? 'warning' : 'success') : 'error'}>
         {current ? (pending ? `${pending} 项待处置` : '审核项已处理') : '材料已变更，结论失效'}
       </Tag>
-      <Tag color={review.decision_model.status === 'configured' ? 'blue' : 'default'}>
-        决策模型：{review.decision_model.status === 'configured' ? '已配置' : '未配置'}
+      <Tag color={modelReady ? 'blue' : 'default'}>
+        决策模型：{modelState === 'completed' ? 'C1 已运行' : modelState === 'no_eligible_nodes' ? 'C1 本轮无适用项' : modelReady ? '已配置' : '未配置'}
       </Tag>
       {canReview && <Button icon={<ReloadOutlined />} loading={acting} onClick={() => void runReview()}>
         重新运行审核
       </Button>}
     </Space>
-    {review.decision_model.status !== 'configured' && <Alert
+    {!modelReady && <Alert
       type="warning"
       showIcon
       style={{ marginBottom: 12 }}

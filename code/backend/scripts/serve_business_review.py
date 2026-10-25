@@ -21,6 +21,9 @@ def main():
     from parser_tunnel import OcrTunnel, SshModelClient
     cloud = _read_env_file(args.team_root / 'code/rag-service/.env')
     model = _read_env_file(args.team_root / 'code/backend/.env')
+    for key, value in model.items():
+        if key.startswith('BUSINESS_REVIEW_'):
+            os.environ[key] = value
     args.data_dir.mkdir(parents=True, exist_ok=True)
     os.environ['DATABASE_URL'] = 'sqlite:///' + str(args.data_dir / 'acceptance.db')
     os.environ['BUSINESS_REVIEW_CASES_FILE'] = str(args.data_dir / 'cases.json')

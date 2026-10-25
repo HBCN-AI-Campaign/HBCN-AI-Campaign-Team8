@@ -290,6 +290,7 @@ def _unverified_result(result: RuleResult, tainted: list) -> RuleResult:
         why=f"{'；'.join(parts)}。未核验不得当作通过。原判在被核实前不成立：{result.why}",
         suggestion=suggestion,
         detail=result.detail,
+        automation_blocked=True,
     )
 
 

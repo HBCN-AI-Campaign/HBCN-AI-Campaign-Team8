@@ -126,6 +126,7 @@ export interface BusinessReviewFinding {
   status: BusinessFindingStatus
   raw_status: string
   requires_resolution: boolean
+  completion_blocked_reason?: string | null
   why: string
   suggestion: string
   evidence: unknown[]
