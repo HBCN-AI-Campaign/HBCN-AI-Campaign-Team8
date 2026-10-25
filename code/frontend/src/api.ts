@@ -166,7 +166,7 @@ export const api = {
     if (documentTypes) form.append('document_types', JSON.stringify(documentTypes))
     const { data } = await http.post<{ run_id: string }>('/api/parsing/runs', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 60000,
+      timeout: 300000,
     })
     onStarted?.(data.run_id)
     const result = await waitForParsingRun(data.run_id, onProgress)
