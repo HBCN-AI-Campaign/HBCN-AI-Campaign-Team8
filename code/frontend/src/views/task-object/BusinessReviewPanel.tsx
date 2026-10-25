@@ -159,6 +159,9 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const modelStatusText: Record<string, string> = {
     not_run: '尚未运行',
     pending: '需重新运行审核',
+    unknown: '结果未知，待核实',
+    failed: 'AI 请求失败，可重试',
+    error: 'AI 请求失败，可重试',
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
@@ -168,7 +171,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   }
   const modelStatusColor: Record<string, string> = {
     configured: 'blue', completed: 'success', partial: 'processing', awaiting_review: 'warning',
-    no_eligible_nodes: 'default', not_configured: 'default',
+    no_eligible_nodes: 'default', not_configured: 'default', unknown: 'warning', failed: 'error', error: 'error',
   }
   const statusLabelText = review.status === 'not_run'
     ? '尚未运行审核'
@@ -281,6 +284,13 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       style={{ marginBottom: 12 }}
       message="字段结果已更新，需重新运行审核"
       description="当前尚未执行本轮 AI 审核；点击“重新运行审核”后，系统会按当前字段生成新的审核版本。"
+    />}
+    {(modelStatus === 'unknown' || modelStatus === 'failed' || modelStatus === 'error' || review.decision_model.reason) && review.status !== 'not_run' && modelStatus !== 'pending' && <Alert
+      type={modelStatus === 'failed' || modelStatus === 'error' ? 'warning' : 'info'}
+      showIcon
+      style={{ marginBottom: 12 }}
+      message={modelStatusText[modelStatus] ?? 'AI 结果待核实'}
+      description={review.decision_model.reason || '当前没有形成正式 AI 判定；保留未知结果，不将其视为字段不通过。'}
     />}
     {review.status !== 'not_run' && modelStatus === 'not_configured' && <Alert
       type="warning"
