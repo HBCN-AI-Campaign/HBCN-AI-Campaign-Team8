@@ -1,5 +1,6 @@
 """OCR -> field semantics -> targeted pixel verification -> validated evidence DTO."""
 from collections import defaultdict
+from copy import deepcopy
 from pathlib import Path
 import hashlib
 import math
@@ -391,6 +392,41 @@ def refresh_cached_decisions(document):
                 issues.append('MEASUREMENT_UNIT_UNRESOLVED')
     apply_facility_applicability(document.get("fields") or [])
     return document
+
+
+def refresh_parse_result(result):
+    """Return an offline decision-refresh DTO for an existing parse receipt.
+
+    The input receipt is never mutated or persisted.  Callers can apply the
+    returned ``documents`` to an existing task after their normal ownership and
+    audit checks, without uploading or invoking OCR/model providers again.
+    """
+    refreshed=deepcopy(result or {})
+    before=[]
+    after=[]
+    for document in refreshed.get("documents") or []:
+        before.extend((document.get("doc_code"),deepcopy(field)) for field in document.get("fields") or [])
+        refresh_cached_decisions(document)
+        after.extend((document.get("doc_code"),deepcopy(field)) for field in document.get("fields") or [])
+    def counts(fields):
+        return dict(total=len(fields),effective=sum(f.get("effective_value") not in (None,"",[]) for _,f in fields),
+                    suggested=sum(f.get("suggested_value") not in (None,"",[]) for _,f in fields),
+                    accepted=sum(f.get("status")=="accepted" for _,f in fields),
+                    needs_review=sum(f.get("status")=="needs_review" for _,f in fields),
+                    conflict=sum(f.get("status")=="conflict" for _,f in fields),
+                    missing=sum(f.get("status")=="missing" for _,f in fields))
+    adopted=[]; categories={"prefill_pending":[],"true_missing":[],"conflict":[]}
+    for (old_doc,old),(new_doc,new) in zip(before,after):
+        identity=dict(key=new.get("key"),doc_code=new_doc)
+        if old.get("effective_value") in (None,"",[]) and new.get("effective_value") not in (None,"",[]):
+            adopted.append({**identity,"value":new.get("effective_value"),"status":new.get("status"),
+                            "source":new.get("source"),"verification_status":new.get("verification_status")})
+        if new.get("status")=="conflict": categories["conflict"].append({**identity,"suggested_value":new.get("suggested_value"),"issues":new.get("issues")})
+        elif new.get("status")=="missing": categories["true_missing"].append({**identity,"issues":new.get("issues")})
+        elif new.get("effective_value") in (None,"",[]) and new.get("suggested_value") not in (None,"",[]):
+            categories["prefill_pending"].append({**identity,"suggested_value":new.get("suggested_value"),"issues":new.get("issues")})
+    refreshed["decision_refresh"]={"before":counts(before),"after":counts(after),"adopted":adopted,"pending":categories}
+    return refreshed
 
 
 class ParsingPipeline:

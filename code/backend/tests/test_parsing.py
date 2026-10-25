@@ -11,7 +11,7 @@ import httpx
 from app.parsing.config import ParserSettings
 from app.parsing.contracts import Block, InlineObject, Page, ParseError
 from app.parsing.normalization import normalize
-from app.parsing.pipeline import ParsingPipeline, apply_facility_applicability, field_quality, page_quality, refresh_cached_decisions, resolve, validate_candidate
+from app.parsing.pipeline import ParsingPipeline, apply_facility_applicability, field_quality, page_quality, refresh_cached_decisions, refresh_parse_result, resolve, validate_candidate
 from app.parsing.providers import OpenAICompatibleVisionProvider, PaddleHttpProvider, RoutedOcrProvider, TextInSdkProvider, safe_endpoint
 from app.parsing.records import validate_record
 from app.parsing.registry import A, FIELDS, guess_type, spec
@@ -281,6 +281,18 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['status'],'needs_review')
         self.assertIsNone(field['effective_value'])
         self.assertIn('MEASUREMENT_UNIT_UNRESOLVED',field['issues'])
+
+    def test_refresh_parse_result_keeps_doc_codes_and_reports_delta(self):
+        result={'documents':[{'doc_code':'PI-01','type_code':'PAYMENT_INSTRUCTION','fields':[
+            dict(key='amount',label='金额',data_type='money',required=True,status='needs_review',value=None,
+                 suggested_value='440593.46',effective_value=None,issues=['LOW_OCR_SCORE'],candidates=[
+                    dict(normalized_value='440593.46',value='440593.46',method='textin_sdk',issues=['LOW_OCR_SCORE'],
+                         evidence=[dict(method='textin_sdk',score=0,page=1)],source={'page':1,'bbox':[.1,.1,.2,.2]})])]}]}
+        out=refresh_parse_result(result)
+        self.assertEqual(out['documents'][0]['doc_code'],'PI-01')
+        self.assertEqual(out['decision_refresh']['after']['accepted'],1)
+        self.assertEqual(out['decision_refresh']['adopted'][0]['doc_code'],'PI-01')
+        self.assertIsNone(result['documents'][0]['fields'][0]['effective_value'])
     def test_unknown_filename_is_not_facility_letter(self): self.assertIsNone(guess_type("random.pdf"))
 
     def test_table_cell_cannot_hide_hallucination_in_valid_row_evidence(self):

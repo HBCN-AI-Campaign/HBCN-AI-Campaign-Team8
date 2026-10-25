@@ -51,6 +51,20 @@ def read_run(run_id,owner_id):
         return run
 
 
+def recover_redecide_run(run_id, owner_id):
+    """Return an offline refreshed result for an existing completed run.
+
+    This never writes the original receipt and never invokes OCR/model providers.
+    Business-review integration may match returned documents by ``doc_code`` and
+    apply the fields as a separate current-decision layer.
+    """
+    run=read_run(run_id,owner_id)
+    if run.get("state")!="completed" or not isinstance(run.get("result"),dict):
+        raise ValueError("解析回执尚未完成")
+    from .pipeline import refresh_parse_result
+    return refresh_parse_result(run["result"])
+
+
 def submit(uploads,owner_id):
     if not _CAPACITY.acquire(blocking=False): return None
     run=dict(id=uuid.uuid4().hex,owner_id=owner_id,process=_PROCESS,state="queued",created_at=now(),updated_at=now(),result=None)
