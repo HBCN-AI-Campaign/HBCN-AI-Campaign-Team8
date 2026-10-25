@@ -78,8 +78,6 @@ def _safe_final_answer(text: str) -> str | None:
         "我们需要回答用户",
         "用户要求两句话",
         "用户只是问",
-        "没有具体单据审核证据",
-        "证据不足时明确说",
         "最终只输出",
         "最终应该是",
         "需要用中文",
@@ -88,13 +86,12 @@ def _safe_final_answer(text: str) -> str | None:
         "应调用 search_knowledge_base",
         "当前工具可用",
         "我们可以基于知识库",
-        "最终答案是",
         "最终只输出两句话",
         "we need to answer the user",
     )
-    # Ambiguous on their own: "先调用提单验真接口" is a legitimate review step, but
-    # the same words opening an answer mean the model leaked its plan.
-    preamble_markers = ("先调用", "analysis:", "reasoning:", "let me think", "chain of thought")
+    # Ordinary operation advice and honest evidence-gap explanations must not
+    # disappear merely because they share words with an internal plan.
+    preamble_markers = ("analysis:", "reasoning:", "let me think", "chain of thought")
     if any(marker in folded for marker in internal_markers):
         return None
     head = folded[:60]
