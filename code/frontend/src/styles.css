@@ -580,29 +580,34 @@ tr:hover .rule-edit-btn,
 .todo-stat:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .review-workspace {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  grid-template-columns: 168px minmax(0, 1fr);
   align-items: start;
   gap: 16px;
 }
 .review-workspace > * { min-width: 0; }
-.workspace-materials h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.workspace-materials h3 { margin: 0 0 4px; font-size: 13px; overflow-wrap: anywhere; }
+.workspace-materials .ant-card-body { padding: 10px; }
+.workspace-materials .ant-card-head { padding: 0 10px; min-height: 36px; }
+.workspace-materials p { margin: 4px 0; font-size: 11px; }
 .workspace-comparisons > .ant-card > .ant-card-body { padding: 16px; }
-.material-group { margin-top: 12px; border-top: 1px solid #edf0f5; padding-top: 8px; }
+.material-group { margin-top: 6px; border-top: 1px solid #edf0f5; padding-top: 4px; }
+.material-group h4 { margin: 4px 0; font-size: 11px; }
 .material-sidebar .material-button {
   display: flex;
   align-items: flex-start;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
   height: auto;
   white-space: normal;
   text-align: left;
-  padding: 10px 8px;
+  padding: 6px 5px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
-.material-button > span { font-size: 12px; color: var(--muted); }
+.material-button > span { font-size: 11px; color: var(--muted); }
 .material-button.selected { background: #edf3ff; box-shadow: inset 3px 0 var(--blue); }
 .material-supports { margin-left: 10px; padding-left: 8px; border-left: 2px solid #dce2eb; }
-.material-supports > .muted { font-size: 12px; }
+.material-supports > .muted { font-size: 10px; }
 .comparison-group { margin: 18px 0; }
 .comparison-group h3 { font-size: 14px; }
 .selected-material-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -613,9 +618,7 @@ tr:hover .rule-edit-btn,
 .review-workspace .ant-tabs-nav { max-width: 100%; }
 .page-head .title-row { flex-wrap: wrap; }
 @media (max-width: 1100px) {
-  .review-workspace { grid-template-columns: 230px minmax(0, 1fr); }
-  .workspace-materials { grid-row: span 2; }
-  .workspace-special { grid-column: 2; }
+  .review-workspace { grid-template-columns: 150px minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
   .todo-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }

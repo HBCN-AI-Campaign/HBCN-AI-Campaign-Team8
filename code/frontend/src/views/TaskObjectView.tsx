@@ -274,9 +274,19 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     },
   ]
 
-  // 双方比对优先放中间；其余合规与明确的单文件检查放右侧，缺元数据不猜分类。
-  const otherChecks = results.filter((r) => !r.doc2_type && (r.dimension === 'E' || !!r.doc1_type))
-  const comparisonChecks = results.filter((r) => !otherChecks.includes(r))
+  // 各类核对集中展示；按材料筛选时保留缺少关联元数据的全案规则。
+  const selectedMaterial = detail?.documents.find((doc) => doc.id === selectedDocumentId)
+  const visibleChecks = selectedMaterial ? results.filter((rule) =>
+    rule.doc1_type === selectedMaterial.type_code || rule.doc2_type === selectedMaterial.type_code
+    || rule.detail.some((row) => {
+      const source = row[3]
+      return source && typeof source === 'object'
+        && (source.doc_id === selectedMaterial.id || source.doc_code === selectedMaterial.doc_code)
+    })
+    // Rules with no material metadata remain visible rather than silently disappearing.
+    || (!rule.doc1_type && !rule.doc2_type)) : results
+  const otherChecks = visibleChecks.filter((r) => !r.doc2_type && (r.dimension === 'E' || !!r.doc1_type))
+  const comparisonChecks = visibleChecks.filter((r) => !otherChecks.includes(r))
   const comparisonGroups = new Map<string, CheckResult[]>()
   for (const result of comparisonChecks) {
     const group = result.doc1_type && result.doc2_type
@@ -295,9 +305,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             </Tag>
             <span className="rname">{r.rule_name}</span>
             <Tag style={{ marginLeft: 10 }}>
-              {r.dimension} · {DIMENSION_NAME[r.dimension]}
+              {DIMENSION_NAME[r.dimension]}
             </Tag>
-            <code className="rid">{r.rule_id}</code>
           </span>
         ),
         children: (
@@ -330,7 +339,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const rulesTab = (
     <>
-      <p className="muted">全案规则数量（包含右侧专项检查）</p>
+      {selectedMaterial && <div className="selected-material-head">
+        <Tag>当前材料：{typeLabel(selectedMaterial.type_code)}</Tag>
+        <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全案核对</Button>
+      </div>}
+      <p className="muted">全案规则数量（包含单份材料与专项检查）</p>
       <div className="tab-head">
         <Space size="large" wrap>
           <Statistic title="通过" value={counts.pass || 0} valueStyle={{ color: statColor.pass }} />
@@ -339,7 +352,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <Statistic title="合计" value={results.length} />
         </Space>
       </div>
-      <p className="muted">展开核对项查看原因与字段证据；点击字段旁的编辑图标更正识别值，点击“定位原文”核对原件。</p>
+      <p className="muted">展开核对项查看原因与证据。缺少材料关联信息的全案规则仍保留展示；点击“定位原文”后才打开原件。</p>
       {!comparisonGroups.size && <Empty description="暂无交叉核对结果" />}
       {[...comparisonGroups].map(([label, items]) => (
         <section key={label} className="comparison-group">
@@ -347,6 +360,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           {renderRuleChecks(items)}
         </section>
       ))}
+      {otherChecks.length > 0 && <section className="comparison-group">
+        <h3>单份材料与专项检查 <Tag>{otherChecks.length} 项</Tag></h3>
+        {renderRuleChecks(otherChecks)}
+      </section>}
     </>
   )
 
@@ -798,10 +815,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       label: <span className="tab-label"><EyeOutlined /> 识别与证据</span>,
       children: <>
         {selectedDocumentId != null && <div className="selected-material-head">
-          <Tag>当前材料：{detail?.documents.find((doc) => doc.id === selectedDocumentId)?.doc_code}</Tag>
+          <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>
         </div>}
-        <ParsingEvidencePanel documents={(detail?.documents ?? []).filter(
+        <ParsingEvidencePanel key={selectedDocumentId ?? 'all'} documents={(detail?.documents ?? []).filter(
           (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
         onBrowseDocument={pdf.browseDocument} /></>,
     },
@@ -809,7 +826,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       key: 'rules',
       label: (
         <span className="tab-label">
-          <FileDoneOutlined /> 两两比对
+          <FileDoneOutlined /> 规则核对
           {comparisonChecks.some((item) => item.status === 'fail') &&
             <Badge count={comparisonChecks.filter((item) => item.status === 'fail').length} />}
         </span>
@@ -914,14 +931,13 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         message="当前材料尚无有效业务审核版本，报告与审批结论暂不可确认。请完成业务审核后再下载正式报告。" />}
       <div className="review-workspace">
         <aside className="workspace-materials" aria-label="客户与材料">
-          <Card title="客户与材料" size="small" loading={loading}>
+          <Card title="材料" size="small" loading={loading}>
             <h3>{detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
             <p className="muted">客户号：{detail?.customer_no || '待关联'}</p>
             <MaterialSidebar documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               selectedId={selectedDocumentId} onSelect={(doc) => {
                 setSelectedDocumentId(doc.id)
-                setActiveTab('parsing-evidence')
-                if (doc.pdf_file) pdf.viewDoc(doc.id)
+                if (activeTab !== 'rules') setActiveTab('parsing-evidence')
               }} />
           </Card>
         </aside>
@@ -930,12 +946,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
           </Card>
         </main>
-        <aside className="workspace-special" aria-label="其他专项检查">
-          <Card title={<>其他专项检查 <Tag>{otherChecks.length} 项</Tag></>} size="small" loading={loading}>
-            <p className="muted">合规与单文件检查。展开查看判定依据、处理建议及原文证据。</p>
-            {renderRuleChecks(otherChecks)}
-          </Card>
-        </aside>
       </div>
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
