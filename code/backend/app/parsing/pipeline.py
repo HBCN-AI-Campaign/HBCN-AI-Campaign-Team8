@@ -410,7 +410,9 @@ class ParsingPipeline:
             specs=[dict(s,note=s.get('note','')+' 提取本文件完整合同编号（包括所有后缀），不要截短编号，也不要用正文引用的发票号替代合同号。')
                    if s['key']=='contract_no' else s for s in specs]
         visual_pages=set()
-        for chunk in _chunks(pages,self.cfg.max_vision_pages_per_call):
+        pending=list(_chunks(pages,self.cfg.max_vision_pages_per_call))
+        while pending:
+            chunk=pending.pop(0)
             self.progress(stage="mapping",filename=filename,page=chunk[0].number,total_pages=len(pages))
             try:
                 raw=self.semantic.extract(chunk,tcode,specs,visual=False)
@@ -428,9 +430,17 @@ class ParsingPipeline:
                     # high-score OCR beneath a strike-through, even on text-layer PDFs.
                     visual_pages.update(e["page"] for e in c["evidence"])
             except ParseError as exc:
+                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
+                    # Hitting the output token budget loses every field on those pages, so split the
+                    # chunk and retry; a single page that still truncates stays an explicit error.
+                    middle=len(chunk)//2
+                    pending[0:0]=[chunk[:middle],chunk[middle:]]
+                    continue
                 errors.append(dict(page=chunk[0].number,code=str(exc)))
             visual_pages.update(p.number for p in chunk if p.needs_ocr or p.errors)
-        for chunk in _chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call):
+        pending=list(_chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call))
+        while pending:
+            chunk=pending.pop(0)
             self.progress(stage="vision",filename=filename,page=chunk[0].number,total_pages=len(pages))
             try:
                 raw=self.semantic.extract(chunk,tcode,specs,visual=True)
@@ -453,6 +463,10 @@ class ParsingPipeline:
                             old["superseded"]=True
                     candidates[key].extend(items)
             except ParseError as exc:
+                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
+                    middle=len(chunk)//2
+                    pending[0:0]=[chunk[:middle],chunk[middle:]]
+                    continue
                 errors.append(dict(page=chunk[0].number,code=str(exc)))
         regional_attempts=self._retry_regions(pages,tcode,specs,candidates)
         regional_attempts.extend(self._correct_from_pixels(pages,specs,candidates))
