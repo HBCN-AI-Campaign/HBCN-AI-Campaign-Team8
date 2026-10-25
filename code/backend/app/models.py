@@ -209,6 +209,33 @@ class BusinessReviewRun(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
 
+class VerificationStatus(str, enum.Enum):
+    CONFIRMED = "confirmed"                     # 值已核实
+    ABSENT_IN_SOURCE = "absent_in_source"       # 原件不存在此字段（必须带 source_ref）
+    MASKED_IN_SOURCE = "masked_in_source"       # 原件被 mask，值由组织方补足（必须带 source_ref）
+
+
+class FieldVerification(Base):
+    """人工核实层：每 (单据, 字段) 一条追加式记录，最新一条为当前有效态。
+
+    与机器回执 `_parsing` 严格分离——`_parsing` 是不可变证据，建单后不得改写；
+    本表只由人工动作写入（受鉴权端点），解析代码不得写。
+    `status` 只允许 confirmed / absent_in_source / masked_in_source，且后两者
+    **只解除"阻断比对"，不得作为通过依据**。
+    """
+    __tablename__ = "field_verifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    field_key: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[VerificationStatus] = mapped_column(Enum(VerificationStatus))
+    basis_note: Mapped[str] = mapped_column(Text, default="")          # 理由可空，但必须留痕
+    source_ref: Mapped[str] = mapped_column(Text, default="")          # absent_*/masked_* 必填
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+
 class BusinessReviewEvent(Base):
     __tablename__ = "business_review_events"
 

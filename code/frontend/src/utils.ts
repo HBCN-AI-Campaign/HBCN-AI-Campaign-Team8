@@ -173,4 +173,3 @@ export const FIELD_LABEL: Record<string, string> = {
 export function fieldLabel(key: string): string {
   return FIELD_LABEL[key] || key
 }
-}

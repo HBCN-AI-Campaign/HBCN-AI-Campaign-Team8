@@ -41,12 +41,23 @@ class AssistantEvidenceTests(unittest.TestCase):
     def test_pdf_paths_allow_only_sample_file_or_upload_batch_shape(self):
         self.assertEqual(_safe_task_pdf_file('facility_letter.pdf'), 'facility_letter.pdf')
         self.assertTrue(_task_pdf_is_available('facility_letter.pdf'))
+        # 样本目录自 main 合入后按 set_N/ 分组：分组名同样可接受并可解析到真实文件
+        self.assertEqual(_safe_task_pdf_file('set_8/facility_letter.pdf'), 'set_8/facility_letter.pdf')
+        self.assertTrue(_task_pdf_is_available('set_8/facility_letter.pdf'))
         self.assertEqual(_safe_task_pdf_file('uploads/batch-123/invoice.pdf'), 'uploads/batch-123/invoice.pdf')
         self.assertFalse(_task_pdf_is_available('uploads/batch-123/invoice.pdf'))
         for path in ('../private.pdf', 'uploads/../private.pdf', '/etc/private.pdf',
-                     'uploads/batch/file.pdf?download=1', 'uploads\\batch\\file.pdf', 'readme.txt'):
+                     'uploads/batch/file.pdf?download=1', 'uploads\\batch\\file.pdf', 'readme.txt',
+                     'set_zz/facility_letter.pdf'):
             with self.subTest(path=path):
                 self.assertIsNone(_safe_task_pdf_file(path))
+
+    def test_pdf_availability_is_explicit_when_the_file_cannot_be_found(self):
+        """取不到就明确判"取不到"，不静默返回任何路径。"""
+        for path in ('not_a_real_sample.pdf', 'set_8/not_there.pdf',
+                     'set_8/../../private.pdf', 'set_10/nope.pdf'):
+            with self.subTest(path=path):
+                self.assertFalse(_task_pdf_is_available(path))
 
     def test_chinese_question_keeps_task_fields_and_rule_status_without_keyword_match(self):
         context = {'task': {'task_code': 'SYNTHETIC', 'currency': 'USD', 'amount': 100},

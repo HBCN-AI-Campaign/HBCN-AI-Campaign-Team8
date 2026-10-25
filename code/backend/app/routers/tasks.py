@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..business_review import verifications
 from ..business_review.service import (
     BUYER_CONFLICT_EVIDENCE,
     archive_review_task,
@@ -29,6 +30,8 @@ from ..schemas import (
     CheckResultOut,
     DashboardStats,
     DocFieldsUpdateIn,
+    FieldVerificationIn,
+    FieldVerificationOut,
     ParseResult,
     RunSummary,
     StatusAction,
@@ -183,6 +186,24 @@ def create_task(
         raise HTTPException(400,str(exc)) from None
     db.add(task)
     db.flush()  # 拿到 task.id / documents，便于立即核对
+    # 建单时的人工核实终态（写人工核实层；**不碰 `_parsing`**，回执保持机器证据）
+    docs_by_code = {doc.doc_code: doc for doc in task.documents}
+    for d in payload.documents:
+        doc = docs_by_code.get(d.doc_code)
+        if doc is None:
+            continue
+        for item in d.field_verifications:
+            try:
+                item_status = verifications.parse_status(item.status)
+                verifications.validate(item_status, item.source_ref)
+            except ValueError as exc:
+                db.rollback()
+                raise HTTPException(400, str(exc)) from None
+            verifications.record(
+                db, task=task, doc_id=doc.id, field_key=item.field_key, status=item_status,
+                basis_note=item.basis_note, source_ref=item.source_ref, actor=user,
+            )
+
     # Numeric -> DBAPI -> Numeric may round on SQLite or a misconfigured driver.
     # Verify actual storage, not the identity-map value, before running rules.
     db.refresh(task, attribute_names=["drawdown_amount"])
@@ -367,6 +388,76 @@ def update_document_fields(
     db.refresh(task)
 
     return get_task_detail(task_code, db=db, user=user)
+
+
+@router.post("/{task_code}/documents/{doc_id}/field-verifications", response_model=TaskDetail)
+def create_field_verifications(
+    task_code: str,
+    doc_id: int,
+    payload: list[FieldVerificationIn],
+    db: Session = Depends(get_db),
+    # 人工核实层的**建单后唯一写面**（经办人与审核人皆可）；解析代码不得写本层
+    user: User = Depends(get_current_user),
+):
+    """登记人工核实终态（追加式：最新一条为当前有效态）。
+
+    - **只写人工核实层，绝不碰机器回执 `_parsing`**（回执是不可变证据）；
+    - `absent_in_source` / `masked_in_source` 必须带 `source_ref`，且**只解除"阻断比对"、
+      不得作为通过依据**——消费该字段的规则应给 WARN/未核验，不得 PASS；
+    - 每次写入留 actor / 时间 / 依据说明 / 出处，**不许无痕覆盖**；
+    - 写入后自动重跑核对（与更正字段值同一行为）。
+    """
+    task = _get_task(db, task_code)
+    if user.role != Role.REVIEWER and task.submitted_by != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权修改其他经办人提交的任务")
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能登记核实")
+    doc = next((d for d in task.documents if d.id == doc_id), None)
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="单据不存在")
+
+    # 先整批校验再落库：避免"前几条写入成功、后一条被拒"的半写状态
+    parsed: list[tuple[str, models.VerificationStatus, str, str]] = []
+    for item in payload:
+        try:
+            item_status = verifications.parse_status(item.status)
+            verifications.validate(item_status, item.source_ref)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+        parsed.append((item.field_key, item_status, item.basis_note, item.source_ref))
+
+    for field_key, item_status, basis_note, source_ref in parsed:
+        verifications.record(
+            db, task=task, doc_id=doc.id, field_key=field_key, status=item_status,
+            basis_note=basis_note, source_ref=source_ref, actor=user,
+        )
+
+    _run_and_persist(db, task, actor_id=user.id)
+    task.needs_recheck = False
+    db.commit()
+    db.refresh(task)
+    return get_task_detail(task_code, db=db, user=user)
+
+
+@router.get("/{task_code}/field-verifications", response_model=list[FieldVerificationOut])
+def list_field_verifications(
+    task_code: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """当前有效态（每 (单据, 字段) 取 id 最大的一条），含操作人与出处。只读。"""
+    task = _get_task(db, task_code)
+    latest = verifications.latest_by_field(db, task.id)
+    names = {u.id: u.display_name for u in db.query(models.User).all()}
+    return [
+        FieldVerificationOut(
+            id=row.id, doc_id=row.doc_id, field_key=row.field_key, status=row.status.value,
+            basis_note=row.basis_note, source_ref=row.source_ref, actor_id=row.actor_id,
+            actor_name=names.get(row.actor_id), created_at=row.created_at,
+        )
+        for row in sorted(latest.values(), key=lambda r: (r.doc_id, r.field_key))
+    ]
 
 
 @router.post("/{task_code}/return", response_model=TaskOut)

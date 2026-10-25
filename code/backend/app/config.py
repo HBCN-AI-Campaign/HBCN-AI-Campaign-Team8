@@ -59,7 +59,9 @@ class Settings(BaseSettings):
     ASSISTANT_RAG_REQUEST_TIMEOUT: float = 300.0
 
     # --- RAG 服务（独立 hbcn-rag-service，当前验收端口 8011）---
-    # 主项目通过 app/rag_service.py 适配层调用该独立知识库服务；未配置时助手回退本地证据。
+    # 助手侧实际调用在 app/assistant_knowledge.py（自建 httpx 调 /api/v1/retrievals）；
+    # app/rag_service.py 的 RAGClient 当前仅被其单测使用，尚未接成生产适配层。
+    # 未配置时助手回退本地证据。
     RAG_BASE_URL: str = ""          # 例如 http://127.0.0.1:8011
     RAG_SERVICE_TOKEN: str = ""     # 与 rag-service/.env 的 SERVICE_TOKEN 保持一致
     # Enhanced RAG has a bounded 240s internal budget; allow transport headroom.
