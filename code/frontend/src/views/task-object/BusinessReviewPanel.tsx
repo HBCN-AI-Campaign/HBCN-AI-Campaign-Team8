@@ -3,10 +3,10 @@ import {
   App,
   Alert,
   Button,
+  Card,
   Collapse,
   Empty,
   Input,
-  Modal,
   Space,
   Spin,
   Tag,
@@ -48,21 +48,33 @@ function evidenceRows(value: unknown): { text: string; source?: FieldSource | nu
   }).filter((row) => row.text)
 }
 
+function shortAdvice(value: string): string {
+  const sentences = value.match(/[^。！？.!?]+[。！？.!?]?/g) ?? [value]
+  return sentences.slice(0, 2).join('').trim()
+}
+
 interface Props {
   code: string
   canReview: boolean
   onLocate?: (source?: FieldSource | null) => void
+  onReviewChanged?: (review: BusinessReviewRun) => void
 }
 
-export default function BusinessReviewPanel({ code, canReview, onLocate }: Props) {
+export default function BusinessReviewPanel({ code, canReview, onLocate, onReviewChanged }: Props) {
   const { message } = App.useApp()
   const [review, setReview] = useState<BusinessReviewRun | null>(null)
   const [loading, setLoading] = useState(true)
   const [acting, setActing] = useState(false)
-  const [selected, setSelected] = useState<BusinessReviewFinding | null>(null)
-  const [modalMode, setModalMode] = useState<'resolve' | 'advice' | null>(null)
+  const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
   const [reason, setReason] = useState('')
-  const [question, setQuestion] = useState('请依据本项规则原文和材料证据，区分可确定结论与待人工核实内容。')
+  const defaultQuestion = '请依据本项规则原文和材料证据，区分可确定结论与待人工核实内容。'
+  const [questions, setQuestions] = useState<Record<string, string>>({})
+  const [expandedAnswers, setExpandedAnswers] = useState<Record<string, boolean>>({})
+
+  const applyReview = (next: BusinessReviewRun) => {
+    setReview(next)
+    onReviewChanged?.(next)
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -80,7 +92,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
   const runReview = async () => {
     setActing(true)
     try {
-      setReview(await api.runBusinessReview(code))
+      applyReview(await api.runBusinessReview(code))
       message.success('业务审核已重新运行')
     } catch {
       // The shared API interceptor displays the server error.
@@ -90,22 +102,28 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
   }
 
   const submit = async () => {
-    if (!selected || !modalMode) return
+    if (!resolving) return
     setActing(true)
     try {
-      if (modalMode === 'resolve') {
-        const action = selected.status === 'fail' ? 'approve_exception' : 'acknowledge'
-        setReview(await api.resolveBusinessReview(code, selected.finding_id, action, reason.trim()))
-        message.success('审核处置和理由已记录')
-      } else {
-        const result = await api.businessReviewAdvice(code, selected.finding_id, question.trim())
-        setReview(await api.businessReview(code))
-        message[result.status === 'available' ? 'success' : 'warning'](
-          result.status === 'available' ? '已取得 AI 参考意见' : 'AI 参考服务当前不可用',
-        )
-      }
-      setModalMode(null)
-      setSelected(null)
+      const action = resolving.status === 'fail' ? 'approve_exception' : 'acknowledge'
+      applyReview(await api.resolveBusinessReview(code, resolving.finding_id, action, reason.trim()))
+      message.success('审核处置和理由已记录')
+      setResolving(null)
+    } catch {
+      // The shared API interceptor displays the server error.
+    } finally {
+      setActing(false)
+    }
+  }
+
+  const askAdvice = async (finding: BusinessReviewFinding) => {
+    const prompt = (questions[finding.finding_id] ?? defaultQuestion).trim()
+    if (!prompt) return
+    setActing(true)
+    try {
+      await api.businessReviewAdvice(code, finding.finding_id, prompt)
+      applyReview(await api.businessReview(code))
+      message.success('AI 参考意见已更新；该意见不构成审批结论')
     } catch {
       // The shared API interceptor displays the server error.
     } finally {
@@ -176,7 +194,14 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
           showIcon
           message={advisory.status === 'available' ? 'AI 参考意见，不构成审批结论' : 'AI 参考服务不可用'}
           description={<>
-            {advisory.answer && <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 8 }}>{advisory.answer}</Typography.Paragraph>}
+            {advisory.answer && <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 4 }}>{shortAdvice(advisory.answer)}</Typography.Paragraph>}
+            {advisory.answer_source === 'system_finding' && <Typography.Text type="secondary">系统规则摘要，不是 AI 调用结果。</Typography.Text>}
+            {advisory.full_answer && advisory.full_answer !== advisory.answer && <>
+              <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setExpandedAnswers((value) => ({
+                ...value, [finding.finding_id]: !value[finding.finding_id],
+              }))}>{expandedAnswers[finding.finding_id] ? '收起完整意见' : '展开完整意见'}</Button>
+              {expandedAnswers[finding.finding_id] && <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{advisory.full_answer}</Typography.Paragraph>}
+            </>}
             {advisory.citations?.map((citation, index) => <div key={`${citation.id ?? 'cite'}-${index}`}>
               [{citation.id ?? `E${index + 1}`}] {citation.label ?? citation.source ?? '材料证据'}
               {citation.page ? ` · 第 ${citation.page} 页` : ''}
@@ -184,17 +209,25 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
             </div>)}
           </>}
         />}
-        {canReview && current && ((finding.requires_resolution && !finding.resolution) || finding.business_conflict) && <Space wrap>
-          {((finding.requires_resolution && !finding.resolution) || finding.business_conflict) && <Button
-            icon={<QuestionCircleOutlined />}
-            onClick={() => { setSelected(finding); setModalMode('advice') }}
-          >请求 AI 参考</Button>}
+        {canReview && current && ((finding.requires_resolution && !finding.resolution) || finding.business_conflict) && <Space direction="vertical" style={{ width: '100%' }}>
+          <Input.TextArea
+            aria-label={`向AI提问：${finding.rule_name}`}
+            value={questions[finding.finding_id] ?? defaultQuestion}
+            rows={2}
+            maxLength={2000}
+            placeholder="针对本项规则提问；AI意见会保留引用，不改变审核结论"
+            onChange={(event) => setQuestions((value) => ({ ...value, [finding.finding_id]: event.target.value }))}
+          />
+          <Button icon={<QuestionCircleOutlined />} loading={acting} disabled={acting || !(questions[finding.finding_id] ?? defaultQuestion).trim()}
+            onClick={() => void askAdvice(finding)}>AI analysis</Button>
+          <Space wrap>
           {finding.requires_resolution && !finding.resolution && <Button
             type={finding.status === 'fail' ? 'default' : 'primary'}
             danger={finding.status === 'fail'}
             icon={<CheckOutlined />}
-            onClick={() => { setSelected(finding); setReason(''); setModalMode('resolve') }}
+            onClick={() => { setResolving(finding); setReason('') }}
           >{finding.status === 'fail' ? '登记人工例外' : '确认已核实'}</Button>}
+          </Space>
         </Space>}
       </Space>,
     }
@@ -243,32 +276,13 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
       message="任务材料字段已变化，请重新运行审核后再处置或归档。"
     />}
     {review.findings.length ? <Collapse items={items} /> : <Empty description="暂无业务审核项" />}
-    <Modal
-      title={modalMode === 'advice' ? '请求 AI 参考意见' : selected?.status === 'fail' ? '登记人工例外' : '确认人工核实'}
-      open={!!modalMode}
-      onCancel={() => { setModalMode(null); setSelected(null) }}
-      onOk={() => void submit()}
-      // 理由可空（用户 2026-10-25 裁决）：处置一律留痕（谁/何时/依据哪次审核版本），
-        // 未填理由会被记录为"未填写理由"，因此这里不再用空理由禁用确认。
-        okButtonProps={{ disabled: modalMode === 'resolve' ? false : !question.trim() }}
-      confirmLoading={acting}
-      okText={modalMode === 'advice' ? '获取参考' : '保存处置'}
-      cancelText="取消"
-      destroyOnHidden
-    >
-      {selected && <Typography.Paragraph>{selected.rule_name}：{selected.why}</Typography.Paragraph>}
-      {modalMode === 'advice' ? <Input.TextArea
-        value={question}
-        rows={4}
-        maxLength={2000}
-        onChange={(event) => setQuestion(event.target.value)}
-      /> : <Input.TextArea
-        value={reason}
-        rows={4}
-        maxLength={2000}
-        placeholder="填写核实依据或例外审批理由"
-        onChange={(event) => setReason(event.target.value)}
-      />}
-    </Modal>
+    {resolving && <Card size="small" title={resolving.status === 'fail' ? '登记人工例外' : '确认人工核实'} style={{ marginTop: 12 }}>
+      <Typography.Paragraph>{resolving.rule_name}：{resolving.why}</Typography.Paragraph>
+      <Input.TextArea value={reason} rows={3} maxLength={2000} placeholder="填写核实依据或例外理由（可空，操作仍会留痕）" onChange={(event) => setReason(event.target.value)} />
+      <Space style={{ marginTop: 8 }}>
+        <Button type="primary" loading={acting} onClick={() => void submit()}>保存处置</Button>
+        <Button onClick={() => setResolving(null)}>取消</Button>
+      </Space>
+    </Card>}
   </div>
 }

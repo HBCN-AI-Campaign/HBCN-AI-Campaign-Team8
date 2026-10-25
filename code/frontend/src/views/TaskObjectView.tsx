@@ -423,6 +423,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             code={code}
             canReview={canReview && detail?.status !== 'completed'}
             onLocate={pdf.locateRow}
+            onReviewChanged={(run) => {
+              setReviewLoaded(true)
+              setReviewFindings(run.findings)
+              setReviewVerified(run.is_current)
+              setReviewPending(run.findings.filter((item) => item.requires_resolution && !item.resolution).length)
+            }}
           />
         </Card>
       </aside>
