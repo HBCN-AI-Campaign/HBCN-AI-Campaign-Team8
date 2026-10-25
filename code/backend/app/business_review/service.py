@@ -245,6 +245,45 @@ def eager_load_verifications(db: Session, task: models.ReviewTask) -> None:
     ).filter_by(id=task.id).one()
 
 
+def _candidate_comparisons(task, findings):
+    """Add grounded candidate references without accepting them as field values."""
+    from types import SimpleNamespace
+    from ..parsing.registry import FIELDS
+    comparison_docs = []
+    used = 0
+    for doc in task.documents:
+        values = dict(doc.fields or {})
+        audit = values.pop('_parsing', {})
+        sources = dict(doc.field_sources or {})
+        specs = {spec['key']: spec for spec in FIELDS.get(getattr(doc.type_code, 'value', doc.type_code), [])}
+        for key, entry in (audit.get('fields') or {}).items():
+            if values.get(key) is not None or specs.get(key, {}).get('visual'):
+                continue
+            machine = entry.get('machine') or {}
+            candidates = [candidate for candidate in machine.get('candidates', [])
+                if not candidate.get('superseded') and not candidate.get('issues')
+                and candidate.get('normalized_value') is not None
+                and _has_complete_source_location(candidate.get('source'))]
+            unique = {json.dumps(candidate['normalized_value'], sort_keys=True, ensure_ascii=False) for candidate in candidates}
+            if len(unique) != 1 or machine.get('status') == 'conflict':
+                continue
+            values[key] = candidates[0]['normalized_value']
+            sources[key] = candidates[0]['source']
+            used += 1
+        comparison_docs.append(SimpleNamespace(type_code=doc.type_code, fields=values, field_sources=sources, doc_code=doc.doc_code, pdf_file=doc.pdf_file))
+    if not used:
+        return
+    target_ids = {'SUPPORTING__CONTRACT_NO','SUPPORTING__SELLER','SUPPORTING__BUYER','SUPPORTING__AMOUNT','SUPPORTING__QUANTITY','SUPPORTING__UNIT_PRICE','DRAWDOWN_VS_PAYMENT__AMOUNT','DRAWDOWN_VS_PAYMENT__ACCOUNT'}
+    by_id = {finding['rule_id']: finding for finding in findings}
+    for result in run_all(comparison_docs):
+        if result.rule_id not in target_ids or result.status.value == 'skip':
+            continue
+        finding = by_id.get(result.rule_id)
+        if finding is None or finding['status'] == 'pass':
+            continue
+        finding['candidate_reference'] = dict(status='unverified', why=result.why, evidence=_json_safe(result.detail or []), notice='仅对原文证据校验后的文字候选做比对；图像/业务核实未完成，不是正式审核结论。')
+
+
 def create_review_run(
     db: Session,
     task: models.ReviewTask,
@@ -255,6 +294,7 @@ def create_review_run(
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
     findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
+    _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))
     blocked = any(item["requires_resolution"] for item in findings)
     row = models.BusinessReviewRun(

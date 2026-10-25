@@ -563,7 +563,9 @@ class ParsingPipeline:
                 except ParseError as exc:
                     doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
                         type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
-                        fields=[],status="needs_review",issues=[str(exc)])
+                    fields=[],status="needs_review",issues=[str(exc)],
+                    source_sha256=hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest(),
+                    schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[])
                 else:
                     # A receipt that recorded a parse-level error is never cached: re-uploading the
                     # file must actually retry it, otherwise the error could never be cleared.
