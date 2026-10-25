@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 import json
-import threading
+import logging
 from types import SimpleNamespace
 from typing import TypedDict
 
@@ -25,6 +25,9 @@ from .request_control import check_cancelled
 from .web_context import NOTICE as WEB_NOTICE, WebContextError
 from .evidence_context import MAX_RUNTIME_ITEMS
 from .source_coverage import INSTRUCTIONS as COVERAGE_INSTRUCTIONS, coverage_warnings, source_scope
+
+
+logger = logging.getLogger(__name__)
 
 
 class AnswerState(TypedDict, total=False):
@@ -152,30 +155,30 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
             pending.append(query)
             reserved.add(key)
 
-        batch_failed = threading.Event()
-
         def retrieve_query(query):
             # Runnable.batch propagates ContextVars and waits for its executor
             # on exit. Queued work must not start I/O after cancellation/deadline.
             check_cancelled()
-            if batch_failed.is_set() or time.monotonic() >= state["deadline"]:
+            if time.monotonic() >= state["deadline"]:
                 return None
-            try:
-                items = engine.retrieve(query=query.text, scope=state["scope"], top_k=min(20, state["top_k"] * 3))
-                check_cancelled()
-                return items
-            except BaseException:
-                # Stop queued work after the first failed branch; active work
-                # still drains before the caller's capacity can be released.
-                batch_failed.set()
-                raise
+            items = engine.retrieve(query=query.text, scope=state["scope"], top_k=min(20, state["top_k"] * 3))
+            check_cancelled()
+            return items
 
         results = RunnableLambda(retrieve_query).batch(pending, config={
-            "max_concurrency": settings.RAG_RETRIEVAL_CONCURRENCY}) if pending else []
+            "max_concurrency": settings.RAG_RETRIEVAL_CONCURRENCY}, return_exceptions=True) if pending else []
         # Native batch preserves input order; completion order must not change
         # candidate selection, query-family weighting, or cross-round budgets.
+        failed_queries = 0
         for query, items in zip(pending, results):
             check_cancelled()
+            # Ordinary provider errors affect only this expression. Cancellation
+            # is BaseException control flow and is never converted into evidence.
+            if isinstance(items, Exception):
+                logger.warning("Knowledge-base query branch failed", exc_info=(type(items), items, items.__traceback__))
+                failed_queries += 1
+                used.append(query_key(query.text))
+                continue
             if items is None:
                 stop_reason = "time_budget"
                 continue
@@ -183,6 +186,11 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
             used.append(query_key(query.text))
             retrieved += 1
             statuses["knowledge_base"] = "ok"
+        if failed_queries:
+            statuses["knowledge_base"] = "partial" if batches else "unavailable"
+            warnings.append(f"知识库有{failed_queries}个检索表达执行失败，已保留成功候选；本轮检索未完整完成，请稍后重试")
+            if not stop_reason:
+                stop_reason = "retrieval_partial_failure" if batches else "retrieval_unavailable"
         if "pkulaw" in requested_sources:
             check_cancelled()
             # Only one query per round, preferring the generic business expression.
@@ -254,6 +262,11 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                     "missing": list(dict.fromkeys([*state.get("missing", []), "已配置的独立重排未完成，尚未核对候选原文充分性；请检查重排配置和服务授权"])),
                     "context_coverage": {"input_complete": False, "selection_checked": False, "not_run_reason": "rerank_unavailable"}}
                    if rerank_status == "unavailable" else {})
+        if statuses.get("knowledge_base") == "unavailable":
+            failure = {**failure, "sufficient": False,
+                       "missing": [*failure.get("missing", state.get("missing", [])), "知识库检索未完成，请稍后重试"],
+                       "context_coverage": {"input_complete": False, "selection_checked": False,
+                                            "not_run_reason": "retrieval_unavailable"}}
         return {**failure, "evidence": evidence, "batches": batches, "used_queries": used, "attempts": attempt,
                 "rewrite": "", "stop_reason": stop_reason, "warnings": warnings, "source_status": statuses,
                 "external_batches": external_batches, "external_queries": external_queries, "rerank_status": rerank_status}
@@ -282,6 +295,8 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                 missing.append("所请求的网页实际上下文尚未获授权提供，不能假设已经读取页面")
             if state.get("rerank_status") == "unavailable":
                 missing.append("已配置的独立重排未完成，候选质量检查需补齐")
+            if state.get("source_status", {}).get("knowledge_base") in {"partial", "unavailable"}:
+                missing.append("知识库部分检索表达执行失败，检索覆盖未完整完成；成功片段仅供参考，请稍后重试")
             if "pkulaw" in state.get("sources", []) and state.get("source_status", {}).get("pkulaw") != "ok":
                 missing.append("所请求的北大法宝检索或正文获取未完整完成，尚不能确认外部法规依据覆盖")
             sufficient = assessment.relevant and assessment.sufficient and bool(selected) and not missing
@@ -327,7 +342,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         return "generate"
 
     def after_retrieve(state):
-        return "generate" if state.get("rerank_status") == "unavailable" or state.get("stop_reason") in {"no_new_evidence", "repeated_query", "time_budget"} else "assess"
+        return "generate" if state.get("rerank_status") == "unavailable" or state.get("stop_reason") in {"no_new_evidence", "repeated_query", "time_budget", "retrieval_unavailable"} else "assess"
 
     def generate(state):
         state = dict(state)
@@ -337,7 +352,8 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         evidence = state["evidence"] if state["sufficient"] else []
         legal_blocked = state.get("legal_applicability", {}).get("status") in {
             "context_required", "review_required", "blocked", "legal_evidence_required"}
-        if not state["sufficient"] and (not generate_answer or legal_blocked):
+        if not state["sufficient"] and (not generate_answer or legal_blocked
+                                       or state.get("stop_reason") == "retrieval_partial_failure"):
             evidence = state.get("supported_evidence", [])[:state["top_k"]]
         reason = state.get("stop_reason") or ("round_budget" if state["attempts"] >= settings.RAG_MAX_RETRIEVAL_ROUNDS else "insufficient")
         clarification = state["plan"].get("clarification_question") if reason == "clarification" else None
@@ -357,6 +373,8 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         answer = clarification or "当前知识库没有足够证据回答这个问题。请补充相关资料或业务信息，不能据此给出确定性审核结论。"
         if reason == "rerank_unavailable":
             answer = "检索得到候选资料，但专用重排服务未完成，本轮已停止，未继续生成结论。请检查重排配置与服务授权后再试。"
+        if reason in {"retrieval_partial_failure", "retrieval_unavailable"}:
+            answer = "本轮知识库检索未完整完成，已保留成功核对的来源供参考。请稍后重试，当前不能据此生成业务或法律结论。"
         if not clarification and reason in {"assessment_unavailable", "invalid_assessment", "time_budget", "evidence_budget"}:
             answer = {
                 "assessment_unavailable": "本轮模型未完成原文覆盖核对，暂时无法确认依据是否充分。请稍后重试；这不表示知识库没有相关资料。",
