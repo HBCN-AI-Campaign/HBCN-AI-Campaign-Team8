@@ -29,15 +29,12 @@ OCR 由队友以 API 形式提供（`code/ocr_demo`），当前**尚未部署到
   - **正式引擎**：RAGFlow 客户端（代码完整、单测覆盖），未接实例。
   - 引擎自动选择：配置了 RAGFlow 用 RAGFlow，否则配置了百炼用本地引擎。
 - 主项目适配层 `code/backend/app/rag_service.py`：助手调 RAG 的 HTTP 客户端（scope 映射 + 证据透传）。
-<<<<<<< HEAD
 - 历史实测记录曾调用 `qwen3.8-flash`、Embedding `qwen3.7-text-embedding-flash`、Web Search 和多模态视觉 OCR；这只保留当时的测试事实。`qwen3.8-flash` 不在 Team8 申请截图清单内，当前 Key 权限未确认，未经用户明确授权不得调用或配置，包括视觉/OCR兜底。当前状态以仓库根目录 `AGENTS.md` 的模型授权指引为准。
-=======
 - 百炼 API 曾在交接阶段做最小请求验证：`qwen3.8-flash`（文本）与 `qwen3.7-text-embedding-flash`（Embedding）
   返回成功，Web Search（`enable_search`）为资源指南列出的能力。
   **授权边界：`qwen3.8-flash` 不在本队申请截图中、未获业务授权，上述成功只算一次历史最小验证，不是当前生成默认。**
   当前生成、查询改写与字段语义归一化统一使用 `deepseek-v4.1-flash`，Embedding 仍为 `qwen3.7-text-embedding-flash`；
   模型口径以仓库根目录 `AGENTS.md`「汇丰模型、云资源与成本约束」为准。
->>>>>>> 3ce1b58 (chore: 集成 Codex 子模块交付到 lfc（第8套业务审核链路快照）)
 
 ### 未完成（留给 Codex，详见 §9）
 
