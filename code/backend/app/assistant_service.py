@@ -132,9 +132,19 @@ def search_evidence(context: dict[str, Any], query: str) -> list[dict[str, Any]]
             "source": item["doc_code"],
             "matched": not terms or any(term in haystack for term in terms),
         })
-    # Natural Chinese questions rarely share a whitespace token with JSON field
-    # keys. Rank matches, but always retain authorized context when none match.
-    hits.sort(key=lambda item: not item['matched'])
+    # Reserve space for both material fields and rule results. A natural Chinese
+    # question often matches no JSON token; stable sorting must not let all the
+    # rules, which were appended first, crowd out every document.
+    documents = sorted((item for item in hits if item['type'] == 'document'),
+                       key=lambda item: not item['matched'])
+    rules = sorted((item for item in hits if item['type'] == 'rule'),
+                   key=lambda item: not item['matched'])
+    hits = []
+    for index in range(max(len(documents), len(rules))):
+        if index < len(documents):
+            hits.append(documents[index])
+        if index < len(rules):
+            hits.append(rules[index])
     for item in hits:
         item.pop('matched')
     task = context.get('task')
@@ -229,8 +239,6 @@ def _safe_final_answer(text: str) -> str | None:
         "我们需要回答用户",
         "用户要求两句话",
         "用户只是问",
-        "没有具体单据审核证据",
-        "证据不足时明确说",
         "最终只输出",
         "最终应该是",
         "需要用中文",
@@ -239,16 +247,16 @@ def _safe_final_answer(text: str) -> str | None:
         "应调用 search_knowledge_base",
         "当前工具可用",
         "我们可以基于知识库",
-        "先调用",
-        "最终答案是",
         "最终只输出两句话",
         "let me think",
         "we need to answer the user",
-        "analysis:",
-        "reasoning:",
         "chain of thought",
     )
-    if not answer or any(marker in answer.casefold() for marker in internal_markers):
+    # A user-facing instruction such as “先调用解析接口，再核对字段” is a
+    # legitimate answer. Reject explicit internal planning, not those ordinary
+    # words wherever they occur in a useful response.
+    analysis_heading = re.search(r"(?im)^\s*(?:analysis|reasoning)\s*:", answer)
+    if not answer or analysis_heading or any(marker in answer.casefold() for marker in internal_markers):
         return None
     return answer
 
