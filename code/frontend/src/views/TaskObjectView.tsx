@@ -49,7 +49,7 @@ import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import MaterialSidebar from './task-object/MaterialSidebar'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
-import ParsingEvidencePanel from './task-object/ParsingEvidencePanel'
+import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -213,6 +213,27 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       /* 拦截器已提示 */
     } finally {
       setSavingEdit(false)
+    }
+  }
+
+  const confirmParsedField = async (document: DocumentOut, row: FieldRow) => {
+    const source = document.field_evidence?.[row.key]?.source ?? row.machine.source
+    if (!source?.page || !source.bbox) {
+      message.warning('缺少有效页码或坐标，无法把该值确认成可信事实')
+      return
+    }
+    try {
+      const updated = await api.verifyDocumentFields(code, document.id, [{
+        field_key: row.key,
+        status: 'confirmed',
+        basis_note: '已在原件证据中核对',
+        source_ref: `第${source.page}页 ${source.bbox.join(',')}`,
+      }])
+      setDetail(updated)
+      await refreshResults()
+      message.success('字段已确认，并刷新规则与审核状态')
+    } catch {
+      // The shared API interceptor displays the server error.
     }
   }
 
@@ -641,7 +662,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         </div>}
         <ParsingEvidencePanel key={selectedDocumentId ?? 'all'} documents={(detail?.documents ?? []).filter(
           (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
-        onBrowseDocument={pdf.browseDocument} /></>,
+        onBrowseDocument={pdf.browseDocument}
+        onEditField={(document, row) => {
+          setEditRow({ docId: document.id, fieldKey: row.key, label: row.label })
+          setEditValue(row.value == null ? '' : String(row.value))
+        }}
+        onConfirmField={(document, row) => void confirmParsedField(document, row)} /></>,
     },
     {
       key: 'review',
