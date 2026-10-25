@@ -1,0 +1,45 @@
+import { useAuthStore } from '@/stores/auth'
+
+export type RagDocument = {
+  id: string
+  name?: string
+  filename?: string
+  state?: string
+  status?: string
+  stage?: number
+  pages?: unknown[]
+  [key: string]: unknown
+}
+
+const base = '/api/assistant/v1/rag'
+function headers(json = false): HeadersInit {
+  const token = useAuthStore.getState().token
+  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+}
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init)
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { detail?: string }
+    throw new Error(body.detail || `知识库请求失败（${response.status}）`)
+  }
+  return response.json() as Promise<T>
+}
+export const ragApi = {
+  async documents(): Promise<RagDocument[]> {
+    const result = await request<{ documents?: RagDocument[] }>(`${base}/documents`, { headers: headers() })
+    return result.documents || []
+  },
+  upload(file: File, scope = 'business_rules') {
+    const body = new FormData(); body.append('file', file); body.append('scope', scope)
+    return request<{ document: RagDocument; status_url?: string }>(`${base}/documents`, { method: 'POST', headers: headers(), body })
+  },
+  document(id: string) { return request<RagDocument>(`${base}/documents/${encodeURIComponent(id)}`, { headers: headers() }) },
+  quality(id: string) { return request<{ document: RagDocument; pages?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/quality`, { headers: headers() }) },
+  content(id: string) { return request<{ pages?: unknown[]; chunks?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/content`, { headers: headers() }) },
+  async source(id: string): Promise<Blob> {
+    const response = await fetch(`${base}/documents/${encodeURIComponent(id)}/source`, { headers: headers() })
+    if (!response.ok) throw new Error(`原件读取失败（${response.status}）`)
+    return response.blob()
+  },
+  retrieval(query: string) { return request<{ sources: Array<Record<string, unknown>>; evidence_status: string; warnings?: string[] }>(`${base}/retrievals`, { method: 'POST', headers: headers(true), body: JSON.stringify({ query, top_k: 6 }) }) },
+}

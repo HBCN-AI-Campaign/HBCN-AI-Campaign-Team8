@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AssistantView from '@/views/AssistantView'
 import ProtectedRoute from '@/router/ProtectedRoute'
 import { assistantApi } from '@/assistant/api'
+import { ragApi } from '@/assistant/ragApi'
 import { collaborationApi, STOP_ASSISTANT_RUN } from '@/assistant/collaboration'
 import { useAuthStore } from '@/stores/auth'
 import type { AssistantMessage, AssistantSkill, AssistantStreamEvent } from '@/assistant/types'
@@ -13,6 +14,9 @@ import type { AssistantMessage, AssistantSkill, AssistantStreamEvent } from '@/a
 vi.mock('@/assistant/api', () => ({ assistantApi: {
   sessions: vi.fn(), capabilities: vi.fn(), tasks: vi.fn(), skills: vi.fn(),
   createSession: vi.fn(), session: vi.fn(), deleteSession: vi.fn(), streamMessage: vi.fn(),
+} }))
+vi.mock('@/assistant/ragApi', () => ({ ragApi: {
+  documents: vi.fn(), content: vi.fn(), quality: vi.fn(), upload: vi.fn(), retrieval: vi.fn(),
 } }))
 vi.mock('@/assistant/collaboration', async (original) => {
   const module = await original<typeof import('@/assistant/collaboration')>()
@@ -48,6 +52,9 @@ const final: AssistantMessage = {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(ragApi.documents).mockResolvedValue([])
+  vi.mocked(ragApi.content).mockResolvedValue({ pages: [] })
+  vi.mocked(ragApi.quality).mockResolvedValue({ document: { id: 'review-1' }, pages: [] })
   useAuthStore.getState().setAuth('test-jwt', 'reviewer', '测试审核人员')
   vi.mocked(assistantApi.sessions).mockResolvedValue([])
   vi.mocked(assistantApi.capabilities).mockResolvedValue({ sdk: 'opencode-sdk', configured: true, model: 'test-model', rag_available: true, supports_stream: true, message: '就绪' })
@@ -84,20 +91,33 @@ async function send(text = '你好') {
 }
 
 describe('React assistant user flows with real Ant Design X components', () => {
-  it('keeps the RAG prototype explicit and prevents unconnected operations from appearing saved', async () => {
+  it('loads RAG review data and keeps unimplemented review saving disabled', async () => {
+    vi.mocked(ragApi.documents).mockResolvedValue([{ id: 'review-1', name: '实际接口测试资料.pdf', state: 'quality_review' }])
+    vi.mocked(ragApi.quality).mockResolvedValue({ document: { id: 'review-1' }, pages: [{ page: 2, text: '' }] })
     mount()
     await screen.findByText('模型服务就绪')
-    const searchMode = screen.getByRole('radio', { name: '查知识库（未接通）' }) as HTMLInputElement
-    expect(searchMode.disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
-    await screen.findByText('资料入库交互原型')
-    expect((document.querySelector('input[type="file"]') as HTMLInputElement).disabled).toBe(true)
+    await waitFor(() => expect(ragApi.documents).toHaveBeenCalled())
+    expect((document.querySelector('input[type="file"]') as HTMLInputElement).disabled).toBe(false)
     fireEvent.click(screen.getByRole('tab', { name: /待复核/ }))
     fireEvent.click(await screen.findByRole('button', { name: '打开复核' }))
-    await screen.findByText(/下方为示例文字，不是真实 PDF 或 OCR 结果/)
-    expect((screen.getByRole('button', { name: '保存修改（未接通）' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: '确认入库（未接通）' }) as HTMLButtonElement).disabled).toBe(true)
+    await waitFor(() => expect(ragApi.content).toHaveBeenCalledWith('review-1'))
+    await waitFor(() => expect(ragApi.quality).toHaveBeenCalledWith('review-1'))
+    expect((screen.getByRole('button', { name: '保存复核（需质量复核接口）' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText('参考金额：100,000.00 USD')).toBeNull()
     expect(screen.queryByText('修改已暂存')).toBeNull()
+    expect(assistantApi.createSession).not.toHaveBeenCalled()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('uses RAG retrieval without sending a normal assistant message', async () => {
+    vi.mocked(ragApi.retrieval).mockResolvedValue({ sources: [{ document_id: 'rule-1', document_name: '测试规则', content: '需要原文依据' }], evidence_status: 'sufficient' })
+    mount()
+    await screen.findByText('模型服务就绪')
+    fireEvent.click(screen.getByRole('radio', { name: '查知识库' }))
+    await send('查询业务规则')
+    await waitFor(() => expect(ragApi.retrieval).toHaveBeenCalledWith('查询业务规则'))
+    await screen.findByText('知识库返回 1 条原文依据')
     expect(assistantApi.createSession).not.toHaveBeenCalled()
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
   })

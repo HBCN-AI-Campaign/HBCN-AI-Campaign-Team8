@@ -11,6 +11,7 @@ import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
 import { SkillLibraryDrawer } from '@/assistant/SkillLibraryDrawer'
 import { collaborationApi } from '@/assistant/collaboration'
+import { ragApi } from '@/assistant/ragApi'
 import { useAuthStore } from '@/stores/auth'
 import './AssistantView.css'
 
@@ -23,42 +24,48 @@ const suggestions = [
 type RagDocState = 'processing' | 'ready' | 'review'
 type RagDoc = { id: string; name: string; state: RagDocState; stage: number; reason?: string }
 const ragStages = ['文件已接收', '正在提取原文', '正在切分片段', '正在生成向量', '正在提交索引', '已可检索']
+const stageIndex: Record<string, number> = { received: 0, parsing: 1, splitting: 2, embedding: 3, indexing: 4, ready: 5 }
+const mapRagDoc = (item: Record<string, unknown>): RagDoc => {
+  const rawState = String(item.state || item.ingestion_status || 'processing')
+  const state: RagDocState = rawState === 'ready' || rawState === 'complete' ? 'ready' : rawState === 'quality_review' || rawState === 'quality_rejected' || rawState === 'review' ? 'review' : 'processing'
+  const rawStage = String(item.stage || '')
+  return { id: String(item.id), name: String(item.name || item.filename || item.id), state, stage: typeof item.stage === 'number' ? item.stage : stageIndex[rawStage] ?? 0, reason: typeof item.error === 'string' ? item.error : undefined }
+}
 
 function ReviewModal({ doc, onClose }: { doc: RagDoc; onClose: () => void }) {
   const [mode, setMode] = useState<'pending' | 'full'>('pending')
-  const [selected, setSelected] = useState('amount')
-  const [checked, setChecked] = useState<string[]>([])
-  const items = [
-    { id: 'amount', label: '参考金额', source: '参考金额：100,000.00 USD', value: '参考金额：100,O00.00 USD', reason: '字母 O 与数字 0 可能混淆' },
-    { id: 'check', label: '附件勾选', source: '是否提供附件：☑ 是　☐ 否', value: '是否提供附件：未勾选', reason: '勾选状态需要核对' },
-    { id: 'date', label: '资料日期', source: '资料日期：2026 年 10 月 25 日', value: '资料日期：2026 年 10 月 25 日' },
-    { id: 'body', label: '正文内容', source: '经办人员应核对资料名称、日期及附件，并保留完整的原始记录。', value: '经办人员应核对资料名称、日期及附件，并保留完整的原始记录。' },
-  ]
-  const pending = items.filter((item) => item.reason)
-  const visible = mode === 'pending' ? pending : items
-  const focus = (id: string) => setSelected(id)
+  const [content, setContent] = useState<{ pages?: Array<{ page?: number; text?: string }> } | null>(null)
+  const [quality, setQuality] = useState<{ pages?: Array<{ page?: number; text?: string }> } | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { void ragApi.content(doc.id).then(setContent).catch((cause: Error) => setError(cause.message)); if (doc.state === 'review') void ragApi.quality(doc.id).then(setQuality).catch((cause: Error) => setError(cause.message)) }, [doc.id, doc.state])
+  const pages = quality?.pages || content?.pages || []
+  const visible = mode === 'pending' ? pages.filter((page) => !page.text || page.text.length === 0) : pages
   return <Modal open title={`原文与识别内容 · ${doc.name}`} width={1180} footer={null} onCancel={onClose} className="hy-review-modal">
-    <Alert type="warning" showIcon message="交互原型：下方为示例文字，不是真实 PDF 或 OCR 结果；修改与入库尚未接通。" />
-    <div className="hy-review-banner">点击示例项查看两侧选中效果</div>
+    {error && <Alert type="error" showIcon message={error} />}
+    <div className="hy-review-banner">内容来自 RAG 文档接口；缺少有效坐标时明确显示无法定位，不生成示例高亮。</div>
     <div className="hy-review-columns">
-      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>示例排版（非原件）</span><span>未加载真实页码或坐标</span></div><div className="hy-pdf-paper"><h2>资料信息确认表</h2><p>境外贷款业务资料</p>{items.map((item) => <button key={item.id} className={`hy-ocr-block ${item.reason ? 'issue' : ''} ${selected === item.id ? 'selected' : ''}`} onClick={() => focus(item.id)}>{item.source}</button>)}<div className="hy-pdf-body">请将页面内容与原件逐项核对。信息存在差异时，以原始资料为依据记录修订。</div></div></section>
-      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${pending.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item) => <div key={item.id} className={`hy-review-item ${selected === item.id ? 'focused' : ''}`} onClick={() => focus(item.id)}><div className="hy-review-item-title"><strong>{item.label}{item.reason ? ' · 待核对' : ''}</strong></div>{item.reason && <div className="hy-review-reason">{item.reason}</div>}<div className="hy-review-machine">机器识别：{item.value}</div><Input.TextArea value={item.value} rows={2} aria-label={`识别内容：${item.label}`} readOnly />{item.reason && <label className="hy-review-check"><input type="checkbox" checked={checked.includes(item.id)} onChange={(event) => setChecked((old) => event.target.checked ? [...old, item.id] : old.filter((id) => id !== item.id))} /> 已对照原文核对</label>}</div>)}</div></section>
-    </div><div className="hy-review-footer"><span>示例勾选不保存；真实复核接口尚未接通</span><Space><Button onClick={onClose}>关闭预览</Button><Button disabled>保存修改（未接通）</Button><Button type="primary" disabled>确认入库（未接通）</Button></Space></div>
+      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>原文内容</span><span>{pages.length} 个单元</span></div><div className="hy-pdf-paper">{pages.map((page, index) => <div key={`${page.page}-${index}`} className="hy-ocr-block">第 {page.page || index + 1} 页：{page.text || '无法定位：接口未返回可显示原文'}</div>)}</div></section>
+      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${visible.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item, index) => <div key={`${item.page}-${index}`} className="hy-review-item"><div className="hy-review-item-title"><strong>第 {item.page || index + 1} 页</strong></div><div className="hy-review-machine">机器识别：{item.text || '无文本'}</div><div className="hy-review-reason">原文坐标由 RAG 返回；当前接口未提供坐标时无法定位。</div></div>)}</div></section>
+    </div><div className="hy-review-footer"><span>{doc.state === 'review' ? '待复核内容来自真实质量门禁' : '只读浏览原文'}</span><Space><Button onClick={onClose}>关闭</Button><Button type="primary" disabled>保存复核（需质量复核接口）</Button></Space></div>
   </Modal>
 }
 
 function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState('processing')
   const [reviewDoc, setReviewDoc] = useState<RagDoc | null>(null)
-  const docs: RagDoc[] = [
-    { id: 'rules', name: '业务规则示例.pdf', state: 'processing', stage: 1 },
-    { id: 'guide', name: '业务资料示例.docx', state: 'processing', stage: 0 },
-    { id: 'law', name: '境外贷款业务指引.pdf', state: 'ready', stage: 5 },
-    { id: 'review', name: '扫描资料示例.pdf', state: 'review', stage: 1, reason: '示例疑点：需对照原文' },
-  ]
+  const [docs, setDocs] = useState<RagDoc[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    void ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message))
+  }, [open])
+  const addFiles = (files: File[]) => {
+    setError('')
+    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message)))
+  }
   const tabDocs = docs.filter((doc) => doc.state === tab)
   const counts = { processing: docs.filter((doc) => doc.state === 'processing').length, ready: docs.filter((doc) => doc.state === 'ready').length, review: docs.filter((doc) => doc.state === 'review').length }
-  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer"><Alert type="warning" showIcon message="资料入库交互原型" description="以下资料、步骤和状态均为示例；上传、真实原文、保存与入库尚未接通。" /><Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${counts.processing}` }, { key: 'ready', label: `可检索 ${counts.ready}` }, { key: 'review', label: `待复核 ${counts.review}` }]} /><Upload.Dragger multiple showUploadList={false} disabled beforeUpload={() => false} className="hy-rag-drop"><UploadOutlined /><div>上传尚未接通</div></Upload.Dragger><List dataSource={tabDocs} locale={{ emptyText: tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[doc.stage]} · {doc.stage + 1}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason}</span> : '示例状态：可检索（未验证）'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" disabled>原文未接通</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
+  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${counts.processing}` }, { key: 'ready', label: `可检索 ${counts.ready}` }, { key: 'review', label: `待复核 ${counts.review}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger><List dataSource={tabDocs} locale={{ emptyText: tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
 }
 
 function AssistantReply({ message }: { message: AssistantMessage }) {
@@ -202,6 +209,7 @@ export default function AssistantView() {
   const [collaborationOpen, setCollaborationOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [messageMode, setMessageMode] = useState('问 AI')
+  const [knowledgeResult, setKnowledgeResult] = useState<{ sources: Array<Record<string, unknown>>; warnings?: string[] } | null>(null)
   const role = useAuthStore((state) => state.role)
   const scrollArea = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -314,7 +322,11 @@ export default function AssistantView() {
     }
     follow.current = true
     setShowJumpToLatest(false)
-    if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
+    if (messageMode === '查知识库') {
+      setKnowledgeResult(null)
+      void ragApi.retrieval(value).then((result) => setKnowledgeResult(result)).catch((cause: Error) => assistant.setError(cause.message))
+      setDraft('')
+    } else if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
     else void assistant.send(value, () => { setDraft(''); assistant.setSkillId(undefined) })
   }
 
@@ -423,6 +435,7 @@ export default function AssistantView() {
           {assistant.shared && <div className="hy-collab-mode"><Segmented aria-label="消息发送方式" options={['问 AI', '发给成员']} value={messageMode} onChange={setMessageMode} disabled={assistant.sending} /><span className="hy-muted">{messageMode === '问 AI' ? '本轮回答将对全部会话成员可见' : '仅发给会话成员，不调用模型'}</span></div>}
           {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage ? <Button size="small" onClick={() => { void collaborationApi.cancel(assistant.activeId!, assistant.activeRun!.id).then(assistant.refreshSession).catch((cause: Error) => assistant.setError(cause.message)) }}>停止运行</Button> : undefined} />}
           {assistant.error && <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />}
+          {knowledgeResult && <Alert type="info" showIcon message={`知识库返回 ${knowledgeResult.sources.length} 条原文依据`} description={<div>{knowledgeResult.sources.slice(0, 5).map((item, index) => <div key={`${String(item.document_id)}-${index}`}><strong>{String(item.document_name || item.document_id || '来源')}</strong>：{String(item.content || '')}</div>)}{knowledgeResult.warnings?.map((warning) => <div key={warning}>提示：{warning}</div>)}</div>} />}
           {assistant.notice && <Alert type="warning" showIcon message={assistant.notice} />}
           {!assistant.loading && assistant.capabilities?.configured && !assistant.capabilities.rag_available &&
             <Alert type="warning" showIcon message={assistant.capabilities.message} />}
@@ -436,7 +449,7 @@ export default function AssistantView() {
             actions={(_, { components: { SendButton, LoadingButton } }) => assistant.sending
               ? <LoadingButton aria-label="停止接收" title="停止接收" />
               : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun} />}
-            header={<div className="hy-sender-options"><Segmented size="small" options={[{ label: '问 AI', value: '问 AI' }, { label: '查知识库（未接通）', value: '查知识库', disabled: true }]} value={messageMode === '发给成员' ? '问 AI' : messageMode} onChange={(value) => setMessageMode(String(value))} />{activeSkill && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
+            header={<div className="hy-sender-options"><Segmented size="small" options={['问 AI', '查知识库']} value={messageMode === '发给成员' ? '问 AI' : messageMode} onChange={(value) => setMessageMode(String(value))} />{activeSkill && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
           <div className="hy-composer-footer"><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>
         </div>
