@@ -1,5 +1,6 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -730,6 +731,78 @@ def get_business_review(
 ):
     task = _get_task(db, task_code)
     return run_response(latest_review_run(db, task.id), task)
+
+
+def _render_business_review_report(db: Session, task, review_run, *, process_report: bool) -> HTMLResponse:
+    """下载用 HTML 报告（自包含、可浏览器打印为 PDF）。
+
+    诚实口径：报告本身写明"含 N 项待核实、未决项未计入通过、不得据以放行"，
+    并在材料已变化（`is_current=False`）时写明"基于历史版本"。
+    """
+    from ..business_review.report import render_business_review_report
+
+    rows = db.query(models.BusinessReviewEvent).filter_by(
+        task_id=task.id, run_id=review_run.id
+    ).order_by(models.BusinessReviewEvent.id).all()
+    actor_ids = {row.actor_id for row in rows}
+    actors = {
+        actor.id: actor.display_name
+        for actor in db.query(models.User).filter(models.User.id.in_(actor_ids)).all()
+    } if actor_ids else {}
+    events = [
+        {
+            "created_at": row.created_at,
+            "actor_name": actors.get(row.actor_id, f"用户 {row.actor_id}"),
+            "action": row.action,
+            "finding_id": row.finding_id,
+            "reason": row.reason,
+        }
+        for row in rows
+    ]
+    report = render_business_review_report(
+        task, review_run, events,
+        process_report=process_report,
+        is_current=is_current(review_run, task),
+    )
+    prefix = "business-review-process" if process_report else "business-review"
+    return HTMLResponse(
+        content=report,
+        headers={"Content-Disposition": f'attachment; filename="{prefix}-{task.task_code}.html"'},
+    )
+
+
+@router.get("/{task_code}/business-review/process-report", response_class=HTMLResponse)
+def export_business_review_process_report(
+    task_code: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """过程报告：**未归档也能下载**（演示与待核实阶段就靠这一份）。"""
+    task = _get_task(db, task_code)
+    if user.role != Role.REVIEWER and task.submitted_by != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权查看其他经办人的初审报告")
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务请下载最终审核报告")
+    review_run = _current_business_run(db, task)
+    return _render_business_review_report(db, task, review_run, process_report=True)
+
+
+@router.get("/{task_code}/business-review/report", response_class=HTMLResponse)
+def export_business_review_report(
+    task_code: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(Role.REVIEWER)),
+):
+    """最终报告：仅在**归档且无未处置项**时可导出（与"不得绕过未核验阻断"一致）。"""
+    task = _get_task(db, task_code)
+    review_run = _current_business_run(db, task)
+    if task.status != models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="审核归档后才能导出最终报告")
+    pending = unresolved_findings(review_run)
+    if pending:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="仍有未处置的审核项，不能导出最终报告")
+
+    return _render_business_review_report(db, task, review_run, process_report=False)
 
 
 @router.post("/{task_code}/business-review/run")
