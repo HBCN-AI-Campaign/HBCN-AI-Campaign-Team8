@@ -5,6 +5,7 @@ import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, ParsedField } from '@/types'
 import { fieldReview } from './fieldReview'
 import { RowEvidenceTable } from './RowEvidenceTable'
+import { CandidateText } from './CandidateText'
 
 /**
  * 任务页的「字段证据」（只读）：让复核人在**已存在的任务**里也能看到字段级解析证据——
@@ -99,7 +100,7 @@ function CandidateCell({ candidates, adopted }: { candidates: string[]; adopted:
   return (
     <Space direction="vertical" size={2}>
       {shown.map((candidate, index) => (
-        <Typography.Text key={index} style={{ whiteSpace: 'pre-wrap' }}>{candidate}</Typography.Text>
+        <span key={index}><CandidateText text={candidate} /></span>
       ))}
       {hidden > 0 && !expanded && (
         <Typography.Link onClick={() => setExpanded(true)}>另有 {hidden} 条候选（展开）</Typography.Link>

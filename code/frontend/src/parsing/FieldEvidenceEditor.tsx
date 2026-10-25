@@ -3,6 +3,7 @@ import { Button, Collapse, Input, InputNumber, Select, Space, Tag, Typography } 
 import type { ParsedField } from '@/types'
 import { FieldRowsEditor, hasRowEditor } from './FieldRowsEditor'
 import { RowEvidenceTable } from './RowEvidenceTable'
+import { CandidateText } from './CandidateText'
 import { fieldReview } from './fieldReview'
 
 export function FieldEvidenceEditor({ field, machineField, onChange, onConfirm, onLocate }: {
@@ -72,7 +73,9 @@ export function FieldEvidenceEditor({ field, machineField, onChange, onConfirm, 
     {!!field.candidates?.length && <Collapse size="small" items={[{
       key: 'evidence', label: `原始候选与依据（${field.candidates.length}）`,
       children: field.candidates.map((c, i) => <div key={i} style={{ marginBottom: 8 }}>
-        <Typography.Text>{typeof c.raw_value === 'string' ? c.raw_value : '未读取到确定值'}</Typography.Text>
+        {typeof c.raw_value === 'string'
+          ? <CandidateText text={c.raw_value} />
+          : <Typography.Text>未读取到确定值</Typography.Text>}
         {c.verification === 'blind_region_pixels' && c.pixel_evidence != null && typeof c.pixel_evidence === 'object' &&
           'anchor_text' in c.pixel_evidence && <div><Typography.Text type="secondary">
             OCR原文：{String(c.pixel_evidence.anchor_text)}；本候选来自局部原图转录。
