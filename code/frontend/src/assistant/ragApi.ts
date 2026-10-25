@@ -36,5 +36,10 @@ export const ragApi = {
   document(id: string) { return request<RagDocument>(`${base}/documents/${encodeURIComponent(id)}`, { headers: headers() }) },
   quality(id: string) { return request<{ document: RagDocument; pages?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/quality`, { headers: headers() }) },
   content(id: string) { return request<{ pages?: unknown[]; chunks?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/content`, { headers: headers() }) },
+  async source(id: string): Promise<Blob> {
+    const response = await fetch(`${base}/documents/${encodeURIComponent(id)}/source`, { headers: headers() })
+    if (!response.ok) throw new Error(`原件读取失败（${response.status}）`)
+    return response.blob()
+  },
   retrieval(query: string) { return request<{ sources: Array<Record<string, unknown>>; evidence_status: string; warnings?: string[] }>(`${base}/retrievals`, { method: 'POST', headers: headers(true), body: JSON.stringify({ query, top_k: 6 }) }) },
 }

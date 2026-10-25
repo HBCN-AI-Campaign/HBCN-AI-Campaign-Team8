@@ -32,8 +32,11 @@ def _config() -> tuple[str, dict[str, str]]:
 async def _request(method: str, path: str, **kwargs):
     base, headers = _config()
     supplied = kwargs.pop("headers", {})
-    async with httpx.AsyncClient(timeout=settings.RAG_REQUEST_TIMEOUT) as client:
-        response = await client.request(method, f"{base}{path}", headers={**headers, **supplied}, **kwargs)
+    try:
+        async with httpx.AsyncClient(timeout=settings.RAG_REQUEST_TIMEOUT) as client:
+            response = await client.request(method, f"{base}{path}", headers={**headers, **supplied}, **kwargs)
+    except httpx.RequestError:
+        raise HTTPException(503, "知识库服务暂时不可达") from None
     if response.status_code >= 400:
         detail = response.json().get("detail", "知识库请求失败") if response.headers.get("content-type", "").startswith("application/json") else "知识库请求失败"
         raise HTTPException(response.status_code, detail)
@@ -74,7 +77,8 @@ async def document(document_id: str, user: User = Depends(get_current_user)):
 @router.get("/documents/{document_id}/quality")
 async def quality(document_id: str, user: User = Depends(get_current_user)):
     del user
-    return (await _request("GET", f"/api/v1/documents/{document_id}/quality")).json()
+    headers = {"X-Document-Review-Key": settings.RAG_DOCUMENT_REVIEW_KEY} if settings.RAG_DOCUMENT_REVIEW_KEY else {}
+    return (await _request("GET", f"/api/v1/documents/{document_id}/quality", headers=headers)).json()
 
 
 @router.get("/documents/{document_id}/content")
