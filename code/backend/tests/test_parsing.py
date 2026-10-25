@@ -266,6 +266,21 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['value'],'440593.46')
         self.assertEqual(field['effective_value'],'440593.46')
         self.assertEqual(field['issues'],[])
+
+    def test_cached_refresh_reapplies_measurement_unit_gate(self):
+        doc=dict(type_code='CUSTOMS_DECLARATION',fields=[
+            dict(key='unit_price',label='单价',data_type='decimal',required=False,status='needs_review',
+                 value=None,suggested_value='4.9031',effective_value=None,issues=['LOW_OCR_SCORE'],
+                 candidates=[dict(normalized_value='4.9031',value='4.9031',method='textin_sdk',issues=['LOW_OCR_SCORE'],
+                                  evidence=[dict(method='textin_sdk',score=0,page=1)])]),
+            dict(key='price_unit',label='计价单位',data_type='unit',required=False,status='missing',value=None,
+                 suggested_value=None,effective_value=None,issues=['NOT_FOUND'],candidates=[]),
+        ])
+        refresh_cached_decisions(doc)
+        field=doc['fields'][0]
+        self.assertEqual(field['status'],'needs_review')
+        self.assertIsNone(field['effective_value'])
+        self.assertIn('MEASUREMENT_UNIT_UNRESOLVED',field['issues'])
     def test_unknown_filename_is_not_facility_letter(self): self.assertIsNone(guess_type("random.pdf"))
 
     def test_table_cell_cannot_hide_hallucination_in_valid_row_evidence(self):

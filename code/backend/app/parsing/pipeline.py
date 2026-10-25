@@ -379,6 +379,16 @@ def refresh_cached_decisions(document):
         refreshed["effective_value"]=refreshed.get("value")
         refreshed["verification_status"]=refreshed.get("status")
         field.update(refreshed)
+    by_key={f.get('key'):f for f in document.get('fields') or []}
+    for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
+                               ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
+        value_field=by_key.get(value_key); unit_field=by_key.get(unit_key)
+        if value_field and unit_field and value_field.get('status')=='accepted' and unit_field.get('status')!='accepted':
+            value_field.update(status='needs_review',value=None,effective_value=None,confidence=0.0,
+                               verification_status='needs_review')
+            issues=value_field.setdefault('issues',[])
+            if 'MEASUREMENT_UNIT_UNRESOLVED' not in issues:
+                issues.append('MEASUREMENT_UNIT_UNRESOLVED')
     apply_facility_applicability(document.get("fields") or [])
     return document
 
