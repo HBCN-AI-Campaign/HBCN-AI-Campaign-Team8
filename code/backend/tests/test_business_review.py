@@ -247,9 +247,18 @@ class BusinessReviewApiTests(unittest.TestCase):
                 self.assertIn(finding["finding_id"], blocked.json()["detail"])
 
     def test_missing_payment_document_blocks_amount_chain_at_api(self):
+        """金额链规则本身的回归：缺支付指令时判 warn 并阻塞完成。
+
+        用例意图是**金额链规则**，所以必须把单据构造成「已有解析回执」的已核实状态。
+        否则 runner.run_all 会因为 create_task() 走 API 建单时注入的
+        NO_SERVER_PARSING_RECEIPT 整体早退，规则一条都不跑，这条用例会退化成
+        「顺手被门禁满足」——那样的规则回归覆盖是假的（见下一条用例专门锁门禁行为）。
+        """
         code = self.create_task()
         with self.sessions() as db:
             task = db.query(models.ReviewTask).filter_by(task_code=code).first()
+            for doc in task.documents:
+                doc.fields = {k: v for k, v in (doc.fields or {}).items() if k != "_parsing"}
             task.documents.extend([
                 models.Document(
                     doc_code="CT-1", type_code=models.DocumentType.COMMERCIAL_CONTRACT,
@@ -282,6 +291,40 @@ class BusinessReviewApiTests(unittest.TestCase):
         blocked = self.client.post(f"/api/tasks/{code}/complete", headers=self.reviewer, json={"comment": ""})
         self.assertEqual(blocked.status_code, 409)
         self.assertIn(finding["finding_id"], blocked.json()["detail"])
+
+    def test_unverified_documents_yield_only_parsing_ready_and_run_no_rules(self):
+        """未核实单据存在时：只给 PARSING_READY，业务规则一条都不跑。
+
+        这条**专门锁当前的门禁行为**（runner.run_all 在任一单据带未决识别标记时整体早退），
+        用来在日后调整门禁粒度时看见行为漂移；不要用它替换上面的金额链用例——
+        金额链用例必须真的跑到规则，这条锁的恰恰是「规则没跑」。
+        """
+        code = self.create_task()
+        with self.sessions() as db:
+            task = db.query(models.ReviewTask).filter_by(task_code=code).first()
+            task.documents.extend([
+                models.Document(
+                    doc_code="CT-1", type_code=models.DocumentType.COMMERCIAL_CONTRACT,
+                    fields={"amount": 100}, field_sources={},
+                ),
+                models.Document(
+                    doc_code="IV-1", type_code=models.DocumentType.PROFORMA_INVOICE,
+                    fields={"amount": 90}, field_sources={},
+                ),
+            ])
+            db.commit()
+
+        run = self.client.post(f"/api/tasks/{code}/business-review/run", headers=self.reviewer)
+        self.assertEqual(run.status_code, 200, run.text)
+        findings = run.json()["findings"]
+        strong_rules = [item for item in findings if item["tier"] == "strong_rule"]
+        self.assertEqual([item["rule_id"] for item in strong_rules], ["PARSING_READY"])
+        ready = strong_rules[0]
+        self.assertEqual(ready["raw_status"], "warn")
+        self.assertEqual(ready["status"], "needs_review")
+        self.assertTrue(ready["requires_resolution"])
+        self.assertIn("FOL-1", ready["why"], "未决单据清单必须写全")
+        self.assertNotIn("SUPPORTING__AMOUNT", [item["rule_id"] for item in findings])
 
     def test_low_confidence_fields_require_review_before_archive(self):
         code = self.create_task()
