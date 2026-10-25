@@ -26,6 +26,24 @@ class CustomerOut(BaseModel):
 
 
 # --- documents ---
+class FieldVerificationIn(BaseModel):
+    """人工核实层的一条写入请求（建单时与建单后共用同一形状）。"""
+    field_key: str
+    # 只允许三个值；absent_in_source / masked_in_source 只解除"阻断比对"，不得作为通过依据
+    status: Literal["confirmed", "absent_in_source", "masked_in_source"]
+    basis_note: str = ""          # 理由可空，但必须留痕
+    source_ref: str = ""          # absent_in_source / masked_in_source 必填（规格出处 / 组织方补足来源）
+
+
+class FieldVerificationOut(FieldVerificationIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    doc_id: int
+    actor_id: int
+    actor_name: str | None = None
+    created_at: datetime
+
+
 class DocumentIn(BaseModel):
     doc_code: str
     type_code: str
@@ -35,6 +53,8 @@ class DocumentIn(BaseModel):
     field_confidences: dict = {}      # {field_key: confidence(0~1)} 识别置信度
     parse_run_id: str | None = None
     field_confirmations: dict[str, str] = {}
+    # 人工核实层的终态（absent/masked 只能人工设，模型不得设）
+    field_verifications: list[FieldVerificationIn] = []
 
 
 class DocumentOut(DocumentIn):
