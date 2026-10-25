@@ -370,7 +370,8 @@ def refresh_cached_decisions(document):
                 candidate["issues"]=[]
                 changed=True
             normalized.append(candidate)
-        if not changed:
+        applicability_pending=("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED" in (field.get("issues") or []))
+        if not changed and not applicability_pending:
             continue
         active=[c for c in normalized if not c.get("superseded")]
         refreshed=resolve(spec,active)
