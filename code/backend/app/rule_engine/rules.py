@@ -840,9 +840,9 @@ class R_SupportingGoods(Rule):
         mismatched = [(lab, g) for lab, g in goods if base not in g and g not in base]
         rows = [[lab, g, "bad" if (lab, g) in mismatched else ""] for lab, g in goods]
         if mismatched:
-            return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                              why="各单据采购标的物描述不一致，贸易真实性存疑。",
-                              suggestion="核实标的物，须在合同→订单→发票→运单→报关单间保持一致（允许包含关系）。",
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why="各单据采购标的物字面无包含关系，尚不能确定语义是否一致（可能存在中英文或规格详略差异）。",
+                              suggestion="依据明细规则第53行核对商品及规格的一致/包含关系，交由C1语义研判；证据不足保留人工核实，不直接通过。",
                               detail=rows)
         # seq5（must_do=1）：提款指令用途相对概括，与实际标的应为包含关系（用途 ⊇ 标的）
         dd = docs.first("DRAWDOWN_INSTRUCTION")

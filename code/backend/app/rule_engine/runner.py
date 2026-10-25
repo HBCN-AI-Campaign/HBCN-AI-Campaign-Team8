@@ -364,7 +364,7 @@ def run_all(documents: list) -> list[RuleResult]:
             unverified, terminal = tracker.hits()
             if unverified or terminal:
                 tainted.append((tracker.doc_code, unverified, terminal))
-        if tainted and result.status in (Status.PASS, Status.FAIL):
+        if tainted and result.status in (Status.PASS, Status.FAIL, Status.WARN):
             result = _unverified_result(result, tainted)
         results.append(result)
     return results

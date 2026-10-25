@@ -144,6 +144,7 @@ def input_fingerprint(task: models.ReviewTask) -> str:
 
 
 def _finding(result: RuleResult) -> dict:
+    from .c1_workflow import node_type
     raw_status = result.status.value
     if raw_status == "fail":
         state, requires_resolution = "fail", True
@@ -164,6 +165,7 @@ def _finding(result: RuleResult) -> dict:
         "dimension": result.dimension,
         "status": state,
         "raw_status": raw_status,
+        "node_type": node_type(result.rule_id),
         "automation_blocked": result.automation_blocked,
         "requires_resolution": requires_resolution,
         "why": result.why,
@@ -173,6 +175,8 @@ def _finding(result: RuleResult) -> dict:
     }
     if result.rule_id == "SUPPORTING__BUYER":
         finding["business_conflict"] = "BUYER_BORROWER_RULE_CONFLICT"
+    if finding["node_type"] == "semantic" and raw_status == "warn" and not result.automation_blocked:
+        finding["tier"] = "semantic_rule"
     return finding
 
 

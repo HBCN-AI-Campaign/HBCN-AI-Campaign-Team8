@@ -1,0 +1,178 @@
+"""Synthetic source-bound regression; HTTP is mocked, no OCR/model billing."""
+import json
+import unittest
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app import models
+from app.config import settings
+from app.database import Base
+from app.business_review.c1 import C1Client
+from app.business_review.c1_workflow import run_c1
+from app.business_review.completion_gate import blocking_reason
+from app.business_review.service import (
+    _finding, _has_complete_source_location, create_review_run, unresolved_findings,
+)
+from app.rule_engine.runner import run_all
+
+
+GOODS = 'SUPPORTING__GOODS_OR_SERVICE'
+SOURCE = {'page': 1, 'bbox': [10, 10, 80, 25], 'confidence': .99}
+
+
+def documents():
+    rows = [
+        ('COMMERCIAL_CONTRACT', {'goods_or_service': 'CR POSMAC 1.5 COIL GS93032 0.80 X 968 X C', 'amount': 100}),
+        ('PROFORMA_INVOICE', {'goods_or_service': 'CR POSMAC 1.5 COIL', 'amount': 101}),
+        ('WAYBILL', {'goods_or_service': 'CR POSMAC 1.5 COIL'}),
+        ('CUSTOMS_DECLARATION', {'goods_or_service': '非合金钢镀锌镁铝卷板'}),
+        ('DRAWDOWN_INSTRUCTION', {'purpose': '采购钢材'}),
+    ]
+    result = []
+    for index, (kind, values) in enumerate(rows):
+        fields = deepcopy(values)
+        fields['_parsing'] = {'fields': {k: {'status': 'accepted', 'final_value': v}
+                                         for k, v in values.items()},
+                              'document_errors': [], 'unresolved_fields': [], 'unresolved_required': []}
+        result.append(SimpleNamespace(doc_code=f'SYNTHETIC-{index}', type_code=kind,
+            fields=fields, field_sources={k: deepcopy(SOURCE) for k in values},
+            field_verifications=[], pdf_file=None))
+    return result
+
+
+class C1GoodsRoutingTests(unittest.TestCase):
+    def setUp(self):
+        self.enabled = patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', True)
+        self.enabled.start()
+        self.addCleanup(self.enabled.stop)
+
+    def findings(self, docs):
+        return [_finding(row) for row in run_all(docs)]
+
+    def client(self, answer):
+        def respond(request):
+            body = json.loads(request.content)
+            if request.url.path.endswith('/systemone'):
+                return httpx.Response(200, json={'answers': {GOODS: {'noul': .7}}})
+            # Deliberate disagreement: Jev true -> DS false -> GLM independent result.
+            value = 'no' if body['model'] == 'deepseek-v4.1-flash' else answer
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+                'message': {'content': json.dumps({'answers': {GOODS: value}})}}]})
+        return C1Client('https://jev.test/v1', 'synthetic', 'https://llm.test/v1',
+                        'synthetic', transport=httpx.MockTransport(respond))
+
+    def test_multilingual_goods_reach_c1_and_persist_without_clearing_hard_amount_failure(self):
+        engine = create_engine('sqlite://')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            task = models.ReviewTask(task_code='SYNTHETIC-C1', borrower='合成客户',
+                                    drawdown_currency='CNY', drawdown_amount=100)
+            for doc in documents():
+                task.documents.append(models.Document(doc_code=doc.doc_code,
+                    type_code=models.DocumentType(doc.type_code), fields=doc.fields,
+                    field_sources=doc.field_sources))
+            db.add(task)
+            db.flush()
+            before = self.findings(task.documents)
+            goods = next(f for f in before if f['rule_id'] == GOODS)
+            self.assertEqual((goods['raw_status'], goods['tier']), ('warn', 'semantic_rule'))
+            self.assertFalse(goods['automation_blocked'])
+            with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
+                run = create_review_run(db, task)
+            db.commit()
+            db.expire_all()
+            saved = db.get(models.BusinessReviewRun, run.id)
+            self.assertEqual(saved.decision_model['status'], 'completed')
+            self.assertEqual(len(saved.decision_model['calls']), 3)
+            goods = next(f for f in saved.findings if f['rule_id'] == GOODS)
+            self.assertEqual(goods['status'], 'pass')
+            self.assertEqual(goods['c1']['items'][GOODS]['stage'], 'glm')
+            self.assertEqual(len(goods['c1_evidence']), 5)
+            self.assertEqual(goods['raw_status'], 'warn')
+            amount = next(f for f in saved.findings if f['rule_id'] == 'SUPPORTING__AMOUNT')
+            self.assertEqual(amount['status'], 'fail')
+            self.assertIsNotNone(blocking_reason(amount))
+            self.assertIn(amount, unresolved_findings(saved))
+
+    def test_model_negative_and_unknown_remain_unresolved(self):
+        for answer, status in [('no', 'fail'), ('unknown', 'needs_review')]:
+            with self.subTest(answer=answer):
+                docs = documents()
+                fs = self.findings(docs)
+                with patch('app.business_review.c1_workflow.C1Client', return_value=self.client(answer)):
+                    out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+                f = next(f for f in fs if f['rule_id'] == GOODS)
+                self.assertEqual(f['status'], status)
+                self.assertTrue(f['requires_resolution'])
+                self.assertEqual(len(out['calls']), 3)
+                self.assertEqual(out['status'], 'awaiting_review' if answer == 'unknown' else 'completed')
+                self.assertEqual(out['unknown_nodes'], int(answer == 'unknown'))
+
+    def test_unverified_semantic_warn_is_blocked_before_client_creation(self):
+        docs = documents()
+        docs[0].fields['_parsing']['unresolved_fields'] = ['goods_or_service']
+        fs = self.findings(docs)
+        goods = next(f for f in fs if f['rule_id'] == GOODS)
+        self.assertEqual(goods['raw_status'], 'warn')
+        self.assertTrue(goods['automation_blocked'])
+        with patch('app.business_review.c1_workflow.C1Client') as client:
+            out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+        client.assert_not_called()
+        self.assertEqual(next(s for s in out['skipped'] if s['rule_id'] == GOODS)['code'], 'completion_blocked')
+
+    def test_missing_value_location_and_projection_never_call_model(self):
+        for gap in ('value', 'location', 'projection', 'audit', 'quality'):
+            with self.subTest(gap=gap):
+                docs = documents()
+                # Exercise adapter defenses even if a caller supplies an unblocked WARN.
+                fs = [{'finding_id': GOODS, 'rule_id': GOODS, 'raw_status': 'warn',
+                       'status': 'needs_review', 'requires_resolution': True}]
+                if gap == 'value':
+                    docs[-1].fields['purpose'] = None
+                elif gap == 'location':
+                    docs[0].field_sources['goods_or_service'] = {'page': 1}
+                elif gap == 'projection':
+                    docs[0].fields['_rule_fields'] = {'goods_or_service': {'status': 'conflict', 'value': None}}
+                elif gap == 'audit':
+                    docs[0].fields['_parsing']['unresolved_fields'] = ['goods_or_service']
+                else:
+                    fs.append({'finding_id': f'OCR_QUALITY__{docs[0].doc_code}__goods_or_service',
+                               'rule_id': 'OCR_PARSE_QUALITY_REVIEW', 'raw_status': 'warn'})
+                with patch('app.business_review.c1_workflow.C1Client') as client:
+                    out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+                client.assert_not_called()
+                reason = next(s for s in out['skipped'] if s['rule_id'] == GOODS)
+                self.assertEqual(reason['code'], 'evidence_incomplete')
+                self.assertTrue(reason['gaps'])
+                self.assertEqual(fs[0]['status'], 'needs_review')
+
+    def test_every_pre_route_exit_is_explained_including_disabled_empty_and_absent_nodes(self):
+        findings = [
+            {'rule_id': 'HARD_AMOUNT', 'raw_status': 'fail', 'status': 'fail', 'tier': 'strong_rule'},
+            {'rule_id': GOODS, 'raw_status': 'pass', 'status': 'pass'},
+            {'rule_id': 'DRAWDOWN_VS_FACILITY_LETTER__FACILITY', 'raw_status': 'fail',
+             'status': 'fail', 'tier': 'strong_rule'},
+        ]
+        with patch('app.business_review.c1_workflow.C1Client') as client:
+            out = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
+            self.assertEqual({s['code'] for s in out['skipped']},
+                             {'not_semantic_node', 'raw_status_not_warn', 'completion_blocked'})
+            self.assertEqual(len(out['skipped']), len(findings))
+            empty = run_c1(SimpleNamespace(documents=[]), [], _has_complete_source_location)
+            self.assertIn('no_findings', [s['code'] for s in empty['skipped']])
+            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 2)
+            with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
+                disabled = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
+                self.assertEqual(disabled['status'], 'not_configured')
+                self.assertTrue(all(s['code'] == 'disabled' for s in disabled['skipped']))
+            client.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
