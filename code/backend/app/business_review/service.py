@@ -385,6 +385,7 @@ def refresh_run_status(run: models.BusinessReviewRun) -> None:
 
 
 def run_response(run: models.BusinessReviewRun | None, task: models.ReviewTask) -> dict:
+    from .completion_gate import blocking_reason
     if run is None:
         return {
             "status": "not_run",
@@ -400,7 +401,8 @@ def run_response(run: models.BusinessReviewRun | None, task: models.ReviewTask) 
         "is_current": is_current(run, task),
         "input_hash": run.input_hash,
         "created_at": run.created_at,
-        "findings": run.findings or [],
+        "findings": [{**item, "completion_blocked_reason": blocking_reason(item)}
+                     for item in (run.findings or [])],
         "decision_model": run.decision_model or {"status": "not_configured", "threshold": 0.9},
         "advisories": run.advisories or {},
     }
