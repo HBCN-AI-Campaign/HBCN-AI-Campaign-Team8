@@ -603,4 +603,4 @@ class ParsingPipeline:
             suggested_currency=find("DRAWDOWN_INSTRUCTION","currency") or "",
             suggested_amount=find("DRAWDOWN_INSTRUCTION","amount"),documents=documents,
             facility_context=context,
-            schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d["status"]!="ready" for d in documents) else "ready")
+            schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d.get("status")!="ready" for d in documents) else "ready")

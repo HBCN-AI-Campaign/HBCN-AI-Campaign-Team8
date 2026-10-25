@@ -214,6 +214,23 @@ def build_bundle(documents: list, trackers: dict[int, _DocTracker] | None = None
         raw_type = getattr(d, "type_code", None)
         type_code = raw_type.value if hasattr(raw_type, "value") else ("" if raw_type is None else str(raw_type))
         fields = d.fields or {}
+        # Rules receive the server-owned projection values. Keep the legacy flat
+        # shape for compatibility, but mask missing/conflicting targets so a rule
+        # cannot silently consume an unverified source value.
+        from ..parsing.rule_fields import project_rule_fields
+        fields = dict(fields)
+        projection = fields.get("_rule_fields")
+        if not isinstance(projection, dict):
+            projection = project_rule_fields(type_code, fields)
+            fields["_rule_fields"] = projection
+        for rule_field, entry in projection.items():
+            if not isinstance(entry, dict):
+                continue
+            status = entry.get("status")
+            if status in {"missing", "conflict"}:
+                fields[rule_field] = None
+            elif entry.get("source_field_keys") and entry.get("value") is not None:
+                fields[rule_field] = entry.get("value")
         if trackers is not None:
             by_type[type_code].append(_TrackedFields(fields, trackers[idx]))
         else:

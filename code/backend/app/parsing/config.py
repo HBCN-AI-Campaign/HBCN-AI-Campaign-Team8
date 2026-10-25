@@ -26,6 +26,8 @@ class ParserSettings(BaseSettings):
     textin_upload_authorized: bool = False
     vision_base_url: str = ""
     vision_api_key: SecretStr = SecretStr("")
+    # Text semantic extraction and image verification use separate approved models.
+    semantic_model: str = APPROVED_SEMANTIC_MODEL
     vision_model: str = ""
     # Image input is a separately authorized capability. Keep it fail-closed
     # unless enabled for the approved deployment/material scope. Only the approved

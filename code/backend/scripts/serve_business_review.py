@@ -27,14 +27,17 @@ def main():
     os.environ['DEBUG'] = 'false'
     for key in ('JWT_SECRET', 'ASSISTANT_RUNTIME_URL', 'ASSISTANT_RUNTIME_TOKEN'):
         if model.get(key): os.environ[key] = model[key]
-    # Use only the team-approved text model. Image requests remain disabled.
-    os.environ['PARSER_OCR_PROVIDER'] = 'paddle'
-    os.environ['PARSER_TEXTIN_UPLOAD_AUTHORIZED'] = 'false'
+    # Backend policy selects TextIn first and Paddle as its provider fallback.
+    # The semantic adapter routes text to DeepSeek and images to Qwen.
+    from app.parsing.config import APPROVED_SEMANTIC_MODEL, APPROVED_VISION_MODEL
+    os.environ['PARSER_OCR_PROVIDER'] = 'textin'
+    os.environ['PARSER_TEXTIN_UPLOAD_AUTHORIZED'] = 'true'
     os.environ['PARSER_VISION_IMAGE_ENABLED'] = 'false'
     # Regional retries require image verification, which is not authorized here.
     os.environ['PARSER_REGIONAL_RETRY_PAGES'] = '0'
     os.environ['PARSER_VISUAL_CORRECTION_FIELDS'] = '0'
-    os.environ['PARSER_VISION_MODEL'] = 'deepseek-v4.1-flash'
+    os.environ['PARSER_SEMANTIC_MODEL'] = APPROVED_SEMANTIC_MODEL
+    os.environ['PARSER_VISION_MODEL'] = APPROVED_VISION_MODEL
     os.environ['PARSER_VISION_BASE_URL'] = model.get('AI_BASE_URL', '')
     os.environ['PARSER_VISION_API_KEY'] = model.get('AI_API_KEY', '')
     with OcrTunnel(cloud['RAG_SSH_RESOURCE_FILE'], cloud['RAG_SSH_HOST_KEY_SHA256']) as tunnel:
