@@ -26,6 +26,33 @@ class RuleFieldProjectionTests(unittest.TestCase):
         bundle = build_bundle([document])
         self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["amount"], "100")
 
+    def test_bundle_consumes_projection_and_masks_conflict(self):
+        document = SimpleNamespace(
+            type_code="DRAWDOWN_INSTRUCTION",
+            fields={
+                "amount": "100",
+                "currency": "USD",
+                "_rule_fields": {
+                    "amount": {"value": "200", "status": "accepted", "source_field_keys": ["amount"]},
+                    "currency": {"value": "USD", "status": "conflict", "source_field_keys": ["currency", "currency_2"]},
+                },
+            },
+            field_sources={},
+        )
+        bundle = build_bundle([document])
+        self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["amount"], "200")
+        self.assertIsNone(bundle.first("DRAWDOWN_INSTRUCTION")["currency"])
+
+    def test_projection_reads_source_from_machine_audit(self):
+        fields = {
+            "amount": "100",
+            "_parsing": {"fields": {
+                "amount": {"status": "accepted", "machine": {"raw_value": "100", "source": {"page": 3}}},
+            }},
+        }
+        projection = project_rule_fields("DRAWDOWN_INSTRUCTION", fields)
+        self.assertEqual(projection["amount"]["source"], {"page": 3})
+
     def test_label_alias_can_map_differently_named_parser_field(self):
         fields = {
             "numeric_value": "100000",

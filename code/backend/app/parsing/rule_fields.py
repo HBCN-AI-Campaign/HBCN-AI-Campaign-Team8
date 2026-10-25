@@ -99,7 +99,7 @@ WORKBOOK_ALIASES["WAYBILL"].update({
 WORKBOOK_ALIASES["CUSTOMS_DECLARATION"].update({
     "order_no": ["订单号"], "date": ["报关日期", "日期&账期"],
     "goods_or_service": ["采购/服务标的", "货物标的", "商品名称"],
-    "seller": ["启运国", "销售方/卖方/服务提供方"], "buyer": ["境内收发货人", "收货方/买方/服务接收方"],
+    "buyer": ["境内收发货人", "收货方/买方/服务接收方"],
     "destination": ["目的地"], "amount": ["申报金额", "总价", "金额"], "quantity": ["货物数量", "数量及单位"],
     "unit_price": ["货物单价", "单价"],
 })
@@ -200,12 +200,15 @@ def project_rule_fields(type_code: str, fields: dict) -> dict:
             source_audit = audit.get(source_key) if isinstance(audit, dict) else None
             machine = source_audit.get("machine") if isinstance(source_audit, dict) else None
             source_status = (source_audit or {}).get("status") if isinstance(source_audit, dict) else None
+            source = (source_audit or {}).get("source") if isinstance(source_audit, dict) else None
+            if source is None and isinstance(machine, dict):
+                source = machine.get("source")
             entry.update(
                 value=deepcopy(value),
                 raw_value=(machine or {}).get("raw_value") if isinstance(machine, dict) else value,
                 status=("accepted" if source_status in {"accepted", "confirmed"} else source_status or "provisional"),
                 source_field_keys=[source_key],
-                source=deepcopy((source_audit or {}).get("source")) if isinstance(source_audit, dict) else None,
+                source=deepcopy(source),
                 mapping_method="deterministic_key" if method == "source_key" else "deterministic_alias",
                 issues=list((source_audit or {}).get("issues") or []) if isinstance(source_audit, dict) else [],
             )
