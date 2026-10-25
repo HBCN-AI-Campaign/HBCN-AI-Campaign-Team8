@@ -130,7 +130,8 @@ class ReviewTask(Base):
     )
     borrower: Mapped[str] = mapped_column(String(256))
     drawdown_currency: Mapped[str] = mapped_column(String(8))
-    drawdown_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    # 金额未提取到时为 NULL；不允许用 0 冒充"没识别到"
+    drawdown_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.PENDING)
 
     # 字段被编辑（经办人/审核人修改抓取内容）后置 True，提示需重新核对；
@@ -192,3 +193,31 @@ class CheckResult(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="results")
+
+
+class BusinessReviewRun(Base):
+    __tablename__ = "business_review_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
+    input_hash: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(32))
+    findings: Mapped[list] = mapped_column(JSON, default=list)
+    decision_model: Mapped[dict] = mapped_column(JSON, default=dict)
+    advisories: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+
+
+class BusinessReviewEvent(Base):
+    __tablename__ = "business_review_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("business_review_runs.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
+    finding_id: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(40))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)

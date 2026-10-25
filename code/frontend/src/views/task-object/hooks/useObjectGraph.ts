@@ -240,7 +240,7 @@ export function useObjectGraph(
       termEnd: fieldOf(dd, 'maturity_date'),
       drawdownAmount:
         fmtAmount(fieldOf(dd, 'amount')) ??
-        (detail ? detail.drawdown_amount.toLocaleString('en-US') : undefined),
+        (detail?.drawdown_amount != null ? fmtAmount(String(detail.drawdown_amount)) : undefined),
       drawdownDate: fieldOf(dd, 'drawdown_date'),
       maturityDate: fieldOf(dd, 'maturity_date'),
     }

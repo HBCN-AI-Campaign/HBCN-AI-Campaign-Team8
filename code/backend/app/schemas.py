@@ -1,6 +1,8 @@
 """Pydantic DTO。"""
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .parsing.facility import FacilitySelection
 from .money import TaskMoney
@@ -29,7 +31,7 @@ class DocumentIn(BaseModel):
     type_code: str
     fields: dict = {}
     pdf_file: str | None = None       # 原件 PDF 文件名（/pdf/<file> 可预览）
-    field_sources: dict = {}          # {field_key: {page, bbox}} 字段定位
+    field_sources: dict = {}          # {field_key: {page, bbox, method, confidence}}
     parse_run_id: str | None = None
     field_confirmations: dict[str, str] = {}
 
@@ -45,7 +47,8 @@ class TaskCreate(BaseModel):
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
     borrower: str
     drawdown_currency: str
-    drawdown_amount: TaskMoney
+    # 金额未识别到时可留空；留空后由规则判"无法比较"，不得当成 0
+    drawdown_amount: TaskMoney | None = None
     documents: list[DocumentIn] = []
     facility_selection: FacilitySelection | None = None
 
@@ -66,7 +69,8 @@ class TaskOut(BaseModel):
     customer_name: str | None = None       # 客户名称
     borrower: str
     drawdown_currency: str
-    drawdown_amount: TaskMoney
+    # 金额未提取到时必须能落空：否则一条 NULL 任务会让列表/详情接口整体 500
+    drawdown_amount: TaskMoney | None = None
     status: str
     needs_recheck: bool = False            # 字段被编辑后待重新核对
     created_at: datetime | None = None
@@ -150,9 +154,11 @@ class TaskDetail(TaskOut):
 
 # --- 文件解析 Agent 返回 ---
 class FieldSource(BaseModel):
-    """字段在原件 PDF 中的位置（归一化 bbox，左上角原点）。"""
-    page: int = 1
-    bbox: list[float]              # [x0, y0, x1, y1]，各值 0~1
+    """字段来源、解析质量及原件 PDF 位置（归一化 bbox，左上角原点）。"""
+    page: int | None = None
+    bbox: list[float] | None = None  # [x0, y0, x1, y1]，各值 0~1
+    method: str | None = None
+    confidence: float | None = None
 
 
 class ParsedField(BaseModel):
@@ -256,4 +262,15 @@ class AIResolveOut(BaseModel):
     kind: str
     new_status: str                 # 处置后该项状态：pass/fail/warn
     counts: dict                    # 最新计数
+
+
+class BusinessReviewResolutionIn(BaseModel):
+    finding_id: str = Field(min_length=1, max_length=96)
+    action: Literal["acknowledge", "approve_exception"]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class BusinessReviewAdviceIn(BaseModel):
+    finding_id: str = Field(min_length=1, max_length=96)
+    question: str = Field(min_length=2, max_length=2000)
 

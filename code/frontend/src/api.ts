@@ -19,6 +19,8 @@ import type {
   FacilityContext,
   FacilitySelection,
   DocumentIn,
+  BusinessReviewAdviceOut,
+  BusinessReviewRun,
 } from '@/types'
 
 const http = axios.create({ baseURL: '/', timeout: 20000 })
@@ -211,6 +213,46 @@ export const api = {
     return data
   },
 
+  async businessReview(code: string): Promise<BusinessReviewRun> {
+    const { data } = await http.get<BusinessReviewRun>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review`,
+    )
+    return data
+  },
+
+  async runBusinessReview(code: string): Promise<BusinessReviewRun> {
+    const { data } = await http.post<BusinessReviewRun>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: 60000 },
+    )
+    return data
+  },
+
+  async resolveBusinessReview(
+    code: string,
+    findingId: string,
+    action: 'acknowledge' | 'approve_exception',
+    reason: string,
+  ): Promise<BusinessReviewRun> {
+    const { data } = await http.post<BusinessReviewRun>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/resolve`,
+      { finding_id: findingId, action, reason },
+    )
+    return data
+  },
+
+  async businessReviewAdvice(
+    code: string,
+    findingId: string,
+    question: string,
+  ): Promise<BusinessReviewAdviceOut> {
+    const { data } = await http.post<BusinessReviewAdviceOut>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/advice`,
+      { finding_id: findingId, question },
+      { timeout: 90000 },
+    )
+    return data
+  },
+
   // 经办人补件：回填字段值 / 补充文件 + 补件说明
   async supplementTask(code: string, payload: SupplementIn): Promise<TaskOut> {
     const { data } = await http.post<TaskOut>(
@@ -245,4 +287,55 @@ export const api = {
     )
     return data
   },
+
+  // 本机真实材料套（ BUSINESS_MATERIALS_ROOT 下的原件，不是仓库示例 PDF ）
+  async materialSets(): Promise<MaterialSetsResponse> {
+    const { data } = await http.get<MaterialSetsResponse>('/api/materials/sets', { timeout: 15000 })
+    return data
+  },
+
+  async materialDocuments(code: string): Promise<MaterialDocumentsResponse> {
+    const { data } = await http.get<MaterialDocumentsResponse>(
+      `/api/materials/sets/${encodeURIComponent(code)}/documents`,
+      { timeout: 15000 },
+    )
+    return data
+  },
+
+  async materialDocumentBlob(code: string, index: number): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/materials/sets/${encodeURIComponent(code)}/documents/${index}`,
+      { responseType: 'blob', timeout: 120000 },
+    )
+    return data
+  },
+}
+
+export interface MaterialSetInfo {
+  case_code: string
+  title: string
+  focus: string
+  expected_documents: number
+  available: boolean
+  reason: string
+  document_count?: number
+  document_types?: string[]
+}
+
+export interface MaterialSetsResponse {
+  configured: boolean
+  reason: string
+  sets: MaterialSetInfo[]
+}
+
+export interface MaterialDocumentInfo {
+  index: number
+  filename: string
+  type_code: string
+}
+
+export interface MaterialDocumentsResponse {
+  case_code: string
+  focus: string
+  documents: MaterialDocumentInfo[]
 }

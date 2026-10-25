@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # --- 应用 ---
     APP_NAME: str = "境外贷款单据智能审核平台 · API"
     DEBUG: bool = True
+    # Machine-local folder holding the real material sets (see business_review/material_sets.py).
+    # Empty disables "load by case number" outright; it must never fall back to the
+    # repository's synthetic samples. Materials are referenced in place, never copied.
+    BUSINESS_MATERIALS_ROOT: str = ""
 
     # --- AI assistant runtime ---
     # Provider credentials live only in the isolated OpenCode runtime.
@@ -51,6 +55,7 @@ class Settings(BaseSettings):
     # --- OCR 服务 ---
     # 本地开发时在 .env 里设置为服务器地址；部署到同台服务器后默认值直接可用
     OCR_BASE_URL: str = "http://127.0.0.1:7888"
+    OCR_REQUEST_TIMEOUT_SECONDS: float = 180.0
 
     # Approved decision-model release; credentials are never exposed in repr.
     BUSINESS_REVIEW_DECISION_RELEASE: str = ""

@@ -1,0 +1,41 @@
+%% 分支全景图 · 2026-10-25 · ★ = 我负责
+flowchart TB
+  subgraph CLOUD["☁️ 云端 GitHub"]
+    direction LR
+    M["origin/main<br/>eeb3fd7 · 别人的主线<br/>33 条规则"]
+    L["origin/lfc ★<br/>80dde95 · 我的云端主线<br/>28 条规则"]
+  end
+
+  E["eric 的分支 · 今天 10:00<br/>基于我的 lfc +1 提交<br/>规则优先级 = 1"]
+
+  LF["★ 我的本地主线 lfc<br/>汇总所有模块 · 管全部本地分支<br/>+31 提交待推"]
+
+  subgraph MOD["模块线（各自开发 → 汇总到 lfc）"]
+    direction LR
+    P["lfc-parser<br/>解析 / OCR / 多模态兜底<br/>『解析模块』"]
+    B["lfc-business-review<br/>业务审核 / 第 8 套闭环<br/>『业务审核模块』"]
+    R["lfc-rag<br/>法规检索与引用"]
+    A["lfc-assistant<br/>慧眼助手 runtime"]
+    T["lfc-test<br/>字段与规则验收<br/>『验收模块』"]
+  end
+
+  subgraph PRE["预览线（拿去试）"]
+    direction LR
+    PV["lfc-preview ★<br/>演示站 · 你浏览器打开的就是它<br/>127.0.0.1:8005"]
+    UI["lfc-ui<br/>只改文案 / 布局 / 字段顺序<br/>『前端UI模块』"]
+  end
+
+  L -.->|"我要推 31 个提交"| LF
+  L -.->|"eric 从我这条线开工"| E
+  LF --> MOD
+  LF --> PRE
+  M -.->|"已分叉：lfc 独有 96 / main 独有 5<br/>待定合流方向"| L
+
+  classDef mine fill:#e8f6ec,stroke:#7cbf94,stroke-width:2px
+  classDef other fill:#eef4ff,stroke:#93b4f0
+  classDef warn fill:#fff7e6,stroke:#e0b96a
+  classDef prev fill:#fdf2f8,stroke:#e0a3c8
+  class LF,PV,L mine
+  class M other
+  class E warn
+  class PV,UI prev

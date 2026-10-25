@@ -25,6 +25,7 @@ import {
 } from 'antd'
 import {
   ArrowLeftOutlined,
+  AuditOutlined,
   CheckOutlined,
   DownloadOutlined,
   EditOutlined,
@@ -39,7 +40,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
-import { checkText, checkType, DIMENSION_NAME, fmt, statusText, statusType, typeLabel } from '@/utils'
+import { checkText, checkType, DIMENSION_NAME, fmt, reviewDecisionHint, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import type { AIPending, CheckResult, DocumentOut } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
@@ -48,6 +49,7 @@ import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import ObjectGraph from './task-object/ObjectGraph'
+import BusinessReviewPanel from './task-object/BusinessReviewPanel'
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -62,6 +64,8 @@ export default function TaskObjectView() {
   const role = useAuthStore((s) => s.role)
   const displayName = useAuthStore((s) => s.displayName)
   const canReview = role === 'reviewer'
+  // 业务审核未决项数：决定提示不能只看强规则，否则含未决项的初审会显示成“可审核通过”
+  const [reviewPending, setReviewPending] = useState(0)
 
   const checks = useChecks(code, displayName, message)
   const {
@@ -115,6 +119,20 @@ export default function TaskObjectView() {
     genMail()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results, detail, comment, includeAttachments])
+
+  useEffect(() => {
+    let active = true
+    void api.businessReview(code).then((run) => {
+      if (!active) return
+      setReviewPending(run.findings.filter(
+        (item) => item.requires_resolution && !item.resolution).length)
+    }).catch(() => {
+      if (active) setReviewPending(0)
+    })
+    return () => { active = false }
+  }, [code, results])
+
+  const decisionHint = reviewDecisionHint(counts, reviewPending)
 
   const aiStatusTag = useMemo(() => {
     if (ai.aiWaiting) return { color: 'warning', label: '已挂起 · 等待处置' }
@@ -591,14 +609,10 @@ export default function TaskObjectView() {
           {canReview ? (
             <>
               <Alert
-                type={counts.fail ? 'error' : 'success'}
+                type={decisionHint.type}
                 showIcon
                 style={{ marginBottom: 14 }}
-                message={
-                  counts.fail
-                    ? `存在 ${counts.fail} 项不通过，建议退回要求补件`
-                    : '未发现不通过项，可审核通过'
-                }
+                message={decisionHint.message}
               />
               <Input.TextArea
                 value={comment}
@@ -758,6 +772,15 @@ export default function TaskObjectView() {
       ),
       children: rulesTab,
     },
+    {
+      key: 'business-review',
+      label: <span className="tab-label"><AuditOutlined /> 业务审核</span>,
+      children: <BusinessReviewPanel
+        code={code}
+        canReview={canReview && detail?.status !== 'completed'}
+        onLocate={pdf.locateRow}
+      />,
+    },
     ...(canReview
       ? [
           {
@@ -828,7 +851,12 @@ export default function TaskObjectView() {
                 </span>
               )}
               <span className="hf">
-                提款金额 <b>{detail.drawdown_currency} {fmt(detail.drawdown_amount)}</b>
+                提款金额{' '}
+                <b>
+                  {detail.drawdown_amount == null
+                    ? '待核实'
+                    : `${detail.drawdown_currency ? `${detail.drawdown_currency} ` : ''}${fmt(detail.drawdown_amount)}`}
+                </b>
               </span>
               {graph.headerFacts.drawdownDate && (
                 <span className="hf">放款日 <b>{graph.headerFacts.drawdownDate}</b></span>
