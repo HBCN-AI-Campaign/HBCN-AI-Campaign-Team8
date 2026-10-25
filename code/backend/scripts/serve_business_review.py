@@ -49,11 +49,13 @@ def main():
         os.environ['OCR_BASE_URL'] = tunnel.url
         from app.parsing.config import get_settings
         from app.parsing.pipeline import ParsingPipeline
-        from app.parsing.providers import HSBCSemanticProvider
+        from app.parsing.providers import OpenAICompatibleVisionProvider
         from app.parsing import jobs
         cfg = get_settings()
         def pipeline(progress=None):
-            return ParsingPipeline(cfg, semantic=HSBCSemanticProvider(cfg, client=SshModelClient(tunnel)), progress=progress)
+            # Despite the name this provider carries both roles: the pipeline calls extract()
+            # with visual=False for field mapping and visual=True for pixel verification.
+            return ParsingPipeline(cfg, semantic=OpenAICompatibleVisionProvider(cfg, client=SshModelClient(tunnel)), progress=progress)
         jobs.ParsingPipeline = pipeline
         from app.main import app
         import uvicorn
