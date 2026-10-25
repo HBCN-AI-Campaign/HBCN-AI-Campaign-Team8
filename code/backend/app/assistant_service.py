@@ -54,7 +54,7 @@ def task_for_user(db, user: models.User, task_code: str | None):
     return task
 
 
-def task_context(task: models.ReviewTask | None) -> dict[str, Any]:
+def task_context(task: models.ReviewTask | None, db=None) -> dict[str, Any]:
     if task is None:
         return {"task": None, "documents": [], "results": [], "citations": []}
 
@@ -92,6 +92,41 @@ def task_context(task: models.ReviewTask | None) -> dict[str, Any]:
             "status": status,
         })
 
+    review = None
+    if db is not None:
+        # Consume the same read-only projection as the mounted task API. Do not
+        # run rules/C1 or mutate review state to prepare assistant context.
+        from .business_review.service import latest_review_run, run_response
+        snapshot = run_response(latest_review_run(db, task.id), task)
+        current = snapshot.get('is_current') is True
+        decision = snapshot.get('decision_model') or {}
+        review = {'run_id': snapshot.get('run_id'), 'is_current': current,
+                  'status': snapshot.get('status') if current else
+                            'not_run' if snapshot.get('status') == 'not_run' else 'stale',
+                  'notice': '仅为辅助解释，不能替代审批；材料变化需重新审核'}
+        results = []
+        if current:
+            review['decision_model_status'] = decision.get('status')
+            for finding in snapshot.get('findings', []):
+                rule_id = finding.get('rule_id') or finding.get('finding_id')
+                c1 = (finding.get('c1') or {}).get('items', {}).get(rule_id, {})
+                item = {key: finding[key] for key in (
+                    'finding_id', 'rule_id', 'rule_name', 'status', 'raw_status', 'why',
+                    'suggestion', 'requires_resolution', 'resolution', 'completion_blocked_reason',
+                    'candidate_reference') if key in finding}
+                item.update(rule_id=rule_id, source='当前业务审核结果', run_id=snapshot.get('run_id'))
+                if c1:
+                    item['c1'] = {key: c1[key] for key in ('value', 'stage', 'reason') if key in c1}
+                skipped = [entry for entry in decision.get('skipped', [])
+                           if entry.get('rule_id') == rule_id]
+                if skipped:
+                    item['c1_skipped'] = [{key: entry[key] for key in ('reason', 'code', 'message')
+                                           if key in entry} for entry in skipped]
+                advisory = (snapshot.get('advisories') or {}).get(finding.get('finding_id') or rule_id)
+                if advisory:
+                    item['advisory'] = {key: advisory[key] for key in ('status', 'answer') if key in advisory}
+                results.append(item)
+
     return {
         "task": {
             "task_code": task.task_code,
@@ -99,6 +134,7 @@ def task_context(task: models.ReviewTask | None) -> dict[str, Any]:
             "currency": task.drawdown_currency,
             "amount": format(task.drawdown_amount, ".2f") if task.drawdown_amount is not None else None,
             "status": getattr(task.status, "value", task.status),
+            **({'business_review': review} if review is not None else {}),
         },
         "documents": documents,
         "results": results,
@@ -378,7 +414,7 @@ async def stream_assistant(
     run_id: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     task = task_for_user(db, user, task_code or session.task_code)
-    context = task_context(task)
+    context = task_context(task, db)
     citations: list[dict[str, Any]] = []
     conversation = []
     for item in session.messages[-12:]:
