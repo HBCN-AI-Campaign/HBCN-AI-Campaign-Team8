@@ -11,7 +11,9 @@ class Block:
     id: str
     text: str
     bbox: list[float] | None
-    score: float
+    # OCR confidence is optional: TextIn may omit character details.  ``None``
+    # means unknown and must not be treated as a low score.
+    score: float | None
     method: str
     bbox_issue: str | None = None
 

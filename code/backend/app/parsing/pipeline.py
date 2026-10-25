@@ -34,9 +34,9 @@ def page_quality(page):
     valid_boxes=0
     for block in page.blocks:
         valid_boxes+=_valid_bbox(block.bbox)
-        if block.score<.85:bins['lt_085']+=1
-        elif block.score<.95:bins['085_to_095']+=1
-        else:bins['ge_095']+=1
+        if isinstance(block.score,(int,float)) and block.score<.85:bins['lt_085']+=1
+        elif isinstance(block.score,(int,float)) and block.score<.95:bins['085_to_095']+=1
+        elif isinstance(block.score,(int,float)):bins['ge_095']+=1
     if not page.needs_ocr:status='not_requested'
     elif page.errors:status='failed'
     elif page.blocks:status='completed'
@@ -192,7 +192,8 @@ def validate_candidate(candidate,spec,pages,method):
                     if not equivalent(normalize(cell_raw,numeric.get(key,"text")),normalize(cell,numeric.get(key,"text"))):
                         result["issues"].append("ROW_VALUE_SOURCE_MISMATCH")
                 except (ValueError,TypeError): result["issues"].append("ROW_VALUE_SOURCE_MISMATCH")
-    if ids and min(by_id[i][1].score for i in ids)<0.85:
+    scores=[by_id[i][1].score for i in ids if isinstance(by_id[i][1].score,(int,float))]
+    if scores and min(scores)<0.85:
         result["issues"].append("LOW_OCR_SCORE")
     result["evidence"]=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,
         text=by_id[i][1].text,score=by_id[i][1].score,method=by_id[i][1].method) for i in ids]
@@ -557,7 +558,11 @@ class ParsingPipeline:
             if borrower["status"]!="accepted":
                 for f in fields:
                     if f["key"] in {"facility_amount","allowed_currencies","utilization_currency"} and f["status"]=="accepted":
-                        f.update(status="needs_review",value=None,confidence=0.0)
+                        # Applicability of a facility to a still-unresolved
+                        # borrower is a separate business question. Preserve a
+                        # clean, source-grounded field so independent rules and
+                        # AI checks can continue; facility_context carries the
+                        # unresolved borrower issue for the final review.
                         f["issues"].append("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED")
         structure_attempts=[]
         if numbered_invoice:

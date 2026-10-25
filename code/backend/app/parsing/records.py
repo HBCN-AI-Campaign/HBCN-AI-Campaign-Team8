@@ -151,7 +151,8 @@ def validate_record(row,key,pages):
             cell_issues.append('CELL_BBOX_MISSING')
         if any(b.bbox_issue=='INVALID_EVIDENCE_COORDINATES' or (b.bbox is not None and not valid_bbox(b.bbox)) for b in source_blocks):
             cell_issues.append('CELL_BBOX_INVALID')
-        if ids and min(by_id[i][1].score for i in ids)<.85:cell_issues.append('LOW_OCR_SCORE')
+        scores=[by_id[i][1].score for i in ids if isinstance(by_id[i][1].score,(int,float))]
+        if scores and min(scores)<.85:cell_issues.append('LOW_OCR_SCORE')
         evidence[column]=dict(value=value,raw_value=raw,issues=cell_issues,
             sources=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,text=by_id[i][1].text,
                           method=by_id[i][1].method,score=by_id[i][1].score) for i in ids])

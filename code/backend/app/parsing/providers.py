@@ -198,9 +198,7 @@ class TextInSdkProvider:
                         score = self._value(recognition, "confidence")
                         if isinstance(score, (float, int)) and not isinstance(score, bool) and math.isfinite(score) and 0 <= score <= 1:
                             scores.append(float(score))
-                        else:
-                            scores.append(0.0)
-                score = min(scores) if scores else 0.0
+                score = min(scores) if scores else None
                 index = counters[page_number]
                 counters[page_number] += 1
                 block_id = f"p{page_number}b{index}"
