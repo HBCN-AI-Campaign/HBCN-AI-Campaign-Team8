@@ -170,6 +170,12 @@ class Document(Base):
     field_sources: Mapped[dict] = mapped_column(JSON, default=dict)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="documents")
+    # 人工核实层：追加式历史（规则门禁按 id 最大取当前态；随单据一并删除）
+    field_verifications: Mapped[list["FieldVerification"]] = relationship(
+        "FieldVerification",
+        order_by="FieldVerification.id",
+        cascade="all, delete-orphan",
+    )
 
 
 class CheckStatus(str, enum.Enum):

@@ -72,9 +72,17 @@ http.interceptors.request.use((config) => {
 })
 
 // 响应拦截：统一错误处理
+// 被取消的请求不是失败：离开页面、切换任务或超时主动 abort 时，axios 会以取消错误拒绝，
+// 它没有 response，若按普通错误处理就会弹"请求失败"，误导用户以为接口挂了。
+function isCancellation(error: unknown): boolean {
+  const candidate = error as { code?: string; name?: string } | null
+  return candidate?.code === 'ERR_CANCELED' || candidate?.name === 'CanceledError'
+}
+
 http.interceptors.response.use(
   (resp) => resp,
   (error) => {
+    if (isCancellation(error)) return Promise.reject(error)
     const status = error.response?.status
     const detail = error.response?.data?.detail
     if (status === 401) {
