@@ -81,11 +81,20 @@ class BusinessReviewApiTests(unittest.TestCase):
         review = fetched.json()
         unresolved = [item for item in review["findings"] if item["requires_resolution"]]
         self.assertTrue(unresolved)
+        # 理由可空（用户 2026-10-25 裁决）：空理由不再被拒，但必须留痕并标出未填理由
+        first = unresolved[0]
+        first_action = "approve_exception" if first["status"] == "fail" else "acknowledge"
         blank_reason = self.client.post(f"/api/tasks/{code}/business-review/resolve", headers=self.reviewer, json={
-            "finding_id": unresolved[0]["finding_id"], "action": "acknowledge", "reason": "   ",
+            "finding_id": first["finding_id"], "action": first_action, "reason": "   ",
         })
-        self.assertEqual(blank_reason.status_code, 409)
-        for finding in unresolved:
+        self.assertEqual(blank_reason.status_code, 200, blank_reason.text)
+        blank_finding = next(item for item in blank_reason.json()["findings"]
+                             if item["finding_id"] == first["finding_id"])
+        self.assertEqual(blank_finding["resolution"]["reason"], "", "未填理由不得被编造")
+        self.assertFalse(blank_finding["resolution"]["reason_provided"], "未填理由要能被筛出来")
+        self.assertTrue(blank_finding["resolution"]["actor_name"], "谁处置的必须留痕")
+
+        for finding in unresolved[1:]:
             action = "approve_exception" if finding["status"] == "fail" else "acknowledge"
             resolved = self.client.post(f"/api/tasks/{code}/business-review/resolve", headers=self.reviewer, json={
                 "finding_id": finding["finding_id"], "action": action, "reason": "集成测试：记录审核处置理由",

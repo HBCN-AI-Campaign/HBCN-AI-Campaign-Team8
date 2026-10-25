@@ -352,8 +352,9 @@ def record_resolution(
     reason: str,
     actor: models.User,
 ) -> dict:
-    if not reason or not reason.strip():
-        raise ValueError("处置理由不能为空")
+    # 理由可空但必须留痕（用户 2026-10-25 裁决）：不强制填写，但一律记录谁、何时、
+    # 依据哪次审核版本处置了哪一条；未填理由会被标出，便于事后筛出来复核。
+    reason_text = (reason or "").strip()
     run = _lock_current_run(db, task, run)
     findings = deepcopy(run.findings or [])
     finding = next((item for item in findings if item.get("finding_id") == finding_id), None)
@@ -371,10 +372,11 @@ def record_resolution(
     now = datetime.now(timezone.utc).isoformat()
     finding["resolution"] = {
         "action": action,
-        "reason": reason.strip(),
+        "reason": reason_text,
         "actor_id": actor.id,
         "actor_name": actor.display_name,
         "recorded_at": now,
+        "reason_provided": bool(reason_text),
     }
     run.findings = findings
     refresh_run_status(run)
@@ -384,7 +386,8 @@ def record_resolution(
         finding_id=finding_id,
         actor_id=actor.id,
         action=action,
-        reason=reason.strip(),
+        reason=reason_text,
+        detail={"reason_provided": bool(reason_text), "input_hash": run.input_hash},
     ))
     return finding
 

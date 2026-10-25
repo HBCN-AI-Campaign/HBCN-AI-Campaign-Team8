@@ -147,7 +147,7 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
         {finding.resolution && <Alert
           type="info"
           showIcon
-          message={`${finding.resolution.actor_name}：${finding.resolution.reason}`}
+          message={`${finding.resolution.actor_name}：${finding.resolution.reason || '（未填写理由，仅记录处置人）'}`}
         />}
         {advisory && <Alert
           type={advisory.status === 'available' ? 'info' : 'warning'}
@@ -208,7 +208,9 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
       open={!!modalMode}
       onCancel={() => { setModalMode(null); setSelected(null) }}
       onOk={() => void submit()}
-      okButtonProps={{ disabled: modalMode === 'resolve' ? !reason.trim() : !question.trim() }}
+      // 理由可空（用户 2026-10-25 裁决）：处置一律留痕（谁/何时/依据哪次审核版本），
+        // 未填理由会被记录为"未填写理由"，因此这里不再用空理由禁用确认。
+        okButtonProps={{ disabled: modalMode === 'resolve' ? false : !question.trim() }}
       confirmLoading={acting}
       okText={modalMode === 'advice' ? '获取参考' : '保存处置'}
       cancelText="取消"
