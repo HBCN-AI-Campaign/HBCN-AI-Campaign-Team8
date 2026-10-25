@@ -274,10 +274,17 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
-      {canReview && <Button icon={<ReloadOutlined />} loading={acting} onClick={() => void runReview()}>
+      {canReview && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
         重新运行审核
       </Button>}
     </Space>
+    {modelStatus === 'pending' && <Alert
+      type="info"
+      showIcon
+      style={{ marginBottom: 12 }}
+      message="字段结果已更新，需重新运行审核"
+      description="当前尚未执行本轮 AI 审核；点击“重新运行审核”后，系统会按当前字段生成新的审核版本。"
+    />}
     {review.status !== 'not_run' && modelStatus === 'not_configured' && <Alert
       type="warning"
       showIcon
