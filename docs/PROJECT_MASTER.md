@@ -40,7 +40,7 @@
 - @copilotkit/vue 1.79.1（AI 助手 UI）
 
 **AI 能力**
-- 阿里云百炼 API（LLM: qwen3.8-flash, Embedding: qwen3.7-text-embedding-flash）
+- 阿里云百炼 API（LLM 文本生成: `deepseek-v4.1-flash`；视觉/多模态核实: `qwen3.8-flash`, Embedding: `qwen3.7-text-embedding-flash`）——2026-10-25 更正：原文此处的 `LLM` 写作 `qwen3.8-flash`，按现行口径那只用于图像核实，不作文本默认
 - RAG 服务（独立服务 `code/rag-service`，端口 8010）
 - OCR 服务（队友提供，`code/ocr_demo`）
 
@@ -336,7 +336,7 @@ def run_all(fields: dict) -> list[CheckResult]:
 
 **技术细节**
 - Agent SDK：OpenAI Agents SDK Python 0.4.2（锁定 pydantic 2.10.3，openai 2.44.0）
-- 模型：阿里云百炼 `qwen3.8-flash`（汇丰提供）
+- 模型（文本生成）：阿里云百炼 `deepseek-v4.1-flash`（汇丰提供）——2026-10-25 更正：原文写 `qwen3.8-flash`，那是视觉/多模态用途的模型，不作文本默认
 - RAG：通过 `rag_service.RAGClient` 调用
 - UI：`@copilotkit/vue` 1.79.1 官方 renderer
 
