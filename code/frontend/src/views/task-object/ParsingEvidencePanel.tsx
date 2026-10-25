@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import { EditOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
 import { CandidateText } from '@/parsing/CandidateText'
@@ -15,7 +16,7 @@ interface FieldAudit {
   confirmation_reason?: string | null
 }
 
-interface FieldRow {
+export interface FieldRow {
   key: string
   document: DocumentOut
   label: string
@@ -31,6 +32,8 @@ interface Props {
   documents: DocumentOut[]
   onLocate: (source: FieldSource) => void
   onBrowseDocument?: (docCode: string) => void
+  onEditField?: (document: DocumentOut, row: FieldRow) => void
+  onConfirmField?: (document: DocumentOut, row: FieldRow) => void
 }
 
 const issueLabels: Record<string, string> = {
@@ -138,7 +141,12 @@ function getRows(document: DocumentOut): FieldRow[] {
   return Object.entries(audit as Record<string, FieldAudit>).map(([key, fieldAudit]) => {
     const decision = document.field_decisions?.[key]
     const mergedAudit: FieldAudit = { ...fieldAudit, ...decision }
-    const machine = fieldAudit.machine ?? ({ key, label: key, value: null, kind: 'text', confidence: 0 } as ParsedField)
+    const machine = {
+      ...(fieldAudit.machine ?? { key, label: key, value: null, kind: 'text', confidence: 0 }),
+      suggested_value: fieldAudit.machine?.suggested_value ?? decision?.suggested_value,
+      effective_value: fieldAudit.machine?.effective_value ?? decision?.effective_value,
+      verification_status: fieldAudit.machine?.verification_status ?? decision?.verification_status,
+    } as ParsedField
     const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
       candidate.raw_value?.trim() || textValue(candidate.value),
     ).filter((candidate) => candidate && candidate !== '未识别')
@@ -161,7 +169,7 @@ function getRows(document: DocumentOut): FieldRow[] {
   })
 }
 
-export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument }: Props) {
+export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onEditField, onConfirmField }: Props) {
   const documentRows = useMemo(() => documents.map((document) => ({ document, rows: getRows(document) })), [documents])
   const allRows = documentRows.flatMap(({ rows }) => rows)
   const unresolved = allRows.filter((row) => !['accepted', 'confirmed'].includes(row.status)).length
@@ -209,7 +217,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       title: '原文位置',
       width: 170,
       render: (_, row) => {
-        const source = row.machine.source
+        const source = row.document.field_evidence?.[row.key]?.source ?? row.machine.source
         if (validLocator(source)) {
           return <Button type="link" size="small" onClick={() => onLocate({
             doc_code: row.document.doc_code,
@@ -233,6 +241,14 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
         }
         return <Tag color="warning">无法定位：无原件</Tag>
       },
+    },
+    {
+      title: '操作',
+      width: 150,
+      render: (_, row) => <Space size={4} wrap>
+        {onEditField && <Button size="small" icon={<EditOutlined />} onClick={() => onEditField(row.document, row)}>修改</Button>}
+        {onConfirmField && !['accepted', 'confirmed'].includes(row.status) && <Button size="small" type="link" onClick={() => onConfirmField(row.document, row)}>确认</Button>}
+      </Space>,
     },
   ]
 
