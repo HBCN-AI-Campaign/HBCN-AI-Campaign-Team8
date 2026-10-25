@@ -7,6 +7,7 @@ import time
 import uuid
 
 from .config import ParserSettings, get_settings
+from .cache import ResultCache, file_digest
 from .contracts import ParseError
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
 from .preprocess import prepare
@@ -543,15 +544,28 @@ class ParsingPipeline:
             **({'goods_table_scope':goods_scope} if goods_scope is not None else {}),
             seconds=round(time.monotonic()-start,3))
 
-    def parse(self,uploads:list[dict]):
+    def parse(self,uploads:list[dict],run_id=None):
         documents=[];type_seq=defaultdict(int)
+        cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
         for item in uploads:
-            try:
-                doc=self.parse_document(Path(item["path"]),item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
-            except ParseError as exc:
-                doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
-                    type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
-                    fields=[],status="needs_review",issues=[str(exc)])
+            path=Path(item["path"])
+            try: digest=file_digest(path)
+            except OSError: digest=None
+            # A file already parsed by the same OCR provider and vision model is reused as-is;
+            # never re-upload it just to obtain the same result again.
+            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,SCHEMA_VERSION)
+            if record is not None:
+                doc=cache.reused(record,item["filename"],item.get("pdf_url"))
+            else:
+                try:
+                    doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
+                except ParseError as exc:
+                    doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
+                        type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
+                        fields=[],status="needs_review",issues=[str(exc)])
+                else:
+                    try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,SCHEMA_VERSION,doc,run_id)
+                    except OSError: pass
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             if item.get('classification'):

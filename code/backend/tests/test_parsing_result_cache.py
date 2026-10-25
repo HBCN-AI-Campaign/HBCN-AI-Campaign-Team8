@@ -1,0 +1,144 @@
+"""The same file is not parsed twice for the same OCR provider and vision model.
+
+Provider and vision model are part of the cache key because they decide what the text and the pixel
+state actually are; a hit must also be visible in the receipt, so a reused document never reads as
+freshly computed.
+"""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.parsing import jobs
+from app.parsing.cache import ResultCache, file_digest
+from app.parsing.config import ParserSettings
+from app.parsing.pipeline import ParsingPipeline
+from app.parsing.registry import SCHEMA_VERSION
+
+
+def fake_document(filename, pdf_file):
+    return dict(doc_code="", type_code="DRAWDOWN_INSTRUCTION", type_label="提款指令",
+                source_filename=filename, pdf_file=pdf_file, fields=[], status="needs_review",
+                issues=[], source_sha256="0" * 64, schema_version="test")
+
+
+def counting_document():
+    counter = {"calls": 0}
+
+    def _fake(self, path, filename, pdf_url=None, type_code=None):
+        counter["calls"] += 1
+        return fake_document(filename, pdf_url)
+
+    return counter, _fake
+
+
+def run_parse(cfg, uploads, fake, run_id):
+    pipeline = ParsingPipeline(cfg, ocr=object(), semantic=object())
+    empty_context = dict(status="needs_review", issues=[], borrowers=[], allocations=[],
+                         selected_borrower_id=None, selected_allocation_id=None)
+    with patch.object(ParsingPipeline, "parse_document", fake), \
+         patch("app.parsing.facility.analyze_facility", return_value=empty_context):
+        return pipeline.parse(uploads, run_id=run_id)
+
+
+class ResultCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.cache_dir = Path(self.folder.name) / "cache"
+        self.source = Path(self.folder.name) / "提款指令.pdf"
+        self.source.write_bytes(b"document one")
+        self.upload = [{"path": str(self.source), "filename": "提款指令.pdf", "pdf_url": "uploads/a/1.pdf"}]
+
+    def settings(self, **overrides):
+        values = dict(result_cache_dir=str(self.cache_dir), ocr_provider="textin",
+                      vision_model="qwen3.8-flash")
+        values.update(overrides)
+        return ParserSettings(**values)
+
+    def test_same_file_and_engines_reuses_the_receipt_without_parsing_again(self):
+        counter, fake = counting_document()
+        first = run_parse(self.settings(), self.upload, fake, "a" * 32)
+        second = run_parse(self.settings(), self.upload, fake, "b" * 32)
+
+        self.assertEqual(counter["calls"], 1)
+        self.assertNotIn("cache", first["documents"][0])
+        reused = second["documents"][0]
+        self.assertTrue(reused["cache"]["reused"])
+        self.assertEqual(reused["cache"]["from_run_id"], "a" * 32)
+        self.assertEqual(reused["source_sha256"], first["documents"][0]["source_sha256"])
+        self.assertEqual(reused["doc_code"], "DRAWDOWN_INSTRUCTION-01")
+
+    def test_reused_document_carries_this_runs_upload_identity(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "a" * 32)
+        moved = [dict(self.upload[0], pdf_url="uploads/b/9.pdf", filename="第二次上传.pdf")]
+        reused = run_parse(self.settings(), moved, fake, "b" * 32)["documents"][0]
+
+        self.assertEqual(counter["calls"], 1)
+        self.assertEqual(reused["pdf_file"], "uploads/b/9.pdf")
+        self.assertEqual(reused["source_filename"], "第二次上传.pdf")
+
+    def test_another_ocr_provider_misses(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "a" * 32)
+        run_parse(self.settings(ocr_provider="paddle"), self.upload, fake, "b" * 32)
+        self.assertEqual(counter["calls"], 2)
+
+    def test_another_vision_model_misses(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "a" * 32)
+        run_parse(self.settings(vision_model="deepseek-v4.1-flash"), self.upload, fake, "b" * 32)
+        self.assertEqual(counter["calls"], 2)
+
+    def test_changed_file_misses(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "a" * 32)
+        self.source.write_bytes(b"document one, edited")
+        run_parse(self.settings(), self.upload, fake, "b" * 32)
+        self.assertEqual(counter["calls"], 2)
+
+    def test_disabled_cache_always_parses(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(result_cache_enabled=False), self.upload, fake, "a" * 32)
+        run_parse(self.settings(result_cache_enabled=False), self.upload, fake, "b" * 32)
+        self.assertEqual(counter["calls"], 2)
+
+    def test_unreadable_entry_is_a_miss_not_a_failure(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(), self.upload, fake, "a" * 32)
+        entry = next(self.cache_dir.glob("*.json"))
+        entry.write_text("{ not json", encoding="utf-8")
+        result = run_parse(self.settings(), self.upload, fake, "b" * 32)
+        self.assertEqual(counter["calls"], 2)
+        self.assertNotIn("cache", result["documents"][0])
+
+    def test_cache_lookup_requires_the_same_digest(self):
+        cache = ResultCache(True, self.cache_dir)
+        digest = file_digest(self.source)
+        cache.store(digest, "textin", "qwen3.8-flash", "schema", {"document": {"a": 1}}, "a" * 32)
+        self.assertIsNotNone(cache.load(digest, "textin", "qwen3.8-flash", "schema"))
+        self.assertIsNone(cache.load("f" * 64, "textin", "qwen3.8-flash", "schema"))
+
+    def test_origin_run_is_named_for_entries_stored_without_one(self):
+        cache = ResultCache(True, self.cache_dir)
+        digest = file_digest(self.source)
+        cache.store(digest, "textin", "qwen3.8-flash", "schema", {"document": {"a": 1}})
+        self.assertIsNone(cache.load(digest, "textin", "qwen3.8-flash", "schema")["run_id"])
+        cache.attribute([digest], "textin", "qwen3.8-flash", "schema", "c" * 32)
+        self.assertEqual(cache.load(digest, "textin", "qwen3.8-flash", "schema")["run_id"], "c" * 32)
+
+    def test_save_completed_names_the_origin_run_on_its_cache_entry(self):
+        cache = ResultCache(True, self.cache_dir)
+        digest = file_digest(self.source)
+        cache.store(digest, "textin", "qwen3.8-flash", SCHEMA_VERSION, {"document": {"a": 1}})
+        result = dict(documents=[dict(source_sha256=digest)])
+        with patch("app.parsing.jobs._write"), \
+             patch("app.parsing.config.get_settings", return_value=self.settings()):
+            saved = jobs.save_completed(result, 7)
+        record = cache.load(digest, "textin", "qwen3.8-flash", SCHEMA_VERSION)
+        self.assertEqual(record["run_id"], saved["parse_run_id"])
+
+
+if __name__ == "__main__":
+    unittest.main()

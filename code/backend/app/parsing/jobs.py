@@ -61,7 +61,22 @@ def save_completed(result,owner_id):
     result["parse_run_id"]=run_id
     _write(dict(id=run_id,owner_id=owner_id,process=_PROCESS,state="completed",
                 created_at=now(),updated_at=now(),result=result))
+    _name_cache_origin(result,run_id)
     return result
+
+
+def _name_cache_origin(result,run_id):
+    """Reused results must name the receipt they came from, even on this path."""
+    try:
+        from .cache import ResultCache
+        from .config import get_settings
+        from .registry import SCHEMA_VERSION
+        cfg=get_settings()
+        digests=[document.get("source_sha256") for document in result.get("documents",[])]
+        ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None).attribute(
+            digests,cfg.ocr_provider,cfg.vision_model,SCHEMA_VERSION,run_id)
+    except Exception:
+        pass
 
 
 def _execute(run,uploads):
@@ -72,7 +87,7 @@ def _execute(run,uploads):
     try:
         progress(stage="preparing")
         pipeline=ParsingPipeline(progress=progress)
-        result=pipeline.parse(uploads)
+        result=pipeline.parse(uploads,run_id=run["id"])
         result["parse_run_id"]=run["id"]
         run.update(state="completed",result=result,updated_at=now())
     except Exception:
