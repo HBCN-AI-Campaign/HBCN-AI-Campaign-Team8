@@ -68,6 +68,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [reviewPending, setReviewPending] = useState(0)
   const [reviewVerified, setReviewVerified] = useState(false)
   const [reviewFindings, setReviewFindings] = useState<BusinessReviewFinding[]>([])
+  const [reviewRefreshKey, setReviewRefreshKey] = useState(0)
   const [refreshingParsing, setRefreshingParsing] = useState(false)
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
@@ -231,6 +232,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       patchFieldValue(editRow.docId, editRow.fieldKey, editValue)
       setEditRow(null)
       await refreshResults()
+      setReviewRefreshKey((value) => value + 1)
       message.success('已更新并自动重新核对')
     } catch {
       /* 拦截器已提示 */
@@ -269,6 +271,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       }])
       setDetail(updated)
       await refreshResults()
+      setReviewRefreshKey((value) => value + 1)
       message.success('字段已确认，并刷新规则与审核状态')
     } catch {
       // The shared API interceptor displays the server error.
@@ -281,6 +284,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       const response = await api.refreshParsing(code)
       setDetail(response.task)
       await refreshResults()
+      setReviewRefreshKey((value) => value + 1)
       message.success(response.changed
         ? '字段识别结果已更新；请重新运行智能审核以生成新的 AI 结论'
         : '字段识别结果没有变化，保留当前审核状态')
@@ -439,6 +443,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <p className="muted review-actions-intro">规则内的 AI 参考、人工核实和补件事项都在这里汇总。处理后会与中间规则同步。</p>
           <BusinessReviewPanel
             code={code}
+            refreshKey={reviewRefreshKey}
             canReview={canReview && detail?.status !== 'completed'}
             onLocate={pdf.locateRow}
             onReviewChanged={(run) => {

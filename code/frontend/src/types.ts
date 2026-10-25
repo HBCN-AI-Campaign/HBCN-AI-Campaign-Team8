@@ -190,6 +190,7 @@ export interface BusinessReviewRun {
     version?: string | null
     executed_nodes?: number
     decided_nodes?: number
+    provisional_nodes?: number
     unknown_nodes?: number
     executed_node_ids?: string[]
     decided_node_ids?: string[]
