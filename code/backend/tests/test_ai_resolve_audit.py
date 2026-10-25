@@ -60,12 +60,21 @@ class AiResolveAuditTests(unittest.TestCase):
         first = pendings[0]
         return code, (first.get("id") or first.get("pending_id") or first.get("rule_id"))
 
-    def test_改判通过缺少理由时被拒(self):
+    def test_改判通过缺理由也放行但必须留痕(self):
+        """用户口径：改判通过的理由可空，但"谁改判的"必须自动留痕，并标出未填理由。"""
         code, pending_id = self.start_review()
-        refused = self.client.post(f"/api/tasks/{code}/ai/resolve", headers=self.reviewer,
-                                   json={"pending_id": pending_id, "kind": "accept", "comment": "   "})
-        self.assertEqual(refused.status_code, 409, refused.text)
-        self.assertIn("理由", refused.json()["detail"])
+        accepted = self.client.post(f"/api/tasks/{code}/ai/resolve", headers=self.reviewer,
+                                    json={"pending_id": pending_id, "kind": "accept", "comment": "   "})
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.json()["new_status"], "pass")
+
+        with self.sessions() as db:
+            task_id = db.query(models.ReviewTask).filter_by(task_code=code).one().id
+            event = db.query(models.BusinessReviewEvent).filter_by(task_id=task_id).one()
+        self.assertEqual(event.action, "ai_accept")
+        self.assertEqual(event.reason, "", "未填理由时理由为空，不得编造")
+        self.assertEqual(event.detail["actor_name"], "审核员甲", "谁改判的必须留痕")
+        self.assertFalse(event.detail["reason_provided"], "未填理由要能被筛出来复核")
 
     def test_改判通过会记下操作人与理由(self):
         code, pending_id = self.start_review()

@@ -547,20 +547,18 @@ def ai_resolve(
         )
         db.add(row)
 
-    # 改判通过等同于"强制通过"：必须由审核人写明理由，否则不得改判
-    if payload.kind == "accept" and not payload.comment.strip():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail="改判通过必须填写理由；请说明依据后再处置，以便审计留痕",
-        )
+    # 改判通过的理由是"可空但必须留痕"：不强制填写，但一律记录是谁、何时、
+    # 把哪条判定从什么状态改成了什么；未填理由也会被标注出来，便于事后追溯。
+    reason_text = payload.comment.strip()
 
     previous_status = row.status if isinstance(row.status, str) else row.status.value
     if payload.kind == "accept":
         row.status = "pass"
-        note = (
-            f"【人工判定】{user.display_name} 确认该处异常无实质影响，判定为通过。"
-            f" 理由：{payload.comment.strip()}。"
-        )
+        note = f"【人工判定】{user.display_name} 确认该处异常无实质影响，判定为通过。"
+        if reason_text:
+            note += f" 理由：{reason_text}。"
+        else:
+            note += "（未填写理由）"
         row.why = note + f"（原始判定：{row.why}）"
     # keep / ack 不改变 status，仅记录意见
     elif payload.comment:
@@ -575,12 +573,14 @@ def ai_resolve(
             finding_id=payload.pending_id,
             actor_id=user.id,
             action=f"ai_{payload.kind}",
-            reason=payload.comment.strip(),
+            reason=reason_text,
             detail={
                 "rule_id": payload.pending_id,
                 "actor_name": user.display_name,
                 "previous_status": previous_status,
                 "new_status": row.status if isinstance(row.status, str) else row.status.value,
+                # 未填理由的改判要能被筛出来复核
+                "reason_provided": bool(reason_text),
             },
         ))
 
