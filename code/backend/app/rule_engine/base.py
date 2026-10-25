@@ -33,6 +33,7 @@ class RuleResult:
     # 判定明细行：[label, value, flag] 或 [label, value, flag, source]
     # source = {doc_code, type_code, pdf_file, page, bbox} —— 供前端「定位原文」高亮
     detail: list = field(default_factory=list)
+    automation_blocked: bool = False
 
 
 @dataclass

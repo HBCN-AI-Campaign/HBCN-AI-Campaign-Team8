@@ -164,6 +164,7 @@ def _finding(result: RuleResult) -> dict:
         "dimension": result.dimension,
         "status": state,
         "raw_status": raw_status,
+        "automation_blocked": result.automation_blocked,
         "requires_resolution": requires_resolution,
         "why": result.why,
         "suggestion": result.suggestion,
@@ -296,13 +297,15 @@ def create_review_run(
     findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
     _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))
+    from .c1_workflow import run_c1
+    decision = run_c1(task, findings, _has_complete_source_location)
     blocked = any(item["requires_resolution"] for item in findings)
     row = models.BusinessReviewRun(
         task_id=task.id,
         input_hash=input_fingerprint(task),
         status="needs_review" if blocked else "ready_for_approval",
         findings=findings,
-        decision_model={"status": "not_configured", "threshold": 0.9},
+        decision_model=decision,
         advisories={},
         created_by=actor_id,
     )
@@ -370,9 +373,10 @@ def _lock_current_run(db: Session, task: models.ReviewTask, run: models.Business
 
 
 def unresolved_findings(run: models.BusinessReviewRun) -> list[dict]:
+    from .completion_gate import blocking_reason
     return [
         item for item in (run.findings or [])
-        if item.get("requires_resolution") and not item.get("resolution")
+        if blocking_reason(item) or (item.get("requires_resolution") and not item.get("resolution"))
     ]
 
 
@@ -420,6 +424,10 @@ def record_resolution(
     finding = next((item for item in findings if item.get("finding_id") == finding_id), None)
     if finding is None:
         raise LookupError("审核项不存在")
+    from .completion_gate import blocking_reason
+    blocked = blocking_reason(finding)
+    if blocked:
+        raise ValueError(blocked + "；不能通过登记处置解除该阻断")
     if not finding.get("requires_resolution"):
         raise ValueError("该审核项无需处置")
     if finding.get("resolution"):

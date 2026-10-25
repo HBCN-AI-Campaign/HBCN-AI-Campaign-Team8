@@ -292,7 +292,7 @@ class AIResolveOut(BaseModel):
 class BusinessReviewResolutionIn(BaseModel):
     finding_id: str = Field(min_length=1, max_length=96)
     action: Literal["acknowledge", "approve_exception"]
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(default="", max_length=2000)
 
 
 class BusinessReviewAdviceIn(BaseModel):
