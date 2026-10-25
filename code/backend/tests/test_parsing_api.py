@@ -1,5 +1,6 @@
 import json
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,7 +28,13 @@ except ModuleNotFoundError:
 class ParsingAPITests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
-        self.patches=[patch('app.parsing.jobs.DATA_DIR',self.root/'runs'),patch('app.routers.parsing.UPLOAD_DIR',self.root/'uploads'),patch('app.routers.files.UPLOAD_DIR',self.root/'uploads')]
+        # PARSER_RUNS_DIR is the single seam for the receipt directory: it keeps test artifacts out
+        # of parser_data/runs, which holds real material evidence, and it is also how a deployment
+        # points receipts at a non-public directory.
+        self.default_runs_dir=os.environ.get('PARSER_RUNS_DIR')
+        os.environ['PARSER_RUNS_DIR']=str(self.root/'runs')
+        self.addCleanup(self.restore_runs_dir)
+        self.patches=[patch('app.routers.parsing.UPLOAD_DIR',self.root/'uploads'),patch('app.routers.files.UPLOAD_DIR',self.root/'uploads')]
         for p in self.patches:p.start()
         self.engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
         Base.metadata.create_all(self.engine);self.sessions=sessionmaker(bind=self.engine)
@@ -46,6 +53,10 @@ class ParsingAPITests(unittest.TestCase):
         self.client.close();self.engine.dispose()
         for p in reversed(self.patches):p.stop()
         self.tmp.cleanup()
+
+    def restore_runs_dir(self):
+        if self.default_runs_dir is None:os.environ.pop('PARSER_RUNS_DIR',None)
+        else:os.environ['PARSER_RUNS_DIR']=self.default_runs_dir
 
     def test_jwt_and_operator_role_required(self):
         self.assertEqual(self.client.get('/api/parsing/runs/'+'a'*32).status_code,401)

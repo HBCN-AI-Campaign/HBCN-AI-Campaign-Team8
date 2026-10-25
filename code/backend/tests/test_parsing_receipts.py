@@ -1,6 +1,7 @@
 """Server receipt, source binding and review gate regressions; no live credentials."""
 from copy import deepcopy
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -17,7 +18,10 @@ class ReceiptTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.root=Path(self.tmp.name)
-        self.patches=[patch('app.parsing.jobs.DATA_DIR',self.root/'runs'),patch('app.config.UPLOAD_DIR',self.root/'uploads')]
+        self.default_runs_dir=os.environ.get('PARSER_RUNS_DIR')
+        os.environ['PARSER_RUNS_DIR']=str(self.root/'runs')
+        self.addCleanup(self.restore_runs_dir)
+        self.patches=[patch('app.config.UPLOAD_DIR',self.root/'uploads')]
         for p in self.patches:p.start()
         source=self.root/'uploads'/'sample.pdf';source.parent.mkdir();source.write_bytes(b'synthetic original')
         self.original=dict(doc_code='PI-01',type_code='PAYMENT_INSTRUCTION',pdf_file='uploads/sample.pdf',
@@ -31,6 +35,10 @@ class ReceiptTests(unittest.TestCase):
     def tearDown(self):
         for p in reversed(self.patches):p.stop()
         self.tmp.cleanup()
+
+    def restore_runs_dir(self):
+        if self.default_runs_dir is None:os.environ.pop('PARSER_RUNS_DIR',None)
+        else:os.environ['PARSER_RUNS_DIR']=self.default_runs_dir
 
     def test_owner_only(self):
         with self.assertRaises(FileNotFoundError):jobs.read_run(self.doc.parse_run_id,8)

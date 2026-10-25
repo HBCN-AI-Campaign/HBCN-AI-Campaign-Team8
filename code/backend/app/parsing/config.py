@@ -36,6 +36,10 @@ class ParserSettings(BaseSettings):
     # a different file, provider or model is parsed again. Empty dir means parser_data/cache.
     result_cache_enabled: bool = True
     result_cache_dir: str = ""
+    # Where run receipts are written. Empty means parser_data/runs inside the worktree; a real
+    # deployment points this at a non-public directory, and tests point it at a temp directory so
+    # receipt evidence never mixes with test artifacts.
+    runs_dir: str = ""
     max_files: int = Field(default=12, ge=1, le=50)
     max_pixels: int = Field(default=16_000_000, gt=0)
     render_scale: float = Field(default=2.0, ge=1, le=4)

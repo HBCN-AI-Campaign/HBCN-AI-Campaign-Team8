@@ -19,13 +19,21 @@ _PROCESS=uuid.uuid4().hex
 def now(): return datetime.now(timezone.utc).isoformat()
 
 
+def data_dir():
+    """Receipt directory: `PARSER_RUNS_DIR` when set, else parser_data/runs beside the code."""
+    from .config import get_settings
+    configured=get_settings().runs_dir
+    return Path(configured) if configured else DATA_DIR
+
+
 def _path(run_id):
     if len(run_id)!=32 or any(c not in "0123456789abcdef" for c in run_id): raise FileNotFoundError
-    return DATA_DIR/(run_id+".json")
+    return data_dir()/(run_id+".json")
 
 
 def _write(run):
-    DATA_DIR.mkdir(parents=True,exist_ok=True)
+    dest_dir=data_dir()
+    dest_dir.mkdir(parents=True,exist_ok=True)
     dest=_path(run["id"])
     temp=dest.with_suffix(".tmp")
     with _LOCK:
