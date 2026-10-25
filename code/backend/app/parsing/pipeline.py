@@ -328,6 +328,19 @@ def resolve(spec,candidates,page_failed=False):
         absence_kind=(absence_kind(spec,candidates,page_failed) if status in {"missing","needs_review"} else None))
 
 
+def apply_facility_applicability(fields):
+    """Keep independently evidenced facility facts usable while borrower linkage is pending."""
+    borrower=next((f for f in fields if f.get("key")=="borrower"), None)
+    if not borrower or borrower.get("status")=="accepted":
+        return fields
+    for field in fields:
+        if field.get("key") in {"facility_amount","allowed_currencies","utilization_currency"} and field.get("status")=="accepted":
+            issues=field.setdefault("issues",[])
+            if "BORROWER_FACILITY_APPLICABILITY_UNRESOLVED" not in issues:
+                issues.append("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED")
+    return fields
+
+
 class ParsingPipeline:
     def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None):
         self.cfg=cfg or get_settings()
@@ -554,16 +567,7 @@ class ParsingPipeline:
                 value_field.update(status='needs_review',value=None,confidence=0.0)
                 value_field['issues'].append('MEASUREMENT_UNIT_UNRESOLVED')
         if tcode=="FACILITY_LETTER":
-            borrower=next(f for f in fields if f["key"]=="borrower")
-            if borrower["status"]!="accepted":
-                for f in fields:
-                    if f["key"] in {"facility_amount","allowed_currencies","utilization_currency"} and f["status"]=="accepted":
-                        # Applicability of a facility to a still-unresolved
-                        # borrower is a separate business question. Preserve a
-                        # clean, source-grounded field so independent rules and
-                        # AI checks can continue; facility_context carries the
-                        # unresolved borrower issue for the final review.
-                        f["issues"].append("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED")
+            apply_facility_applicability(fields)
         structure_attempts=[]
         if numbered_invoice:
             from .invoice_items import extract_invoice_items
