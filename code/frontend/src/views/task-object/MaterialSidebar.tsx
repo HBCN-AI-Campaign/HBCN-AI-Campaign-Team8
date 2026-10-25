@@ -21,27 +21,25 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
   const material = (doc: DocumentOut, subtitle?: string) => (
     <Button type="text" block className={`material-button${selectedId === doc.id ? ' selected' : ''}`}
       aria-pressed={selectedId === doc.id} onClick={() => onSelect(doc)}>
-      <strong>{doc.doc_code}</strong>
-      <span>{typeLabel(doc.type_code)}</span>
-      {subtitle && <span>{subtitle}</span>}
+      <strong title={doc.doc_code}>{typeLabel(doc.type_code)} {documents.filter((item) => item.type_code === doc.type_code).findIndex((item) => item.id === doc.id) + 1}</strong>
+      {subtitle && subtitle !== typeLabel(doc.type_code) && <span>{subtitle}</span>}
       {!doc.pdf_file && <Tag>未提供原件</Tag>}
     </Button>
   )
   return (
     <div className="material-sidebar">
-      <p className="muted">点击材料查看识别值与原件；字段定位使用识别证据中的页码和坐标。</p>
       {!documents.length && <Empty description="暂无材料" />}
       {primary.map((node) => (
         <div key={node.key} className="material-group">
           {material(node.doc!, node.subtitle)}
           {node.kind === 'payment' && (
             <div className="material-supports">
-              <div className="muted">收款人／卖方名称匹配候选 · 待核实</div>
+              <div className="muted">关联候选 · 待核实</div>
               {node.matchedSupports?.length
                 ? node.matchedSupports.map((support) => (
                   <div key={support.doc.id}>{material(support.doc, `卖方：${support.seller}`)}</div>
                 ))
-                : <p className="muted">未找到名称匹配材料，需核对收款人及卖方字段。</p>}
+                : <p className="muted">暂无关联材料</p>}
             </div>
           )}
         </div>
