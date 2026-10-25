@@ -14,8 +14,10 @@
     }
   },
   "live_evidence_probe": {
-    "source": "第八套副本中已有解析字段和定位信息",
+    "source": "第八套副本已有解析输出的字段值和field_sources",
+    "eligibility_gate_checked": false,
     "persisted_business_result": false,
+    "scope": "service contract smoke test only; not an eligible business node",
     "jev_probability": 0.73,
     "stage": "glm",
     "value": true,
