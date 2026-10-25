@@ -158,6 +158,8 @@ export interface BusinessReviewFinding {
 export interface BusinessReviewAdvisory {
   status: 'available' | 'unavailable'
   answer?: string | null
+  full_answer?: string | null
+  answer_source?: 'ai' | 'system_finding' | string | null
   citations: { id?: string; label?: string; source?: string; page?: number; detail?: string }[]
   created_at?: string
 }
@@ -191,6 +193,8 @@ export interface BusinessReviewAdviceOut {
   status: 'available' | 'unavailable'
   finding_id: string
   answer?: string | null
+  full_answer?: string | null
+  answer_source?: 'ai' | 'system_finding' | string | null
   citations: BusinessReviewAdvisory['citations']
 }
 
