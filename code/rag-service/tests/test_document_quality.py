@@ -1,12 +1,10 @@
 import io
 import unittest
-from unittest.mock import Mock, patch
-
 from docx import Document
 from openpyxl import Workbook
 
 from app.document_quality import assess_pages
-from app.ocr import OCRClient, _read_text
+from app.ocr import _read_text
 from app.parsing import extract_pages
 
 
@@ -31,31 +29,39 @@ class DocumentQualityTests(unittest.TestCase):
         self.assertEqual(set(report["review_reasons"]), {"ocr_requires_source_comparison", "empty_unit", "unmapped_glyphs", "extraction_provenance_missing"})
         self.assertNotIn("confidence", report)
 
+    def test_hsbc_cloud_ocr_requires_source_comparison(self):
+        pages = [{"page": 3, "text": "资金应原路退回结汇银行。", "extraction": {
+            "method": "hsbc_cloud_paddle_ocr", "ocr_provider": "hsbc_cloud_paddle"}}]
+        report = assess_pages(pages)
+        self.assertEqual(report["status"], "quality_review")
+        self.assertIn("ocr_requires_source_comparison", report["review_reasons"])
+
+    def test_bad_page_is_excluded_without_blocking_other_pages(self):
+        good = {"page": 1, "text": "有效页面金额 USD 5000", "extraction": {"method": "native_pdf"}}
+        invalid = {"page": 2, "text": None, "extraction": {"method": "hsbc_cloud_paddle_ocr"}}
+        report = assess_pages([good, invalid])
+        self.assertEqual(report["status"], "quality_review")
+        self.assertEqual(report["blockers"], [])
+        self.assertEqual([unit["retrieval_action"] for unit in report["units"]], ["include", "exclude"])
+        self.assertIn("invalid_text_type", report["review_reasons"])
+
+    def test_low_confidence_ocr_page_is_excluded_and_good_page_is_warned(self):
+        good = {"page": 1, "text": "可读页面金额 USD 5000", "extraction": {
+            "method": "hsbc_cloud_paddle_ocr", "ocr_blocks": [{"score": 0.95} for _ in range(20)]}}
+        bad_scores = [0.4] * 5 + [0.7] * 10 + [0.95] * 5
+        bad = {"page": 8, "text": "低质量页面", "extraction": {
+            "method": "hsbc_cloud_paddle_ocr", "ocr_blocks": [{"score": score} for score in bad_scores]}}
+        report = assess_pages([good, bad])
+        self.assertEqual(report["status"], "quality_review")
+        self.assertEqual([unit["retrieval_action"] for unit in report["units"]], ["include_with_warning", "exclude"])
+        self.assertIn("low_ocr_confidence_page_excluded", report["units"][1]["review_reasons"])
+        self.assertIn("low_ocr_confidence_threshold_is_not_calibrated_accuracy", report["limits"])
+
     def test_unicode_boms_decode_exactly_and_corrupt_bytes_remain_detectable(self):
         text = "金额 5000 USD"
         for codec in ["utf-8-sig", "utf-16", "utf-32", "gb18030"]:
             self.assertEqual(_read_text(text.encode(codec)), text)
         self.assertEqual(assess_pages([{"page": None, "text": _read_text(b'\xff')}])["status"], "quarantined")
-
-    def test_visual_ocr_requires_stop_and_plain_text_and_hides_provider_errors(self):
-        client = OCRClient()
-        for finish in ["length", "content_filter", None]:
-            response = Mock(status_code=200)
-            response.json.return_value = {"choices": [{"finish_reason": finish, "message": {"content": "金额500"}}]}
-            with patch("app.ocr.httpx.post", return_value=response):
-                result = client._call_vision("test.png", b"synthetic", ".png")
-            self.assertTrue(result["error"])
-            self.assertEqual(result["text"], "")
-            if finish == "length":
-                self.assertIn("输出长度上限", result["error"])
-        response.json.return_value = {"choices": [{"finish_reason": "stop", "message": {"content": "金额5000"}}]}
-        with patch("app.ocr.httpx.post", return_value=response):
-            self.assertEqual(client._call_vision("test.png", b"synthetic", ".png")["text"], "金额5000")
-        response.status_code, response.text = 503, "SYNTHETIC-SECRET"
-        with patch("app.ocr.httpx.post", return_value=response):
-            result = client._call_vision("test.png", b"synthetic", ".png")
-            self.assertNotIn("SYNTHETIC-SECRET", str(result))
-            self.assertIn("503", result["error"])
 
     def test_docx_retains_table_position_and_flags_untranscribed_headers(self):
         document = Document()

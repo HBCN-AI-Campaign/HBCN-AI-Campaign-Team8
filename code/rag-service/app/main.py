@@ -25,7 +25,7 @@ from .ragflow import (
 )
 from .schemas import Capabilities, Evidence, IndexResponse, QueryRequest, QueryResponse
 from .database import ResourceError
-from .runtime_client import RuntimeErrorResponse
+from .runtime_client import RuntimeErrorResponse, SDKRuntime
 from .version import API_CONTRACT_VERSION, SERVICE_VERSION
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi.responses import JSONResponse
@@ -190,6 +190,12 @@ def capabilities(request: Request = None):
     else:
         configured = False
         configured_scopes = []
+    runtime_ready = False
+    if kind == "postgres":
+        try:
+            runtime_ready = SDKRuntime().health()
+        except RuntimeErrorResponse:
+            runtime_ready = False
     review_scopes, review_subject = [], None
     if request is not None and kind == "postgres" and settings.RAG_UI_DOCUMENT_REVIEW_KEY.get_secret_value():
         from .backend_api import local_ui_reviewer
@@ -205,10 +211,10 @@ def capabilities(request: Request = None):
         engine=kind,
         retrieval=configured,
         document_ingestion=configured,
-        agentic_orchestration=kind == "postgres",
-        answer_generation=kind == "postgres",
+        agentic_orchestration=runtime_ready,
+        answer_generation=runtime_ready,
         document_source=kind == "postgres",
-        enhanced_retrieval=kind == "postgres",
+        enhanced_retrieval=runtime_ready,
         external_law_mcp=kind == "postgres" and settings.PKULAW_MCP_ENABLED and bool(settings.PKULAW_MCP_TOKEN.get_secret_value()),
         dedicated_reranking=kind == "postgres" and settings.RAG_RERANK_PROVIDER != "disabled" and bool(settings.RAG_RERANK_URL and settings.RAG_RERANK_MODEL),
         web_context=kind == "postgres" and settings.RAG_WEB_CONTEXT_ENABLED and bool(settings.RAG_WEB_CONTEXT_PRINCIPALS_FILE and settings.RAG_WEB_CONTEXT_ALLOWED_HOSTS),

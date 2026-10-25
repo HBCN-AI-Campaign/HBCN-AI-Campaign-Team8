@@ -34,6 +34,7 @@ class SQLiteIngestionHarness:
             Column("chunk_id", String, primary_key=True), Column("document_id", String, nullable=False),
             Column("content", Text, nullable=False), Column("searchable", Boolean, nullable=False))
         metadata.create_all(self.engine)
+        self.stage_history = []
         now = datetime.now(timezone.utc)
         self.original = Path(directory) / "original"
         self.original.write_bytes(content)
@@ -48,6 +49,7 @@ class SQLiteIngestionHarness:
 
     def set_stage(self, document_id, stage, label, **values):
         del label
+        self.stage_history.append(stage)
         with self.engine.begin() as connection:
             connection.execute(update(self.table).where(self.table.c.id == document_id).values(
                 stage=stage, updated_at=datetime.now(timezone.utc), **values))
@@ -61,6 +63,7 @@ class PartialVectorWriter:
     def __init__(self, engine, chunks, fail_once=True):
         self.engine, self.chunks, self.fail_once = engine, chunks, fail_once
         self.deleted_generations = []
+        self.add_attempts = 0
 
     def delete(self, *, filter):
         document_id = filter["document_id"]
@@ -71,6 +74,7 @@ class PartialVectorWriter:
             connection.execute(delete(self.chunks).where(self.chunks.c.document_id == document_id))
 
     def add_documents(self, documents, *, ids):
+        self.add_attempts += 1
         rows = [{"chunk_id": chunk_id, "document_id": item.metadata["document_id"],
                  "content": item.page_content, "searchable": False}
                 for chunk_id, item in zip(ids, documents)]
@@ -150,7 +154,10 @@ class IngestionFailureTests(unittest.TestCase):
             with patch.object(settings, "RAG_SEARCH_MODE", "vector"), \
                     patch.object(settings, "CHUNK_SIZE", 32), patch.object(settings, "CHUNK_OVERLAP", 0), \
                     patch("app.postgres_engine.extract_pages", return_value=[{"page": 1, "text": content.decode()}]), \
-                    patch("app.postgres_engine.assess_pages", return_value={"status": "mechanically_checked"}):
+                    patch("app.postgres_engine.assess_pages", return_value={"status": "mechanically_checked",
+                        "policy_version": "document-quality-v3", "parsed_sha256": "a" * 64,
+                        "report_sha256": "b" * 64, "unit_count": 1, "blockers": [], "review_reasons": [],
+                        "units": [{"index": 0, "page": 1, "retrieval_action": "include", "review_reasons": []}]}):
                 service.process(document_id)
 
                 failed = documents.get(document_id)
@@ -166,7 +173,8 @@ class IngestionFailureTests(unittest.TestCase):
             ready = documents.get(document_id)
             with documents.engine.connect() as connection:
                 published = connection.execute(select(documents.chunks)).mappings().all()
-            self.assertEqual(ready["state"], "ready")
+            self.assertEqual(ready["state"], "ready", (ready.get("error"), documents.stage_history,
+                service.vectors.add_attempts, len(service.vectors.deleted_generations)))
             self.assertEqual(ready["chunk_count"], len(published))
             self.assertGreater(len(published), 1)
             self.assertTrue(all(row["searchable"] is True for row in published))

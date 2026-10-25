@@ -29,8 +29,7 @@ OCR 由队友以 API 形式提供（`code/ocr_demo`），当前**尚未部署到
   - **正式引擎**：RAGFlow 客户端（代码完整、单测覆盖），未接实例。
   - 引擎自动选择：配置了 RAGFlow 用 RAGFlow，否则配置了百炼用本地引擎。
 - 主项目适配层 `code/backend/app/rag_service.py`：助手调 RAG 的 HTTP 客户端（scope 映射 + 证据透传）。
-- 百炼 API 实测可用：LLM `qwen3.8-flash`、Embedding `qwen3.7-text-embedding-flash`、
-  Web Search（`enable_search`）、以及多模态视觉 OCR（qwen3.8-flash 识图转文字）。
+- 历史实测记录曾调用 `qwen3.8-flash`、Embedding `qwen3.7-text-embedding-flash`、Web Search 和多模态视觉 OCR；这只保留当时的测试事实。`qwen3.8-flash` 不在 Team8 申请截图清单内，当前 Key 权限未确认，未经用户明确授权不得调用或配置，包括视觉/OCR兜底。当前状态以仓库根目录 `AGENTS.md` 的模型授权指引为准。
 
 ### 未完成（留给 Codex，详见 §9）
 
@@ -129,10 +128,10 @@ scope 映射：`knowledge_base → business_rules + project_design`；`task_docu
   `汇丰竞赛8组共享文件夹/04设备API等文件/AI-Campaign-2026-Team8-apiKey-7722271-refresh/*.csv`
   （字段 `apiKey` / `openAiCompatible`）。已写入本地 `code/rag-service/.env`（gitignored）。
   - OpenAI 兼容地址：`https://llm-tlndh47wd9ustbss.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`
-  - Embedding 模型：`qwen3.7-text-embedding-flash`；视觉兜底：`qwen3.8-flash`。
+  - Embedding 候选：`qwen3.7-text-embedding-flash`；扫描件 OCR 使用汇丰云 PaddleOCR。不得配置未授权的 `qwen3.8-flash` 视觉兜底。
 - **rag-service `.env`**（本地，已配好，勿提交）：`SERVICE_TOKEN`、`BAILIAN_BASE_URL`、
   `BAILIAN_API_KEY`、`EMBEDDING_MODEL`、`LOCAL_STORE_PATH=rag_store.sqlite3`、
-  `OCR_BASE_URL=http://127.0.0.1:8000`、`OCR_VISION_MODEL`、`CHUNK_SIZE/OVERLAP`。
+  `OCR_BASE_URL`、`CHUNK_SIZE/OVERLAP`。扫描件 OCR 使用汇丰云 PaddleOCR；不配置未授权的模型视觉兜底。
 - **backend `.env`**（本地，未加 RAG 项）：联助手时再补 `RAG_BASE_URL`、`RAG_SERVICE_TOKEN`。
 - ECS：公网 `101.201.232.81`，SSH `root@101.201.232.81:22`（密码在 `04设备API等文件/AI-Campaign-2026-Team08-ECS登录信息/*.txt`）。
 
@@ -189,14 +188,13 @@ cd code/backend
 4. **SQLite 连接必须显式 `close()`**：`with sqlite3.connect() as conn` 只提交不关闭，Windows 下会 WinError 32（文件被占用）。
 5. **百炼 Web Search**：原生 REST 里 `enable_search`/`search_options` 要放请求体**顶层**，不能包在 `extra_body`（那是 SDK 才拍平）。
 6. **Token 注入 HTML**：用 `json.dumps(token)` 替换占位符，JS 里写 `const token = __SERVICE_TOKEN__ || ''`；不要写 `window.__SERVICE_TOKEN__`（会变成 `window."token"` 非法语法）。
-7. **视觉 OCR**：qwen3.8-flash 多模态可用，`image_url` 传 base64 data URL，扫描件+表格都能较好识别；可作 OCR 服务不可用时的兜底。
+7. **视觉 OCR 历史记录**：曾有 `qwen3.8-flash` 图片调用的测试记录，仅作历史证据；当前 Team8 Key 权限未确认，不得据此启用或作为 OCR 服务的兜底。
 
 ---
 
 ## 9. 剩余工作（建议顺序）
 
-1. **让 OCR 真正可用**：请队友把 `code/ocr_demo` 服务部署到本机或 ECS（8000 端口），
-   然后改 `rag-service/.env` 的 `OCR_BASE_URL` 指向它。在此之前：文本、图片（视觉兜底）可跑；PDF/Word/Excel 会报“OCR 服务未启动”。
+1. **OCR 接线**：按仓库根目录 `AGENTS.md` 核对汇丰云 PaddleOCR 的实际端点和固定指纹隧道；缺少配置或服务失败时明确报错，不改用本地 OCR 或未授权的模型视觉兜底。
 2. **接 AI 助手（可选，接口已就绪）**：backend `.env` 加两行
    `RAG_BASE_URL=http://127.0.0.1:8010`、`RAG_SERVICE_TOKEN=<与 rag-service/.env 一致>`，重启后端即可，助手自动把 RAG 证据作为“知识库”引用返回。
 3. **RAGFlow 正式底座（可选）**：在 ECS 上装 Docker 后跑 `scripts/deploy-ragflow.ps1`，

@@ -53,9 +53,10 @@ class ParsingTests(unittest.TestCase):
         self.assertIn("真实业务规则", pages[0]["text"])
         self.assertIsNone(pages[0]["page"])
 
-    def test_empty_and_oversized_text_are_rejected(self):
-        with self.assertRaises(ParseError):
-            extract_pages("empty.txt", b" ")
+    def test_empty_text_is_preserved_for_quality_gate_and_oversized_text_is_rejected(self):
+        empty = extract_pages("empty.txt", b" ")
+        self.assertEqual(empty[0]["text"], " ")
+        self.assertEqual(empty[0]["extraction"]["method"], "text_decode")
         with patch.object(settings, "RAG_MAX_TEXT_CHARS", 1000), self.assertRaises(ParseError):
             extract_pages("large.txt", b"x" * 1001)
 

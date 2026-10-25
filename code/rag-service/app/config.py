@@ -1,7 +1,7 @@
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 
 class Settings(BaseSettings):
@@ -32,9 +32,9 @@ class Settings(BaseSettings):
     BAILIAN_API_KEY: str = ""
     EMBEDDING_MODEL: str = "qwen3.7-text-embedding-flash"
     LOCAL_STORE_PATH: str = "rag_store.sqlite3"   # 相对 rag-service 根目录
-    OCR_BASE_URL: str = "http://127.0.0.1:8001"   # 队友 ocr_demo 服务（code/ocr_demo）
+    OCR_BASE_URL: str = ""   # 汇丰云 OCR 服务 origin
+    OCR_ENDPOINT_PATH: str = "/analyze"  # 同机/SSH 隧道默认路由；网关可配置为 /ocr/analyze
     OCR_TIMEOUT_SECONDS: float = 300.0
-    OCR_VISION_MODEL: str = "qwen3.8-flash"       # OCR 服务不可用时，图片走百炼视觉兜底
     CHUNK_SIZE: int = 500
     CHUNK_OVERLAP: int = 80
 
@@ -85,6 +85,14 @@ class Settings(BaseSettings):
     RAG_RERANK_REVISION: str = ""
     RAG_RERANK_ALLOW_EXTERNAL: bool = False
     RAG_RERANK_TIMEOUT_SECONDS: float = Field(default=20, ge=1, le=90)
+
+    @field_validator("OCR_ENDPOINT_PATH")
+    @classmethod
+    def validate_ocr_endpoint_path(cls, value: str) -> str:
+        path = value.strip()
+        if not path.startswith("/") or path.startswith("//") or "://" in path:
+            raise ValueError("OCR_ENDPOINT_PATH 必须是以单个 / 开头的站内路径")
+        return path
 
 
 settings = Settings()

@@ -6,6 +6,27 @@ from app.main import capabilities
 
 
 class CapabilitiesTests(unittest.TestCase):
+    def test_postgres_keeps_storage_capabilities_when_agent_runtime_is_unavailable(self):
+        with patch("app.main.engine_kind", return_value="postgres"), patch("app.main.SDKRuntime") as runtime:
+            runtime.return_value.health.return_value = False
+            result = capabilities()
+
+        self.assertTrue(result.retrieval)
+        self.assertTrue(result.document_ingestion)
+        self.assertTrue(result.document_source)
+        self.assertFalse(result.agentic_orchestration)
+        self.assertFalse(result.answer_generation)
+        self.assertFalse(result.enhanced_retrieval)
+
+    def test_postgres_enables_agent_runtime_capabilities_after_health_check(self):
+        with patch("app.main.engine_kind", return_value="postgres"), patch("app.main.SDKRuntime") as runtime:
+            runtime.return_value.health.return_value = True
+            result = capabilities()
+
+        self.assertTrue(result.agentic_orchestration)
+        self.assertTrue(result.answer_generation)
+        self.assertTrue(result.enhanced_retrieval)
+
     def test_local_engine_advertises_backend_upload_constraints(self):
         original_limit = settings.MAX_UPLOAD_BYTES
         original_timeout = settings.UPLOAD_TIMEOUT_SECONDS

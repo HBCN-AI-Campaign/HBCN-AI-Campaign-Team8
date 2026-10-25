@@ -340,6 +340,9 @@
     }
 
     function statusInfo(doc) {
+      if (doc.state === 'quality_review') return { label: '已保存，质量待核验（不可检索）', className: 'pending', icon: '…' };
+      if (doc.state === 'quarantined') return { label: '已隔离，不可检索', className: 'failed', icon: '!' };
+      if (doc.state === 'ready') return { label: '可检索', className: '', icon: '✓' };
       const run = String(doc.run || '').toUpperCase();
       if (run === '4' || run === 'FAIL' || run === 'FAILED') return { label: '解析失败', className: 'failed', icon: '!' };
       if (run && !['3', 'DONE', 'COMPLETED'].includes(run)) return { label: '处理中', className: 'pending', icon: '…' };

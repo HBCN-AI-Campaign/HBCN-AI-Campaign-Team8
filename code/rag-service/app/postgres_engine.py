@@ -12,12 +12,12 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_postgres import Column, PGEngine, PGVectorStore
 from langchain_postgres.v2.indexes import HNSWIndex
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from sqlalchemy import MetaData, Table, and_, or_, inspect, select, text, update, func
 from sqlalchemy.dialects.postgresql.base import ischema_names
 from pgvector.sqlalchemy import Vector
 
 from .config import settings
+from .chunking import chunk_text
 from .database import ResourceError, database_url
 from .document_store import DocumentConflict, DocumentStore, DocumentWithdrawn, utc_now
 from .embedding import EmbeddingClient, EmbeddingError
@@ -45,14 +45,9 @@ class BailianEmbeddings(Embeddings):
 
 
 def quality_predicate(documents):
-    report, approval = documents.c.provenance["quality_report"], documents.c.provenance["quality_approval"]
+    report = documents.c.provenance["quality_report"]
     return and_(report["policy_version"].astext == POLICY_VERSION,
-        or_(report["status"].astext == "mechanically_checked", and_(
-            report["status"].astext == "quality_review", approval["decision"].astext == "approve",
-            approval["policy_version"].astext == POLICY_VERSION,
-            approval["source_sha256"].astext == documents.c.sha256,
-            approval["parsed_sha256"].astext == report["parsed_sha256"].astext,
-            approval["report_sha256"].astext == report["report_sha256"].astext)))
+        report["status"].astext.in_(["mechanically_checked", "quality_review"]))
 
 
 class PostgresEngine:
@@ -145,29 +140,47 @@ class PostgresEngine:
             original = self.documents.original_path(document_id).read_bytes()
             if hashlib.sha256(original).hexdigest() != row["sha256"]:
                 raise ParseError("原件内容与登记摘要不一致，请核对文件存储")
-            pages = row["pages"] if row["provenance"].get("quality_approval") else extract_pages(row["name"], original)
-            report = assess_pages(pages)
-            provenance = {**row["provenance"], "quality_report": report}
-            if report["status"] == "quarantined":
-                self.documents.set_stage(document_id, "quarantined", "解析结果含无效字符，禁止进入检索", state="quarantined",
-                    pages=[], provenance=provenance)
-                return
-            if report["status"] == "quality_review" and not approval_matches(row, report):
-                self.documents.set_stage(document_id, "quality_review", "OCR 或解析结果待逐单元原文复核", state="quality_review",
-                    pages=pages, provenance={key: value for key, value in provenance.items() if key != "quality_approval"})
-                return
-            self.documents.set_stage(document_id, "splitting", "正在切分可引用片段", pages=pages, provenance=provenance)
-            splitter = RecursiveCharacterTextSplitter(
-                chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP,
-                add_start_index=True, separators=["\n\n", "\n", "。", "；", " ", ""],
+            cached_report = row["provenance"].get("quality_report", {})
+            cached_page_report = assess_pages(row["pages"]) if row["pages"] else None
+            cache_matches = bool(cached_page_report and cached_report.get("parsed_sha256") == cached_page_report["parsed_sha256"])
+            pages = row["pages"] if cache_matches and not row["provenance"].get("force_reparse") else extract_pages(
+                row["name"], original, request_id=document_id,
             )
-            inputs = [Document(page_content=page["text"], metadata={
-                **{key: value for key, value in row["provenance"].items() if key not in {"quality_report", "quality_approval", "quality_review"}},
-                "document_id": document_id, "scope": row["scope"], "filename": row["name"],
-                "embedding_model": settings.EMBEDDING_MODEL, "searchable": False,
-                "page": page["page"], "section": page.get("section"),
-            }) for page in pages if page["text"].strip()]
-            chunks = splitter.split_documents(inputs)
+            report = assess_pages(pages)
+            provenance = {key: value for key, value in row["provenance"].items() if key != "force_reparse"}
+            provenance["quality_report"] = report
+            if report["status"] == "quarantined":
+                self.documents.set_stage(document_id, "quarantined", "部分或全部解析单元不可安全索引；原件与解析结果已保留", state="quarantined",
+                    pages=pages, provenance=provenance)
+                return
+            approved = approval_matches(row, report)
+            indexed_pages = [page for index, page in enumerate(pages)
+                if report["units"][index]["retrieval_action"] != "exclude"]
+            if not indexed_pages:
+                self.documents.set_stage(document_id, "quality_review", "原件与解析结果已保存，但没有安全可检索的页面", state="quality_review",
+                    pages=pages, provenance=provenance)
+                return
+            self.documents.set_stage(document_id, "splitting", "正在切分可引用片段；质量复核可并行进行", pages=pages, provenance=provenance)
+            inputs = []
+            for page_index, page in enumerate(pages):
+                unit = report["units"][page_index]
+                if unit["retrieval_action"] == "exclude":
+                    continue
+                page_text = page["text"].strip()
+                cursor = 0
+                for piece in chunk_text(page_text):
+                    start_index = page_text.find(piece, cursor)
+                    cursor = max(cursor, start_index + len(piece) - settings.CHUNK_OVERLAP)
+                    inputs.append(Document(page_content=piece, metadata={
+                        **{key: value for key, value in row["provenance"].items() if key not in {"quality_report", "quality_approval", "quality_review", "force_reparse"}},
+                        "document_id": document_id, "scope": row["scope"], "filename": row["name"],
+                        "embedding_model": settings.EMBEDDING_MODEL, "searchable": False,
+                        "page": page["page"], "section": page.get("section"), "start_index": start_index,
+                        "quality_warning": report["status"] == "quality_review" and not approved,
+                        "quality_review_status": "approved" if approved else "pending" if report["status"] == "quality_review" else "not_required",
+                        "quality_reasons": unit["review_reasons"],
+                    }))
+            chunks = inputs
             if not chunks:
                 raise ParseError("没有可索引片段")
             for index, chunk in enumerate(chunks):
@@ -187,8 +200,12 @@ class PostgresEngine:
                         index_chunk(connection, self.lexical, uuid.UUID(chunk_id), chunk.page_content)
                 connection.execute(update(self.chunks).where(self.chunks.c.document_id == document_id).values(searchable=True))
                 connection.execute(update(self.documents.table).where(self.documents.table.c.id == document_id).values(
-                    state="ready", stage="ready", chunk_count=len(chunks), updated_at=utc_now(),
-                    events=[*events, {"stage": "ready", "label": "已完成，可开始问答", "at": utc_now().isoformat()}],
+                    state="ready", stage="ready_with_warnings" if report["status"] == "quality_review" and not approved else "ready",
+                    chunk_count=len(chunks), updated_at=utc_now(),
+                    events=[*events, {"stage": "ready_with_warnings" if report["status"] == "quality_review" and not approved else "ready",
+                        "label": "已建立索引，部分页面待原文核验" if report["status"] == "quality_review" and not approved else "已完成，可开始问答",
+                        "excluded_pages": [unit["page"] for unit in report["units"] if unit["retrieval_action"] == "exclude"],
+                        "at": utc_now().isoformat()}],
                 ))
         except DocumentWithdrawn:
             return
@@ -204,16 +221,19 @@ class PostgresEngine:
         return self.documents.public(row)
 
     def review_quality(self, document_id, review, actor):
-        if not self.slots.acquire(blocking=False):
+        row = self.documents.get(document_id)
+        if not row:
+            raise LookupError("文档不存在")
+        resume_indexing = review.decision == "approve" and row["state"] == "quality_review"
+        if resume_indexing and not self.slots.acquire(blocking=False):
             raise ResourceError("处理队列已满，请稍后重试")
         try:
-            self.documents.review_quality(document_id, review, actor)
-            if review.decision == "approve":
+            self.documents.review_quality(document_id, review, actor, chunks=self.chunks)
+            if resume_indexing:
                 self.executor.submit(self._job, document_id)
-            else:
-                self.slots.release()
         except Exception:
-            self.slots.release()
+            if resume_indexing:
+                self.slots.release()
             raise
         return self.documents.public(self.documents.get(document_id))
 
@@ -252,12 +272,14 @@ class PostgresEngine:
                 if not row:
                     raise LookupError("文档不存在")
                 actor.require(row["scope"], "reviewer")
-                if row["sha256"] != expected_sha256 or row["state"] not in {"ready", "failed", "quarantined", "quality_review"}:
+                if row["sha256"] != expected_sha256 or row["state"] not in {"ready", "failed", "quarantined", "quality_review", "quality_rejected"}:
                     raise DocumentConflict("文档版本或重检状态不匹配")
                 connection.execute(update(self.chunks).where(self.chunks.c.document_id == document_id).values(searchable=False))
                 connection.execute(update(self.documents.table).where(self.documents.table.c.id == document_id).values(
                     state="queued", stage="quality_recheck", error=None, updated_at=utc_now(),
-                    provenance={key: value for key, value in row["provenance"].items() if key != "quality_approval"},
+                    provenance={**{key: value for key, value in row["provenance"].items()
+                                   if key not in {"quality_approval", "quality_review"}},
+                        "force_reparse": True},
                     events=[*row["events"], {"stage": "quality_recheck", "label": "授权审核人要求重新解析与检查",
                         "actor": actor.subject, "at": utc_now().isoformat()}]))
             self.executor.submit(self._job, document_id)
