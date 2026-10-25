@@ -175,13 +175,13 @@ export function useAssistant(initialTask = '') {
   }, [])
 
   const selectSession = useCallback(async (id: number) => {
-    if (stream.current) return
+    if (stream.current) return false
     const request = ++generation.current
     setSwitching(true)
     setError('')
     try {
       const session = await assistantApi.session(id)
-      if (request !== generation.current) return
+      if (request !== generation.current) return false
       setSessions((items) => items.some((item) => item.id === id)
         ? items.map((item) => item.id === id ? session : item) : [session, ...items])
       setActiveId(id)
@@ -189,8 +189,10 @@ export function useAssistant(initialTask = '') {
       setActiveRun(session.active_run || null)
       setTaskCode(session.task_code || '')
       setSkillId(undefined)
+      return true
     } catch (cause) {
       if (request === generation.current) setError(errorText(cause))
+      return false
     } finally {
       if (request === generation.current) setSwitching(false)
     }

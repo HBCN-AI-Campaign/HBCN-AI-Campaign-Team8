@@ -20,10 +20,10 @@
 .hy-welcome { padding: clamp(20px, 6vh, 80px) 0 28px; }
 .hy-welcome-logo { width: 54px; height: 54px; font-size: 30px; box-shadow: 0 8px 22px #315fc41c; }
 .hy-eyebrow { display: block; color: #8292b0; font-size: 10px; letter-spacing: 2px; margin: 24px 0 16px; }
-.hy-welcome h1 { font-size: clamp(30px, 3.5vw, 46px); line-height: 1.4; letter-spacing: -1px; margin: 0; font-weight: 650; }
+.hy-welcome h1 { font-size: 32px; line-height: 1.4; letter-spacing: 0; margin: 0; font-weight: 650; }
 .hy-welcome > p { color: #7b879a; font-size: 15px; line-height: 1.9; margin: 20px 0 30px; }
 .hy-suggestions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 28px; }
-.hy-suggestions button { text-align: left; cursor: pointer; border: 1px solid #e5eaf4; border-radius: 12px; background: linear-gradient(150deg, #fafcff, #fff); padding: 18px; font: inherit; transition: border-color .15s, transform .15s; }
+.hy-suggestions button { text-align: left; cursor: pointer; border: 1px solid #e5eaf4; border-radius: 8px; background: linear-gradient(150deg, #fafcff, #fff); padding: 18px; font: inherit; transition: border-color .15s, transform .15s; }
 .hy-suggestions button:hover { border-color: #90adea; transform: translateY(-2px); }
 .hy-suggestions button:focus-visible { outline: 2px solid #3b6fd4; outline-offset: 3px; }
 .hy-suggestions button:disabled { opacity: .5; cursor: wait; transform: none; }

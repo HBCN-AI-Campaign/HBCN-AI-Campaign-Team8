@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AssistantView from '@/views/AssistantView'
 import ProtectedRoute from '@/router/ProtectedRoute'
@@ -64,7 +64,12 @@ beforeEach(() => {
 })
 
 function mount(url = '/assistant') {
-  return render(<StrictMode><ConfigProvider theme={{ token: { motion: false } }}><App><MemoryRouter initialEntries={[url]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Routes>
+  function LocationProbe() {
+    const location = useLocation()
+    const navigate = useNavigate()
+    return <><output aria-label="当前地址">{location.pathname}{location.search}</output><button onClick={() => navigate('/assistant?session_id=9&task_code=TASK-2')}>打开另一个会话链接</button></>
+  }
+  return render(<StrictMode><ConfigProvider theme={{ token: { motion: false } }}><App><MemoryRouter initialEntries={[url]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><LocationProbe /><Routes>
     <Route path="/assistant" element={<ProtectedRoute reviewerOnly><AssistantView /></ProtectedRoute>} />
     <Route path="/dashboard" element={<div>审核工作台</div>} />
     <Route path="/login" element={<div>请重新登录</div>} />
@@ -116,6 +121,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     expect(screen.getByText('正在检索')).toBeTruthy()
     expect(screen.queryByText('内部推理不得出现')).toBeNull()
     expect(assistantApi.createSession).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?session_id=7'), { timeout: 10000 })
     expect(assistantApi.streamMessage).not.toHaveBeenCalled()
     expect(assistantApi.tasks).toHaveBeenCalledWith(false)
     const area = document.querySelector<HTMLElement>('.hy-chat-scroll')!
@@ -293,6 +299,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     await screen.findAllByText('当前草稿尚未发送', { exact: true })
     fireEvent.click(screen.getByText('清空并切换', { exact: true }))
     await waitFor(() => expect(document.querySelector('.hy-task-select .ant-select-selection-item')?.textContent).toBe('TASK-2 · 测试企业二'))
+    expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?task_code=TASK-2')
     expect((input as HTMLTextAreaElement).value).toBe('')
     expect(assistantApi.createSession).not.toHaveBeenCalled()
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
@@ -322,6 +329,66 @@ describe('React assistant user flows with real Ant Design X components', () => {
     await waitFor(() => expect(assistantApi.session).toHaveBeenCalledWith(9))
     await waitFor(() => expect(document.querySelector('.hy-task-select .ant-select-selection-item')?.textContent).toBe('TASK-2 · 测试企业二'))
     expect((input as HTMLTextAreaElement).value).toBe('')
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('keeps the active session URL in sync and restores the same history after refresh', async () => {
+    const otherTaskSession = { ...session, id: 9, title: 'TASK-2 复核', task_code: 'TASK-2' }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([session, otherTaskSession])
+    vi.mocked(assistantApi.session).mockImplementation(async (id) => ({
+      ...(id === otherTaskSession.id ? otherTaskSession : session), messages: [{ ...final, content: `历史答复 ${id}` }],
+    }))
+    const view = mount('/assistant?task_code=TASK-1')
+    await screen.findByText('模型服务就绪')
+    fireEvent.click(await screen.findByText('TASK-2 复核'))
+    await screen.findByText('历史答复 9')
+    await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?task_code=TASK-2&session_id=9'))
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+
+    view.unmount()
+    mount('/assistant?session_id=9&task_code=TASK-2')
+    expect(await screen.findByText('历史答复 9')).toBeTruthy()
+    expect((await screen.findAllByText('TASK-2 复核')).length).toBeGreaterThan(0)
+    expect(assistantApi.session).toHaveBeenCalledWith(9)
+    expect(assistantApi.createSession).not.toHaveBeenCalled()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('asks before following a different session URL when a draft is present', async () => {
+    const other = { ...session, id: 9, title: '另一审核任务', task_code: 'TASK-2' }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([session, other])
+    vi.mocked(assistantApi.session).mockImplementation(async (id) => ({ ...(id === 9 ? other : session), messages: [] }))
+    const view = mount('/assistant?session_id=7')
+    const input = await screen.findByPlaceholderText(/输入问题|询问此任务/)
+    await waitFor(() => expect((input as HTMLTextAreaElement).disabled).toBe(false))
+    fireEvent.change(input, { target: { value: '只属于原会话的草稿' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '打开另一个会话链接' }))
+    const dialog = await screen.findByRole('dialog', { name: '当前草稿尚未发送' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '继续编辑' }))
+    await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?session_id=7'))
+    expect((input as HTMLTextAreaElement).value).toBe('只属于原会话的草稿')
+    expect(assistantApi.session).not.toHaveBeenCalledWith(9)
+
+    view.unmount()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('protects a new-conversation draft when an external session link is opened', async () => {
+    const other = { ...session, id: 9, title: '另一审核任务', task_code: 'TASK-2' }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([other])
+    vi.mocked(assistantApi.session).mockResolvedValue({ ...other, messages: [] })
+    mount('/assistant?task_code=TASK-1')
+    const input = await screen.findByPlaceholderText(/输入问题|询问此任务/)
+    await waitFor(() => expect((input as HTMLTextAreaElement).disabled).toBe(false))
+    fireEvent.change(input, { target: { value: '新会话里尚未发送的草稿' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '打开另一个会话链接' }))
+    const dialog = await screen.findByRole('dialog', { name: '当前草稿尚未发送' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '继续编辑' }))
+    await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?task_code=TASK-1'))
+    expect((input as HTMLTextAreaElement).value).toBe('新会话里尚未发送的草稿')
+    expect(assistantApi.session).not.toHaveBeenCalledWith(9)
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
   })
 
