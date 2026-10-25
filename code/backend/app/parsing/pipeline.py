@@ -249,10 +249,32 @@ def resolve(spec,candidates,page_failed=False):
         return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
     meaningful=[c for c in candidates if c.get("normalized_value") is not None and not inactive(c)]
     valid=[c for c in meaningful if not c["issues"]]
-    chosen=valid[0] if valid else (meaningful[0] if meaningful else None)
+    # Suggestions must be stable and evidence-led.  This ranking only chooses
+    # which candidate to display as a suggestion; it never clears a conflict.
+    method_rank={'blind_region_pixels':4,'vision':3,'regional_ocr':2,'ocr_semantic':1}
+    def rank(candidate):
+        return (int(not candidate.get('issues')), len(candidate.get('evidence') or []),
+                method_rank.get(candidate.get('method'),0),
+                min((float(e.get('score',0)) for e in (candidate.get('evidence') or [])
+                     if isinstance(e,dict)), default=0.0))
+    chosen=max(valid or meaningful, key=rank) if (valid or meaningful) else None
+
+    country_aliases={
+        '中国':'china','中华人民共和国':'china','prc':'china','p.r.c.':'china',
+        '德国':'germany','deutschland':'germany','联邦德国':'germany',
+        '美国':'unitedstates','usa':'unitedstates','u.s.a.':'unitedstates','unitedstates':'unitedstates',
+        '英国':'unitedkingdom','uk':'unitedkingdom','u.k.':'unitedkingdom','greatbritain':'unitedkingdom',
+        '香港':'hongkong','hongkong':'hongkong',
+    }
+    def comparable(value):
+        if spec.get('key') not in {'country_of_departure','payee_bank_country'}:
+            return value
+        key=compact(value)
+        return country_aliases.get(key,key)
     values=[]
     for c in meaningful:
-        if not any(field_equivalent(c["normalized_value"],v,spec) for v in values): values.append(c["normalized_value"])
+        value=c["normalized_value"]
+        if not any(field_equivalent(comparable(value),comparable(v),spec) for v in values): values.append(value)
     conflict=len(values)>1
     # A deleted option is evidence of a possible old value, never an automatic fact.
     if conflict:

@@ -207,6 +207,23 @@ class EvidenceTests(unittest.TestCase):
         result=resolve(A,[c1,c2])
         self.assertEqual(result["status"],"conflict")
         self.assertIsNone(result["value"])
+
+    def test_country_aliases_compare_as_same_value_but_keep_source_suggestion(self):
+        country=spec('country_of_departure','启运国')
+        c1=dict(normalized_value='Germany',value='Germany',raw_value='Germany',issues=[],method='ocr_semantic',evidence=[{'page':1}])
+        c2=dict(normalized_value='德国',value='德国',raw_value='德国',issues=[],method='vision',evidence=[{'page':2},{'page':2}])
+        result=resolve(country,[c1,c2])
+        self.assertEqual(result['status'],'accepted')
+        self.assertEqual(result['value'],'德国')
+
+    def test_country_real_disagreement_stays_conflict_even_with_ranked_suggestion(self):
+        country=spec('country_of_departure','启运国')
+        c1=dict(normalized_value='德国',value='德国',raw_value='德国',issues=[],method='ocr_semantic',evidence=[{'page':1}])
+        c2=dict(normalized_value='美国',value='美国',raw_value='美国',issues=[],method='vision',evidence=[{'page':2},{'page':2}])
+        result=resolve(country,[c1,c2])
+        self.assertEqual(result['status'],'conflict')
+        self.assertIsNone(result['value'])
+        self.assertEqual(result['suggested_value'],'美国')
     def test_low_ocr_score_requires_review(self):
         p=page();p.blocks[0].score=.5
         self.assertIn("LOW_OCR_SCORE",validate_candidate(candidate(),A,[p],"vision")["issues"])
