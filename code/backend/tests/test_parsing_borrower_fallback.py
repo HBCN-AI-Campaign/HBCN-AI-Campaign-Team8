@@ -45,6 +45,7 @@ class DrawdownBorrowerGatingTests(unittest.TestCase):
             "提款指令.pdf": ("DRAWDOWN_INSTRUCTION", [field("borrower", None, "missing"), field("currency", "CNY")]),
         })
         self.assertEqual(result["suggested_borrower"], "")
+        self.assertEqual(result["suggested_borrower_source"], "none")
         self.assertEqual(result["suggested_currency"], "CNY")
 
     def test_suggestion_falls_back_to_accepted_remitter_on_the_payment_instruction(self):
@@ -54,6 +55,9 @@ class DrawdownBorrowerGatingTests(unittest.TestCase):
             "支付指令.pdf": ("PAYMENT_INSTRUCTION", [field("remitter_name", "ABCD有限公司")]),
         })
         self.assertEqual(result["suggested_borrower"], "ABCD有限公司")
+        # No documentary basis: the rule table still asks where the borrower comes from, so this
+        # fallback must stay labelled as an assumption and take part in no judgement.
+        self.assertEqual(result["suggested_borrower_source"], "payment_remitter_assumption")
 
     def test_drawdown_borrower_wins_when_it_is_grounded(self):
         result = run_parse({
@@ -61,6 +65,7 @@ class DrawdownBorrowerGatingTests(unittest.TestCase):
             "支付指令.pdf": ("PAYMENT_INSTRUCTION", [field("remitter_name", "乙公司")]),
         })
         self.assertEqual(result["suggested_borrower"], "甲公司")
+        self.assertEqual(result["suggested_borrower_source"], "document_field:DRAWDOWN_INSTRUCTION")
 
     def test_unaccepted_remitter_is_not_used_as_a_suggestion(self):
         result = run_parse({

@@ -582,19 +582,21 @@ class ParsingPipeline:
         context=analyze_facility(documents)
         association_pending=any(d['type_code']=='FACILITY_LETTER' for d in documents) and context['status']!='ready'
         def suggested_borrower():
-            # The utilization request carries no party name, so a suggestion may come from any document
-            # in the set that already passed its own grounding check. Never a fuzzy match or a guess:
-            # an empty suggestion is a valid outcome and must not block the flow.
+            # (value, source). This is a prefill suggestion only, never a judgement. The payment
+            # remitter fallback is a business assumption — the rule table still asks where the
+            # borrower comes from — so it is labelled as such and decides nothing.
             for tcode in ("DRAWDOWN_INSTRUCTION","FACILITY_LETTER"):
                 name=find(tcode,"borrower")
-                if name:return name
+                if name:return name,"document_field:"+tcode
             selected=next((row for row in context["borrowers"] if row["id"]==context["selected_borrower_id"]),None)
             row_value=(selected or {}).get("value") or {}
             if row_value.get("name_local") or row_value.get("name"):
-                return row_value.get("name_local") or row_value["name"]
-            return find("PAYMENT_INSTRUCTION","remitter_name") or ""
+                return (row_value.get("name_local") or row_value["name"]),"fol_borrower_registry"
+            remitter=find("PAYMENT_INSTRUCTION","remitter_name")
+            return (remitter,"payment_remitter_assumption") if remitter else ("","none")
+        borrower_value,borrower_source=suggested_borrower()
         return dict(suggested_task_code="OCR-"+uuid.uuid4().hex[:12].upper(),
-            suggested_borrower=suggested_borrower(),
+            suggested_borrower=borrower_value,suggested_borrower_source=borrower_source,
             suggested_currency=find("DRAWDOWN_INSTRUCTION","currency") or "",
             suggested_amount=find("DRAWDOWN_INSTRUCTION","amount"),documents=documents,
             facility_context=context,
