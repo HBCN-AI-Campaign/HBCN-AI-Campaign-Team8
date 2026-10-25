@@ -9,31 +9,26 @@
     的构造口径一致：该用例正是靠移除 `_parsing` 来表示"已核实"）。
   - 其余情况**照跑全部规则**；`PARSING_READY` / `FACILITY_APPLICABILITY` 都降级为
     结果列表里的**一条 WARN**，不再作为唯一输出。
-  - **输入取自未核实/终态字段的规则降级为 WARN（"无法比较"）**，不得 PASS、不得 FAIL。
+  - **输入取自未核实字段的规则降级为 WARN（"无法比较"）**，不得 PASS、不得 FAIL。
     依据：`AGENTS.md:25`「不得伪造框或把未核实字段当成通过」、
     `AGENTS.md:40`「不得绕过强规则、访问控制、缺失必需证据或明确的未核验阻断」。
   - 未核实判定是**逐单据 + 逐字段**的。对无法归因到具体字段的读取路径
     （批量读取 `items()/values()/迭代/dict()/**`、以及页面级 `document_errors`）
     **fail-closed**：按"整份单据已被触碰"处理，宁可降级也不能漏放一个 PASS。
 
-字段口径**消费**业务审核线的人工核实层契约
-（`docs/business-review/人工核实层-接口设计-20261025.md` §一，架构师已确认版），不另写一套判断：
-
-    resolved(doc, field) = machine_status ∈ {accepted, confirmed}
-                           OR verification(doc, field).status ∈ {confirmed, absent_in_source, masked_in_source}
-    unresolved(doc)      = (unresolved_required ∪ unresolved_fields) \\ {有核实记录的字段}
-
-  - 有核实记录的字段**不再计入 unresolved**（门禁不再因它早退）；
-  - 但 `absent_in_source` / `masked_in_source`（终态）**不得升格为通过** → 消费它的规则必须 WARN；
-  - `document_errors` **不在可解除之列**（回执不可抹，只能靠重新解析消除）→ 其所属单据的字段仍不得 PASS。
-
 > 作废说明：`docs/business-review/人工核实层-接口设计-20261025.md` §九 那句「即使字段全核实完，
 > 门禁仍会整任务早退」是**旧门禁语义、写于本次改动之前**，**已按新四条要求作废**——
 > 本实现不再整体早退，`document_errors` 只导致"该单据字段不得判 PASS"并留一条 WARN。
 
-**消费约定（给人工核实层的实现方）**：本模块按每份单据对象上的可选属性
-`field_verifications` 读取该层——一个记录列表，每条含 `id` / `field_key` / `status`，
-当前态取 `id` 最大的一条；属性缺失或为 None 时按"无核实记录"处理。
+**人工核实层（已接线，2026-10-25）**：未核实字段按契约消费业务审核线的人工核实层——
+`confirmed` / `absent_in_source` / `masked_in_source` **解除阻塞**，后两者**不得升格为通过**；
+`document_errors` **不在可解除之列**。当前态取 `FieldVerification.id` 最大者。
+
+**不触发查询的契约（架构师 2026-10-25，硬要求）**：规则层**只读已随对象加载好的**
+`Document.field_verifications`——SQLAlchemy relationship 默认惰性加载，直接 `getattr`
+会发一条 SELECT，那就违背"规则层不掺 DB/HTTP"。故**先用 `inspect(obj).unloaded` 判断该属性
+是否已加载，未加载就按"无核实记录"跳过**；**由调用方负责 eager-load**
+（`selectinload` / `joinedload`）。`run_all` 路径内**查询数必须为 0**（有回归用例断言）。
 """
 from __future__ import annotations
 
@@ -96,6 +91,12 @@ class _TrackedFields(Mapping):
         self._tracker.seen.add(key)
         return self._data.get(key, default)
 
+    def __bool__(self):
+        # 只判"是否为空"（规则里大量 `if not fol:` 这类前置守卫）不暴露任何字段值，
+        # 因此不计入"整份被触碰"；批量读取（迭代 / items / values / dict() / **）才计。
+        # 显式 len() 仍按"整份被触碰"处理（保守）。
+        return bool(self._data)
+
     def __iter__(self):
         self._tracker.whole = True
         return iter(self._data)
@@ -113,12 +114,29 @@ def _status_text(value) -> str:
     return value.value if hasattr(value, "value") else ("" if value is None else str(value))
 
 
+def _loaded_verifications(d) -> list:
+    """只读**已随对象加载好**的 `field_verifications`；**未加载则按"无记录"跳过**。
+
+    SQLAlchemy relationship 默认惰性加载——直接 getattr 会发一条 SELECT。规则层不得
+    触发查询，故先看 `inspect(obj).unloaded`：属性未加载就返回空，由**调用方 eager-load**。
+    非 ORM 对象（用例里的 SimpleNamespace）inspect 会失败 → 退化为纯属性读（不涉及 DB）。
+    """
+    try:
+        from sqlalchemy import inspect as sa_inspect
+        state = sa_inspect(d)
+    except Exception:
+        return list(getattr(d, "field_verifications", None) or [])
+    if "field_verifications" in getattr(state, "unloaded", ()):
+        return []
+    return list(getattr(d, "field_verifications", None) or [])
+
+
 def _verification_latest(documents: list) -> dict[int, dict[str, str]]:
     """人工核实层当前态：单据下标 → {字段 key: 最新 status}（取 id 最大的一条）。"""
     latest: dict[int, dict[str, str]] = {}
     for idx, d in enumerate(documents):
         rows: list[tuple[float, str, str]] = []
-        for record in getattr(d, "field_verifications", None) or []:
+        for record in _loaded_verifications(d):
             key = str(getattr(record, "field_key", "") or "")
             status = _status_text(getattr(record, "status", None))
             if not key or status not in _VERIFICATION_RESOLVED:
@@ -138,21 +156,21 @@ def _verification_latest(documents: list) -> dict[int, dict[str, str]]:
 def _field_state(fields: dict, verification: dict[str, str]) -> tuple[set[str], set[str]]:
     """按契约算出一份单据的 (仍然阻塞门禁的字段, 不得判 PASS 的字段)。"""
     parsing = fields.get("_parsing") or {}
-    listed: set[str] = set()
+    blocking: set[str] = set()
     for key in _UNRESOLVED_KEYS:
-        listed.update(str(value) for value in (parsing.get(key) or []))
-    # 回执字段值与 audit 记录不一致（建单后被改过）：回执对它的判定已失效，按未核实处理
-    edited = {
+        blocking.update(str(value) for value in (parsing.get(key) or []))
+    # 回执字段值与 audit 记录不一致（建单后被改过）：回执对它的判定已失效
+    blocking.update(
         key for key, audit in (parsing.get("fields") or {}).items()
         if fields.get(key) != (audit or {}).get("final_value")
-    }
+    )
     verified_resolved = {key for key, status in verification.items() if status in _VERIFICATION_RESOLVED}
-    blocking = (listed | edited) - verified_resolved
+    blocking -= verified_resolved
 
     no_pass: set[str] = set(blocking)
-    # 终态（原件无 / 被 mask）：不再阻塞门禁，但不得升格为通过
+    # 终态（原件无 / 被 mask）：解除阻断，但不得升格为通过
     no_pass.update(key for key, status in verification.items() if status in _VERIFICATION_NO_PASS)
-    # 页面级错误不可解除（回执不可抹）→ 整份单据的字段都不得 PASS
+    # 页面级错误不可解除（回执不可抹）→ 该单据所有字段都不得 PASS
     if parsing.get("document_errors"):
         no_pass.update(key for key in fields if not key.startswith("_"))
     else:

@@ -97,6 +97,20 @@ class RuleRunnerGateTests(unittest.TestCase):
         self.assertEqual(result.status, Status.WARN)
         self.assertIn("未核验不得当作通过", result.why)
 
+    # 附：仅做"判空"（规则里大量 `if not fol:` 前置守卫）不暴露字段值 → 不得触发整份降级
+    def test_truthiness_check_alone_does_not_downgrade(self):
+        doc = _doc({"currency": "USD", "purpose": "采购原材料"},
+                   parsing={"unresolved_fields": ["purpose"], "fields": {"currency": {"final_value": "USD"}}})
+        result = self._run(lambda d: bool(d) and d.get("currency"), [doc])
+        self.assertEqual(result.status, Status.PASS, result.why)
+
+    # 附：显式 len() 仍按"整份被触碰"处理（保守，不漏放 PASS）
+    def test_explicit_len_still_marks_whole_document(self):
+        doc = _doc({"currency": "USD", "purpose": "采购原材料"},
+                   parsing={"unresolved_fields": ["purpose"], "fields": {"currency": {"final_value": "USD"}}})
+        result = self._run(lambda d: len(d) and d.get("currency"), [doc])
+        self.assertEqual(result.status, Status.WARN, "len() 视为整份读取，应降级")
+
     # 附：字段被经办人改过（与 final_value 不一致）也按未核实处理
     def test_edited_field_is_treated_as_unverified(self):
         doc = _doc({"purpose": "经办人改过的值"},
@@ -104,8 +118,11 @@ class RuleRunnerGateTests(unittest.TestCase):
         result = self._run(lambda d: d.get("purpose"), [doc])
         self.assertEqual(result.status, Status.WARN)
 
-    # 附：人工核实层契约（人工核实层-接口设计-20261025.md §一）
-    #     终态 absent_in_source → 不再阻塞门禁，但消费它的规则不得升格为通过
+    # 说明：人工核实层（2026-10-25 已接线）——
+    #   `confirmed`/`absent_in_source`/`masked_in_source` 解除阻塞，后两者不得升格为通过；
+    #   规则层**只读已加载**的 `Document.field_verifications`，不触发查询（见本文件末条用例）。
+
+    # 附：终态 absent_in_source → 不再阻塞门禁，但消费它的规则不得升格为通过
     def test_absent_in_source_stops_blocking_but_never_passes(self):
         doc = _doc({"purpose": "采购原材料"},
                    parsing={"unresolved_required": ["purpose"], "fields": {}},
@@ -149,6 +166,53 @@ class RuleRunnerGateTests(unittest.TestCase):
             RULES.remove(probe)
         got = next(r for r in results if r.rule_id == _Probe.id)
         self.assertEqual(got.status, Status.WARN, "应以 id 最大的 absent_in_source 为当前态")
+
+    # 契约（架构师 2026-10-25 硬要求）：run_all 路径内**不得产生任何 SQL**——
+    # relationship 默认惰性加载，直接访问会发一条 SELECT；规则层必须"只读已加载的属性"。
+    def test_run_all_issues_no_query_when_relationship_not_eager_loaded(self):
+        from sqlalchemy import create_engine, event
+        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy.pool import StaticPool
+
+        from app import models
+        from app.database import Base
+
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
+        Base.metadata.create_all(engine)
+        db = sessionmaker(bind=engine)()
+        task = models.ReviewTask(task_code="T-Q", borrower="测试企业", drawdown_currency="USD")
+        db.add(task)
+        db.flush()
+        task.documents.append(models.Document(
+            doc_code="DD-1", type_code=models.DocumentType.DRAWDOWN_INSTRUCTION,
+            fields={"purpose": "采购原材料", "_parsing": {"unresolved_required": ["purpose"]}},
+        ))
+        db.commit()
+        db.expire_all()
+        documents = list(db.query(models.Document).all())  # 未 eager-load → 关系处于 unloaded
+
+        queries = []
+        def _count(*_args, **_kwargs):
+            queries.append(1)
+        event.listen(engine, "before_cursor_execute", _count)
+        try:
+            results = run_all(documents)
+        finally:
+            event.remove(engine, "before_cursor_execute", _count)
+
+        self.assertTrue(results, "规则应照跑")
+        self.assertEqual(queries, [], "run_all 路径内不得产生任何 SQL")
+
+        # 正对照：直接访问该属性确实会触发一次加载查询 —— 证明上面不是因为"本来就没查询"
+        event.listen(engine, "before_cursor_execute", _count)
+        try:
+            _ = list(documents[0].field_verifications)
+        finally:
+            event.remove(engine, "before_cursor_execute", _count)
+        self.assertEqual(len(queries), 1, "正对照：直接访问应触发一次加载查询")
+        db.close()
+        engine.dispose()
 
     # 附：整批单据都无解析回执 → 仍只给 PARSING_READY（门禁第 4 条）
     def test_whole_batch_without_receipt_yields_only_parsing_ready(self):
