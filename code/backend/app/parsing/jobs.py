@@ -83,9 +83,13 @@ def _name_cache_origin(result,run_id):
         cfg=get_settings()
         cache=ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None)
         for document in result.get("documents",[]):
-            cache.attribute([document.get("source_sha256")],cfg.ocr_provider,cfg.vision_model,
-                context_version(cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
-                    document.get("type_code")),run_id)
+            digest = [document.get("source_sha256")]
+            # New writes use the rule-field-aware context. Also name a legacy
+            # entry created by the synchronous compatibility path so an older
+            # cached OCR receipt keeps its provenance after an upgrade.
+            for version in (SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION, SCHEMA_VERSION):
+                cache.attribute(digest, cfg.ocr_provider, cfg.vision_model,
+                    context_version(cfg, version, document.get("type_code")), run_id)
     except Exception:
         pass
 
