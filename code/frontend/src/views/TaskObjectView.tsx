@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   App as AntdApp,
@@ -13,7 +13,6 @@ import {
   Form,
   Input,
   Modal,
-  Progress,
   Result,
   Row,
   Space,
@@ -26,7 +25,6 @@ import {
 } from 'antd'
 import {
   ArrowLeftOutlined,
-  AuditOutlined,
   CheckOutlined,
   DownloadOutlined,
   EditOutlined,
@@ -43,9 +41,8 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, fmt, reviewDecisionHint, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import type { AIPending, BusinessReviewFinding, CheckResult, DocumentOut } from '@/types'
+import type { BusinessReviewFinding, CheckResult, DocumentOut } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
-import { useAiSession } from './task-object/hooks/useAiSession'
 import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
@@ -104,14 +101,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     doComplete,
   } = checks
 
-  const ai = useAiSession(
-    code,
-    async () => {
-      await refreshResults()
-    },
-    (status) => setDetail((prev) => (prev ? { ...prev, status } : prev)),
-  )
-
   const pdf = usePdfLocator(detail, message)
   const supp = useSupplement(code, (d) => setDetail(d), message)
 
@@ -158,7 +147,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   // 初始加载：详情 + 结果
   useEffect(() => {
     setSelectedDocumentId(null)
-    setActiveTab('rules')
+    setActiveTab('review')
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
@@ -186,13 +175,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     genMail()
     generatedMailFor.current = code
   }, [code, detail, genMail, reviewLoaded])
-
-  const aiStatusTag = useMemo(() => {
-    if (ai.aiWaiting) return { color: 'warning', label: '已挂起 · 等待处置' }
-    if (ai.aiRunning) return { color: 'processing', label: '分析中' }
-    if (ai.thoughtLines.length) return { color: 'success', label: '分析完成' }
-    return { color: 'default', label: '待启动' }
-  }, [ai.aiWaiting, ai.aiRunning, ai.thoughtLines.length])
 
   // ======= Tab 1：规则审核结果 =======
   // 字段编辑（经办人/审核人皆可更正抓取内容）
@@ -340,7 +322,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const rulesTab = (
     <>
       {selectedMaterial && <div className="selected-material-head">
-        <Tag>当前材料：{typeLabel(selectedMaterial.type_code)}</Tag>
+        <Tag color="blue" className="selected-material-tag">正在审核：{typeLabel(selectedMaterial.type_code)} · {selectedMaterial.doc_code}</Tag>
         <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全案核对</Button>
       </div>}
       <p className="muted">全案规则数量（包含单份材料与专项检查）</p>
@@ -354,7 +336,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </div>
       <p className="muted">展开核对项查看原因与证据。缺少材料关联信息的全案规则仍保留展示；点击“定位原文”后才打开原件。</p>
       {!comparisonGroups.size && <Empty description="暂无交叉核对结果" />}
-      {[...comparisonGroups].map(([label, items]) => (
+      {[...comparisonGroups]
+        .sort(([left], [right]) => {
+          const unknown = '其他交叉核对（未提供双方类型）'
+          return Number(left === unknown) - Number(right === unknown)
+        })
+        .map(([label, items]) => (
         <section key={label} className="comparison-group">
           <h3>{label} <Tag>{items.length} 项</Tag></h3>
           {renderRuleChecks(items)}
@@ -367,188 +354,22 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     </>
   )
 
-  // ======= Tab 2：智能审核 =======
-  const aiTab = (
-    <>
-      <div className="ai-head">
-        <div className="ai-status">
-          <Tag color={aiStatusTag.color}>{aiStatusTag.label}</Tag>
-          {ai.aiTotal > 0 && (
-            <span className="muted">
-              已解析 {ai.aiParsed} / {ai.aiTotal}
-            </span>
-          )}
-        </div>
-        <Space>
-          <Button
-            type="primary"
-            icon={<FileDoneOutlined />}
-            loading={ai.aiRunning && !ai.aiWaiting}
-            disabled={ai.aiRunning}
-            onClick={() => void ai.aiStart()}
-          >
-            开始智能处理
-          </Button>
-          <Button icon={<ReloadOutlined />} disabled={ai.aiRunning} onClick={ai.aiRestart}>
-            重跑
-          </Button>
-        </Space>
-      </div>
-
-      <Row gutter={16}>
-        {/* 左：关联归集树 */}
-        <Col span={10}>
-          <Card
-            size="small"
-            title={
-              <div className="card-head">
-                <span>🌳 关联归集树</span>
-                {ai.aiTotal > 0 && (
-                  <Progress
-                    percent={Math.round((ai.aiParsed / ai.aiTotal) * 100)}
-                    strokeWidth={8}
-                    style={{ width: 120 }}
-                    size="small"
-                  />
-                )}
-              </div>
-            }
-          >
-            {!ai.aiTree.length ? (
-              <Empty description="点击「开始智能处理」启动解析与归集" />
-            ) : (
-              <div className="tree">
-                {ai.aiTree.map((n, i) => {
-                  const st = ai.treeState[i]
-                  const tagColor = st === 'done' ? 'success' : st === 'parsing' ? 'warning' : 'default'
-                  const tagText = st === 'done' ? '已解析' : st === 'parsing' ? '解析中' : '待解析'
-                  return (
-                    <div key={n.doc_code} className="tnode" style={{ marginLeft: n.level * 16 }}>
-                      <Tag color={tagColor}>{tagText}</Tag>
-                      <span className="tcode">{n.doc_code}</span>
-                      <span className="ttype">{n.type_code}</span>
-                      {n.summary && <div className="tsum">{n.summary}</div>}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </Card>
-        </Col>
-
-        {/* 右：Agent 思考流 */}
-        <Col xs={24} xl={14}>
-          <Card size="small" title="💭 Agent 推理 · 思考流">
-            <div ref={ai.thinkBoxRef} className="think">
-              {!ai.thoughtLines.length ? (
-                <div className="muted" style={{ textAlign: 'center', padding: 30 }}>
-                  点击「开始智能处理」启动解析与思考…
-                </div>
-              ) : (
-                ai.thoughtLines.map((l, i) => (
-                  <div key={i} className={`th-line ${l.kind}`}>
-                    <span className="th-tag">{l.tag}</span>
-                    <span className="th-tx">{l.text}</span>
-                  </div>
-                ))
-              )}
-              {ai.aiWaiting && (
-                <div className="th-line fail">
-                  <span className="th-tag">挂起</span>
-                  <span className="th-tx">已暂停，等待审核人在下方「需处理项」回复意见后继续…</span>
-                </div>
-              )}
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
-      {/* 需处理项 */}
-      <Card
-        size="small"
-        style={{ marginTop: 16 }}
-        title={
-          <div className="card-head">
-            <span>🚦 需处理项（人工处置队列）</span>
-            {ai.openPendings.length > 0 && (
-              <Button size="small" onClick={() => void ai.keepAll()}>
-                全部保留异常并继续
-              </Button>
-            )}
-          </div>
-        }
-      >
-        {!ai.pendings.length ? (
-          <Empty description="解析推理过程中命中的「不通过 / 提示」将在此排队" />
-        ) : (
-          ai.pendings.map((p: AIPending) => (
-            <div key={p.id} className={`pend ${p.status}${ai.resolved[p.id] ? ' resolved' : ''}`}>
-              <div className="pend-top">
-                <Tag
-                  color={p.status === 'fail' ? 'error' : p.status === 'special' ? 'processing' : 'warning'}
-                >
-                  {p.status === 'fail' ? '不通过' : p.status === 'special' ? '专项审核' : '提示'}
-                </Tag>
-                <span className="pend-name">{p.rule_name}</span>
-                <Tag>
-                  {p.dimension} · {DIMENSION_NAME[p.dimension]}
-                </Tag>
-              </div>
-              <div className="pend-why">{p.why}</div>
-              {p.suggestion && <div className="pend-sug">建议：{p.suggestion}</div>}
-
-              {!ai.resolved[p.id] ? (
-                <>
-                  <Input.TextArea
-                    value={ai.pendComment[p.id] || ''}
-                    rows={2}
-                    placeholder="审核意见（可选，将记入核对结论）"
-                    style={{ margin: '8px 0' }}
-                    onChange={(e) => ai.setPendCommentFor(p.id, e.target.value)}
-                  />
-                  <div className="pend-act">
-                    {p.status === 'fail' && (
-                      <>
-                        <Button size="small" type="primary" onClick={() => void ai.resolve(p, 'accept')}>
-                          确认无问题，继续
-                        </Button>
-                        <Button size="small" onClick={() => void ai.resolve(p, 'keep')}>
-                          保留异常，继续
-                        </Button>
-                      </>
-                    )}
-                    {p.status === 'special' && (
-                      <>
-                        <Button size="small" type="primary" onClick={() => void ai.resolve(p, 'accept')}>
-                          外部核验通过，判为通过
-                        </Button>
-                        <Button size="small" onClick={() => void ai.resolve(p, 'ack')}>
-                          记录结论，继续
-                        </Button>
-                      </>
-                    )}
-                    {p.status === 'warn' && (
-                      <Button size="small" onClick={() => void ai.resolve(p, 'ack')}>
-                        已知悉，记录在案
-                      </Button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className={`pend-done ${ai.resolved[p.id]}`}>{ai.resolvedLabel(p.id)}</div>
-              )}
-            </div>
-          ))
-        )}
-
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginTop: 14 }}
-          message="说明：智能审核由后端 Agent 执行，命中「不通过」会暂停并等待审核人回复意见后继续；「提示」仅记录不阻断。处置结果同步到「规则审核结果」与「最终结果」。"
-        />
-      </Card>
-    </>
+  const reviewTab = (
+    <div className="review-tab-layout">
+      <section className="review-rules-column" aria-label="规则核对">
+        {rulesTab}
+      </section>
+      <aside className="review-actions-column" aria-label="审核待处理事项">
+        <Card size="small" title="待处理事项" className="review-actions-card">
+          <p className="muted review-actions-intro">规则内的 AI 参考、人工核实和补件事项都在这里汇总。处理后会与中间规则同步。</p>
+          <BusinessReviewPanel
+            code={code}
+            canReview={canReview && detail?.status !== 'completed'}
+            onLocate={pdf.locateRow}
+          />
+        </Card>
+      </aside>
+    </div>
   )
 
   // ======= Tab 3：最终结果 =======
@@ -823,44 +644,21 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         onBrowseDocument={pdf.browseDocument} /></>,
     },
     {
-      key: 'rules',
+      key: 'review',
       label: (
         <span className="tab-label">
-          <FileDoneOutlined /> 规则核对
+          <FileDoneOutlined /> 审核
           {comparisonChecks.some((item) => item.status === 'fail') &&
             <Badge count={comparisonChecks.filter((item) => item.status === 'fail').length} />}
         </span>
       ),
-      children: rulesTab,
+      children: reviewTab,
     },
-    {
-      key: 'business-review',
-      label: <span className="tab-label"><AuditOutlined /> 业务审核</span>,
-      children: <BusinessReviewPanel
-        code={code}
-        canReview={canReview && detail?.status !== 'completed'}
-        onLocate={pdf.locateRow}
-      />,
-    },
-    ...(canReview
-      ? [
-          {
-            key: 'ai',
-            label: (
-              <span className="tab-label">
-                ✨ 智能审核
-                {ai.openPendings.length > 0 && <Badge count={ai.openPendings.length} color="orange" />}
-              </span>
-            ),
-            children: aiTab,
-          },
-        ]
-      : []),
     {
       key: 'final',
       label: (
-        <span className="tab-label">
-          <MailOutlined /> {canReview ? '最终结果（回复邮件）' : '最终结果'}
+          <span className="tab-label">
+          <MailOutlined /> 最终回复
         </span>
       ),
       children: finalTab,
@@ -937,7 +735,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <MaterialSidebar documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               selectedId={selectedDocumentId} onSelect={(doc) => {
                 setSelectedDocumentId(doc.id)
-                if (activeTab !== 'rules') setActiveTab('parsing-evidence')
+                // 材料选择只更新当前页面上下文；不要把审核或最终回复强行跳回识别页。
+                if (!['parsing-evidence', 'review', 'final'].includes(activeTab)) setActiveTab('parsing-evidence')
               }} />
           </Card>
         </aside>

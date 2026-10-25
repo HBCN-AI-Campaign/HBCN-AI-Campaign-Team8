@@ -118,6 +118,19 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
 
   const current = review.is_current
   const pending = review.findings.filter((finding) => finding.requires_resolution && !finding.resolution).length
+  const modelStatus = review.decision_model.status
+  const modelStatusText: Record<string, string> = {
+    configured: '已配置',
+    not_configured: '未配置',
+    completed: 'AI 节点已完成',
+    partial: '部分 AI 节点已完成',
+    awaiting_review: 'AI 已执行，等待人工复核',
+    no_eligible_nodes: '本轮没有适用 AI 节点',
+  }
+  const modelStatusColor: Record<string, string> = {
+    configured: 'blue', completed: 'success', partial: 'processing', awaiting_review: 'warning',
+    no_eligible_nodes: 'default', not_configured: 'default',
+  }
   const items = review.findings.map((finding) => {
     const advisory = review.advisories[finding.finding_id]
     const evidence = evidenceRows(finding.evidence)
@@ -192,18 +205,36 @@ export default function BusinessReviewPanel({ code, canReview, onLocate }: Props
       <Tag color={current ? (pending ? 'warning' : 'success') : 'error'}>
         {current ? (pending ? `${pending} 项待处置` : '审核项已处理') : '材料已变更，结论失效'}
       </Tag>
-      <Tag color={review.decision_model.status === 'configured' ? 'blue' : 'default'}>
-        决策模型：{review.decision_model.status === 'configured' ? '已配置' : '未配置'}
+      <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
+        AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
       {canReview && <Button icon={<ReloadOutlined />} loading={acting} onClick={() => void runReview()}>
         重新运行审核
       </Button>}
     </Space>
-    {review.decision_model.status !== 'configured' && <Alert
+    {modelStatus === 'not_configured' && <Alert
       type="warning"
       showIcon
       style={{ marginBottom: 12 }}
       message="第二层决策模型尚未配置；本轮没有模型置信度结论。AI 参考意见不会自动改变审核结果。"
+    />}
+    {(modelStatus === 'partial' || modelStatus === 'awaiting_review') && <Alert
+      type="info"
+      showIcon
+      style={{ marginBottom: 12 }}
+      message={modelStatusText[modelStatus]}
+      description={[
+        review.decision_model.executed_nodes != null && `已执行 ${review.decision_model.executed_nodes} 个节点`,
+        review.decision_model.decided_nodes != null && `已形成 ${review.decision_model.decided_nodes} 个结论`,
+        review.decision_model.unknown_nodes != null && `待核实 ${review.decision_model.unknown_nodes} 个节点`,
+      ].filter(Boolean).join('；') || '具体节点状态见各条规则与待处理事项。'}
+    />}
+    {modelStatus === 'no_eligible_nodes' && <Alert
+      type="info"
+      showIcon
+      style={{ marginBottom: 12 }}
+      message="本轮没有适用的自动 AI 节点"
+      description="规则仍已执行；不适用、证据不足或未满足路由条件的项目会保留在规则和待处理事项中。"
     />}
     {!current && <Alert
       type="error"
