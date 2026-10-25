@@ -396,16 +396,9 @@ export default function CreateTaskView() {
       setStep(1)
       return
     }
-    if (!taskForm.borrower.trim() || !taskForm.drawdown_currency.trim() || taskForm.drawdown_amount == null) {
-      message.warning('请核实并填写借款人、提款币种和金额；未识别值不能默认为零')
-      setStep(1)
-      return
-    }
-    if (!taskForm.customer_no) {
-      message.warning('请先选择客户号')
-      setStep(1)
-      return
-    }
+    // 未识别到的字段（借款人/币种/金额/客户）留空即可，不阻断创建：
+    // 任务以「待核实」入库并显示状态，由规则关口阻断自动通过，而不是中断整个流程。
+    // （空金额按"无法比较"处理，不得当成 0；空借款人只让相关规则判"无法判定"。）
     setCreating(true)
     try {
       const documents = documentInputs(parsed)

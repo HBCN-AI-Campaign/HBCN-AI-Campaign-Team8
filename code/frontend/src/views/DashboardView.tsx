@@ -144,11 +144,19 @@ export default function DashboardView() {
           <span style={{ color: 'var(--muted)' }}>—</span>
         ),
     },
-    { title: '借款人（客户名）', dataIndex: 'borrower' },
+    { title: '借款人（客户名）', dataIndex: 'borrower',
+      render: (_, row) =>
+        row.borrower ? row.borrower : <span style={{ color: 'var(--muted)' }}>待核实</span> },
     {
       title: '金额',
       width: 170,
-      render: (_, row) => `${row.drawdown_currency} ${fmt(row.drawdown_amount)}`,
+      // 金额未识别到时是 null：给用户看"待核实"，不要露出 null，也不要当成 0
+      render: (_, row) =>
+        row.drawdown_amount == null ? (
+          <span style={{ color: 'var(--muted)' }}>待核实</span>
+        ) : (
+          `${row.drawdown_currency ? `${row.drawdown_currency} ` : ''}${fmt(row.drawdown_amount)}`
+        ),
     },
     {
       title: '状态（节点）',

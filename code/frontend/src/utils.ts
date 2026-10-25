@@ -1,4 +1,6 @@
 export function fmt(n: string | number): string {
+  // 未识别到的金额是 null：不能 String(null) 后把字面量 "null" 显示给用户
+  if (n === null || n === undefined) return '—'
   // Group decimal digits directly; Number() can lose cents before formatting.
   const text = String(n)
   const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text)

@@ -168,7 +168,8 @@ export interface ParsedField {
   value: string | number | string[] | Record<string, unknown>[] | null
   kind: 'text' | 'number' | 'currency' | 'list' | 'json'
   confidence: number
-  source?: { page: number; bbox: number[] } | null
+  // 坐标可能缺失（识别不到位置时页面提示"无法定位"），与 FieldSource 保持同样的可空口径
+  source?: Pick<FieldSource, 'page' | 'bbox'> | null
   status?: 'accepted' | 'missing' | 'needs_review' | 'conflict'
   required?: boolean
   candidates?: Record<string, unknown>[]
