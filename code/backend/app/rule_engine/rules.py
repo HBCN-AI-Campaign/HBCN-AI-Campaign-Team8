@@ -205,7 +205,9 @@ class R_DrawdownBranch(Rule):
         if not dd or not fol:
             return _skip(self.id, self.name, self.dimension, "缺少提款指令或授信函，无法校验。")
         fol_branch = _norm(fol.get("lender_branch"))
-        dd_branch = _norm(dd.get("branch"))
+        # 键名必须与解析侧 schema 一致：提款指令的分行键是 `lender_branch`（贷款人分行），
+        # 不是 `branch`——原来读 `branch` 恒为空串，这条规则永远比不了"提款分行"。
+        dd_branch = _norm(dd.get("lender_branch"))
         if not fol_branch:
             return _skip(self.id, self.name, self.dimension, "FOL 未指定分行，跳过。")
         if any(k in fol_branch for k in ("任一", "多个", "任何")):
@@ -457,23 +459,23 @@ class R_DrawdownFacilityLetterDate(Rule):
         fol = docs.first("FACILITY_LETTER")
         if not dd or not fol:
             return _skip(self.id, self.name, self.dimension, "缺少提款指令或授信函，无法校验。")
-        ref = _d(dd.get("referenced_facility_letter_date"))
+        ref = _d(dd.get("facility_letter_date"))
         if ref is None:
             return _skip(self.id, self.name, self.dimension, "提款指令未填引用授信函日期，跳过。")
         candidates = [d for d in (_d(fol.get("date")), _d(fol.get("latest_date"))) if d]
         if not candidates:
             return _skip(self.id, self.name, self.dimension, "FOL 未提供订立/最新日期，无法比对。")
-        loc = docs.locate("DRAWDOWN_INSTRUCTION", "referenced_facility_letter_date")
+        loc = docs.locate("DRAWDOWN_INSTRUCTION", "facility_letter_date")
         if ref in candidates:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"引用授信函日期“{_norm(dd.get('referenced_facility_letter_date'))}”与 FOL 订立/最新日期一致。",
-                              detail=[["引用授信函日期", _norm(dd.get("referenced_facility_letter_date")), "", loc],
+                              why=f"引用授信函日期“{_norm(dd.get('facility_letter_date'))}”与 FOL 订立/最新日期一致。",
+                              detail=[["引用授信函日期", _norm(dd.get("facility_letter_date")), "", loc],
                                       ["FOL 订立日期", _norm(fol.get("date")) or "—", ""],
                                       ["FOL 最新日期", _norm(fol.get("latest_date")) or "—", ""]])
         return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"引用授信函日期“{_norm(dd.get('referenced_facility_letter_date'))}”与 FOL 订立/最新日期均不符。",
+                          why=f"引用授信函日期“{_norm(dd.get('facility_letter_date'))}”与 FOL 订立/最新日期均不符。",
                           suggestion="核实提款指令引用的授信函日期，应等于 FOL 最初或最新订立日期。",
-                          detail=[["引用授信函日期", _norm(dd.get("referenced_facility_letter_date")), "bad", loc],
+                          detail=[["引用授信函日期", _norm(dd.get("facility_letter_date")), "bad", loc],
                                   ["FOL 订立日期", _norm(fol.get("date")) or "—", "bad"],
                                   ["FOL 最新日期", _norm(fol.get("latest_date")) or "—", "bad"]])
 

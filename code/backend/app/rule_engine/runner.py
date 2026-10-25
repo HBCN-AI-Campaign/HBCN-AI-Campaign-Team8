@@ -53,11 +53,14 @@ _VERIFICATION_NO_PASS = {"absent_in_source", "masked_in_source"}
 class _DocTracker:
     """一份单据的"不得判 PASS"字段集合 + 本次规则读过什么。"""
 
-    __slots__ = ("doc_code", "no_pass", "seen", "whole")
+    __slots__ = ("doc_code", "no_pass", "terminal", "seen", "whole")
 
-    def __init__(self, doc_code: str, no_pass: set):
+    def __init__(self, doc_code: str, no_pass: set, terminal: set | None = None):
         self.doc_code = doc_code
         self.no_pass = no_pass
+        # 其中"已声明原件不存在"（终态 absent_in_source / masked_in_source）的字段：
+        # 与"尚未核实"的下一步动作完全不同（前者不必再找、后者要去核实/补件），故分开记。
+        self.terminal = terminal or set()
         self.seen: set = set()
         self.whole = False  # 出现过无法归因到具体字段的批量读取
 
@@ -65,11 +68,18 @@ class _DocTracker:
         self.seen.clear()
         self.whole = False
 
+    def hits(self) -> tuple[set, set]:
+        """(尚未核实的字段, 已声明原件不存在的字段)；批量读取按"整份"计（fail-closed）。"""
+        if not self.no_pass:
+            return set(), set()
+        if self.whole:
+            return set(self.no_pass - self.terminal), set(self.terminal)
+        return set(self.seen & (self.no_pass - self.terminal)), set(self.seen & self.terminal)
+
     @property
     def touched_unverified(self) -> bool:
-        if not self.no_pass:
-            return False
-        return self.whole or bool(self.seen & self.no_pass)
+        unverified, terminal = self.hits()
+        return bool(unverified or terminal)
 
 
 class _TrackedFields(Mapping):
@@ -154,7 +164,11 @@ def _verification_latest(documents: list) -> dict[int, dict[str, str]]:
 
 
 def _field_state(fields: dict, verification: dict[str, str]) -> tuple[set[str], set[str]]:
-    """按契约算出一份单据的 (仍然阻塞门禁的字段, 不得判 PASS 的字段)。"""
+    """一份单据的 (仍然阻塞门禁的字段, 不得判 PASS 的字段)。
+
+    返回二元组是**既有契约**（业务审核线的 `test_field_verifications` 直接消费它），不要改形状。
+    另需"已声明原件不存在"的字段时用 `_terminal_fields()`。
+    """
     parsing = fields.get("_parsing") or {}
     blocking: set[str] = set()
     for key in _UNRESOLVED_KEYS:
@@ -177,6 +191,14 @@ def _field_state(fields: dict, verification: dict[str, str]) -> tuple[set[str], 
         # 人工已确认的字段可以正常判 PASS
         no_pass -= {key for key, status in verification.items() if status == "confirmed"}
     return blocking, no_pass
+
+
+def _terminal_fields(verification: dict[str, str]) -> set[str]:
+    """"已声明原件不存在"（终态 absent_in_source / masked_in_source）的字段。
+
+    归因文案要把这类与"尚未核实"分开说：前者**不必再找**、不属于"待补件"，后者要去核实。
+    """
+    return {key for key, status in verification.items() if status in _VERIFICATION_NO_PASS}
 
 
 def build_bundle(documents: list, trackers: dict[int, _DocTracker] | None = None) -> DocBundle:
@@ -223,13 +245,33 @@ def _facility_applicability(issues: list) -> RuleResult:
     )
 
 
-def _unverified_result(result: RuleResult, docs: list[str]) -> RuleResult:
-    """把取自未核实/终态字段的判定降级为"无法比较"的 WARN（保留原判以便排查）。"""
+def _unverified_result(result: RuleResult, tainted: list) -> RuleResult:
+    """把取自未核实/终态字段的判定降级为"无法比较"的 WARN。
+
+    **两种阻断原因分开表述**（审核员下一步动作不同）：
+      - 字段**尚未核实**（机器未定论 / 人还没核）→ 去核实或要求补件；
+      - 字段**已声明原件不存在**（终态）→ 原件确实没有，**不必再找**，不属于"待补件"。
+    两者同时存在时并列列出，可区分。**只改文案与归因，判定/状态/聚合不变。**
+    """
+    unverified_docs = [code for code, unverified, _ in tainted if unverified]
+    terminal_docs = [code for code, _, terminal in tainted if terminal]
+    parts = []
+    if unverified_docs:
+        parts.append(f"取自「尚未核实」字段的单据（{'、'.join(unverified_docs)}）："
+                     f"该字段尚未核实，无法比较")
+    if terminal_docs:
+        parts.append(f"取自「已声明原件不存在」字段的单据（{'、'.join(terminal_docs)}）："
+                     f"该字段已声明原件不存在，无法比较（不属于「待补件」范畴，无需再找）")
+    if len(parts) == 2:
+        suggestion = "先核实「尚未核实」的字段；「已声明原件不存在」的字段无需补件。"
+    elif terminal_docs:
+        suggestion = "该字段已声明原件不存在，无需补件；如需更改该终态请走人工核实入口。"
+    else:
+        suggestion = result.suggestion or "先在原件上核实相关字段，再重跑规则。"
     return RuleResult(
         result.rule_id, result.rule_name, result.dimension, Status.WARN,
-        why=f"取自未核实或原件无此字段的单据（{'、'.join(docs)}），无法比较，未核验不得当作通过。"
-            f"原判在被核实前不成立：{result.why}",
-        suggestion=result.suggestion or "先在原件上核实相关字段，再重跑规则。",
+        why=f"{'；'.join(parts)}。未核验不得当作通过。原判在被核实前不成立：{result.why}",
+        suggestion=suggestion,
         detail=result.detail,
     )
 
@@ -247,7 +289,7 @@ def run_all(documents: list) -> list[RuleResult]:
             without_receipt += 1
         doc_code = getattr(d, "doc_code", None) or "未命名单据"
         blocking, no_pass = _field_state(fields, verification.get(idx, {}))
-        trackers[idx] = _DocTracker(doc_code, no_pass)
+        trackers[idx] = _DocTracker(doc_code, no_pass, _terminal_fields(verification.get(idx, {})))
         if blocking or parsing.get("document_errors"):
             pending.append(doc_code)
 
@@ -299,7 +341,11 @@ def run_all(documents: list) -> list[RuleResult]:
         for tracker in trackers.values():
             tracker.reset()
         result = rule.evaluate(bundle)
-        tainted = [t.doc_code for t in trackers.values() if t.touched_unverified]
+        tainted = []
+        for tracker in trackers.values():
+            unverified, terminal = tracker.hits()
+            if unverified or terminal:
+                tainted.append((tracker.doc_code, unverified, terminal))
         if tainted and result.status in (Status.PASS, Status.FAIL):
             result = _unverified_result(result, tainted)
         results.append(result)
