@@ -117,6 +117,46 @@ class C1GoodsRoutingTests(unittest.TestCase):
                 self.assertEqual(out['status'], 'awaiting_review' if answer == 'unknown' else 'completed')
                 self.assertEqual(out['unknown_nodes'], 2 * int(answer == 'unknown'))
 
+    def test_invalid_goods_response_preserves_candidates_and_purpose_still_runs(self):
+        for broken in (None, {'finish_reason': 'length', 'message': {'content': ''}},
+                       {'finish_reason': 'stop', 'message': {'content': '{invalid'}}):
+            with self.subTest(response=broken):
+                docs = documents()
+                for doc in docs[:-1]:
+                    value = doc.fields.pop('goods_or_service')
+                    doc.fields['_parsing']['fields']['goods_or_service'] = {
+                        'status': 'conflict', 'machine': {'suggested_value': value,
+                        'source': deepcopy(SOURCE), 'issues': ['CONFLICTING_VALUES']}}
+                original = deepcopy([d.fields for d in docs])
+                seen = []
+                def respond(request):
+                    body = json.loads(request.content)
+                    seen.append(body['model'])
+                    if body['model'] == 'jev-latest':
+                        return httpx.Response(200, json={'answers': {
+                            key: {'noul': .5} for key in body['questions']}})
+                    questions = json.loads(body['messages'][1]['content'])['questions']
+                    choice = broken if body['model'] == 'glm-5.3' and GOODS in questions else {
+                        'finish_reason': 'stop', 'message': {'content': json.dumps({
+                            'answers': {key: 'unknown' for key in questions}})}}
+                    return httpx.Response(200, json={'choices': [choice],
+                        'usage': {'completion_tokens': 8192 if body['model'] == 'glm-5.3' else 20}})
+                client = C1Client('https://jev.test/v1', 'synthetic', 'https://llm.test/v1',
+                                 'synthetic', transport=httpx.MockTransport(respond))
+                fs = self.findings(docs)
+                with patch('app.business_review.c1_workflow.C1Client', return_value=client):
+                    result = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
+                self.assertEqual(result['executed_nodes'], 2)
+                self.assertEqual(len(seen), 6)
+                self.assertEqual([d.fields for d in docs], original)
+                goods = next(f for f in fs if f['rule_id'] == GOODS)
+                self.assertIsNone(goods['candidate_reference']['value'])
+                self.assertEqual(len(goods['candidate_reference']['evidence']), 4)
+                self.assertEqual(goods['c1']['items'][GOODS]['service_error'], 'invalid_response')
+                purpose = next(f for f in fs if f['rule_id'] == PURPOSE)
+                self.assertNotIn('service_error', purpose['c1']['items'][PURPOSE])
+                self.assertEqual(purpose['c1']['items'][PURPOSE]['trace'][-1]['answer_states'][PURPOSE], 'unknown')
+
     def test_suggestions_enter_same_c1_chain_but_never_replace_verified_facts(self):
         docs = documents()
         for doc in docs[:-1]:

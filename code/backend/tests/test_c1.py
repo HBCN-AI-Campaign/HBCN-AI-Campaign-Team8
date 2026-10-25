@@ -62,6 +62,52 @@ class C1Tests(unittest.TestCase):
             with self.assertRaises(ValueError):decide('state',[Question('q','a'),Question('q','b')],client)
         finally:client.close()
 
+    def test_malformed_choice_is_contained_and_next_question_can_run(self):
+        for bad in (None, 1, 'invalid', [], {'message': []},
+                    {'finish_reason': 'stop', 'message': 1}):
+            with self.subTest(choice=bad):
+                calls = []
+                def handle(request):
+                    body = json.loads(request.content)
+                    calls.append(body['model'])
+                    if body['model'] == 'jev-latest':
+                        return httpx.Response(200, json={'answers': {'q': {'noul': .5}}})
+                    choice = bad if body['model'] == 'glm-5.3' else {
+                        'finish_reason': 'stop', 'message': {'content': '{"answers":{"q":"unknown"}}'}}
+                    return httpx.Response(200, json={'choices': [choice]})
+                client = self.client(handle)
+                try:
+                    for _ in range(2):
+                        row = decide('state', [Question('q', '核对')], client)['items']['q']
+                        self.assertIsNone(row['value'])
+                        self.assertEqual(row['service_error'], 'invalid_response')
+                    self.assertEqual(len(calls), 6)
+                finally:
+                    client.close()
+
+    def test_output_budget_diagnostics_do_not_turn_partial_or_empty_body_into_a_vote(self):
+        for finish, content, issue in [('length', '{"answers":{"q":"yes"', 'output_truncated'),
+                                        ('stop', '', 'empty_content'),
+                                        ('stop', '{invalid', 'invalid_answer_json')]:
+            with self.subTest(finish=finish, content=content):
+                client = self.client(lambda request: httpx.Response(200, json={
+                    'usage': {'completion_tokens': 8192}, 'choices': [{
+                        'finish_reason': finish,
+                        'message': {'content': content, 'reasoning_content': 'private reasoning'}}]}))
+                try:
+                    answers, trace = client.llm('glm-5.3', 'state', [Question('q', '核对')])
+                    self.assertIsNone(answers['q'])
+                    self.assertEqual(trace['error'], 'invalid_response')
+                    self.assertEqual(trace['response_issue'], issue)
+                    self.assertEqual(trace['finish_reason'], finish)
+                    self.assertTrue(trace['output_budget_reached'])
+                    self.assertEqual(trace['content_chars'], len(content))
+                    self.assertEqual(trace['reasoning_chars'], len('private reasoning'))
+                    self.assertNotIn('private reasoning', str(trace))
+                    self.assertEqual(len(client.calls), 1)
+                finally:
+                    client.close()
+
     def test_glm_has_separate_read_budget_and_keeps_thinking_with_compact_structured_state(self):
         seen = []
         original = {'evidence': [{'value': '同一商品', 'issues': ['LOW_OCR_SCORE'],
