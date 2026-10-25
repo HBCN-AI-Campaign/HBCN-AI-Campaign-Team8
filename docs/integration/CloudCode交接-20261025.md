@@ -84,6 +84,12 @@
 - **`origin/lfc` 顶点 `80dde95` 的 CI 是红的**（`Build frontend` 的一个历史 TS 类型错误），**当前本地分支不复现**（同命令本地通过）。
 - **`code/backend/.env` 里三个 `AI_*` 是死配置**（全仓无引用），其中 `AI_MODEL=qwen3.8-flash` 与现行模型口径冲突；助手真正用的是 `code/assistant-runtime/.env`（实测 `deepseek-v4.1-flash`）。
 - **RAG 侧**：主树代码 `POLICY_VERSION=v1` 且额外要求 approve，而验收数据是 `v3` → **读屏障把证据全滤掉、返回 200 + 空结果（静默失效）**，运维易误判成"库里没资料"。
+- **助手侧（AI 助手模块回报补充）**：
+  - **助手 CI 在 `lfc` 上仍是红的**，失败步骤 `Build frontend`（最近两次 run `40106428477`/`40070577044`）→ **供 Codex 认领**（本架构师侧已由验收模块从日志定性：一个历史提交的前端 TS 类型错误，**当前分支不复现**）。
+  - `code/frontend/src/components/PdfSourceViewer.tsx` 是**跨模块共用文件**（被业务审核线 `80dde95` 改过）→ **这是 `lfc-assistant` 合并时的 2 个冲突文件之一**（另一个是 `docs/ai-assistant/README.md`）。
+  - `docs/PROJECT_MASTER.md:340` 仍写"RAG 通过 `rag_service.RAGClient` 调用"，**与实测不符**（该 `RAGClient` 无生产调用方），**未授权未改**。
+  - 助手侧**未提交残留为 0**；唯一非 Git 写入是 `.claude/launch.json` 增加的 `assistant-check-5183`（保留）。
+  - **8090 runtime 由助手线起，PID 41776**，`/readyz` 200、`/runs` 真实模型答复；**RAG 线复用中，按收尾要求不停。**
 
 ---
 
