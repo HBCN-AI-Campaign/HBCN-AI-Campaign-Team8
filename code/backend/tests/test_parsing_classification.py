@@ -59,7 +59,10 @@ class DocumentTypeSelectionTests(unittest.TestCase):
             classification=dict(method='operator_selected',type_code='COMMERCIAL_CONTRACT',reason='原件销售合同标题',selected_by=7,selected_at='test time')
             page=Page(1,100,100,b'',[],needs_ocr=False)
             with patch('app.parsing.pipeline.prepare',return_value=[page]):
-                result=ParsingPipeline(ParserSettings(_env_file=None),ocr=object(),semantic=Semantic()).parse([
+                # Keep the parse cache inside this test's temp dir: parser_data/ holds real
+                # material receipts and must not collect test artifacts.
+                settings=ParserSettings(_env_file=None,result_cache_dir=str(Path(tmp)/'cache'))
+                result=ParsingPipeline(settings,ocr=object(),semantic=Semantic()).parse([
                     dict(path=str(p),filename=p.name,type_code='COMMERCIAL_CONTRACT',classification=classification)])
             doc=result['documents'][0]
             self.assertEqual(doc['source_filename'],'DD notice.pdf')
