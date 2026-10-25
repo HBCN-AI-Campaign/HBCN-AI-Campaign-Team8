@@ -176,9 +176,10 @@ def analyze_facility(documents, selection=None, task_request=None):
 
 
 def verified_dtos(documents):
+    from .current import current_parsing
     result = []
     for doc in documents:
-        fields = doc.fields or {}; parsing = fields.get('_parsing') or {}
+        fields = doc.fields or {}; parsing = current_parsing(fields)
         verified = []
         for key, audit in parsing.get('fields', {}).items():
             machine = deepcopy(audit['machine'])
@@ -191,7 +192,8 @@ def verified_dtos(documents):
 
 
 def saved_selection(documents):
-    found = [((d.fields or {}).get('_parsing') or {}).get('facility_context', {}).get('selection') for d in documents]
+    from .current import current_parsing
+    found = [current_parsing(d.fields).get('facility_context', {}).get('selection') for d in documents]
     selected = [s for s in found if s]
     if selected and any(s != selected[0] for s in selected):raise ValueError('授信关联记录不一致')
     return selected[0] if selected else None

@@ -9,6 +9,7 @@ import re
 from copy import deepcopy
 
 from .registry import FIELDS
+from .current import current_parsing
 
 RULE_FIELD_SCHEMA_VERSION = "rule-fields/1.0"
 
@@ -159,7 +160,7 @@ def rule_field_catalog(type_code: str | None = None) -> dict | list[dict]:
 def project_rule_fields(type_code: str, fields: dict) -> dict:
     """Build a server-owned rule projection without rejecting the whole document."""
     raw = {key: value for key, value in (fields or {}).items() if not str(key).startswith("_")}
-    parsing = (fields or {}).get("_parsing") or {}
+    parsing = current_parsing(fields)
     audit = parsing.get("fields") or {}
     projection = {}
 

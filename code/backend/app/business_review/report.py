@@ -4,6 +4,7 @@ from __future__ import annotations
 from html import escape
 import json
 import math
+from ..parsing.current import current_parsing
 
 
 STATUS_LABELS = {
@@ -88,7 +89,7 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
         decisions = field_decisions(document)
         fields = []
         sources = document.field_sources or {}
-        audit = (document.fields or {}).get("_parsing", {})
+        audit = current_parsing(document.fields)
         audit_fields = audit.get("fields", {})
         for key, value in sorted((document.fields or {}).items()):
             if key.startswith("_"):

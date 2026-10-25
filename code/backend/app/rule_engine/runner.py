@@ -154,7 +154,8 @@ def _field_state(fields: dict, verification: dict[str, str]) -> tuple[set[str], 
     返回二元组是**既有契约**（业务审核线的 `test_field_verifications` 直接消费它），不要改形状。
     另需"已声明原件不存在"的字段时用 `_terminal_fields()`。
     """
-    parsing = fields.get("_parsing") or {}
+    from ..parsing.current import current_parsing
+    parsing = current_parsing(fields)
     blocking: set[str] = set()
     for key in _UNRESOLVED_KEYS:
         blocking.update(str(value) for value in (parsing.get(key) or []))
@@ -279,13 +280,14 @@ def _unverified_result(result: RuleResult, tainted: list) -> RuleResult:
 
 def run_all(documents: list) -> list[RuleResult]:
     """按注册顺序执行所有规则，返回结果列表（SKIP 的也保留以便排查）。"""
+    from ..parsing.current import current_parsing
     verification = _verification_latest(documents)
     pending: list[str] = []
     trackers: dict[int, _DocTracker] = {}
     without_receipt = 0
     for idx, d in enumerate(documents):
         fields = d.fields or {}
-        parsing = fields.get("_parsing") or {}
+        parsing = current_parsing(fields)
         if _NO_RECEIPT_MARKER in (parsing.get("document_errors") or []):
             without_receipt += 1
         doc_code = getattr(d, "doc_code", None) or "未命名单据"
@@ -307,12 +309,12 @@ def run_all(documents: list) -> list[RuleResult]:
     facility_context = None
     facility_candidates = [
         d for d in documents
-        if "borrowers" in (((d.fields or {}).get("_parsing") or {}).get("fields") or {})
+        if "borrowers" in (current_parsing(d.fields).get("fields") or {})
     ]
     if facility_candidates:
         from ..parsing.facility import analyze_facility, saved_selection
         from ..business_review.verifications import facility_dtos
-        stored = [((d.fields or {}).get("_parsing") or {}).get("facility_context") for d in documents]
+        stored = [current_parsing(d.fields).get("facility_context") for d in documents]
         stored = [c for c in stored if c]
         try:
             context = analyze_facility(
@@ -326,7 +328,7 @@ def run_all(documents: list) -> list[RuleResult]:
             results.append(_facility_applicability(context.get("issues") or []))
             for idx, d in enumerate(documents):
                 fields = d.fields or {}
-                if "borrowers" in (((fields.get("_parsing") or {}).get("fields")) or {}):
+                if "borrowers" in (current_parsing(fields).get("fields") or {}):
                     trackers[idx].no_pass.update(k for k in fields if not k.startswith("_"))
         else:
             facility_context = context

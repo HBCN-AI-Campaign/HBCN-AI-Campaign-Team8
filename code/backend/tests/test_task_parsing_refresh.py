@@ -1,0 +1,160 @@
+"""Existing-task recovery through the real API; isolated SQLite, no network."""
+from copy import deepcopy
+import unittest
+from unittest.mock import patch
+
+from app import models
+from app.config import settings
+from app.parsing.rule_fields import project_rule_fields
+from . import test_field_verifications as fixtures
+
+
+RUN = 'a' * 32
+SOURCE = {'page': 1, 'bbox': [.1, .1, .3, .3], 'confidence': .99}
+
+
+class TaskParsingRefreshTests(unittest.TestCase):
+    setUp = fixtures.FieldVerificationTests.setUp
+    tearDown = fixtures.FieldVerificationTests.tearDown
+    make_task = fixtures.FieldVerificationTests.make_task
+
+    def prepare(self):
+        code, doc_id = self.make_task()
+        raw = {'run_id': RUN, 'source_sha256': 'same-source', 'schema_version': 'fixture-v1',
+               'fields': {'amount': {'status': 'needs_review', 'final_value': None, 'machine': {
+                   'key': 'amount', 'value': None, 'suggested_value': '100', 'source': SOURCE}}},
+               'unresolved_fields': ['amount'], 'unresolved_required': ['amount'], 'document_errors': []}
+        fields = {'amount': None, '_parsing': deepcopy(raw)}
+        fields['_rule_fields'] = project_rule_fields('DRAWDOWN_INSTRUCTION', fields)
+        with self.sessions() as db:
+            doc = db.get(models.Document, doc_id)
+            doc.fields = fields
+            doc.field_sources = {'amount': deepcopy(SOURCE)}
+            doc.pdf_file = 'uploads/fixture.pdf'
+            db.commit()
+        dto = {'documents': [{'doc_code': 'DD-1', 'type_code': 'DRAWDOWN_INSTRUCTION',
+                'source_sha256': 'same-source', 'schema_version': 'fixture-v1', 'pdf_file': 'uploads/fixture.pdf',
+                'issues': [], 'field_diagnostics': {'amount': {'status': 'accepted'}},
+                'fields': [{'key': 'amount', 'value': '100', 'effective_value': '100',
+                            'suggested_value': '100', 'status': 'accepted', 'verification_status': 'accepted',
+                            'source': deepcopy(SOURCE), 'required': True, 'issues': []}]}],
+               'decision_refresh': {'adopted': [{'doc_code': 'DD-1', 'key': 'amount'}]}}
+        return code, doc_id, raw, dto
+
+    def test_api_applies_current_fact_and_diagnostics_and_repeat_is_noop_without_models(self):
+        code, doc_id, raw, dto = self.prepare()
+        with self.sessions() as db:
+            task_id = db.get(models.Document, doc_id).task_id
+            before_count = db.query(models.BusinessReviewRun).filter_by(task_id=task_id).count()
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto) as recover, \
+                patch('app.business_review.c1_workflow.run_c1') as model:
+            url = f'/api/tasks/{code}/refresh-parsing'
+            response = self.client.post(url, headers=self.reviewer)
+            self.assertEqual(response.status_code, 200, response.text)
+            data = response.json()
+            self.assertEqual(data['status'], 'changed')
+            self.assertEqual(data['decision_model']['status'], 'pending')
+            doc = data['task']['documents'][0]
+            self.assertEqual(doc['fields']['amount'], '100')
+            self.assertEqual(doc['field_decisions']['amount']['effective_value'], '100')
+            self.assertEqual(doc['fields']['_rule_fields']['amount']['value'], '100')
+            self.assertEqual(doc['fields']['_parsing'], raw)
+            self.assertEqual(doc['fields']['_parsing_current']['field_diagnostics']['amount']['status'], 'accepted')
+            repeated = self.client.post(url, headers=self.reviewer)
+            self.assertEqual(repeated.status_code, 200, repeated.text)
+            self.assertEqual(repeated.json()['status'], 'noop')
+            self.assertEqual(repeated.json()['review_run_id'], data['review_run_id'])
+            model.assert_not_called()
+            self.assertEqual(recover.call_count, 2)
+        with self.sessions() as db:
+            saved = db.get(models.Document, doc_id)
+            self.assertEqual(saved.fields['_parsing'], raw)
+            task = db.get(models.ReviewTask, saved.task_id)
+            self.assertEqual(db.query(models.BusinessReviewRun).filter_by(task_id=task.id).count(), before_count + 1)
+            from app.rule_engine.runner import build_bundle, _field_state
+            self.assertEqual(build_bundle([saved]).first('DRAWDOWN_INSTRUCTION')['amount'], '100')
+            self.assertEqual(_field_state(saved.fields, {}), (set(), set()))
+        report = self.client.get(f'/api/tasks/{code}/business-review/process-report', headers=self.operator)
+        self.assertEqual(report.status_code, 200, report.text)
+
+    def test_manual_edit_confirmation_and_absent_override_machine_and_remain_current(self):
+        code, doc_id, raw, dto = self.prepare()
+        with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
+            edit = self.client.patch(f'/api/tasks/{code}/documents/{doc_id}/fields', headers=self.operator,
+                json={'updates': [{'field_key': 'amount', 'value': '75', 'source': SOURCE, 'source_sha256': 'same-source'}]})
+            self.assertEqual(edit.status_code, 200, edit.text)
+            confirm = self.client.post(f'/api/tasks/{code}/documents/{doc_id}/field-verifications',
+                headers=self.reviewer, json=[{'field_key': 'amount', 'status': 'confirmed'}])
+            self.assertEqual(confirm.status_code, 200, confirm.text)
+        before = confirm.json()['documents'][0]
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        doc = response.json()['task']['documents'][0]
+        self.assertEqual(doc['fields']['amount'], '75')
+        self.assertEqual(doc['verification_statuses']['amount'], 'confirmed')
+        self.assertEqual(doc['field_decisions']['amount']['effective_value'], '75')
+        self.assertEqual(doc['fields']['_field_edits'], before['fields']['_field_edits'])
+        self.assertEqual(doc['fields']['_parsing'], raw)
+        # Explicit absence must also keep priority over a later machine value.
+        with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
+            self.client.patch(f'/api/tasks/{code}/documents/{doc_id}/fields', headers=self.operator,
+                              json={'updates': [{'field_key': 'amount', 'value': None}]})
+            absent = self.client.post(f'/api/tasks/{code}/documents/{doc_id}/field-verifications',
+                headers=self.reviewer, json=[{'field_key': 'amount', 'status': 'absent_in_source', 'source_ref': '原件无此项'}])
+            self.assertEqual(absent.status_code, 200, absent.text)
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+            again = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+        doc = again.json()['task']['documents'][0]
+        self.assertIsNone(doc['fields']['amount'])
+        self.assertEqual(doc['verification_statuses']['amount'], 'absent_in_source')
+        self.assertIsNone(doc['field_decisions']['amount']['effective_value'])
+
+    def test_identity_mismatch_rolls_back_without_partial_application(self):
+        code, doc_id, raw, dto = self.prepare()
+        dto['documents'][0]['source_sha256'] = 'different-source'
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+        self.assertEqual(response.status_code, 409, response.text)
+        with self.sessions() as db:
+            doc = db.get(models.Document, doc_id)
+            self.assertIsNone(doc.fields['amount'])
+            self.assertNotIn('_parsing_current', doc.fields)
+
+    def test_import_time_human_confirmation_keeps_its_value_and_source(self):
+        code, doc_id, raw, dto = self.prepare()
+        with self.sessions() as db:
+            doc = db.get(models.Document, doc_id)
+            fields = deepcopy(doc.fields)
+            fields['amount'] = '75'
+            fields['_parsing']['fields']['amount'].update(status='confirmed', final_value='75',
+                confirmed_by=1, source=deepcopy(SOURCE), confirmation_reason='建单时选定原件候选')
+            doc.fields = fields
+            db.commit()
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        decision = response.json()['task']['documents'][0]['field_decisions']['amount']
+        self.assertEqual((decision['effective_value'], decision['verification_status']), ('75', 'confirmed'))
+
+    def test_suggestion_fallback_reads_current_adjudication_instead_of_original_machine(self):
+        code, doc_id, raw, dto = self.prepare()
+        machine = dto['documents'][0]['fields'][0]
+        machine.update(value=None, effective_value=None, suggested_value='200',
+                       status='needs_review', verification_status='needs_review')
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        doc = response.json()['task']['documents'][0]
+        self.assertEqual(doc['field_decisions']['amount']['suggested_value'], '200')
+        self.assertIsNone(doc['field_decisions']['amount']['effective_value'])
+        self.assertEqual(doc['fields']['_parsing']['fields']['amount']['machine']['suggested_value'], '100')
+        with self.sessions() as db:
+            from app.business_review.c1_workflow import semantic_inputs
+            from app.business_review.service import _has_complete_source_location
+            saved = db.get(models.Document, doc_id)
+            task = db.get(models.ReviewTask, saved.task_id)
+            evidence, gaps = semantic_inputs(task, {'DRAWDOWN_INSTRUCTION': 'amount'},
+                                            _has_complete_source_location, [], {})
+            self.assertEqual(evidence[0]['value'], '200')
+            self.assertEqual(evidence[0]['verification_status'], 'unverified')

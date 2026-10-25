@@ -258,11 +258,14 @@ def _candidate_comparisons(task, findings):
     """Add grounded candidate references without accepting them as field values."""
     from types import SimpleNamespace
     from ..parsing.registry import FIELDS
+    from ..parsing.current import current_parsing
     comparison_docs = []
     used = 0
     for doc in task.documents:
         values = dict(doc.fields or {})
-        audit = values.pop('_parsing', {})
+        audit = current_parsing(values)
+        values.pop('_parsing', None)
+        values.pop('_parsing_current', None)
         sources = dict(doc.field_sources or {})
         specs = {spec['key']: spec for spec in FIELDS.get(getattr(doc.type_code, 'value', doc.type_code), [])}
         for key, entry in (audit.get('fields') or {}).items():
@@ -302,6 +305,7 @@ def create_review_run(
     *,
     results: list[RuleResult] | None = None,
     actor_id: int | None = None,
+    run_models: bool = True,
 ) -> models.BusinessReviewRun:
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
@@ -309,7 +313,9 @@ def create_review_run(
     _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))
     from .c1_workflow import run_c1
-    decision = run_c1(task, findings, _has_complete_source_location)
+    decision = (run_c1(task, findings, _has_complete_source_location) if run_models else
+                {"status": "pending", "runs": [], "calls": [], "skipped": [],
+                 "reason": "当前字段已刷新；待通过现有重新审核入口执行本轮C1，未沿用旧AI结论。"})
     blocked = any(item["requires_resolution"] for item in findings)
     row = models.BusinessReviewRun(
         task_id=task.id,

@@ -87,7 +87,8 @@ def assess_facility(task,receipt_documents,snapshot):
         "drawdown_currency":task.drawdown_currency,"drawdown_amount":task.drawdown_amount})
     proposals=[]
     for document in task.documents:
-        metadata=(document.fields or {}).get("_parsing")
+        from ..parsing.current import current_parsing
+        metadata=current_parsing(document.fields)
         if metadata is None:continue
         if not isinstance(metadata,dict):
             proposals.append({"invalid_metadata":metadata});continue

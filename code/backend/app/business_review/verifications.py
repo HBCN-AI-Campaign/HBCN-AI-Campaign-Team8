@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..models import VerificationStatus
+from ..parsing.current import current_parsing
 
 # absent_*/masked_* 必须带出处；confirmed 可空
 _REQUIRE_SOURCE_REF = {VerificationStatus.ABSENT_IN_SOURCE, VerificationStatus.MASKED_IN_SOURCE}
@@ -147,7 +148,7 @@ def facility_dtos(documents):
 def field_decisions(doc):
     """Expose provisional suggestions separately from current rule facts."""
     fields = doc.fields or {}
-    audit = (fields.get("_parsing") or {}).get("fields") or {}
+    audit = current_parsing(fields).get("fields") or {}
     verified = effective_statuses(doc)
     result = {}
     keys = {key for key in fields if not key.startswith("_")} | set(audit)

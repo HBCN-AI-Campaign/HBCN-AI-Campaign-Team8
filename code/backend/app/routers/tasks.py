@@ -266,7 +266,7 @@ def _get_task(db: Session, task_code: str) -> models.ReviewTask:
     return task
 
 
-def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None = None) -> list:
+def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None = None, *, run_models: bool = True) -> list:
     """对任务执行一次规则核对并落库（清空历史结果后重跑，幂等）。
 
     返回实际落库（非 skip）的结果对象列表。调用方负责 commit。
@@ -287,7 +287,7 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
             why=r.why, suggestion=r.suggestion, detail=r.detail,
         ))
         persisted.append(r)
-    create_review_run(db, task, results=results, actor_id=actor_id)
+    create_review_run(db, task, results=results, actor_id=actor_id, run_models=run_models)
     return persisted
 
 
@@ -369,6 +369,40 @@ def run_checks(
             for r in persisted
         ],
     )
+
+
+@router.post("/{task_code}/refresh-parsing")
+def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """Apply server-side offline re-adjudication; no OCR or model call on refresh."""
+    from ..business_review.parsing_refresh import refresh_task_documents
+    task = _get_task(db, task_code)
+    if user.role != Role.REVIEWER and task.submitted_by != user.id:
+        raise HTTPException(403, detail="无权修改其他经办人提交的任务")
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(409, detail="已归档任务不能刷新解析字段")
+    eager_load_verifications(db, task)
+    try:
+        refreshed = refresh_task_documents(task, actor_id=user.id)
+    except (FileNotFoundError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(409, detail=str(exc) or "原解析回执不可用") from exc
+    current = latest_review_run(db, task.id)
+    changed = bool(refreshed["changed_documents"])
+    if changed or current is None or not is_current(current, task):
+        db.flush()
+        _run_and_persist(db, task, actor_id=user.id, run_models=False)
+        current = latest_review_run(db, task.id)
+        db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
+            action="refresh_parsing", reason="应用原回执离线重裁决，保留人工覆盖",
+            detail={"changed_documents": refreshed["changed_documents"]}))
+    task.needs_recheck = False
+    db.commit()
+    return {"status": "changed" if changed else "noop", "changed": changed,
+            "task_code": task.task_code, "task_id": task.id, "review_run_id": current.id,
+            "decision_model": current.decision_model,
+            "task": get_task_detail(task_code, db=db, user=user), **refreshed}
 
 
 @router.patch("/{task_code}/documents/{doc_id}/fields", response_model=TaskDetail)

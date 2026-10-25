@@ -6,6 +6,7 @@ from .c1 import C1Client, Question, VERSION, decide
 from .completion_gate import blocking_reason
 from ..rule_engine.runner import _field_state, _verification_latest
 from .verifications import effective_rule_projection
+from ..parsing.current import current_parsing
 
 
 # Do not route numeric/identifier/date, external checks or disputed business policy.
@@ -39,7 +40,7 @@ def semantic_inputs(task, keys, valid_location, findings, verification):
         if not key:
             continue
         fields = doc.fields or {}
-        audit = ((fields.get("_parsing") or {}).get("fields") or {}).get(key) or {}
+        audit = (current_parsing(fields).get("fields") or {}).get(key) or {}
         machine = audit.get("machine") or {}
         value = fields.get(key)
         source = (doc.field_sources or {}).get(key)
