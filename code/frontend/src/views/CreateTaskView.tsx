@@ -85,6 +85,19 @@ function documentInputs(parsed: ParseResult): DocumentIn[] {
   }))
 }
 
+// 解析编号只在组件内存里：离开或刷新页面就找不回正在进行的解析，用户只能自己抄那串编号。
+// 本地留一份，回来时自动回填，避免"必须刷编号才能找回任务"。
+const LAST_PARSE_RUN_ID_KEY = 'hbcn.last-parse-run-id'
+
+function readLastParseRunId(): string {
+  try {
+    const saved = localStorage.getItem(LAST_PARSE_RUN_ID_KEY) ?? ''
+    return /^[a-f0-9]{32}$/.test(saved) ? saved : ''
+  } catch {
+    return ''
+  }
+}
+
 export default function CreateTaskView() {
   const navigate = useNavigate()
   const { message } = App.useApp()
@@ -95,7 +108,7 @@ export default function CreateTaskView() {
   const [typeSelections, setTypeSelections] = useState<TypeSelections>(new Map())
   const [parsing, setParsing] = useState(false)
   const [parseProgress, setParseProgress] = useState('')
-  const [parseRunId, setParseRunId] = useState('')
+  const [parseRunId, setParseRunId] = useState(readLastParseRunId)
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
 
@@ -166,6 +179,12 @@ export default function CreateTaskView() {
     })()
     return () => { cancelled = true }
   }, [])
+
+  // 记住最近一次解析编号：刷新或离开页面后回来仍能「恢复解析结果」
+  useEffect(() => {
+    if (!/^[a-f0-9]{32}$/.test(parseRunId)) return
+    try { localStorage.setItem(LAST_PARSE_RUN_ID_KEY, parseRunId) } catch { /* 存不下也不影响本页继续用 */ }
+  }, [parseRunId])
 
   // 载入本机真实材料套：先取清单，再逐份取原件字节
   // 只在全部成功后才替换文件状态，失败时保留经办人已选的文件

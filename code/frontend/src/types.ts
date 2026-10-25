@@ -14,7 +14,7 @@ export interface TaskOut {
   customer_name?: string | null
   borrower: string
   drawdown_currency: string
-  drawdown_amount: string | number // 新接口返回十进制字符串；兼容已有数值响应
+  drawdown_amount: string | number | null // 新接口返回十进制字符串；金额未提取到时为 null，不得当成 0
   status: string
   needs_recheck?: boolean // 字段被编辑后待重新核对
   created_at?: string | null
@@ -331,7 +331,8 @@ export interface TaskCreate {
   customer_no?: string | null
   borrower: string
   drawdown_currency: string
-  drawdown_amount: string
+  // 金额未识别到时可留空：后端按"无法比较"处理，不得当成 0，也不阻断创建
+  drawdown_amount: string | null
   documents: DocumentIn[]
   facility_selection?: FacilitySelection | null
 }

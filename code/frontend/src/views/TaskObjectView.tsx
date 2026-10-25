@@ -851,7 +851,12 @@ export default function TaskObjectView() {
                 </span>
               )}
               <span className="hf">
-                提款金额 <b>{detail.drawdown_currency} {fmt(detail.drawdown_amount)}</b>
+                提款金额{' '}
+                <b>
+                  {detail.drawdown_amount == null
+                    ? '待核实'
+                    : `${detail.drawdown_currency ? `${detail.drawdown_currency} ` : ''}${fmt(detail.drawdown_amount)}`}
+                </b>
               </span>
               {graph.headerFacts.drawdownDate && (
                 <span className="hf">放款日 <b>{graph.headerFacts.drawdownDate}</b></span>
