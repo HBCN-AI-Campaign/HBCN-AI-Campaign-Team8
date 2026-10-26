@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.database import Base
 from app.business_review.c1 import C1Client, Question, decide
-from app.business_review.c1_rule_review import _jev_state
+from app.business_review.c1_rule_review import _jev_state, _sdk_state
 from app.business_review.c1_workflow import run_c1
 from app.business_review.service import create_review_run, input_fingerprint, _has_complete_source_location
 from app.business_review.verifications import field_decisions
@@ -89,13 +89,13 @@ class SDKRouteTests(unittest.TestCase):
         self.assertEqual(row['route'],'jev')
         sdk.assert_not_called()
 
-    def test_compact_jev_state_keeps_evidence_and_sdk_receives_full_state(self):
+    def test_compact_jev_state_keeps_evidence_and_sdk_receives_compact_state(self):
         seen = {}
         def respond(request):
             seen['jev'] = json.loads(request.content)
             return httpx.Response(200, json={'answers': {'r': {'noul': .5}}})
         full = json.dumps({'task_id': 1, 'task_version': 'v1',
-            'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': '100'},
+            'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': '100', 'unrelated': 'z' * 10000},
                            'machine_fields': {'amount': {'evidence_refs': [{'page': 2, 'bbox': [1, 2, 3, 4]}],
                                                          'candidates': [{'raw_value': '100'}]}}}],
             'rules': [{'rule_id': 'r', 'source_definition': {'large': 'x' * 5000}}]})
@@ -105,8 +105,14 @@ class SDKRouteTests(unittest.TestCase):
         client = self.client(respond)
         sdk_result = {'items': [{'id': 'r', 'status': 'pass', 'confidence': .8,
             'reason': 'sdk', 'evidence_refs': []}], 'model_trace': [], 'error': None}
+        sdk_state = json.dumps({'task_id': 1, 'task_version': 'v1',
+            'documents': [{'doc_code': 'DOC-1', 'type_code': 'PAYMENT_INSTRUCTION',
+                'fields': {'amount': {'value': '100', 'verification_status': 'needs_review',
+                    'source': {'page': 2, 'bbox': [1, 2, 3, 4]}}}}],
+            'rules': [{'rule_id': 'r', 'source_definition': {'large': 'x' * 5000}}]})
         with patch('app.business_review.c1.run_business_analysis', return_value=sdk_result) as sdk:
-            row = decide(full, [Question('r', 'condition')], client, jev_state=compact)['items']['r']
+            row = decide(full, [Question('r', 'condition')], client, jev_state=compact,
+                         sdk_state=sdk_state)['items']['r']
         body = seen['jev']
         self.assertLess(len(json.dumps(body, ensure_ascii=False)), len(full))
         self.assertEqual(body['state'], compact)
@@ -117,6 +123,9 @@ class SDKRouteTests(unittest.TestCase):
         sdk_payload = sdk.call_args.args[1]
         self.assertEqual(sdk_payload['task_version'], 'v1')
         self.assertIn('source_definition', sdk_payload['rules'][0])
+        self.assertEqual(sdk_payload['documents'][0]['doc_code'], 'DOC-1')
+        self.assertNotIn('machine_fields', sdk_payload['documents'][0])
+        self.assertLess(len(json.dumps(sdk_payload, ensure_ascii=False)), len(full))
         self.assertEqual(row['status'], 'pass')
 
     def test_review_context_compaction_reduces_full_document_payload(self):
@@ -136,6 +145,29 @@ class SDKRouteTests(unittest.TestCase):
         self.assertIn('DOC-1', compact)
         self.assertIn('amount', compact)
         self.assertIn('bbox', compact)
+
+    def test_sdk_context_keeps_rule_evidence_and_excludes_unrelated_fields(self):
+        base = {'task_id': 6, 'task_version': 'v1', 'documents': [
+            {'doc_code': 'FOL-1', 'type_code': 'FACILITY_LETTER',
+             'fields': {'facility': None, 'borrower': None, 'unrelated': 'drop'},
+             'field_decisions': {'facility': {'verification_status': 'conflict', 'issues': ['CONFLICTING_VALUES']}},
+             'sources': {'facility': {'page': 3, 'bbox': [.1, .2, .3, .4], 'text': 'Facility clause'}},
+             'machine_fields': {'facility': {'verification_status': 'conflict',
+                 'evidence': [{'page': 3, 'bbox': [.1, .2, .3, .4], 'text': 'Facility clause'}],
+                 'candidates': [{'raw_value': 'Facility A', 'issues': ['CONFLICTING_VALUES']}]}},
+             'document_errors': []},
+            {'doc_code': 'WAYBILL-1', 'type_code': 'WAYBILL',
+             'fields': {'amount': 'drop'}, 'field_decisions': {}, 'sources': {},
+             'machine_fields': {}, 'document_errors': []}]}
+        compact = json.loads(_sdk_state(base, [Question('FACILITY_APPLICABILITY', 'condition')],
+                                        [{'rule_id': 'FACILITY_APPLICABILITY', 'source_definition': {'x': 'y'}}]))
+        self.assertEqual([d['doc_code'] for d in compact['documents']], ['FOL-1'])
+        self.assertIn('facility', compact['documents'][0]['fields'])
+        self.assertNotIn('unrelated', compact['documents'][0]['fields'])
+        self.assertEqual(compact['documents'][0]['fields']['facility']['verification_status'], 'conflict')
+        self.assertEqual(compact['documents'][0]['machine_fields']['facility']['evidence'][0]['page'], 3)
+        self.assertEqual(compact['documents'][0]['machine_fields']['facility']['evidence'][0]['bbox'], [.1, .2, .3, .4])
+        self.assertEqual(compact['rules'][0]['rule_id'], 'FACILITY_APPLICABILITY')
 
     def test_llm_opposite_to_jev_is_effective_without_vote_or_glm(self):
         client=self.client(lambda request:httpx.Response(200,json={'answers':{'r':{'noul':.8}}}))

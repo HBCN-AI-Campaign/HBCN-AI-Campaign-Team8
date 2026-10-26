@@ -53,7 +53,7 @@ class AllRuleReviewTests(unittest.TestCase):
         self.assertEqual(len(requests),1)
         self.assertEqual(set(requests[0]['questions']), {'P','F','N','W'})
         state = json.loads(requests[0]['state'])
-        self.assertEqual(state['documents'][0]['fields']['seller'],'Original Seller')
+        self.assertEqual(state['documents'][0]['fields']['seller']['value'],'Original Seller')
         self.assertEqual([f['status'] for f in findings[:4]], ['pass'] * 4)
         self.assertEqual([f['rule_result_before_c1']['status'] for f in findings[:4]],
                          ['pass', 'fail', 'not_applicable', 'needs_review'])

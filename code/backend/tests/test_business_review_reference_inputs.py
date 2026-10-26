@@ -89,7 +89,7 @@ class ReferenceInputsTests(unittest.TestCase):
         finding = dict(rule_id=rid, raw_status='warn', status='needs_review', requires_resolution=True)
         original = copy.deepcopy([d.fields for d in docs])
         captured = []
-        def decide(state, questions, client):
+        def decide(state, questions, client, **kwargs):
             captured.append(json.loads(state))
             return {'items': {rid: {'value': None, 'reason': 'unknown', 'stage': 'human'}}}
         with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
