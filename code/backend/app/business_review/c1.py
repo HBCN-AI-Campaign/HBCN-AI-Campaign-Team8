@@ -116,13 +116,13 @@ def run_business_analysis(operation, payload):
     return execute(operation, payload)
 
 
-def decide(state: str, questions: list[Question], client: C1Client) -> dict:
+def decide(state: str, questions: list[Question], client: C1Client, *, jev_state: str | None = None) -> dict:
     if not state.strip() or not questions or len({q.id for q in questions}) != len(questions):
         raise ValueError("C1 requires nonempty state and unique questions")
     digest = hashlib.sha256(json.dumps([state, [(q.id, q.proposition) for q in questions]],
         ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     try:
-        probabilities, jtrace = client.jev(state, questions)
+        probabilities, jtrace = client.jev(jev_state if jev_state is not None else state, questions)
     except Exception as exc:
         probabilities, jtrace = {}, {"error": type(exc).__name__, "model_requested": "jev-latest"}
     rows, pending = {}, []
