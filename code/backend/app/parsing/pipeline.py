@@ -246,50 +246,7 @@ def absence_kind(spec,candidates,page_failed=False):
     return ABSENCE_UNKNOWN
 
 
-def _high_score_literal_candidates(spec,candidates):
-    """A redundant low-score citation must not erase an independently clear literal."""
-    result=list(candidates)
-    threshold=ParserSettings().auto_adopt_threshold
-    if spec['data_type']!='text' or spec.get('visual') or spec.get('choices'):
-        return result
-    for candidate in candidates:
-        pending=set(candidate.get('issues') or [])
-        if (candidate.get('superseded') or not pending or
-                pending-{'LOW_OCR_SCORE','EVIDENCE_BBOX_MISSING'}):
-            continue
-        raw=candidate.get('raw_value')
-        if not isinstance(raw,str) or not raw.strip():continue
-        try:
-            if not field_equivalent(normalize_source(raw,spec),candidate.get('normalized_value'),spec):continue
-        except (ValueError,TypeError):continue
-        for evidence in candidate.get('evidence') or []:
-            score=evidence.get('score')
-            if (isinstance(score,bool) or not isinstance(score,(int,float)) or
-                    not math.isfinite(score) or not threshold<=score<=1 or
-                    type(evidence.get('page')) is not int or evidence['page']<1 or
-                    evidence.get('method') not in {'textin_sdk','paddle','paddleocr','native_text','regional_ocr'} or
-                    compact(raw) not in compact(evidence.get('text',''))):continue
-            if any(c.get('adoption_basis')=='high_score_literal' and
-                   c.get('normalized_value')==candidate.get('normalized_value') and
-                   c.get('evidence')==[evidence] for c in result):continue
-            adopted=deepcopy(candidate)
-            located=_valid_bbox(evidence.get('bbox'))
-            warnings=['LOW_OCR_SCORE_ON_OTHER_CITATION'] if 'LOW_OCR_SCORE' in pending else []
-            if not located:warnings.append('EVIDENCE_BBOX_MISSING')
-            adopted.update(method='code_mapping',issues=[],adoption_basis='high_score_literal',
-                           derived_from={'method':candidate.get('method')},
-                           confidence=score,confidence_source='ocr_block',
-                           adoption_threshold=threshold,location_status='available' if located else 'unavailable',
-                           verification_issues=warnings,
-                           evidence=[deepcopy(evidence)],block_ids=[evidence.get('block_id')],
-                           source={'page':evidence['page'],'bbox':deepcopy(evidence.get('bbox')) if located else None},
-                           scope={'pages':[evidence['page']]})
-            result.append(adopted)
-    return result
-
-
 def resolve(spec,candidates,page_failed=False):
-    candidates=_high_score_literal_candidates(spec,candidates)
     def inactive(c):
         state=c.get('visual_state')
         return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
@@ -373,7 +330,7 @@ def resolve(spec,candidates,page_failed=False):
     kind={"money":"currency","decimal":"number","list":"list","rows":"json"}.get(spec["data_type"],"text")
     return dict(key=spec["key"],label=spec["label"],value=value,
         suggested_value=suggested_value,effective_value=value,
-        verification_status=('needs_review' if chosen and chosen.get('adoption_basis')=='high_score_literal' else status),
+        verification_status=status,value_origin='code' if chosen and chosen.get('method')=='code_mapping' else 'unknown',
         verification_issues=chosen.get('verification_issues',[]) if chosen else [],
         adoption_basis=chosen.get('adoption_basis') if chosen else None,
         confidence_source=chosen.get('confidence_source') if chosen else None,
@@ -383,7 +340,7 @@ def resolve(spec,candidates,page_failed=False):
         evidence_refs=chosen.get("evidence",[]) if chosen else [],
         scope={"pages":pages} if pages else None,revision=1,kind=kind,
         data_type=spec["data_type"],status=status,required=spec["required"],
-        confidence=(chosen.get('confidence',0.9) if status=="accepted" else 0.0),
+        confidence=chosen.get('confidence') if chosen else None,
         source=chosen.get("source") if chosen else None,
         raw_value=chosen.get("raw_value") if chosen else None,
         candidates=candidates,
@@ -478,6 +435,8 @@ def refresh_cached_decisions(document):
     type_code=document.get("type_code")
     specs={s["key"]:s for s in FIELDS.get(type_code, [])}
     for field in document.get("fields") or []:
+        if field.get('value_origin') in {'ai','human'}:
+            continue
         spec=specs.get(field.get("key"))
         candidates=field.get("candidates") or []
         if not spec or not candidates:
@@ -503,9 +462,6 @@ def refresh_cached_decisions(document):
                 changed=True
             normalized.append(candidate)
         applicability_pending=("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED" in (field.get("issues") or []))
-        promoted=_high_score_literal_candidates(spec,normalized)
-        changed=changed or len(promoted)!=len(normalized)
-        normalized=promoted
         if not changed and not applicability_pending:
             continue
         active=[c for c in normalized if not c.get("superseded")]
@@ -553,9 +509,10 @@ def refresh_cached_decisions(document):
     for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
                                ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
         value_field=by_key.get(value_key); unit_field=by_key.get(unit_key)
+        if value_field and value_field.get('value_origin') in {'ai','human'}:
+            continue
         if value_field and unit_field and value_field.get('status')=='accepted' and unit_field.get('status')!='accepted':
-            value_field.update(status='needs_review',value=None,effective_value=None,confidence=0.0,
-                               verification_status='needs_review')
+            value_field.update(verification_status='needs_review')
             issues=value_field.setdefault('issues',[])
             if 'MEASUREMENT_UNIT_UNRESOLVED' not in issues:
                 issues.append('MEASUREMENT_UNIT_UNRESOLVED')
@@ -563,12 +520,114 @@ def refresh_cached_decisions(document):
     return document
 
 
-def refresh_parse_result(result):
+def _project_document_fields(document):
+    from .rule_fields import project_rule_fields
+    fields=document.get('fields') or []
+    raw={f['key']:f.get('value') for f in fields}
+    raw['_parsing']={'fields':{f['key']:{'status':f.get('status'),'machine':f} for f in fields}}
+    document['rule_fields']=project_rule_fields(document['type_code'],raw)
+    document['unresolved_required']=[f['key'] for f in fields if f.get('required') and f.get('value') in (None,'',[])]
+    pending=any(f.get('verification_status',f.get('status')) in {'needs_review','conflict','unreadable'} for f in fields)
+    document['status']='needs_review' if document['unresolved_required'] or pending or document.get('issues') else 'ready'
+
+
+def resolve_parse_fields(result, runner=None):
+    """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
+
+    Inject runner for offline contract tests. The default lazily uses the shared
+    assistant_business adapter; never falls back to direct model HTTP. Errors are
+    isolated per document/item and preserve previous values/candidates.
+    """
+    from .contracts import validate_field_resolution
+    from .rule_fields import rule_field_catalog
+    output=deepcopy(result or {})
+    traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[]
+    for document in output.get('documents') or []:
+        definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in rule_field_catalog(document['type_code'])}
+        definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(document['type_code'],[])})
+        if document['type_code']=='FACILITY_LETTER':
+            from .structured import STRUCTURED_FIELDS
+            definitions.update({d['key']:{**d,'data_type':'rows'} for d in STRUCTURED_FIELDS})
+            definitions['facility_terms']={'key':'facility_terms','data_type':'rows','label':'授信条款'}
+        pending={}
+        for field in document.get('fields') or []:
+            key=field['key']
+            if field.get('value_origin')=='human':continue
+            if field.get('value_origin')=='ai' and field.get('ai_resolution_applied'):continue
+            if (field.get('value') is not None and field.get('status')=='accepted' and
+                    field.get('method')=='code_mapping' and field.get('adoption_basis')!='high_score_literal'):
+                field.setdefault('value_origin','code' if field.get('method')=='code_mapping' else 'unknown')
+                continue
+            if key in definitions:pending[f"{document['doc_code']}:{key}"]=(field,definitions[key])
+        if not pending:
+            _project_document_fields(document)
+            continue
+        payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
+                 'parse_run_id':output.get('parse_run_id'),
+                 'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
+                 'items':[{'id':identity,'definition':deepcopy(definition),'current_value':field.get('value'),
+                           'candidates':deepcopy(field.get('candidates') or []),'field':deepcopy(field),
+                           'gaps':deepcopy(field.get('issues') or [])}
+                          for identity,(field,definition) in pending.items()],
+                 'documents':[deepcopy(document)]}
+        try:
+            execute=runner
+            if execute is None:
+                from ..assistant_business import run_business_analysis
+                execute=run_business_analysis
+            response=execute('field_resolution',payload)
+            if not isinstance(response,dict) or not isinstance(response.get('items'),list):
+                raise ValueError('INVALID_FIELD_RESOLUTION_RESPONSE')
+            if not isinstance(response.get('model_trace') or [], list):
+                raise ValueError('INVALID_MODEL_TRACE')
+            traces.extend(response.get('model_trace') or [])
+            if response.get('error'):errors.append({'doc_code':document['doc_code'],'code':'SDK_FIELD_RESOLUTION_PARTIAL_ERROR'})
+        except Exception as exc:
+            errors.append({'doc_code':document['doc_code'],'code':'SDK_FIELD_RESOLUTION_UNAVAILABLE',
+                           'failure_kind':'dependency_missing' if isinstance(exc,ImportError) else 'execution_failed',
+                           'exception_type':type(exc).__name__})
+            _project_document_fields(document)
+            continue
+        ids=[item.get('id') for item in response['items'] if isinstance(item,dict)]
+        if any(not isinstance(item,dict) or not isinstance(item.get('id'),str) or
+               item['id'] not in pending for item in response['items']):
+            errors.append({'doc_code':document['doc_code'],'code':'AI_FIELD_UNREQUESTED_ID'})
+        for identity,(field,definition) in pending.items():
+            if ids.count(identity)!=1:
+                errors.append({'id':identity,'code':'AI_FIELD_MISSING_OR_DUPLICATE_ID'})
+                continue
+            item=next(item for item in response['items'] if isinstance(item,dict) and item.get('id')==identity)
+            try:decision=validate_field_resolution(item,definition,document['doc_code'])
+            except (ValueError,TypeError,OverflowError):
+                errors.append({'id':identity,'code':'INVALID_AI_FIELD_DTO'})
+                continue
+            field.update(value=decision['value'],effective_value=decision['value'],value_origin='ai',
+                         verification_status=decision['verification_status'],confidence=decision['confidence'],
+                         confidence_source='sdk_ai',reason=decision['reason'],reminder=deepcopy(decision['reminder']),
+                         evidence_refs=deepcopy(decision['evidence_refs']),ai_resolution_applied=True,
+                         selected_candidate_id=None,raw_value=None,
+                         method='sdk_field_resolution',status='accepted' if decision['value'] is not None else 'needs_review')
+            # Evidence can lack BBox; retain real page/text and never fabricate a box.
+            located=next((ref for ref in decision['evidence_refs'] if _valid_bbox(ref.get('bbox')) and
+                          type(ref.get('page')) is int and ref['page']>=1 and
+                          (not document.get('page_count') or ref['page']<=document['page_count'])),None)
+            field['source']={k:deepcopy(located[k]) for k in ('page','bbox')} if located else None
+            field['location_status']='available' if located else 'unavailable'
+            field['scope']={'pages':sorted({ref['page'] for ref in decision['evidence_refs']
+                                           if type(ref.get('page')) is int and ref['page']>=1})}
+        _project_document_fields(document)
+    output['field_resolution']={'model_trace':traces,'errors':errors}
+    return output
+
+
+def refresh_parse_result(result, *, resolve_with_ai=False, runner=None):
     """Return an offline decision-refresh DTO for an existing parse receipt.
 
     The input receipt is never mutated or persisted.  Callers can apply the
     returned ``documents`` to an existing task after their normal ownership and
-    audit checks, without uploading or invoking OCR/model providers again.
+    audit checks, without uploading or invoking OCR again. Model resolution is
+    explicitly opt-in via resolve_with_ai; its diagnostics are separate from
+    the offline decision_refresh counts.
     """
     refreshed=deepcopy(result or {})
     before=[]
@@ -597,15 +656,18 @@ def refresh_parse_result(result):
         elif new.get("status")=="needs_review":
             categories["uncertain_without_value"].append({**identity,"issues":new.get("issues")})
     refreshed["decision_refresh"]={"before":counts(before),"after":counts(after),"adopted":adopted,"pending":categories}
+    if resolve_with_ai:
+        refreshed=resolve_parse_fields(refreshed,runner=runner)
     return refreshed
 
 
 class ParsingPipeline:
-    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None):
+    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None):
         self.cfg=cfg or get_settings()
         self.ocr=ocr or RoutedOcrProvider(self.cfg)
         self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
         self.progress=progress or (lambda **kwargs:None)
+        self.business_runner=business_runner
 
     def close(self):
         for provider in (self.ocr,self.semantic):
@@ -798,9 +860,9 @@ class ParsingPipeline:
             active=[c for c in all_candidates if not c.get("superseded")]
             f=resolve(spec,active,page_failed=bool(errors))
             f["candidates"]=all_candidates
-            # Every critical or marked field must pass an actual pixel check.
+            # Pixel verification is a separate quality state, not a value gate.
             if f["status"]=="accepted" and not any(c["method"]=="vision" and not c["issues"] for c in active):
-                f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNVERIFIED)
+                f.update(verification_status="needs_review",absence_kind=ABSENCE_UNVERIFIED)
                 f["issues"].append("PIXEL_VERIFICATION_REQUIRED")
             affected_by_error=(not error_pages or any(
                 e.get('page') in error_pages
@@ -811,7 +873,7 @@ class ParsingPipeline:
             if blocking_errors and f["status"]=="accepted" and affected_by_error:
                 # Missing pages/chunks may contain a conflicting or limiting clause;
                 # do not spread a page-local failure to unrelated evidence.
-                f.update(status="needs_review",value=None,confidence=0.0,absence_kind=ABSENCE_UNREADABLE)
+                f.update(verification_status="needs_review",absence_kind=ABSENCE_UNREADABLE)
                 f["issues"].append("DOCUMENT_INCOMPLETE")
             fields.append(f)
         for f in fields:
@@ -823,7 +885,7 @@ class ParsingPipeline:
                                    ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
             value_field=by_key.get(value_key);unit_field=by_key.get(unit_key)
             if value_field and unit_field and value_field['status']=='accepted' and unit_field['status']!='accepted':
-                value_field.update(status='needs_review',value=None,confidence=0.0)
+                value_field.update(verification_status='needs_review')
                 value_field['issues'].append('MEASUREMENT_UNIT_UNRESOLVED')
         if tcode=="FACILITY_LETTER":
             apply_facility_applicability(fields)
@@ -849,7 +911,7 @@ class ParsingPipeline:
             if errors:
                 for f in structured:
                     if f['status']=='accepted':
-                        f.update(status='needs_review',value=None,confidence=0.0)
+                        f.update(verification_status='needs_review')
                         f['issues'].append('DOCUMENT_INCOMPLETE')
             from .term_facts import derive_term_facts
             terms['term_facts']=derive_term_facts(terms['row_results'],terms['status'],errors)
@@ -859,7 +921,7 @@ class ParsingPipeline:
         # document completeness, unit coupling and facility applicability).
         for f in fields:
             f["effective_value"] = f.get("value")
-            f["verification_status"] = ('needs_review' if f.get('adoption_basis')=='high_score_literal' else f.get('status'))
+            f.setdefault("verification_status", f.get('status'))
             f.setdefault("suggested_value", None)
         unresolved=[f["key"] for f in fields if f["required"] and f["status"]!="accepted"]
         pending=[f["key"] for f in fields if f["status"] in {"conflict","needs_review"}]
@@ -913,6 +975,8 @@ class ParsingPipeline:
             if item.get('classification'):
                 doc['classification']=dict(item['classification'])
             documents.append(doc)
+        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner)
+        documents=resolved['documents']
         def find(tcode,key):
             docs=[d for d in documents if d["type_code"]==tcode]
             if len(docs)!=1: return None
@@ -939,4 +1003,5 @@ class ParsingPipeline:
             suggested_currency=find("DRAWDOWN_INSTRUCTION","currency") or "",
             suggested_amount=find("DRAWDOWN_INSTRUCTION","amount"),documents=documents,
             facility_context=context,
+            field_resolution=resolved['field_resolution'],
             schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d.get("status")!="ready" for d in documents) else "ready")
