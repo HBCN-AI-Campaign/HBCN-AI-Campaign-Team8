@@ -131,12 +131,23 @@ describe('business review panel', () => {
       decision_model: { status: 'awaiting_review', threshold: 0.9, executed_nodes: 3, decided_nodes: 0, provisional_nodes: 3, unknown_nodes: 2 },
     }
     vi.mocked(api.runBusinessReview).mockRejectedValueOnce(new Error('timeout'))
-    vi.mocked(api.businessReview).mockResolvedValueOnce(base).mockResolvedValueOnce(recovered)
+    vi.mocked(api.businessReview).mockResolvedValueOnce({ ...base, decision_model: { ...base.decision_model, status: 'failed' } }).mockResolvedValueOnce(recovered)
     mount()
     await screen.findByText('待人工核实')
-    fireEvent.click(screen.getByRole('button', { name: /重新运行审核/ }))
+    fireEvent.click(screen.getByRole('button', { name: /重试审核/ }))
     await waitFor(() => expect(screen.getByText(/AI 已执行 3/)).toBeTruthy(), { timeout: 5000 })
     expect(api.runBusinessReview).toHaveBeenCalledTimes(1)
     expect(api.businessReview).toHaveBeenCalledTimes(2)
+  })
+
+  it('pending状态只读取快照，不把付费重跑作为正常流程步骤', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, decision_model: { ...base.decision_model, status: 'pending' } })
+    mount()
+    await screen.findByText('字段结果已更新，审核结果待同步')
+    expect(screen.queryByRole('button', { name: /重试审核|重新运行审核/ })).toBeNull()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))
+    await waitFor(() => expect(api.businessReview).toHaveBeenCalledTimes(2))
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
   })
 })
