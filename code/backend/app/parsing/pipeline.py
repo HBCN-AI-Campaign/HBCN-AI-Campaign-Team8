@@ -2,6 +2,7 @@
 from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
+from html.parser import HTMLParser
 import hashlib
 import math
 import time
@@ -356,6 +357,67 @@ def apply_facility_applicability(fields):
     return fields
 
 
+class _PaymentCurrencyRows(HTMLParser):
+    """Read existing OCR table cells without concatenating neighbouring values."""
+    def __init__(self):
+        super().__init__()
+        self.rows=[]
+        self.row=None
+        self.cell=None
+
+    def handle_starttag(self,tag,attrs):
+        if tag=='tr':self.row=[]
+        elif tag in {'td','th'} and self.row is not None:self.cell=[]
+        elif tag=='br' and self.cell is not None:self.cell.append(' ')
+
+    def handle_data(self,data):
+        if self.cell is not None:self.cell.append(data)
+
+    def handle_endtag(self,tag):
+        if tag in {'td','th'} and self.cell is not None:
+            if self.row is not None:self.row.append(''.join(self.cell).strip())
+            self.cell=None
+        elif tag=='tr' and self.row is not None:
+            self.rows.append(self.row)
+            self.row=None
+
+
+def _payment_currency_candidate(currency,amount):
+    """Bind currency to the payment's labelled currency/amount row, not the loan."""
+    expected=amount.get('effective_value') or amount.get('value')
+    if expected in (None,''):return None
+    matches=[]
+    for candidate in currency.get('candidates') or []:
+        if candidate.get('superseded'):continue
+        if set(candidate.get('issues') or [])-{'RAW_VALUE_NOT_GROUNDED','LOW_OCR_SCORE'}:continue
+        for evidence in candidate.get('evidence') or []:
+            if not isinstance(evidence,dict) or not _valid_bbox(evidence.get('bbox')):continue
+            reader=_PaymentCurrencyRows()
+            reader.feed(evidence.get('text') or '')
+            for row in reader.rows:
+                for i,label in enumerate(row):
+                    if compact(label) not in {'相应币种及金额currency&amount','相应币种及金额','currency&amount'}:
+                        continue
+                    if len(row)<=i+2:continue
+                    try:
+                        code=normalize(row[i+1],'currency_code')
+                        matched=normalize(row[i+2],'money')==normalize(expected,'money')
+                    except (ValueError,TypeError):continue
+                    if not code or not matched:continue
+                    source={'page':evidence.get('page'),'bbox':deepcopy(evidence['bbox'])}
+                    if type(source['page']) is not int or source['page']<1:continue
+                    score=evidence.get('score')
+                    issues=['LOW_OCR_SCORE'] if isinstance(score,(int,float)) and 0<score<.85 else []
+                    matches.append(dict(key='currency',value=code,normalized_value=code,raw_value=row[i+1],
+                                method='code_mapping',issues=issues,source=source,
+                                block_ids=[evidence.get('block_id')],evidence=[deepcopy(evidence)],
+                                scope={'pages':[source['page']]},
+                                derived_from={'field_key':'currency','method':evidence.get('method')},
+                                reason='支付指令相应币种及金额行的币种和金额明确匹配；未使用提款币种。'))
+    if len({match['normalized_value'] for match in matches})!=1:return None
+    return matches[0]
+
+
 def refresh_cached_decisions(document):
     """Re-evaluate legacy cached candidates after confidence handling changes.
 
@@ -406,6 +468,17 @@ def refresh_cached_decisions(document):
     # comparison. Preserve the source decision (including ambiguous dates)
     # rather than asking for a second manual entry or substituting Application Date.
     if type_code=='PAYMENT_INSTRUCTION':
+        currency=by_key.get('currency')
+        amount=by_key.get('amount')
+        if currency and amount and currency.get('effective_value') in (None,'') and currency.get('value') in (None,''):
+            mapped=_payment_currency_candidate(currency,amount)
+            if mapped and not any(c.get('method')=='code_mapping' and
+                                  c.get('normalized_value')==mapped['normalized_value'] and
+                                  c.get('evidence')==mapped['evidence'] and not c.get('superseded')
+                                  for c in currency.get('candidates') or []):
+                candidates=[*(currency.get('candidates') or []),mapped]
+                currency.update(resolve(specs['currency'],[c for c in candidates if not c.get('superseded')]))
+                currency['derived_from']=mapped['derived_from']
         payment=by_key.get('payment_date')
         debit=by_key.get('debit_date')
         if (payment and debit and payment.get('suggested_value') in (None,'') and
