@@ -197,6 +197,8 @@ export interface BusinessReviewRun {
   status: 'not_run' | 'needs_review' | 'ready_for_approval'
   is_current: boolean
   input_hash?: string
+  /** Current task snapshot, distinct from the stored review's input_hash. */
+  current_input_digest?: string
   created_at?: string
   findings: BusinessReviewFinding[]
   decision_model: {

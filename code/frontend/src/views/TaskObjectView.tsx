@@ -113,7 +113,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   } = checks
 
   const pdf = usePdfLocator(detail, message)
-  const supp = useSupplement(code, (d) => setDetail(d), message)
+  const supp = useSupplement(code, (d) => {
+    setDetail(d)
+    void refreshResults().catch(() => {})
+    setReviewRefreshKey(value => value + 1)
+  }, message)
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results)
@@ -751,7 +755,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               <Input.TextArea
                 value={supp.suppNote}
                 rows={3}
-                placeholder="补件说明（说明本次补充/更正了什么，将同步给审核人）"
+                placeholder="补件说明（可空；可记录本次补充或更正内容）"
                 style={{ marginBottom: 12 }}
                 onChange={(e) => supp.setSuppNote(e.target.value)}
               />

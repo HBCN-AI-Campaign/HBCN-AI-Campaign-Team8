@@ -377,6 +377,7 @@ export const api = {
   async supplementTask(code: string, payload: SupplementIn): Promise<TaskOut> {
     const { data } = await http.post<TaskOut>(
       `/api/tasks/${encodeURIComponent(code)}/supplement`, payload,
+      { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },
