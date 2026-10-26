@@ -48,6 +48,9 @@ describe("OpenCode assistant runtime", () => {
     const requestMetadata: Array<{ keys: string[]; roles: string[]; tools: string[] }> = []
     let evidenceReachedModel = false
     let referenceReachedModel = false
+    let businessRequests = 0
+    let businessEvidenceText = ""
+    let businessOffsets: number[] = []
 
     const model = Bun.serve({
       hostname: "127.0.0.1",
@@ -64,8 +67,22 @@ describe("OpenCode assistant runtime", () => {
         const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
         requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
         if (JSON.stringify(body.messages || []).includes("field_resolution")) {
+          businessRequests += 1
+          const reads = (body.messages || []).filter(message => message.role === "tool").map(message => {
+            let result = JSON.parse(message.content || "{}")
+            if (typeof result.content === "string") result = JSON.parse(result.content)
+            return result
+          })
+          const latest = reads.at(-1)
+          if (!latest?.complete) {
+            return new Response(chunks([
+              responseChunk({ tool_calls: [{ index: 0, id: `call-business-${businessRequests}`, type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "next business evidence" }) } }] }, "tool_calls"),
+            ]), { headers: { "Content-Type": "text/event-stream" } })
+          }
+          businessEvidenceText = reads.map(read => read.text || "").join("")
+          businessOffsets = reads.map(read => read.offset)
           return new Response(chunks([
-            responseChunk({ content: JSON.stringify({ items: [{ id: "invoice-1:amount", value: "12000.00", value_origin: "ai", verification_status: "needs_review", confidence: null, reason: "源文金额", reminder: "", evidence_refs: [] }] }) }, "stop"),
+            responseChunk({ content: JSON.stringify({ items: ["amount", "buyer", "seller"].map(field => ({ id: `invoice-1:${field}`, value: field === "amount" ? "12000.00" : field, value_origin: "ai", verification_status: "needs_review", confidence: null, reason: "离线合成证据", reminder: "", evidence_refs: [] })) }) }, "stop"),
           ]), { headers: { "Content-Type": "text/event-stream" } })
         }
         if (modelRequests === 1) {
@@ -200,8 +217,8 @@ describe("OpenCode assistant runtime", () => {
 
       const businessPayload = {
         parse_run_id: "parse-test",
-        documents: [{ source_scope: "invoice-1", text: "金额 12000.00" }],
-        items: [{ id: "invoice-1:amount", value: "12000.00", rule_result: "warn" }],
+        documents: [{ source_scope: "invoice-1", text: "金额 12000.00" + "x".repeat(40_000) }],
+        items: ["amount", "buyer", "seller"].map(field => ({ id: `invoice-1:${field}` })),
       }
       const businessResponse = await fetch(`${baseURL}/runs`, {
         method: "POST",
@@ -223,6 +240,11 @@ describe("OpenCode assistant runtime", () => {
       expect(businessStream).toContain('"structured":{"items"')
       expect(businessStream).toContain('"id":"invoice-1:amount"')
       expect(businessStream).toContain('"value":"12000.00"')
+      expect(businessStream).toContain('"id":"invoice-1:buyer"')
+      expect(businessStream).toContain('"id":"invoice-1:seller"')
+      expect(businessEvidenceText).toBe(JSON.stringify(businessPayload))
+      expect(businessOffsets).toEqual([0, 16_000, 32_000])
+      expect(businessRequests).toBe(4)
     } finally {
       child.kill()
       model.stop(true)
