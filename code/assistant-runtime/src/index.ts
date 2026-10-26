@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto"
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
+import { businessDelivery, businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
 import { finalAnswer } from './final-answer'
 import { executionWarning } from './execution-warning'
 import { compactionTrace } from './compaction-trace'
@@ -72,6 +72,11 @@ let reservedRuns = 0
 const permissions = [
   { action: "*", resource: "*", effect: "deny" },
   { action: EVIDENCE_TOOL, resource: "*", effect: "allow" },
+] as const
+
+/** Inline business runs already hold the whole input, so nothing is allowed to be called. */
+const noToolPermissions = [
+  { action: "*", resource: "*", effect: "deny" },
 ] as const
 
 function configured() {
@@ -166,9 +171,27 @@ function runtimePlugin() {
             const run = activeRuns.get(toolContext.sessionID)
             if (!run) throw new Error("No authorized evidence context is attached to this session")
             if (run.mode === "business") {
+              // An inline run already carries the whole authorized input in its prompt.
+              // Returning slice text here is what fed the real-model tool loop, so these
+              // runs get a terminal, content-free answer instead: there is nothing to read.
+              const delivered = businessDelivery(run.business_payload!)
+              if (delivered.input_delivery === "inline") {
+                const read = {
+                  sha256: delivered.input_sha256, total_chars: delivered.input_chars, delivery: "inline",
+                  offset: null, end: null, complete: true, remaining_offsets: 0, returned_chars: 0, already_complete: true,
+                }
+                ;(run.evidence_reads ||= []).push(read)
+                return {
+                  content: JSON.stringify({
+                    input_delivery: "inline", complete: true,
+                    note: "本轮完整授权输入已内联在这条提示中，没有可读取的分片。请直接依据提示内容输出JSON。",
+                  }),
+                  metadata: { operation: run.operation, ...read },
+                }
+              }
               const requestedOffset = (_input as { offset?: number }).offset
               const slice = readBusinessEvidence(run.business_payload!, run, requestedOffset)
-              const read = { sha256: slice.sha256, offset: slice.offset, end: slice.end, total_chars: slice.total_chars, complete: slice.complete, remaining_offsets: slice.remaining_offsets, returned_chars: slice.text.length, already_complete: slice.already_complete }
+              const read = { sha256: slice.sha256, offset: slice.offset, end: slice.end, total_chars: slice.total_chars, complete: slice.complete, remaining_offsets: slice.remaining_offsets, returned_chars: slice.text.length, already_complete: slice.already_complete, delivery: "sliced" }
               ;(run.evidence_reads ||= []).push(read)
               return { content: JSON.stringify(slice), metadata: { operation: run.operation, ...read } }
             }
@@ -271,11 +294,15 @@ async function handleRun(request: Request) {
   let opencode: Awaited<ReturnType<typeof OpenCode.create>> | undefined
   try {
     opencode = await getHost()
+    // An inline business run already carries its whole authorized input in the prompt, so the
+    // evidence tool has nothing to add and only invites a read loop. Those runs get no usable
+    // tool at all; sliced runs keep it, because reading the slices is the only way to get input.
+    const inlineBusiness = input.mode === "business" && businessDelivery(input.business_payload!).input_delivery === "inline"
     const session = await opencode.sessions.create({
       agent: input.mode === "business" ? "loan-business-analysis" : "loan-review-assistant",
       title: "慧眼助手单次运行",
       location: { directory: workspace },
-      permissions,
+      permissions: inlineBusiness ? noToolPermissions : permissions,
     })
     sessionID = session.id
     activeRuns.set(session.id, input)

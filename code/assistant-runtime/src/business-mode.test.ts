@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { businessOffsets, businessPrompt, businessSlice, readBusinessEvidence, structuredResult, type BusinessEvidenceState } from "./business-mode"
+import { businessDelivery, businessOffsets, businessPrompt, businessSlice, readBusinessEvidence, structuredResult, type BusinessEvidenceState } from "./business-mode"
 
 describe("business execution input and JSON", () => {
   test("all long evidence is readable with stable offsets and hash", () => {
@@ -11,7 +11,8 @@ describe("business execution input and JSON", () => {
     expect(new Set(parts.map(part => part.sha256)).size).toBe(1)
     const last = parts.at(-1)!
     expect("next_offset" in last ? last.next_offset : undefined).toBeNull()
-    expect(businessPrompt("field_resolution", payload, "schema")).toContain(JSON.stringify(payload))
+    expect(businessDelivery(payload)).toMatchObject({ input_delivery: "sliced", required_slices: manifest.offsets.length })
+    expect(businessPrompt("field_resolution", payload, "schema")).not.toContain(JSON.stringify(payload))
     expect(() => businessSlice(payload, -1)).toThrow()
     expect(businessOffsets(payload)).toEqual(manifest.offsets)
   })
@@ -21,13 +22,23 @@ describe("business execution input and JSON", () => {
     expect(structuredResult('```json\n{\n"items":[]\n}\n```')).toEqual({ items: [] })
     expect(structuredResult('{"items":[')).toBeNull()
   })
-  test("all business input is verbatim in context without a size-based tool requirement", () => {
-    const payload = { items: Array.from({ length: 15 }, (_, i) => ({ id: `DOC:${i}` })), documents: [{ text: "x".repeat(113_000) }] }
-    expect(businessPrompt("field_resolution", payload, "schema")).toContain(JSON.stringify(payload))
-    const large = { ...payload, documents: [{ text: "x".repeat(450_000) }] }
-    const prompt = businessPrompt("field_resolution", large, "schema")
-    expect(prompt).toContain(JSON.stringify(large))
-    expect(prompt).not.toContain("调用证据工具读取业务输入")
+  test("delivery switches at the 128000 budget: inline up to it, sliced above it", () => {
+    const atLimit = { items: [{ id: "DOC:0" }], documents: [{ text: "" }] }
+    atLimit.documents[0].text = "x".repeat(128_000 - JSON.stringify(atLimit).length)
+    expect(JSON.stringify(atLimit).length).toBe(128_000)
+    expect(businessDelivery(atLimit)).toMatchObject({ input_delivery: "inline", required_slices: 0 })
+    const inlinePrompt = businessPrompt("field_resolution", atLimit, "schema")
+    expect(inlinePrompt).toContain(JSON.stringify(atLimit))
+    expect(inlinePrompt).toContain("本轮没有任何可调用的工具")
+
+    const overLimit = { items: [{ id: "DOC:0" }], documents: [{ text: "" }] }
+    overLimit.documents[0].text = "x".repeat(128_001 - JSON.stringify(overLimit).length)
+    expect(JSON.stringify(overLimit).length).toBe(128_001)
+    expect(businessDelivery(overLimit)).toMatchObject({ input_delivery: "sliced", required_slices: 9 })
+    const slicedPrompt = businessPrompt("field_resolution", overLimit, "schema")
+    expect(slicedPrompt).not.toContain(JSON.stringify(overLimit))
+    expect(slicedPrompt).toContain("必须先用证据读取工具")
+    expect(slicedPrompt).toContain(`sha256=${businessDelivery(overLimit).input_sha256}`)
   })
   test("cursor reads converge before the complete item envelope is accepted", () => {
     const payload = { items: [{ id: "DOC:a" }, { id: "DOC:b" }, { id: "DOC:c" }], documents: [{ text: "x".repeat(40_000) }] }
