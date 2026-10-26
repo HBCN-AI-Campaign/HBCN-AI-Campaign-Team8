@@ -161,4 +161,16 @@ describe('business review panel', () => {
     await waitFor(() => expect(api.runBusinessReview).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
   })
+
+  it.each(['completed', 'partial'])('旧版%s结果保留主动开始当前初审入口，挂载不付费', async status => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, is_current: false,
+      decision_model: { ...base.decision_model, status } })
+    vi.mocked(api.runBusinessReview).mockResolvedValue({ ...base, is_current: true,
+      decision_model: { ...base.decision_model, status: 'completed' } })
+    mount()
+    const start = await screen.findByRole('button', { name: /开始初审/ })
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    fireEvent.click(start)
+    await waitFor(() => expect(api.runBusinessReview).toHaveBeenCalledTimes(1))
+  })
 })
