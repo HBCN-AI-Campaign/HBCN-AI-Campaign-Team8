@@ -228,8 +228,8 @@ _READ_FAILURE_CODES = {
 def absence_kind(spec,candidates,page_failed=False):
     """Evidence-based reason a field has no accepted value.
 
-    `not_present` means the page text was read and carries no groundable value;
-    a read failure is reported separately and never downgraded to `not_present`.
+    Missing candidates or located evidence do not establish absence in the
+    original. A read failure is reported separately; other gaps stay unknown.
     """
     codes={code for candidate in candidates for code in (candidate.get("issues") or [])}
     located=any(candidate.get("evidence") for candidate in candidates)
@@ -239,10 +239,6 @@ def absence_kind(spec,candidates,page_failed=False):
         return ABSENCE_LOW_SCORE
     if "VISUAL_AMBIGUOUS" in codes or any(candidate.get("visual_state")=="ambiguous" for candidate in candidates):
         return ABSENCE_OBSCURED
-    if not located and codes and codes <= {"EVIDENCE_MISSING_OR_UNKNOWN","NO_VALUE","NOT_FOUND","RAW_VALUE_NOT_GROUNDED"}:
-        return ABSENCE_NOT_PRESENT
-    if not candidates or located:
-        return ABSENCE_NOT_PRESENT
     return ABSENCE_UNKNOWN
 
 
@@ -616,6 +612,8 @@ def resolve_parse_fields(result, runner=None):
                          evidence_refs=deepcopy(decision['evidence_refs']),ai_resolution_applied=True,
                          selected_candidate_id=None,raw_value=None,
                          method='sdk_field_resolution',status='accepted' if decision['value'] is not None else 'needs_review')
+            if decision['value'] is not None:
+                field['absence_kind']=None
             # Evidence can lack BBox; retain real page/text and never fabricate a box.
             located=next((ref for ref in decision['evidence_refs'] if _valid_bbox(ref.get('bbox')) and
                           type(ref.get('page')) is int and ref['page']>=1 and
