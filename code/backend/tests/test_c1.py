@@ -56,6 +56,55 @@ class C1Tests(unittest.TestCase):
                     self.assertNotIn('private body',str(client.calls))
                 finally:client.close()
 
+    def test_jev_http_error_trace_keeps_only_allowlisted_metadata(self):
+        private_message = "private customer data and upstream diagnostics"
+        def handle(request):
+            if request.url.path.endswith('/systemone'):
+                return httpx.Response(400, json={'error': {
+                    'type': 'invalid_request_error', 'code': 'invalid_parameter',
+                    'message': private_message, 'param': 'state'}})
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop',
+                'message': {'content': '{"items":[{"id":"q","status":"needs_review"}]}'}}]})
+
+        client = self.client(handle)
+        try:
+            with patch('app.business_review.c1.run_business_analysis', return_value={
+                'items': [{'id': 'q', 'status': 'needs_review'}], 'model_trace': []}):
+                result = decide('state', [Question('q', '核对')], client)
+            jev_trace = result['items']['q']['trace'][0]
+            self.assertEqual(jev_trace['error'], 'http_400')
+            self.assertEqual(jev_trace['response_status'], 400)
+            self.assertEqual(jev_trace['response_error_category'], 'invalid_request')
+            self.assertEqual(jev_trace['response_content_type'], 'application/json')
+            self.assertEqual(jev_trace['question_count'], 1)
+            self.assertNotIn(private_message, str(jev_trace))
+            self.assertNotIn('state', str(jev_trace))
+            self.assertEqual(result['items']['q']['route'], 'llm_fallback')
+        finally:
+            client.close()
+
+    def test_jev_unknown_http_error_does_not_expose_upstream_body(self):
+        private_message = "secret response body"
+        client = self.client(lambda request: httpx.Response(400, content=private_message,
+            headers={'content-type': 'text/plain'}))
+        try:
+            _, trace = client.jev('state', [Question('q', '核对')])
+            self.assertEqual(trace['response_error_category'], 'unknown_http_rejection')
+            self.assertEqual(trace['response_content_type'], 'text/plain')
+            self.assertNotIn(private_message, str(trace))
+        finally:
+            client.close()
+
+    def test_jev_malformed_error_metadata_stays_unknown_and_does_not_break_fallback(self):
+        client = self.client(lambda request: httpx.Response(400, json={
+            'error': {'type': ['invalid_request_error'], 'code': {'value': 'invalid_parameter'}}}))
+        try:
+            _, trace = client.jev('state', [Question('q', '核对')])
+            self.assertEqual(trace['response_error_category'], 'unknown_http_rejection')
+            self.assertEqual(trace['error'], 'http_400')
+        finally:
+            client.close()
+
     def test_duplicate_ids_rejected_before_network(self):
         client=self.client(lambda r:self.fail('must not call'))
         try:
