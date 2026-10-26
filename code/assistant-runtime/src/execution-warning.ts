@@ -3,6 +3,7 @@ const errorTypes = new Set([
   "provider.transport", "provider.internal", "provider.invalid-output", "provider.invalid-request",
   "provider.unsupported-operation", "provider.no-route", "provider.unknown", "provider.timeout",
   "provider.error", "permission.rejected", "tool.execution", "unknown",
+  "compaction.failed", "compaction.unavailable", "compaction.interrupted",
 ])
 const interruptReasons = new Set(["user", "shutdown", "superseded", "inactivity"])
 

@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
 import { finalAnswer } from './final-answer'
 import { executionWarning } from './execution-warning'
+import { compactionTrace } from './compaction-trace'
 
 // The HSBC Model Studio API (AI_BASE_URL) is a direct endpoint and must never be
 // routed through a local proxy such as CCSwitch. Clear any inherited HTTP(S)_PROXY
@@ -296,6 +297,10 @@ async function handleRun(request: Request) {
             if (next.done) return
             const event = next.value as any
             if (event.data?.sessionID !== session.id) continue
+            if (input!.mode === "business") {
+              const trace = compactionTrace(event)
+              if (trace) sendSse(controller, "model_trace", { trace: { operation: input!.operation, route: "opencode-sdk", ...trace } })
+            }
             if (input!.mode === "business" && event.type === "session.step.ended") {
               sendSse(controller, "model_trace", { trace: { operation: input!.operation, route: "opencode-sdk", model: modelID, finish_reason: event.data.finish, tokens: event.data.tokens, cost_usd: event.data.cost } })
             }
