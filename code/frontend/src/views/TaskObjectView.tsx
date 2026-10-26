@@ -254,6 +254,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         { field_key: editRow.fieldKey, value: parseFieldValue(editValue) },
       ])
       setDetail(updated) // 后端已自动重跑核对
+      setReviewVerified(false)
+      setReviewFindings([])
       // 先即时把该字段显示值换成新值，再拉取最新核对结果
       patchFieldValue(editRow.docId, editRow.fieldKey, editValue)
       setEditRow(null)

@@ -26,12 +26,12 @@ function sameValue(left: unknown, right: unknown): boolean {
 export function fieldReview(field: ParsedField, machine: ParsedField = field) {
   const edited = !sameValue(field.value, machine.value)
   const explained = !!field.confirmation_reason?.trim() && field.value != null && field.value !== ''
-  const blocked = edited && !explained
-  const pending = blocked || !explained && field.status !== 'accepted' &&
+  const blocked = false // Optional explanations never prevent saving a working value.
+  const pending = !explained && field.status !== 'accepted' &&
     (!!field.required || field.status === 'needs_review' || field.status === 'conflict')
   const absence = field.status !== 'accepted' && field.status !== 'conflict' && field.absence_kind
     ? absenceLabel[field.absence_kind] : null
-  const label = explained ? '核实说明已填写' : edited ? '已更正，待填写说明' :
+  const label = explained ? '核实说明已填写' : edited ? '已更正（说明可空，保存留痕）' :
     field.status === 'accepted' ? '已识别' : field.status === 'conflict' ? '候选冲突' :
       absence ?? (field.status === 'missing' ? '未识别到' : '待核实')
   const color = explained ? 'processing' : field.status === 'accepted' && !edited ? 'success' : 'warning'

@@ -50,6 +50,8 @@ export function FieldEvidenceEditor({ field, machineField, onChange, onConfirm, 
         : <Input aria-label={field.label} value={field.value == null ? '' : String(field.value)} onChange={e => onChange(e.target.value)} />}
     <Space>
       <Tag color={review.color}>{review.label}</Tag>
+      {field.value_origin && <Tag>{({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' })[field.value_origin]}</Tag>}
+      {field.verification_status && <Tag>核实状态：{field.verification_status}</Tag>}
       {review.edited && machineField && <Button size="small" aria-label={`恢复${field.label}识别值`} onClick={() => {
         setJsonDraft(null); setJsonError(false)
         onChange(machineField.value); onConfirm('')
@@ -57,15 +59,13 @@ export function FieldEvidenceEditor({ field, machineField, onChange, onConfirm, 
       {field.required && <Typography.Text type="secondary">业务必需</Typography.Text>}
       {pixelCorrected && <Tag color="blue">局部图像纠错</Tag>}
     </Space>
+    {field.reason && <Typography.Text>{field.reason}</Typography.Text>}
+    {field.reminder && <Typography.Text type="warning">提醒：{Array.isArray(field.reminder) ? field.reminder.join('；') : field.reminder}</Typography.Text>}
     {incompleteIdentifier && <Typography.Text type="warning">
       当前候选缺少完整的{field.label}原文依据，请对照原件核实。
     </Typography.Text>}
-    <Input aria-label={`${field.label}核实说明`} placeholder="核实或更正时填写依据；原件有误请补正原件"
-      status={review.blocked ? 'warning' : undefined}
+    <Input aria-label={`${field.label}核实说明`} placeholder="核实说明（可空；保存会记录操作者与修改）"
       value={field.confirmation_reason ?? ''} onChange={e => onConfirm(e.target.value)} />
-    {review.blocked && <Typography.Text type="warning">
-      {field.value == null || field.value === '' ? '更正后的值为空，请恢复原值或按原件填写有效值；原件缺失时请补正原件。' : '已更正识别值，请填写核实说明后再提交。'}
-    </Typography.Text>}
     {!!field.row_results?.length && <Collapse size="small" items={[{
       key: 'rows', label: `逐格原文与候选明细（${field.row_results.length}行）`,
       children: <RowEvidenceTable field={field} onLocate={onLocate} onAdopt={onChange} />,

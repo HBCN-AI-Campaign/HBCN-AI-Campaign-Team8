@@ -56,6 +56,23 @@ describe('business review panel', () => {
     }))
   })
 
+  it('keeps a pass with a reminder as pass and displays its independent reason and route', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [{ ...base.findings[0],
+      status: 'pass', requires_resolution: false, reason: 'SDK按实际上下文判断一致',
+      reminder: '请最后核对签章', route: 'llm_fallback', confidence: .85,
+      c1_review: { status: 'not_applicable', reason: '本项无需进一步核查' },
+      hard_rule_difference: true, rule_result_before_c1: { status: 'fail' },
+    }] })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /买方一致且等于借款人/ }))
+    expect(screen.getByText('SDK按实际上下文判断一致')).toBeTruthy()
+    expect(screen.getByText('请最后核对签章')).toBeTruthy()
+    expect(screen.getByText('初判路径：llm_fallback')).toBeTruthy()
+    expect(screen.getByText('C1 复核：不适用 · 本项无需进一步核查')).toBeTruthy()
+    expect(screen.getByText('硬规则与 AI 初判存在差异')).toBeTruthy()
+    expect(screen.queryByText('待人工核实')).toBeNull()
+  })
+
   it('shows source conflicts as human review and records the reviewer reason', async () => {
     const onLocate = vi.fn()
     mount(onLocate)

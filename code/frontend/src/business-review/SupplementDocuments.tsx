@@ -35,14 +35,16 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
     return () => { generation.current++ }
   }, [code])
   useEffect(() => {
-    notify.current(parsed?.documents.map(d => ({
+    notify.current(parsed?.documents.map((d, di) => ({
       doc_code: d.doc_code, type_code: d.type_code, pdf_file: d.pdf_file,
       parse_run_id: parsed.parse_run_id, replaces_doc_code: replacements[d.doc_code] || null,
       fields: Object.fromEntries(d.fields.map(f => [f.key, f.value])),
-      field_confirmations: Object.fromEntries(d.fields.filter(f => f.confirmation_reason?.trim()).map(f => [f.key, f.confirmation_reason])),
+      field_confirmations: Object.fromEntries(d.fields.filter((f, fi) =>
+        fieldReview(f, machineParsed?.documents[di]?.fields[fi]).edited || f.confirmation_reason?.trim())
+        .map(f => [f.key, f.confirmation_reason?.trim() ?? ''])),
       field_sources: Object.fromEntries(d.fields.filter(f => f.source).map(f => [f.key, f.source!])),
     })) ?? [])
-  }, [parsed, replacements])
+  }, [parsed, replacements, machineParsed])
   const correctionCount = parsed?.documents.reduce((sum, doc, di) => sum + doc.fields.filter((field, fi) =>
     fieldReview(field, machineParsed?.documents[di]?.fields[fi]).blocked).length, 0) ?? 0
   useEffect(() => { onBusy(busy || files.length > 0 && !parsed || correctionCount > 0) }, [busy, files.length, parsed, correctionCount, onBusy])

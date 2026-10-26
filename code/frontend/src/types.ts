@@ -70,6 +70,11 @@ field_sources?: Record<string, FieldSource>
   /** New parser/verification projection; older tasks omit these fields. */
   field_decisions?: Record<string, {
     value?: unknown
+    value_origin?: 'code' | 'ai' | 'human' | 'unknown'
+    reason?: string | null
+    confidence?: number | null
+    reminder?: string | string[] | null
+    evidence_refs?: unknown[]
     suggested_value?: unknown
     effective_value?: unknown
     verification_status?: string
@@ -160,6 +165,15 @@ export interface BusinessReviewFinding {
   requires_resolution: boolean
   why: string
   suggestion: string
+  reason?: string | null
+  confidence?: number | null
+  reminder?: string | string[] | null
+  evidence_refs?: unknown[]
+  route?: string | null
+  model_trace?: unknown
+  rule_result_before_c1?: unknown
+  c1_review?: { status: BusinessFindingStatus; reason?: string | null; why?: string | null; [key: string]: unknown } | null
+  hard_rule_difference?: unknown
   evidence: unknown[]
   resolution?: BusinessReviewResolution | null
   business_conflict?: string
@@ -247,6 +261,10 @@ export interface ParsedField {
   value: string | number | string[] | Record<string, unknown>[] | null
   kind: 'text' | 'number' | 'currency' | 'list' | 'json'
   confidence: number
+  value_origin?: 'code' | 'ai' | 'human' | 'unknown'
+  reason?: string | null
+  reminder?: string | string[] | null
+  evidence_refs?: unknown[]
   // 坐标可能缺失（识别不到位置时页面提示"无法定位"），与 FieldSource 保持同样的可空口径
   source?: Pick<FieldSource, 'page' | 'bbox'> | null
   status?: 'accepted' | 'missing' | 'needs_review' | 'conflict'
