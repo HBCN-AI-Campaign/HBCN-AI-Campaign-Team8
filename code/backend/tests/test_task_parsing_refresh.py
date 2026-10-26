@@ -6,6 +6,7 @@ from unittest.mock import patch
 from app import models
 from app.config import settings
 from app.parsing.rule_fields import project_rule_fields
+from app.business_review.parsing_refresh import apply_document
 from . import test_field_verifications as fixtures
 
 
@@ -17,6 +18,111 @@ class TaskParsingRefreshTests(unittest.TestCase):
     setUp = fixtures.FieldVerificationTests.setUp
     tearDown = fixtures.FieldVerificationTests.tearDown
     make_task = fixtures.FieldVerificationTests.make_task
+
+    def test_partial_ai_failure_preserves_existing_value_source_and_marks_needs_review(self):
+        doc = type('Doc', (), {})()
+        doc.doc_code = 'CC-01'; doc.type_code = 'COMMERCIAL_CONTRACT'; doc.pdf_file = 'uploads/cc.pdf'
+        source = {'page': 2, 'bbox': [.1, .1, .3, .3]}
+        doc.field_sources = {'buyer': source, 'seller': source}; doc.field_verifications = []
+        doc.fields = {'buyer': 'Buyer A', 'seller': 'Seller A', '_parsing': {
+            'source_sha256': 'digest', 'fields': {
+                'buyer': {'status': 'accepted', 'final_value': 'Buyer A', 'machine': {'value': 'Buyer A'}},
+                'seller': {'status': 'accepted', 'final_value': 'Seller A', 'machine': {'value': 'Seller A'}},
+            }}}
+        refreshed = {'source_sha256': 'digest', 'pdf_file': 'uploads/cc.pdf', 'type_code': 'COMMERCIAL_CONTRACT',
+            'field_resolution': {'errors': [{'id': 'CC-01:buyer', 'code': 'SDK_FIELD_RESOLUTION_ITEM_ERROR'},
+                                            {'id': 'CC-01:seller', 'code': 'AI_FIELD_MISSING_OR_DUPLICATE_ID'}]},
+            'fields': [
+                {'key': 'buyer', 'value': None, 'effective_value': None, 'status': 'needs_review',
+                 'verification_status': 'needs_review'},
+                {'key': 'seller', 'value': None, 'effective_value': None, 'status': 'needs_review',
+                 'verification_status': 'needs_review'},
+            ]}
+        self.assertTrue(apply_document(doc, refreshed, actor_id=3))
+        self.assertEqual(doc.fields['buyer'], 'Buyer A'); self.assertEqual(doc.fields['seller'], 'Seller A')
+        self.assertEqual(doc.field_sources['buyer'], source); self.assertEqual(doc.field_sources['seller'], source)
+        self.assertEqual(doc.fields['_parsing_current']['fields']['buyer']['status'], 'needs_review')
+        self.assertEqual(doc.fields['_parsing_current']['fields']['buyer']['machine']['verification_status'], 'needs_review')
+
+    def test_partial_ai_success_applies_only_successful_item(self):
+        doc = type('Doc', (), {})()
+        doc.doc_code = 'CC-01'; doc.type_code = 'COMMERCIAL_CONTRACT'; doc.pdf_file = 'uploads/cc.pdf'
+        doc.field_sources = {'buyer': {'page': 1}, 'seller': {'page': 2}}; doc.field_verifications = []
+        doc.fields = {'buyer': 'Old Buyer', 'seller': 'Old Seller', '_parsing': {
+            'source_sha256': 'digest', 'fields': {
+                'buyer': {'status': 'accepted', 'final_value': 'Old Buyer', 'machine': {'value': 'Old Buyer'}},
+                'seller': {'status': 'accepted', 'final_value': 'Old Seller', 'machine': {'value': 'Old Seller'}},
+            }}}
+        refreshed = {'source_sha256': 'digest', 'pdf_file': 'uploads/cc.pdf', 'type_code': 'COMMERCIAL_CONTRACT',
+            'field_resolution': {'errors': [{'id': 'CC-01:seller', 'code': 'SDK_FIELD_RESOLUTION_ITEM_ERROR'}]},
+            'fields': [
+                {'key': 'buyer', 'value': 'New Buyer', 'effective_value': 'New Buyer', 'status': 'accepted',
+                 'verification_status': 'needs_review', 'value_origin': 'ai', 'ai_resolution_applied': True,
+                 'source': {'page': 3}},
+                {'key': 'seller', 'value': None, 'effective_value': None, 'status': 'needs_review',
+                 'verification_status': 'needs_review'},
+            ]}
+        apply_document(doc, refreshed, actor_id=3)
+        self.assertEqual(doc.fields['buyer'], 'New Buyer'); self.assertEqual(doc.fields['seller'], 'Old Seller')
+        self.assertEqual(doc.field_sources['buyer'], {'page': 3}); self.assertEqual(doc.field_sources['seller'], {'page': 2})
+
+    def test_run_errors_preserve_work_value_through_decisions_and_rules(self):
+        for kind in ('item', 'missing', 'duplicate', 'unavailable'):
+            with self.subTest(kind=kind):
+                code, doc_id, raw, dto = self.prepare()
+                with self.sessions() as db:
+                    doc = db.get(models.Document, doc_id)
+                    fields = deepcopy(doc.fields)
+                    fields['amount'] = '75'
+                    fields['_parsing']['fields']['amount'].update(final_value='75', status='accepted',
+                        machine={'value': '75', 'effective_value': '75', 'value_origin': 'ai'})
+                    doc.fields = fields
+                    db.commit()
+                dto['documents'][0]['fields'][0].update(value='999', effective_value='999',
+                    status='needs_review', verification_status='needs_review', method='ocr_semantic')
+                item = {'id': 'DD-1:amount', 'error': 'failed', 'value': None,
+                        'value_origin': 'ai', 'verification_status': 'needs_review'}
+                items = [item] if kind == 'item' else [item, item] if kind == 'duplicate' else []
+                kwargs = {'side_effect': RuntimeError('offline unavailable')} if kind == 'unavailable' else {
+                    'return_value': {'items': items, 'model_trace': [], 'error': 'partial'}}
+                with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), patch(
+                        'app.assistant_business.run_business_analysis', **kwargs):
+                    response = self.client.post(f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true',
+                                                headers=self.reviewer)
+                self.assertEqual(response.status_code, 200, response.text)
+                result = response.json()
+                saved = result['task']['documents'][0]
+                self.assertEqual(saved['fields']['amount'], '75')
+                self.assertEqual(saved['field_sources']['amount'], SOURCE)
+                self.assertEqual(saved['field_decisions']['amount']['effective_value'], '75')
+                self.assertEqual(saved['field_decisions']['amount']['verification_status'], 'needs_review')
+                self.assertEqual(saved['fields']['_rule_fields']['amount']['value'], '75')
+                audit = saved['fields']['_parsing_current']['field_resolution']
+                self.assertEqual(audit['status'], 'partial_error')
+                self.assertEqual(audit['preserved_fields'][0]['key'], 'amount')
+                self.assertEqual(result['field_resolution']['status'], 'partial_error')
+                self.assertEqual(result['field_resolution']['attempted_ids'], ['DD-1:amount'])
+                self.assertEqual(result['field_resolution']['applied_ids'], [])
+
+    def test_offline_empty_redecision_keeps_existing_work_value_and_source(self):
+        code, doc_id, raw, dto = self.prepare()
+        with self.sessions() as db:
+            doc = db.get(models.Document, doc_id)
+            fields = deepcopy(doc.fields)
+            fields['amount'] = '75'
+            fields['_parsing']['fields']['amount'].update(final_value='75', status='accepted')
+            doc.fields = fields
+            db.commit()
+        dto['documents'][0]['fields'][0].update(value=None, effective_value=None,
+            status='rejected', verification_status='needs_review', source=None)
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = response.json()['task']['documents'][0]
+        self.assertEqual(saved['fields']['amount'], '75')
+        self.assertEqual(saved['field_sources']['amount'], SOURCE)
+        self.assertEqual(saved['field_decisions']['amount']['effective_value'], '75')
+        self.assertEqual(saved['field_decisions']['amount']['verification_status'], 'needs_review')
 
     def prepare(self):
         code, doc_id = self.make_task()
@@ -129,7 +235,21 @@ class TaskParsingRefreshTests(unittest.TestCase):
         self.assertEqual(saved['fields']['_parsing_current']['fields']['amount']['machine']['value_origin'], 'ai')
         self.assertEqual(saved['field_decisions']['amount']['verification_status'], 'needs_review')
         self.assertEqual(data['field_resolution']['errors'], [])
+        self.assertEqual(data['field_resolution']['attempted_ids'], ['DD-1:amount'])
+        self.assertEqual(data['field_resolution']['applied_ids'], ['DD-1:amount'])
         self.assertIsNotNone(sdk.call_args.args[1]['task_version'])
+        # An old cached AI marker is neither a current attempt nor an application.
+        field.update(value='999', effective_value='999', value_origin='ai',
+                     ai_resolution_applied=True, method='sdk_field_resolution', status='accepted')
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), patch(
+                'app.assistant_business.run_business_analysis') as cached_sdk:
+            cached = self.client.post(f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true',
+                                      headers=self.reviewer)
+        self.assertEqual(cached.status_code, 200, cached.text)
+        cached_sdk.assert_not_called()
+        self.assertEqual(cached.json()['field_resolution']['attempted_ids'], [])
+        self.assertEqual(cached.json()['field_resolution']['applied_ids'], [])
+        self.assertEqual(cached.json()['task']['documents'][0]['field_decisions']['amount']['effective_value'], '123.45')
 
     def test_manual_edit_confirmation_and_absent_override_machine_and_remain_current(self):
         code, doc_id, raw, dto = self.prepare()

@@ -40,10 +40,50 @@ def _resolve_cached_result(task, result, task_version, runner=None):
                 machine.update(value=fields.get(key), effective_value=fields.get(key), value_origin="human")
     output['documents'] = [document for document in output.get('documents') or []
                            if document.get('doc_code') in task_docs]
-    return refresh_parse_result(output, resolve_with_ai=True, runner=runner)
+    attempted, returned = [], set()
+
+    def tracked_runner(operation, payload):
+        ids = [item['id'] for item in payload.get('items') or []]
+        attempted.extend(ids)
+        execute = runner
+        if execute is None:
+            from ..assistant_business import run_business_analysis
+            execute = run_business_analysis
+        response = execute(operation, payload)
+        if isinstance(response, dict) and isinstance(response.get('items'), list):
+            items = [item for item in response['items'] if isinstance(item, dict)]
+            for identity in ids:
+                matches = [item for item in items if item.get('id') == identity]
+                if len(matches) == 1 and not matches[0].get('error'):
+                    returned.add(identity)
+        return response
+
+    resolved = refresh_parse_result(output, resolve_with_ai=True, runner=tracked_runner)
+    resolution = resolved.setdefault('field_resolution', {})
+    failed = {item.get('id') for item in resolution.get('errors') or []}
+    resolution['attempted_ids'] = list(dict.fromkeys(attempted))
+    resolution['applied_ids'] = [f"{document['doc_code']}:{field['key']}"
+        for document in resolved.get('documents') or [] for field in document.get('fields') or []
+        if f"{document['doc_code']}:{field['key']}" in returned - failed
+        and field.get('ai_resolution_applied') and field.get('value_origin') == 'ai']
+    return resolved
 
 
-def apply_document(doc, refreshed, *, actor_id):
+def _resolution_failures(refreshed: dict) -> dict[str, dict]:
+    """Index parser/SDK item failures so refresh never erases a working fact."""
+    failures = {}
+    resolution = refreshed.get("field_resolution") or {}
+    for item in resolution.get("errors") or []:
+        if isinstance(item, dict) and item.get("id"):
+            failures[str(item["id"])] = item
+    for item in refreshed.get("fields") or []:
+        if isinstance(item, dict) and item.get("error"):
+            failures[str(item.get("id") or item.get("key"))] = {
+                "code": "SDK_FIELD_RESOLUTION_ITEM_ERROR", "detail": item.get("error")}
+    return failures
+
+
+def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai=False):
     """Keep the original receipt/bindings; update only unoverridden machine fields."""
     fields = deepcopy(doc.fields or {})
     original = fields.get("_parsing") or {}
@@ -53,15 +93,31 @@ def apply_document(doc, refreshed, *, actor_id):
         raise ValueError(f"单据{doc.doc_code}的恢复结果与原件不匹配")
     sources = deepcopy(doc.field_sources or {})
     previous = current_parsing(fields)
+    failures = _resolution_failures({**refreshed, "field_resolution": resolution or refreshed.get("field_resolution") or {}})
+    source_code = original.get("source_doc_code") or doc.doc_code
+    preserved, applied = [], []
     verified = effective_statuses(doc)
     protected = {item["field_key"] for item in fields.get("_field_edits") or [] if item.get("field_key")}
     human_keys = {row.field_key for row in doc.field_verifications}
     protected.update(human_keys)
     protected.update(key for key, audit in (previous.get("fields") or {}).items()
                      if audit.get("status") == "confirmed" or fields.get(key) != audit.get("final_value"))
-    audit = {}
+    audit = deepcopy(previous.get("fields") or {})
     for machine in refreshed.get("fields") or []:
         key = machine["key"]
+        failure = failures.get(f"{source_code}:{key}") or failures.get(key)
+        identity = f"{source_code}:{key}"
+        cached_only = (resolve_with_ai and resolution is not None
+                       and identity not in resolution.get('attempted_ids', []) and not failure)
+        if resolve_with_ai and not cached_only and identity not in (resolution or {}).get('applied_ids', []) and key not in protected:
+            failure = failure or {"id": f"{source_code}:{key}", "code": "AI_FIELD_NO_APPLIED_RESULT"}
+        current_value = fields.get(key)
+        machine_value = machine.get("effective_value", machine.get("value"))
+        # A failed/missing AI item, or an offline re-decision that rejected the
+        # source, must leave an existing working fact and source untouched.
+        preserve_failed = failure is not None
+        preserve_empty_redecision = (not resolve_with_ai and current_value not in (None, "", [], {})
+                                     and machine_value in (None, "", [], {}))
         if key in protected:
             value = fields.get(key)
             imported = (original.get("fields") or {}).get(key) or {}
@@ -70,9 +126,29 @@ def apply_document(doc, refreshed, *, actor_id):
                 and sources.get(key) == imported.get("source"))
             state = "confirmed" if verified.get(key) == "confirmed" or import_confirmation_current else "needs_review"
             # Keep the user's current source and value, including intentional None.
+        elif cached_only:
+            value = current_value
+            old_audit = (previous.get('fields') or {}).get(key) or {}
+            state = old_audit.get('status') or 'needs_review'
+            machine = {**deepcopy(old_audit.get('machine') or {}), 'key': key,
+                       'value': value, 'effective_value': value, 'source': deepcopy(sources.get(key))}
+        elif preserve_failed or preserve_empty_redecision:
+            value = current_value
+            old_audit = (previous.get("fields") or {}).get(key) or {}
+            state = "needs_review"
+            attempt = deepcopy(machine)
+            failure = failure or {"id": f"{source_code}:{key}", "code": "OFFLINE_REDECISION_EMPTY"}
+            machine = {**deepcopy(old_audit.get("machine") or {}),
+                       "key": key, "value": value, "effective_value": value,
+                       "source": deepcopy(sources.get(key)),
+                       "verification_status": state, "status": state,
+                       "resolution_error": deepcopy(failure), "resolution_attempt": attempt}
+            preserved.append({"key": key, "error": deepcopy(failure),
+                              "previous_status": old_audit.get("status")})
         else:
-            value = machine.get("effective_value", machine.get("value"))
+            value = machine_value
             state = machine.get("verification_status") or machine["status"]
+            applied.append(key)
             fields[key] = value
             if machine.get("source") is not None:
                 sources[key] = deepcopy(machine["source"])
@@ -88,6 +164,13 @@ def apply_document(doc, refreshed, *, actor_id):
                                        if item["machine"].get("required") and item["status"] not in {"accepted", "confirmed"}],
                "page_diagnostics": deepcopy(refreshed.get("page_diagnostics") or []),
                "field_diagnostics": deepcopy(refreshed.get("field_diagnostics") or [])}
+    if resolution is not None or refreshed.get("field_resolution") or preserved:
+        current["field_resolution"] = {"status": "partial_error" if preserved else "completed",
+            "actor_id": actor_id, "applied_fields": applied, "preserved_fields": preserved,
+            "attempted_ids": deepcopy((resolution or {}).get('attempted_ids', [])),
+            "applied_ids": [f"{source_code}:{key}" for key in applied
+                            if f"{source_code}:{key}" in (resolution or {}).get('applied_ids', [])],
+            "errors": deepcopy((resolution or refreshed.get("field_resolution") or {}).get("errors") or [])}
     fields["_parsing_current"] = current
     fields["_rule_fields"] = project_rule_fields(getattr(doc.type_code, "value", doc.type_code), fields)
     changed = fields != (doc.fields or {}) or sources != (doc.field_sources or {})
@@ -128,6 +211,8 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
         raise ValueError("任务输入版本已变化，字段AI补全结果未应用，请刷新后重试")
     resolutions = {key: result.get("field_resolution") or {"model_trace": [], "errors": []}
                    for key, result in results.items()}
+    applied_ids = []
+    partial = False
     for doc in task.documents:
         original = (doc.fields or {}).get("_parsing") or {}
         run_id = original.get("run_id")
@@ -137,12 +222,24 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
         matches = [item for item in results[run_id].get("documents", []) if item["doc_code"] == source_code]
         if len(matches) != 1:
             raise ValueError(f"恢复回执中找不到单据{doc.doc_code}")
-        if apply_document(doc, matches[0], actor_id=actor_id):
+        if apply_document(doc, matches[0], actor_id=actor_id,
+                          resolution=resolutions[run_id] if resolve_with_ai else None,
+                          resolve_with_ai=resolve_with_ai):
             changed.append(doc.doc_code)
+        summary = current_parsing(doc.fields or {}).get('field_resolution') or {}
+        applied_ids.extend(summary.get('applied_ids') or [])
+        partial = partial or summary.get('status') == 'partial_error'
+    if resolve_with_ai:
+        for resolution in resolutions.values():
+            resolution['applied_ids'] = [identity for identity in resolution.get('applied_ids', [])
+                                         if identity in applied_ids]
     if not results:
         raise ValueError("当前任务没有可恢复的解析回执")
     return {"changed_documents": changed,
             "decision_refresh": {key: result.get("decision_refresh", {}) for key, result in results.items()},
             "field_resolution": {"task_version": task_version, "by_run": resolutions,
+                "status": "partial_error" if partial or any(item.get("errors") for item in resolutions.values()) else "completed",
+                "attempted_ids": [identity for item in resolutions.values() for identity in item.get('attempted_ids', [])],
+                "applied_ids": [identity for item in resolutions.values() for identity in item.get('applied_ids', [])],
                 "model_trace": [trace for item in resolutions.values() for trace in item.get("model_trace", [])],
                 "errors": [error for item in resolutions.values() for error in item.get("errors", [])]}}
