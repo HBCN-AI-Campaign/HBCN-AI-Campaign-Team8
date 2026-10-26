@@ -147,8 +147,7 @@ def run_c1(task, findings, valid_location, *, review_all=True):
     from .c1_rule_review import review_rules
     client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
         settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(), settings.BUSINESS_REVIEW_LLM_BASE_URL,
-        settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(), timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT,
-        glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
+        settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value())
     try:
         output = review_rules(task, findings, client)
         rows = (output or {}).get('items', {})

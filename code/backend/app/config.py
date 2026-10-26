@@ -90,8 +90,6 @@ class Settings(BaseSettings):
     BUSINESS_REVIEW_JEV_API_KEY: SecretStr = SecretStr("")
     BUSINESS_REVIEW_LLM_BASE_URL: str = ""
     BUSINESS_REVIEW_LLM_API_KEY: SecretStr = SecretStr("")
-    BUSINESS_REVIEW_C1_TIMEOUT: float = 60.0
-    BUSINESS_REVIEW_C1_GLM_TIMEOUT: float = 120.0
 
     # --- 规则核对服务（对方同事）---
     # 对方 API 根地址；留空表示未配置 → 直接走本地内置 rule_engine。
