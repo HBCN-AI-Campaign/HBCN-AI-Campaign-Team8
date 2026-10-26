@@ -1,0 +1,2159 @@
+{
+  "standard_version": "set8-original-evidence-v1-2026-10-26",
+  "task_code": "2026-0006",
+  "source_type": "original_pdf_render",
+  "source_directory": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）",
+  "source_files": [
+    {
+      "file": "FOL-编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\FOL-编造完.pdf",
+      "pages": 45,
+      "sha256": "68eb01adf085e0e713f883728d7117706f11a8004a41ee26d9371a21809aaad7",
+      "embedded_text_chars": 70204
+    },
+    {
+      "file": "商业合同 - 编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\商业合同 - 编造完.pdf",
+      "pages": 1,
+      "sha256": "66df6ee635cdc1bd39f8d8b5626de2639e5cdce11b25f6cd04c8fbc8c6f49332",
+      "embedded_text_chars": 0
+    },
+    {
+      "file": "形式发票 - 编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\形式发票 - 编造完.pdf",
+      "pages": 1,
+      "sha256": "3dd03a1a30f5fd9750732f012343c6ebdfcf78e8b8bd202d00f0a9ff9c163998",
+      "embedded_text_chars": 0
+    },
+    {
+      "file": "报关单 - 编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\报关单 - 编造完.pdf",
+      "pages": 1,
+      "sha256": "cd3f5981320b060d2aaf6a38d7f215152d171f26e4a21a563f1ed914121db3fc",
+      "embedded_text_chars": 0
+    },
+    {
+      "file": "提款指令 - 编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\提款指令 - 编造完.pdf",
+      "pages": 4,
+      "sha256": "92b7f929523a2dbe9b100b4546db450cc8b8c398ba5d0d0d9c09c7c50044d1ab",
+      "embedded_text_chars": 0
+    },
+    {
+      "file": "支付指令 - 编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\支付指令 - 编造完.pdf",
+      "pages": 1,
+      "sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+      "embedded_text_chars": 0
+    },
+    {
+      "file": "运单 - 编造完.pdf",
+      "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\运单 - 编造完.pdf",
+      "pages": 1,
+      "sha256": "9a3dbdb951de13dc4763728828c57a02de961ff6afdbd6edf2ecf10787974943",
+      "embedded_text_chars": 0
+    }
+  ],
+  "rendered_pages": [
+    "FOL-page28-29-28.png",
+    "FOL-page28-29-29.png",
+    "FOL-page7-07.png",
+    "FOL-编造完-01.png",
+    "FOL-编造完-02.png",
+    "FOL-编造完-03.png",
+    "商业合同_-_编造完-1.png",
+    "形式发票_-_编造完-1.png",
+    "报关单_-_编造完-1.png",
+    "提款指令_-_编造完-1.png",
+    "提款指令_-_编造完-2.png",
+    "提款指令_-_编造完-3.png",
+    "支付指令_-_编造完-1.png",
+    "运单_-_编造完-1.png"
+  ],
+  "vision_call": {
+    "http_status": 200,
+    "seconds": 59.816,
+    "model": "qwen3.8-flash",
+    "image_count": 14,
+    "ocr_calls": 0,
+    "source": "original_pdf_render"
+  },
+  "documents": [
+    {
+      "file": "FOL-page28-29-28.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "授信名称",
+          "value": "Multiple Currency Revolving Loan Facility",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Multiple Currency Revolving Loan Facility",
+          "uncertain_reason": null
+        },
+        {
+          "name": "用途",
+          "value": "finance the Borrower's working capital requirement",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "This Facility may only be used to finance the Borrower's working capital requirement",
+          "uncertain_reason": null
+        },
+        {
+          "name": "币种",
+          "value": "RMB or USD",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Utilization may be made in either RMB or USD",
+          "uncertain_reason": null
+        },
+        {
+          "name": "期限",
+          "value": "1, 3 or 6 months (max 12 months)",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "The term of each Loan will be 1, 3 or 6 months... shall not exceed 12 months in any case.",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "FOL-page28-29-29.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "借款人",
+          "value": "ABCD-CHINA HOLDING CORP., QINGDAO ABCD STAINLESS STEEL CO, LTD. etc.",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "With respect to ABCD-CHINA HOLDING CORP. , QINGDAO ABCD STAINLESS STEEL CO, LTD...",
+          "uncertain_reason": null
+        },
+        {
+          "name": "支付账户",
+          "value": "Disbursement by the Bank approach",
+          "page": 1,
+          "confidence": "medium",
+          "evidence_quote": "shall adopt the \"Disbursement by the Bank\" approach",
+          "uncertain_reason": "描述的是支付方式而非具体账号"
+        }
+      ]
+    },
+    {
+      "file": "FOL-page7-07.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "授信额度",
+          "value": "USD60,000,000",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "an aggregate Facility amount of USD60,000,000",
+          "uncertain_reason": null
+        },
+        {
+          "name": "币种",
+          "value": "USD",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "USD60,000,000",
+          "uncertain_reason": null
+        },
+        {
+          "name": "授信名称",
+          "value": "Multiple Currency Revolving Loan Facility; Import Facilities",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "(1) Multiple Currency Revolving Loan Facility: USD60,000,000; (2) Import Facilities: USD60,000,000",
+          "uncertain_reason": null
+        },
+        {
+          "name": "借款人",
+          "value": "ABCD China, QPSS, Shunde ABCD, Suzhou ABCD, Foshan ABCD, POS-Tianjin, POS-QD, Chongqing ABCD, ZPSS, Liaoning ABCD, Wuhu ABCD, POS-Yantai, ABCD Jilin, ABCD GDAS",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Allocation among Borrowers table content",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "FOL-编造完-01.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "客户号",
+          "value": "001-123456",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Customer Number 001-123456",
+          "uncertain_reason": null
+        },
+        {
+          "name": "客户名称",
+          "value": "ABCD 有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Customer Name (Chinese) ABCD 有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "日期",
+          "value": "12 Oct 2026",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Facility Offer Letter(授信函) dated 12 Oct 2026",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "FOL-编造完-02.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "日期",
+          "value": "12 Oct 2026",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Date: 12 Oct 2026",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "FOL-编造完-03.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "收件人",
+          "value": "ABCD-CHINA HOLDING CORP.; QINGDAO ABCD STAINLESS STEEL CO., LTD.; ABCD (GUANGDONG) STEEL CO LTD; ABCD (SUZHOU) AUTOMOTIVE PROCESSING CENTER CO., LTD; ABCD-CFPC CO., LTD",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "To: ABCD-CHINA HOLDING CORP....",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "商业合同_-_编造完-1.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "合同号",
+          "value": "AB-CDEF2025-OCT 28",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Contract No AB-CDEF2025-OCT 28",
+          "uncertain_reason": null
+        },
+        {
+          "name": "日期",
+          "value": "2025-10-28",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Contract Date 2025-10-28",
+          "uncertain_reason": null
+        },
+        {
+          "name": "买方",
+          "value": "ABCD有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Messers ABCD有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "卖方",
+          "value": "EFG有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "EFG有限公司 as seller",
+          "uncertain_reason": null
+        },
+        {
+          "name": "商品",
+          "value": "CR POSMAC 1.5 COIL GS93032 CR210BH-ZM35/35-U",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Commodity Description CR POSMAC 1.5 COIL...",
+          "uncertain_reason": null
+        },
+        {
+          "name": "数量",
+          "value": "89.86 MT",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Quantity (MT) ... TOTAL: 89.86",
+          "uncertain_reason": null
+        },
+        {
+          "name": "单价",
+          "value": "4,903.11 CNY/MT",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Unit Price (CNY/MT) 4,903.11",
+          "uncertain_reason": null
+        },
+        {
+          "name": "金额",
+          "value": "440,593.46 CNY",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Amount (CNY) ... TOTAL: 440,593.46",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "形式发票_-_编造完-1.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "发票号",
+          "value": "9000123456",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "No. & date of invoice 9000123456",
+          "uncertain_reason": null
+        },
+        {
+          "name": "日期",
+          "value": "OCT.29,2025",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "OCT.29,2025",
+          "uncertain_reason": null
+        },
+        {
+          "name": "合同号",
+          "value": "AB CDEF2025-OCT 28",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "No. & date of Contract AB CDEF2025-OCT 28",
+          "uncertain_reason": null
+        },
+        {
+          "name": "出口商",
+          "value": "EFG有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Shipper / Exporter EFG有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "收货人",
+          "value": "ABCD有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "For account & risk of Messers ABCD有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "商品",
+          "value": "CR POSMAC 1.5 COIL",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Description of Goods CR POSMAC 1.5 COIL",
+          "uncertain_reason": null
+        },
+        {
+          "name": "数量",
+          "value": "89.860 MT",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "NET WEIGHT(MT) 89.860",
+          "uncertain_reason": null
+        },
+        {
+          "name": "单价",
+          "value": "4,903.11",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "UNIT PRICE 4,903.11",
+          "uncertain_reason": null
+        },
+        {
+          "name": "金额",
+          "value": "440,593.46 CNY",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "AMOUNT(CNY) 440,593.46",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "报关单_-_编造完-1.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "预录入编号",
+          "value": "A20250001234056789",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "预录入编号：A20250001234056789",
+          "uncertain_reason": null
+        },
+        {
+          "name": "海关编号",
+          "value": "012020251000001200",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "海关编号：012020251000001200",
+          "uncertain_reason": null
+        },
+        {
+          "name": "进口日期",
+          "value": "20251105",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "进口日期 20251105",
+          "uncertain_reason": null
+        },
+        {
+          "name": "申报日期",
+          "value": "20251102",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "申报日期 20251102",
+          "uncertain_reason": null
+        },
+        {
+          "name": "境内收发货人",
+          "value": "ABCD有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "境内收发货人 ABCD有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "提运单号",
+          "value": "HIJKLMN2512301",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "提运单号 HIJKLMN2512301",
+          "uncertain_reason": null
+        },
+        {
+          "name": "合同协议号",
+          "value": "AB-CDEF2025-OCT 28",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "合同协议号 AB-CDEF2025-OCT 28",
+          "uncertain_reason": null
+        },
+        {
+          "name": "商品名称",
+          "value": "非合金钢镀锌镁铝卷板",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "商品名称、规格型号 非合金钢镀锌镁铝卷板",
+          "uncertain_reason": null
+        },
+        {
+          "name": "数量",
+          "value": "89860千克",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "数量及单位 89860千克",
+          "uncertain_reason": null
+        },
+        {
+          "name": "单价",
+          "value": "4.9031",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "单价 4.9031",
+          "uncertain_reason": null
+        },
+        {
+          "name": "总价",
+          "value": "440593.46",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "总价 440593.46",
+          "uncertain_reason": null
+        },
+        {
+          "name": "币制",
+          "value": "CNY",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "币制 CNY",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "提款指令_-_编造完-1.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "日期",
+          "value": "2026/10/12",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "日期：2026/10/12",
+          "uncertain_reason": null
+        },
+        {
+          "name": "分支行",
+          "value": "上海",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "致：AA银行(中国)有限公司 上海 分行/支行",
+          "uncertain_reason": null
+        },
+        {
+          "name": "授信使用日",
+          "value": "2026年10月12日",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "拟授信使用日：2026年10月12日",
+          "uncertain_reason": null
+        },
+        {
+          "name": "授信名称",
+          "value": "最高不超过人民币100000000的人民币循环贷款授信",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "拟使用的授信...：最高不超过人民币100000000的人民币循环贷款授信",
+          "uncertain_reason": null
+        },
+        {
+          "name": "币种",
+          "value": "CNY",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "币种：CNY",
+          "uncertain_reason": null
+        },
+        {
+          "name": "金额",
+          "value": "12,000,000.00",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "金额：12,000,000.00",
+          "uncertain_reason": null
+        },
+        {
+          "name": "利息期",
+          "value": "1个月",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "☑ 1个月",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "提款指令_-_编造完-2.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "利率",
+          "value": "LPR 1Y - 3%",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "☑ LPR，人民币贷款的期限品种：[1]/[5]年... ☑另减年利率3 %",
+          "uncertain_reason": "根据勾选推断为1年期LPR减去3%"
+        },
+        {
+          "name": "到期日",
+          "value": "2026年11月11日",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "到期日：2026年11月11日",
+          "uncertain_reason": null
+        },
+        {
+          "name": "用途",
+          "value": "货款，技术服务费",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "用途...：货款，技术服务费",
+          "uncertain_reason": null
+        },
+        {
+          "name": "支付账户",
+          "value": "012-345678-901",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "请将待提贷款的款项发放至如下账户：012-345678-901",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "提款指令_-_编造完-3.png",
+      "pages": [
+        1
+      ],
+      "fields": []
+    },
+    {
+      "file": "支付指令_-_编造完-1.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "扣款日期",
+          "value": "12/10/2026",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Debit Date 12/10/2026",
+          "uncertain_reason": null
+        },
+        {
+          "name": "申请日期",
+          "value": "12/10/2026",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Application Date 12/10/2026",
+          "uncertain_reason": null
+        },
+        {
+          "name": "币种",
+          "value": "CNY-Renminbi",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Currency & Interbank Settlement Amount CNY-Renminbi",
+          "uncertain_reason": null
+        },
+        {
+          "name": "金额",
+          "value": "440,593.46",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Equivalent Amount in Debit Account Currency 440,593.46",
+          "uncertain_reason": null
+        },
+        {
+          "name": "大写金额",
+          "value": "Four Hundred Forty Thousand Five Hundred Ninety-three Renminbi Yuans AND Forty-six Tens Sent in Renminbi Yuan",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Amount In Words Four Hundred Forty Thousand Five Hundred Ninety-three Renminbi Yuans...",
+          "uncertain_reason": null
+        },
+        {
+          "name": "付款账户",
+          "value": "012-345678-901",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Account No./Credit Card No. 012-345678-901",
+          "uncertain_reason": null
+        },
+        {
+          "name": "汇款人",
+          "value": "ABCD有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Remitter's Name Full Name ABCD有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "收款人",
+          "value": "EFG有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Beneficiary's Name Full Name EFG有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "收款账户",
+          "value": "1209100000123",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Bene's A/C No. 1209100000123",
+          "uncertain_reason": null
+        },
+        {
+          "name": "收款银行国家",
+          "value": "KOREA, REPUBLIC OF",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Country/Territory KOREA, REPUBLIC OF KOREA",
+          "uncertain_reason": null
+        }
+      ]
+    },
+    {
+      "file": "运单_-_编造完-1.png",
+      "pages": [
+        1
+      ],
+      "fields": [
+        {
+          "name": "托运人",
+          "value": "EFG有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Shipper EFG有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "收货人",
+          "value": "ABCD有限公司",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Consignee ABCD有限公司",
+          "uncertain_reason": null
+        },
+        {
+          "name": "提单号",
+          "value": "HIJKLMN2512301",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "B/L NO. HIJKLMN2512301",
+          "uncertain_reason": null
+        },
+        {
+          "name": "船名",
+          "value": "SENHO AURORA",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Ocean Vessel SENHO AURORA",
+          "uncertain_reason": null
+        },
+        {
+          "name": "装货港",
+          "value": "KWANGYANG, KOREA",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Port of Loading KWANGYANG, KOREA",
+          "uncertain_reason": null
+        },
+        {
+          "name": "卸货港",
+          "value": "BAYUQUAN, CHINA",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Port of Discharge BAYUQUAN, CHINA",
+          "uncertain_reason": null
+        },
+        {
+          "name": "商品",
+          "value": "CR POSMAC 1.5 COIL",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Description of Goods CR POSMAC 1.5 COIL",
+          "uncertain_reason": null
+        },
+        {
+          "name": "件数",
+          "value": "12 COILS",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "TOTAL NO OF COILS : 12 COILS",
+          "uncertain_reason": null
+        },
+        {
+          "name": "毛重",
+          "value": "90.832 MT",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "TOTAL GROSS WEIGHT : 90.832 MT",
+          "uncertain_reason": null
+        },
+        {
+          "name": "签发日期",
+          "value": "OCT. 29,2025",
+          "page": 1,
+          "confidence": "high",
+          "evidence_quote": "Date of Issue OCT. 29,2025",
+          "uncertain_reason": null
+        }
+      ]
+    }
+  ],
+  "rule_table": {
+    "xlsx": "明细规则&字段_20261024.xlsx",
+    "machine_rules": "database/material/checklist_rules.json",
+    "detail_rows": 87,
+    "rule_content_rows": 86,
+    "rule_groups": 33,
+    "sub_rules": 86,
+    "rules": [
+      {
+        "rule_id": "DRAWDOWN__DATE",
+        "category": "核心授信比对",
+        "compare_field": "日期",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.date is not null: assert DRAWDOWN_INSTRUCTION.date >= FACILITY_LETTER.date (first/original 授信函订立日期 第一段)",
+            "note": "若『日期』字段有值，则该日期应不早于授信函订立日期（第一段）"
+          },
+          {
+            "seq": 2,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.date is not null: assert DRAWDOWN_INSTRUCTION.date >= DRAWDOWN_INSTRUCTION.drawdown_date",
+            "note": "若『日期』字段有值，则该日期应不早于指令中的『拟授信使用日（提款日）』"
+          },
+          {
+            "seq": 3,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.date is null: skip",
+            "note": "若『日期』字段为空，则忽略该项比对",
+            "manual_note": "按照我们的架构这个自动支持"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
+        "category": "核心授信比对",
+        "compare_field": "分支行",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.branch is not null",
+            "note": "分支行为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER.lender_branch is specific: assert DRAWDOWN_INSTRUCTION.branch == FACILITY_LETTER.lender_branch",
+            "note": "当 FOL 中有明确具体分支行时，指令中的填写内容应与 FOL 表述一致"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER.lender_branch == '汇丰银行(中国)有限公司(通过任一或多个分支行行事)': warn('请用户人工检查分支行')",
+            "note": "当 FOL 中表述为『汇丰银行(中国)有限公司(通过任一或多个分支行行事)』时，提示用户人工检查"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+        "category": "核心授信比对",
+        "compare_field": "授信函日期",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.referenced_facility_letter_date in {FACILITY_LETTER.date, FACILITY_LETTER.latest_date}",
+            "note": "提款指令中的授信函日期，应等于 FOL 最初或最新的订立日期"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN__DRAWDOWN_DATE",
+        "category": "核心授信比对",
+        "compare_field": "拟授信使用日（提款日）",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.drawdown_date is not null",
+            "note": "拟授信使用日（提款日）为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)",
+            "note": "提款日不应为中国及对应币种的节假日"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.drawdown_date >= today",
+            "note": "提款日应当不早于当前日期"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
+        "category": "核心授信比对",
+        "compare_field": "授信段内容",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "DRAWDOWN_INSTRUCTION.tranche may be null / NA",
+            "note": "授信段可为空 / NA"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.tranche is not null: assert semantic_match(DRAWDOWN_INSTRUCTION.tranche, FACILITY_LETTER.tranche) ignoring zh/en diff",
+            "note": "若提款指令填写了授信段，则所填内容应在 FOL 对应段落中有对应表述，且含义一致（不考虑中英文差异）",
+            "manual_note": "语义一致校验，不强制严格字符串相等"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+        "category": "核心授信比对",
+        "compare_field": "授信内容",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.facility is not null",
+            "note": "拟使用的授信为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert semantic_match(DRAWDOWN_INSTRUCTION.facility, FACILITY_LETTER.facility) exact wording",
+            "note": "指令中所填授信内容，应在 FOL 对应段落中有完全相同的表述",
+            "manual_note": "语义一致校验，不考虑中英文差异"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+        "category": "核心授信比对",
+        "compare_field": "币种",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.currency is not null",
+            "note": "提款币种为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.currency in FACILITY_LETTER.allowed_currencies",
+            "note": "指令中所填币种，应在 FOL 对应授信条款表述的币种范围内"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER.currency clause == '授信使用的货币可为贷款人同意的任何币种 / Utilization may be made in any currency as agreed by the Lender': skip",
+            "note": "若 FOL 表述为『授信使用的货币可为贷款人同意的任何币种』，则忽略该项比对"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
+        "category": "核心授信比对",
+        "compare_field": "金额",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.amount is not null",
+            "note": "提款金额为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.amount <= FACILITY_LETTER.amount (available amount)",
+            "note": "指令所填金额，应小于等于 FOL 对应授信的可用金额"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD",
+        "category": "核心授信比对",
+        "compare_field": "利息期",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "DRAWDOWN_INSTRUCTION.interest_period may be null / NA",
+            "note": "利息期可为空 / NA",
+            "manual_note": "按照我们的架构这个自动支持"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER.interest_period is list (e.g. 1/3/6 月): assert DRAWDOWN_INSTRUCTION.interest_period in FACILITY_LETTER.interest_period_list",
+            "note": "若 FOL 中有一个或多个可选值（如 1 个月、3 个月、6 个月），则符合其中一个即可"
+          },
+          {
+            "seq": 4,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER.interest_period is 'agreed by lender' pattern: skip",
+            "note": "若 FOL 中有『贷款人同意的 / 在该贷款授信使用日和(如适用)续借日前确定并载于 / agreed by the lender』类表述，则忽略该项比对"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+        "category": "核心授信比对",
+        "compare_field": "利率",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.interest_rate is not null",
+            "note": "贷款利率为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.interest_rate (combined from options) == FACILITY_LETTER.interest_rate",
+            "note": "提款指令的利率值根据不同选项组合而成，应与 FOL 中对应利率一致",
+            "manual_note": "这个字段在文件中实际应该会有很多字段"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER.interest_rate is 'agreed by lender' pattern: skip",
+            "note": "若 FOL 表述为『适用利率由贷款人和借款人在该贷款授信使用日和(如适用)续借日前确定并载于该贷款授信使用申请书和(如适用)续借通知书中 / agreed by the Lender』，则忽略该项比对"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE",
+        "category": "核心授信比对",
+        "compare_field": "到期日",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 6,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.maturity_date is not null",
+            "note": "贷款到期日为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert not is_holiday(DRAWDOWN_INSTRUCTION.maturity_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.maturity_date, currency=DRAWDOWN_INSTRUCTION.currency)",
+            "note": "提款指令上的到期日，不应为本地和对应币种的节假日"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER has special term in 特别授信条款: assert (DRAWDOWN_INSTRUCTION.maturity_date - DRAWDOWN_INSTRUCTION.drawdown_date) <= FACILITY_LETTER.special_term",
+            "note": "若 FOL 在特别授信条款中约定期限，则『到期日 - 提款日』的期限，应当不长于 FOL 要求的最长期限"
+          },
+          {
+            "seq": 4,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if FACILITY_LETTER term clause == '首个授信使用日 / 借款人签署本授信函之日起 [**][年 / 月]': require user-input base date then compute & validate",
+            "note": "若 FOL 期限条款为『首个授信使用日 / 借款人签署本授信函之日起 [**][年 / 月]』，需用户输入对应基准日期后再计算校验",
+            "manual_note": "这里的字段应该不是到期日期，感觉有点复杂先不做"
+          },
+          {
+            "seq": 5,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "check FACILITY_LETTER.repayment_schedule with cumulative_drawdown; validate this drawdown maturity vs scheduled amount/ratio",
+            "note": "需结合特别授信条款中的还款计划（如有）、累计提款总额，校验本次提款到期日与计划金额 / 比例是否匹配",
+            "manual_note": "这里的字段应该不是到期日期，感觉有点复杂先不做"
+          },
+          {
+            "seq": 6,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "require user-input historical cumulative drawdown total as auxiliary data for maturity validation",
+            "note": "校验到期日时，需用户输入历史提款总额作为辅助数据",
+            "manual_note": "这里的字段应该不是到期日期，感觉有点复杂先不做"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+        "category": "核心授信比对",
+        "compare_field": "贷款用途",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.purpose is not null",
+            "note": "贷款用途为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.purpose within FACILITY_LETTER.purpose_scope",
+            "note": "提款指令的用途，应当在 FOL 约定的用途范围内"
+          },
+          {
+            "seq": 3,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES",
+            "note": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+        "category": "核心授信比对",
+        "compare_field": "贷款支付账号",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.payment_account is not null",
+            "note": "贷款支付账号（放款指示）为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert matches_regex(DRAWDOWN_INSTRUCTION.payment_account, r'^(\\d{3}-\\d{6}-\\d{3}|\\d{12})$')",
+            "note": "账号为 12 位数字，格式应为：xxx-xxxxxx-xxx 或 xxxxxxxxxxxx"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__DISBURSEMENT",
+        "category": "核心授信比对",
+        "compare_field": "支付方式",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.disbursement_method is not null",
+            "note": "贷款支付方式为必填项"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "FACILITY_LETTER"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.amount > FACILITY_LETTER.disbursement_threshold: assert DRAWDOWN_INSTRUCTION.disbursement_method == '银行受托支付'",
+            "note": "当提款金额大于 FOL 约定的受托支付限额时，应当勾选『银行受托支付』"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN__COMMITMENT_TEXT",
+        "category": "核心授信比对",
+        "compare_field": "承诺内容",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.commitment_text == STANDARD_COMMITMENT_TEXT",
+            "note": "承诺内容应与标准文本表述一致",
+            "manual_note": "标准文本是什么？"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_PAYMENT__CURRENCY",
+        "category": "提款与支付比对",
+        "compare_field": "币种",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 0,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "no_constraint",
+            "note": "提款指令与支付指令的币种可以不相等",
+            "manual_note": "可以不做"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+        "category": "提款与支付比对",
+        "compare_field": "金额",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.currency == PAYMENT_INSTRUCTION.currency: assert sum(all PAYMENT_INSTRUCTION.amount) >= DRAWDOWN_INSTRUCTION.amount",
+            "note": "若币种相等，则支付指令加总金额应大于等于提款金额"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "if DRAWDOWN_INSTRUCTION.currency != PAYMENT_INSTRUCTION.currency: assert fx_convert(sum(all PAYMENT_INSTRUCTION.amount), PAYMENT_INSTRUCTION.currency, DRAWDOWN_INSTRUCTION.currency) >= DRAWDOWN_INSTRUCTION.amount",
+            "note": "若币种不相等，按照提款指令币种汇率折算后，支付指令加总金额应大于等于提款金额"
+          }
+        ]
+      },
+      {
+        "rule_id": "PAYMENT__AMOUNT_IN_WORDS",
+        "category": "提款与支付比对",
+        "compare_field": "金额大写",
+        "docs": [
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "assert PAYMENT_INSTRUCTION.amount_in_words == to_words(PAYMENT_INSTRUCTION.amount)",
+            "note": "大写金额应和汇款金额表示一致"
+          }
+        ]
+      },
+      {
+        "rule_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+        "category": "提款与支付比对",
+        "compare_field": "支付账号",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.payment_account == PAYMENT_INSTRUCTION.payment_account",
+            "note": "支付指令的账号应与提款指令的放款指示账号一致"
+          }
+        ]
+      },
+      {
+        "rule_id": "FACILITY_LETTER_VS_PAYMENT__REMITTER",
+        "category": "授信与支付比对",
+        "compare_field": "汇款人名称",
+        "docs": [
+          "FACILITY_LETTER",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "FACILITY_LETTER",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "assert FACILITY_LETTER.borrower == PAYMENT_INSTRUCTION.remitter_name",
+            "note": "支付指令的汇款人名称，应与 FOL 中的借款人名称一致"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__CONTRACT_NO",
+        "category": "支持性文件交叉校验",
+        "compare_field": "合同号码 / 订单号",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "CUSTOMS_DECLARATION",
+          "PROFORMA_INVOICE"
+        ],
+        "sub_rule_count": 4,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 1,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert COMMERCIAL_ORDER.contract_no == COMMERCIAL_CONTRACT.contract_no and WAYBILL.contract_no == COMMERCIAL_CONTRACT.contract_no and PROFORMA_INVOICE.contract_no == COMMERCIAL_CONTRACT.contract_no",
+            "note": "商业订单、运单、形式发票涉及的合同号，需要和商业合同中的合同号相符"
+          },
+          {
+            "seq": 2,
+            "must_do": 1,
+            "docs": [
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert WAYBILL.order_no == COMMERCIAL_ORDER.order_no and PROFORMA_INVOICE.order_no == COMMERCIAL_ORDER.order_no",
+            "note": "运单、形式发票涉及的订单号，需要和商业订单中的订单号相符"
+          },
+          {
+            "seq": 3,
+            "must_do": 1,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE",
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "assert CUSTOMS_DECLARATION.contract_no in {COMMERCIAL_CONTRACT.contract_no, COMMERCIAL_ORDER.order_no, PROFORMA_INVOICE.invoice_no}",
+            "note": "报关单中的合同协议号，需要与合同号、订单号、形式发票号码其中之一相符"
+          },
+          {
+            "seq": 4,
+            "must_do": 0,
+            "docs": [
+              "CUSTOMS_DECLARATION",
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "if CUSTOMS_DECLARATION covers multiple contracts/orders/invoices: query_customs_website()",
+            "note": "如一份报关单涉及多份商业合同、商业订单、形式发票，可根据海关网站信息进行查询判断",
+            "manual_note": "判断规则不明确，外部查询不支持，先不做"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__BILL_OF_LADING_NO",
+        "category": "支持性文件交叉校验",
+        "compare_field": "提单号",
+        "docs": [
+          "WAYBILL",
+          "CUSTOMS_DECLARATION"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "WAYBILL",
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "assert WAYBILL.bill_of_lading_no == CUSTOMS_DECLARATION.bill_of_lading_no",
+            "note": "运单与报关单的提单号应当相符"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "WAYBILL"
+            ],
+            "logic": "verify_authenticity(WAYBILL.bill_of_lading_no, sources=['海关网站','船公司','FIATA'])",
+            "note": "可根据提单号通过海关网站、船公司、FIATA 渠道进行真伪验证",
+            "manual_note": "外部查询不支持，先不做"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__GOODS_OR_SERVICE",
+        "category": "支持性文件交叉校验",
+        "compare_field": "采购 / 服务标的",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "CUSTOMS_DECLARATION",
+          "PROFORMA_INVOICE",
+          "PAYMENT_INSTRUCTION",
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 9,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 1,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert all documents (except DRAWDOWN_INSTRUCTION) goods_or_service consistent, i.e. COMMERCIAL_CONTRACT >= COMMERCIAL_ORDER >= PROFORMA_INVOICE == WAYBILL == CUSTOMS_DECLARATION",
+            "note": "除提款指令以外的文件，所显示的采购 / 服务标的之间应当相互一致或 合同≥订单≥发票 = 运单 = 报关单"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "if containment relationship: consider cross-document / partial shipment scenarios",
+            "note": "若为包含关系，需考虑文件交叉、部分提货的场景",
+            "manual_note": "逻辑复杂，先不做"
+          },
+          {
+            "seq": 3,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "if a document references another document's no: check under the same doc_no; if nos mismatch -> materials mismatch",
+            "note": "若文件中显示其他文件编号，应在同一编号下进行检查；编号不匹配则说明材料不匹配",
+            "manual_note": "表述不清，未理解，先不做"
+          },
+          {
+            "seq": 4,
+            "must_do": null,
+            "docs": [
+              "PAYMENT_INSTRUCTION",
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "if PAYMENT_INSTRUCTION.remittance_remark or transaction_remark mentions contract/order no or goods name: assert consistent with other docs",
+            "note": "若支付指令的汇款附言、交易附言写明了合同订单编号或货物名称，应当与其他文件内容相符"
+          },
+          {
+            "seq": 5,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION",
+              "COMMERCIAL_CONTRACT"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.purpose is a superset/contains COMMERCIAL_CONTRACT.goods_or_service",
+            "note": "提款指令填写的贷款用途相对概括，与实际标的应为包含关系"
+          },
+          {
+            "seq": 6,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "check forbidden_field(goods_or_service)",
+            "note": "检查采购 / 服务标的是否涉及禁止领域"
+          },
+          {
+            "seq": 7,
+            "must_do": 1,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "check regulation_requirement(goods_or_service) and internal_manual_requirement and approval_requirement",
+            "note": "检查采购 / 服务标的是否有监管法规要求，是否满足行内手册要求，是否需要相关审批"
+          },
+          {
+            "seq": 8,
+            "must_do": 1,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "FACILITY_LETTER"
+            ],
+            "logic": "check goods_or_service matches FACILITY_LETTER.purpose and loan_eligible(goods_or_service)",
+            "note": "检查采购 / 服务标的是否符合 FOL 贷款用途，以及是否可以使用贷款支付"
+          },
+          {
+            "seq": 9,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER"
+            ],
+            "logic": "check goods_or_service in borrower_business_scope",
+            "note": "检查采购 / 服务标的是否在借款人经营范围内",
+            "manual_note": "借款人经营范围从哪里来？"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__DATE_AND_TERM",
+        "category": "支持性文件交叉校验",
+        "compare_field": "日期 & 账期",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "CUSTOMS_DECLARATION",
+          "PROFORMA_INVOICE",
+          "DRAWDOWN_INSTRUCTION",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 5,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE",
+              "DRAWDOWN_INSTRUCTION",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "assert COMMERCIAL_CONTRACT.date <= min(COMMERCIAL_ORDER.date, WAYBILL.shipment_date, CUSTOMS_DECLARATION.date, PROFORMA_INVOICE.date, DRAWDOWN_INSTRUCTION.date, PAYMENT_INSTRUCTION.application_date)",
+            "note": "商业合同日期应当早于等于其他所有文件日期"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "validate_date_logic_by_payment_terms(COMMERCIAL_CONTRACT.payment_terms): e.g. 款到发货/收货后开票 -> COMMERCIAL_ORDER.date <= WAYBILL.shipment_date <= PROFORMA_INVOICE.date",
+            "note": "根据商业合同 / 订单中的支付条款，判断订单日期、运单运输日期、报关单日期、发票日期的逻辑合理性（如合同约定『具体货物以签发订单为准，款到发货，收货后开具发票』，则订单日期应早于等于运单运输日期早于发票日期）",
+            "manual_note": "文案不固定，是要直接交给大模型还是直接做如的部分？"
+          },
+          {
+            "seq": 3,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "COMMERCIAL_ORDER / WAYBILL / CUSTOMS_DECLARATION are optional (non-mandatory) documents",
+            "note": "订单、运单、报关单为非必要文件",
+            "manual_note": "按照我们的架构这个自动支持"
+          },
+          {
+            "seq": 4,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE",
+              "DRAWDOWN_INSTRUCTION",
+              "WAYBILL"
+            ],
+            "logic": "if payment_terms specify a window: assert DRAWDOWN_INSTRUCTION.drawdown_date within window from shipment/invoice; else (no term or negotiable): assert (DRAWDOWN_INSTRUCTION.drawdown_date - earliest_invoice_date) <= 3 months",
+            "note": "根据合同/发票/订单中的支付条款检查提款日期是否合理（如合同显示发货后3个月内支付，运单显示20260103发货，提款时间20260301 即为合理）；若文件中没有显示支付期限要求或者为协商条款，则检查最早发票日期和提款日期是否超过了3个月",
+            "manual_note": "文案不固定，是要直接交给大模型还是直接做如的部分？"
+          },
+          {
+            "seq": 6,
+            "must_do": null,
+            "docs": [
+              "PAYMENT_INSTRUCTION",
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert PAYMENT_INSTRUCTION.payment_date <= DRAWDOWN_INSTRUCTION.drawdown_date",
+            "note": "支付指令的付款日期，应当不晚于提款日期"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__SELLER",
+        "category": "支持性文件交叉校验",
+        "compare_field": "销售方 / 卖方 / 服务提供方",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "PROFORMA_INVOICE",
+          "PAYMENT_INSTRUCTION",
+          "CUSTOMS_DECLARATION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 4,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "PROFORMA_INVOICE",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "assert all_equal([COMMERCIAL_CONTRACT.seller, COMMERCIAL_ORDER.seller, WAYBILL.seller, PROFORMA_INVOICE.seller]) and that == PAYMENT_INSTRUCTION.payee",
+            "note": "同一套商业合同、订单、运单、形式发票的销售方名称应当一致，且与支付指令的收款方相符"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "CUSTOMS_DECLARATION.transport_party (经营单位/收发货人) may be transport party, not strictly equal to seller",
+            "note": "报关单的主体可能为运输方，不强制与销售方一致",
+            "manual_note": "只说是可能，检查结果对与错都没用"
+          },
+          {
+            "seq": 3,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "FACILITY_LETTER"
+            ],
+            "logic": "check seller is related party / intra-group of FACILITY_LETTER.borrower",
+            "note": "检查销售方是否与借款人是关联方或集团内公司",
+            "manual_note": "做不到，没有数据源"
+          },
+          {
+            "seq": 4,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "check seller_country not in SANCTIONED_COUNTRIES",
+            "note": "检查销售方国别是否落入制裁国家范围",
+            "manual_note": "梳理字段不对，需要调整"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__BUYER",
+        "category": "支持性文件交叉校验",
+        "compare_field": "收货方 / 买方 / 服务接收方",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "PROFORMA_INVOICE",
+          "CUSTOMS_DECLARATION",
+          "FACILITY_LETTER"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "PROFORMA_INVOICE",
+              "FACILITY_LETTER"
+            ],
+            "logic": "assert all_equal([COMMERCIAL_CONTRACT.buyer, COMMERCIAL_ORDER.buyer, WAYBILL.buyer, PROFORMA_INVOICE.buyer]) and that == FACILITY_LETTER.borrower",
+            "note": "同一套商业合同、订单、运单、形式发票的收货方名称应当一致，且与借款人相符",
+            "manual_note": "借款人从哪里来？"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "CUSTOMS_DECLARATION.transport_party (经营单位/收发货人) may be transport party, not strictly equal to buyer",
+            "note": "报关单的主体可能为运输方，不强制与收货方一致",
+            "manual_note": "只说是可能，检查结果对与错都没用"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__FUND_FLOW",
+        "category": "支持性文件交叉校验",
+        "compare_field": "贷款去向（国别）",
+        "docs": [
+          "PAYMENT_INSTRUCTION",
+          "WAYBILL",
+          "CUSTOMS_DECLARATION",
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "PROFORMA_INVOICE"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "PAYMENT_INSTRUCTION",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "assert PAYMENT_INSTRUCTION.payee_bank_country == WAYBILL.country_of_departure == CUSTOMS_DECLARATION.country_of_departure",
+            "note": "支付指令的收款人银行所在国家，应与运单、报关单的『启运国』相同"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "PAYMENT_INSTRUCTION",
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert PAYMENT_INSTRUCTION.payee_bank_country == bank_country_in([COMMERCIAL_CONTRACT, COMMERCIAL_ORDER, PROFORMA_INVOICE])",
+            "note": "支付指令的收款人银行所在国家，应与商业合同、订单、形式发票上涉及的收款人银行国家相同",
+            "manual_note": "字段好像没有"
+          },
+          {
+            "seq": 3,
+            "must_do": null,
+            "docs": [
+              "PAYMENT_INSTRUCTION",
+              "WAYBILL",
+              "COMMERCIAL_CONTRACT"
+            ],
+            "logic": "check PAYMENT_INSTRUCTION.payee_bank_country / WAYBILL.country_of_departure / WAYBILL.destination not in SANCTIONED_COUNTRIES",
+            "note": "检查对应国家是否涉及制裁国"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__AMOUNT",
+        "category": "支持性文件交叉校验",
+        "compare_field": "金额",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "CUSTOMS_DECLARATION",
+          "PROFORMA_INVOICE",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 2,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "for each seller: assert PAYMENT_INSTRUCTION.amount <= PROFORMA_INVOICE.amount and <= CUSTOMS_DECLARATION.amount and <= WAYBILL.amount and <= COMMERCIAL_ORDER.amount and <= COMMERCIAL_CONTRACT.amount",
+            "note": "同一个销售方的支付指令金额，应小于等于形式发票、报关单、运单、商业订单、商业合同的金额"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert COMMERCIAL_CONTRACT.amount >= COMMERCIAL_ORDER.amount >= PROFORMA_INVOICE.amount",
+            "note": "同一套商业文件的金额量级应满足：合同≥订单≥发票，需考虑文件交叉、部分货品的情况",
+            "manual_note": "先不考虑文件交叉、部分货品的情况"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__QUANTITY",
+        "category": "支持性文件交叉校验",
+        "compare_field": "货物数量",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "WAYBILL",
+          "CUSTOMS_DECLARATION",
+          "PROFORMA_INVOICE"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "WAYBILL",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert PROFORMA_INVOICE.quantity <= min(CUSTOMS_DECLARATION.quantity, WAYBILL.quantity, COMMERCIAL_ORDER.quantity, COMMERCIAL_CONTRACT.quantity)",
+            "note": "形式发票的货物数量，应小于等于报关单、运单、订单、商业合同中的数量"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__UNIT_PRICE",
+        "category": "支持性文件交叉校验",
+        "compare_field": "货物单价",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "CUSTOMS_DECLARATION",
+          "PROFORMA_INVOICE"
+        ],
+        "sub_rule_count": 3,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "PROFORMA_INVOICE",
+              "CUSTOMS_DECLARATION"
+            ],
+            "logic": "assert PROFORMA_INVOICE.unit_price == CUSTOMS_DECLARATION.unit_price",
+            "note": "同一套材料中，形式发票的货物单价应等于报关单单价"
+          },
+          {
+            "seq": 2,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "if COMMERCIAL_CONTRACT and COMMERCIAL_ORDER have fixed unit_price and no floating clause: assert PROFORMA_INVOICE.unit_price == COMMERCIAL_ORDER.unit_price == COMMERCIAL_CONTRACT.unit_price; elif floating clause exists: assert floating_clause_present()",
+            "note": "若商业合同和商业订单有明确货物单价且无浮动条款，形式发票单价应等于订单、合同单价；若商业合同和商业订单有浮动单价条款，校验浮动条款是否存在即可"
+          },
+          {
+            "seq": 4,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "CUSTOMS_DECLARATION",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "handle tax_inclusive vs tax_exclusive unit_price",
+            "note": "注意区分含税金额与不含税金额",
+            "manual_note": "不知道怎么区分，文件形式不知道"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__VALIDITY",
+        "category": "支持性文件交叉校验",
+        "compare_field": "有效性（盖章 / 签字）",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "PROFORMA_INVOICE"
+        ],
+        "sub_rule_count": 4,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "if has_effective_clause(doc): assert meets_effective_clause()",
+            "note": "若文件有相应生效条款，检查是否符合条款要求",
+            "manual_note": "文件文案形式不知道"
+          },
+          {
+            "seq": 2,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PROFORMA_INVOICE"
+            ],
+            "logic": "assert same_company_same_type_seal_identical([COMMERCIAL_CONTRACT, COMMERCIAL_ORDER, PROFORMA_INVOICE]) (公章 / 财务章样式一致)",
+            "note": "同一公司的同性质印章（公章或财务章）样式应当一致"
+          },
+          {
+            "seq": 3,
+            "must_do": 0,
+            "docs": [
+              "COMMERCIAL_CONTRACT"
+            ],
+            "logic": "if no effective_clause: suggest_by_local_rule()",
+            "note": "若无生效条款，参考当地普适性规则给出校验建议",
+            "manual_note": "当地暂时不考虑，只考虑北大法宝给的信息"
+          },
+          {
+            "seq": 4,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT"
+            ],
+            "logic": "check contract effective period & renewal requirement against COMMERCIAL_CONTRACT.date -> confirm not expired",
+            "note": "检查合同生效期以及续期要求，确认是否已经过期失效"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__PAYEE_ACCOUNT",
+        "category": "支持性文件交叉校验",
+        "compare_field": "收款账号",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER",
+          "PAYMENT_INSTRUCTION"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER",
+              "PAYMENT_INSTRUCTION"
+            ],
+            "logic": "if COMMERCIAL_CONTRACT.payee_account is not null or COMMERCIAL_ORDER.payee_account is not null: assert PAYMENT_INSTRUCTION {payee_bank_code, payee_bank_name, payee_account, payee} == (COMMERCIAL_CONTRACT or COMMERCIAL_ORDER).payee_account info",
+            "note": "若商业合同 / 订单中有收款账号信息（户名、账号、银行），检查支付指令中的收款信息是否与其一致"
+          }
+        ]
+      },
+      {
+        "rule_id": "SUPPORTING__PAYMENT_METHOD",
+        "category": "支持性文件交叉校验",
+        "compare_field": "支付方式",
+        "docs": [
+          "COMMERCIAL_CONTRACT",
+          "COMMERCIAL_ORDER"
+        ],
+        "sub_rule_count": 1,
+        "sub_rules": [
+          {
+            "seq": 1,
+            "must_do": null,
+            "docs": [
+              "COMMERCIAL_CONTRACT",
+              "COMMERCIAL_ORDER"
+            ],
+            "logic": "if COMMERCIAL_CONTRACT.payment_method is not null or COMMERCIAL_ORDER.payment_method is not null: assert payment_method in ['转账', 'TT', '现金']",
+            "note": "若商业合同 / 订单中有明确的支付方式，检查该方式是否为转账 / TT / 现金等合规方式"
+          }
+        ]
+      }
+    ]
+  },
+  "limits": [
+    "扫描原件中部分页面无可提取文字，字段以原件渲染图视觉读取为准。",
+    "低置信度或页面未出现的字段必须保持null，不得补值。",
+    "本文件是原件字段与规则输入标准，不是最终审批结论。"
+  ]
+}
