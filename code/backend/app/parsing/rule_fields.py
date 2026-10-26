@@ -196,10 +196,10 @@ def project_rule_fields(type_code: str, fields: dict) -> dict:
         }
         if not definition['extraction_spec_available']:
             entry['issues'].append('RULE_FIELD_EXTRACTION_SPEC_MISSING')
-        # An SDK/human decision for the canonical key is already the working
+        # A code/SDK/human decision for the canonical key is already the working
         # value. Historical aliases remain in the audit, not a second veto.
         canonical = (audit.get(target) or {}).get('machine') or {}
-        if canonical.get('value_origin') in {'ai', 'human'} and target in raw:
+        if canonical.get('value_origin') in {'code', 'ai', 'human'} and target in raw:
             matches = [(target, raw[target], 'source_key')]
         if len(matches) > 1:
             entry["status"] = "conflict"
