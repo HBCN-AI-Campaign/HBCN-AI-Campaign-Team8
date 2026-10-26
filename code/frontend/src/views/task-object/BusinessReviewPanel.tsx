@@ -98,7 +98,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
     message.info('智能审核正在处理，请勿重复提交')
     try {
       applyReview(await api.runBusinessReview(code))
-      message.success('业务审核已重新运行')
+      message.success('已读取重试后的业务审核结果')
     } catch {
       // The POST may time out after the backend has already persisted a run.
       // Read the current snapshot only; never retry the mutating POST here.
@@ -170,7 +170,10 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const modelStatus = review.decision_model.status
   const modelStatusText: Record<string, string> = {
     not_run: '尚未运行',
-    pending: '需重新运行审核',
+    pending: '审核结果待同步',
+    unknown: '结果未知，待核实',
+    failed: 'AI 请求失败，可重试',
+    error: 'AI 请求失败，可重试',
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
@@ -297,16 +300,17 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
-      {canReview && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
-        重新运行审核
+      {canReview && ['failed', 'error'].includes(modelStatus) && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
+        重试审核
       </Button>}
+      <Button loading={loading} disabled={acting} onClick={() => void load()}>刷新审核状态</Button>
     </Space>
     {modelStatus === 'pending' && <Alert
       type="info"
       showIcon
       style={{ marginBottom: 12 }}
-      message="字段结果已更新，需重新运行审核"
-      description="当前尚未执行本轮 AI 审核；点击“重新运行审核”后，系统会按当前字段生成新的审核版本。"
+      message="字段结果已更新，审核结果待同步"
+      description="自动处理后的结论、置信度与理由以服务端最新审核版本为准。可刷新状态查看处理结果。"
     />}
     {review.status !== 'not_run' && modelStatus === 'not_configured' && <Alert
       type="warning"
@@ -337,13 +341,13 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       showIcon
       style={{ marginBottom: 12 }}
       message="本任务尚未生成业务审核版本"
-      description="请由审核人员运行审核；运行前不展示材料变更或模型失败提示。"
+      description="尚未收到自动审核结果，可刷新状态查看；不会将缺少结果视为通过。"
     />}
     {review.status !== 'not_run' && !current && <Alert
       type="error"
       showIcon
       style={{ marginBottom: 12 }}
-      message="任务材料字段已变化，请重新运行审核后再处置或归档。"
+      message="任务材料字段已变化，当前展示为旧版结论；自动处理完成后同步最新审核状态。"
     />}
     {review.findings.length ? <Collapse items={items} /> : <Empty description="暂无业务审核项" />}
     {resolving && <Card size="small" title={resolving.status === 'fail' ? '登记人工例外' : '确认人工核实'} style={{ marginTop: 12 }}>

@@ -107,7 +107,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     copyMail,
     load,
     refreshResults,
-    patchFieldValue,
     doReturn,
     doComplete,
   } = checks
@@ -258,8 +257,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       setDetail(updated) // 后端已自动重跑核对
       setReviewVerified(false)
       setReviewFindings([])
-      // 先即时把该字段显示值换成新值，再拉取最新核对结果
-      patchFieldValue(editRow.docId, editRow.fieldKey, editValue)
       setEditRow(null)
       await refreshResults()
       setReviewRefreshKey((value) => value + 1)
@@ -308,16 +305,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }
   }
 
-  const refreshParsing = async () => {
+  const refreshSnapshot = async () => {
     setRefreshingParsing(true)
     try {
-      const response = await api.refreshParsing(code)
-      setDetail(response.task)
-      await refreshResults()
+      await load()
       setReviewRefreshKey((value) => value + 1)
-      message.success(response.changed
-        ? '字段识别结果已更新；请重新运行智能审核以生成新的 AI 结论'
-        : '字段识别结果没有变化，保留当前审核状态')
+      message.success('已读取最新字段与审核状态')
     } catch {
       // Shared API interceptor displays the server error.
     } finally {
@@ -397,6 +390,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   // 各类核对集中展示；按材料筛选时保留缺少关联元数据的全案规则。
   const selectedMaterial = detail?.documents.find((doc) => doc.id === selectedDocumentId)
+  const fieldRecognitionFailed = !!fieldResolutionError
+    || !!fieldResolutionNotice && fieldResolutionNotice.outcome !== 'success'
+    || (selectedMaterial ? [selectedMaterial] : detail?.documents ?? []).some(doc => Object.values(
+      doc.fields?._parsing_current?.fields ?? {},
+    ).some((entry: any) => (entry.machine?.issues ?? []).some((issue: string) => issue.startsWith('SDK_FIELD_RESOLUTION_'))))
   const visibleChecks = selectedMaterial ? results.filter((rule) =>
     rule.doc1_type === selectedMaterial.type_code || rule.doc2_type === selectedMaterial.type_code
     || rule.detail.some((row) => {
@@ -801,27 +799,25 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message="可更新字段识别结果"
-          description="使用已有解析回执重新整理字段，不会重新上传材料或调用 OCR。若结果有变化，旧的 AI 结论不会沿用。"
-          action={<Button size="small" loading={refreshingParsing} onClick={() => void refreshParsing()}>更新识别结果</Button>}
+          message="原件字段识别与审核结果"
+          description="新上传材料在处理阶段自动识别字段、消解候选并整理遗漏内容。此处展示服务端已有结果，历史任务不因打开页面重新处理。可查看值、来源、置信度、理由及疑点；原件没有、遮挡或不确定的内容如实保留，不生成或补造原件。"
+          action={<Button size="small" loading={refreshingParsing} disabled={resolvingFieldsWithAi}
+            onClick={() => void refreshSnapshot()}>刷新状态</Button>}
         />
-        <Alert
-          type="info"
+        {fieldRecognitionFailed && <Alert
+          type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="按需使用 AI 补全字段"
-          description="仅在你明确点击后调用字段补全；不会重新上传材料或触发 OCR。完成后会保存字段解析轨迹并刷新审核结果。"
+          message="字段识别存在技术失败"
+          description="已有结果与原文证据保留；可重新识别失败材料。"
           action={<Button size="small" type="primary" loading={resolvingFieldsWithAi}
-            disabled={refreshingParsing} onClick={() => void resolveFieldsWithAi()}>AI补全字段</Button>}
-        />
-        {resolvingFieldsWithAi && <Alert type="info" showIcon message="正在调用 AI 补全字段并保存轨迹，请稍候。" />}
+            disabled={refreshingParsing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
+        />}
+        {resolvingFieldsWithAi && <Alert type="info" showIcon message="正在重新识别字段并同步审核状态，请稍候。" />}
         {fieldResolutionNotice && <FieldResolutionNotice summary={fieldResolutionNotice} />}
         {fieldResolutionError && <Alert type="error" showIcon closable onClose={() => setFieldResolutionError(null)} message={fieldResolutionError} />}
         {selectedDocumentId != null && <div className="selected-material-head">
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
-          <Button size="small" type="primary" loading={resolvingFieldsWithAi}
-            disabled={refreshingParsing || !selectedMaterial}
-            onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>AI补全当前材料</Button>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>
         </div>}
         <ParsingEvidencePanel key={selectedDocumentId ?? 'all'} documents={(detail?.documents ?? []).filter(
