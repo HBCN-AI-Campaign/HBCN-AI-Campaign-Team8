@@ -63,8 +63,13 @@ interface TaskForm {
   drawdown_amount: string | null
 }
 
-function lowConfCount(doc: ParsedDocument): number {
-  return doc.fields.filter((f) => f.confidence < 0.8).length
+function fieldNeedsReview(field: ParsedField): boolean {
+  return (field.issues?.length ?? 0) > 0
+    || !['accepted', 'confirmed', 'verified'].includes(field.verification_status ?? field.status ?? '')
+}
+
+function pendingFieldCount(doc: ParsedDocument): number {
+  return doc.fields.filter(fieldNeedsReview).length
 }
 
 function hasValue(value: ParsedField['value']): boolean {
@@ -89,7 +94,7 @@ function parseAmount(value: ParseResult['suggested_amount']): string | null {
 
 function summarizeParse(result: ParseResult) {
   const fields = result.documents.flatMap((doc) => doc.fields)
-  const unresolved = fields.filter((field) => !['accepted', 'confirmed'].includes(field.status ?? ''))
+  const unresolved = fields.filter(fieldNeedsReview)
   const candidateFields = fields.filter((field) => Boolean(field.raw_value?.trim()) || (field.candidates?.length ?? 0) > 0)
   const imageReviewBlocked = result.documents.some((doc) => (doc.issues ?? []).some((issue) =>
     typeof issue === 'object' && issue !== null && 'code' in issue
@@ -101,7 +106,6 @@ function summarizeParse(result: ParseResult) {
     blank: fields.filter((field) => !hasValue(field.value)).length,
     missing: fields.filter((field) => field.status === 'missing').length,
     unresolved: unresolved.length,
-    lowConfidence: fields.filter((field) => field.confidence < 0.8).length,
     noLocator: fields.filter((field) => !hasValidSource(field.source)).length,
     candidateFields: candidateFields.length,
     imageReviewBlocked,
@@ -183,7 +187,7 @@ function fieldStatusLabel(status?: string): string {
 }
 
 function fieldStatusColor(status?: string): string {
-  if (status === 'accepted' || status === 'confirmed') return 'success'
+  if (status === 'accepted' || status === 'confirmed' || status === 'verified') return 'success'
   if (status === 'conflict') return 'error'
   return 'warning'
 }
@@ -554,8 +558,8 @@ export default function CreateTaskView() {
       render: (_, row) => (
         <span>
           {row.label}{' '}
-            {(row.confidence < 0.8 || !hasValue(row.value)) && (
-            <Tooltip title="识别置信度较低，请复核">
+          {fieldNeedsReview(row) && (
+            <Tooltip title="字段有待核实状态或解析问题，请查看状态与依据">
               <WarningFilled style={{ color: 'var(--amber)' }} />
             </Tooltip>
           )}
@@ -565,8 +569,7 @@ export default function CreateTaskView() {
     {
       title: '识别值（可编辑）',
       render: (_, row, fieldIdx) => {
-        const low = row.confidence < 0.8 || !hasValue(row.value)
-        const lowStyle = low
+        const reviewStyle = fieldNeedsReview(row)
           ? { background: '#fff8e6', boxShadow: '0 0 0 1px var(--amber) inset' }
           : undefined
         if (row.kind === 'json') {
@@ -578,7 +581,7 @@ export default function CreateTaskView() {
               aria-label={row.label}
               mode="tags"
               value={(row.value as string[]) || []}
-              style={{ width: '100%', ...lowStyle }}
+              style={{ width: '100%', ...reviewStyle }}
               onChange={(v) => updateField(docIdx, fieldIdx, v)}
             />
           )
@@ -590,7 +593,7 @@ export default function CreateTaskView() {
               stringMode
               controls={false}
               value={row.value == null ? null : String(row.value)}
-              style={{ width: '100%', ...lowStyle }}
+              style={{ width: '100%', ...reviewStyle }}
               onChange={(v) => updateField(docIdx, fieldIdx, v)}
             />
           )
@@ -599,7 +602,7 @@ export default function CreateTaskView() {
           <Input
             aria-label={row.label}
             value={row.value as string}
-            style={lowStyle}
+            style={reviewStyle}
             onChange={(e) => updateField(docIdx, fieldIdx, e.target.value)}
           />
         )
@@ -612,7 +615,7 @@ export default function CreateTaskView() {
         const issues = row.issues ?? []
         return (
           <Space direction="vertical" size={2}>
-            <Tag color={fieldWasChanged(row) ? 'warning' : fieldStatusColor(row.status)}>{fieldWasChanged(row) ? '已更正（说明可空，保存留痕）' : fieldStatusLabel(row.verification_status ?? row.status)}</Tag>
+            <Tag color={fieldWasChanged(row) ? 'warning' : fieldStatusColor(row.verification_status ?? row.status)}>{fieldWasChanged(row) ? '已更正（说明可空，保存留痕）' : fieldStatusLabel(row.verification_status ?? row.status)}</Tag>
             {row.value_origin && <Tag>{({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' })[row.value_origin]}</Tag>}
             {row.reason && <span>{row.reason}</span>}
             {row.reminder && <Typography.Text type="warning">提醒：{Array.isArray(row.reminder) ? row.reminder.join('；') : row.reminder}</Typography.Text>}
@@ -670,8 +673,9 @@ export default function CreateTaskView() {
       title: '置信度',
       width: 110,
       render: (_, row) => (
-        <Tag color={row.confidence < 0.8 ? 'warning' : 'success'}>
-          {(row.confidence * 100).toFixed(0)}%
+        <Tag>
+          {typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
+            ? `${(row.confidence * 100).toFixed(0)}%` : '未知'}
         </Tag>
       ),
     },
@@ -899,7 +903,7 @@ export default function CreateTaskView() {
                 type={quality.unresolved || quality.noLocator || quality.emptyDocuments || quality.imageReviewBlocked ? 'warning' : 'success'}
                 showIcon
                 style={{ marginBottom: 14 }}
-                message={`解析完成：${quality.total} 个字段中 ${quality.unresolved} 项待核实，${quality.missing} 项未识别，${quality.lowConfidence} 项低置信度，${quality.noLocator} 项无法定位。`}
+                message={`解析完成：${quality.total} 个字段中 ${quality.unresolved} 项待核实，${quality.missing} 项未识别，${quality.noLocator} 项无法定位。`}
                 description={[
                   `${quality.blank} 个字段值为空，${quality.candidateFields} 项仍有候选原文供核对。空值会原样保存并触发相应待复核规则，不会判成通过。`,
                   quality.emptyDocuments ? `${quality.emptyDocuments} 份单据没有可展示的结构化字段。` : '',
@@ -993,9 +997,9 @@ export default function CreateTaskView() {
                   <span style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 8 }}>
                     · {doc.source_filename}
                   </span>
-                  {lowConfCount(doc) > 0 && (
+                  {pendingFieldCount(doc) > 0 && (
                     <Tag color="warning" style={{ marginLeft: 10 }}>
-                      {lowConfCount(doc)} 项待复核
+                      {pendingFieldCount(doc)} 项待复核
                     </Tag>
                   )}
                   {(doc.issues?.length ?? 0) > 0 && (
