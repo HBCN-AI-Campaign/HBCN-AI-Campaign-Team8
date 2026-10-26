@@ -22,6 +22,11 @@ export interface FieldRow {
   label: string
   status: string
   value: unknown
+  effectiveValue: unknown
+  suggestedValue: unknown
+  source: FieldSource | null
+  sourceLabel: string
+  confidence: number | null
   machine: ParsedField
   audit: FieldAudit
   candidates: string[]
@@ -89,6 +94,14 @@ function textValue(value: unknown): string {
   }
 }
 
+function sourceLabel(source: FieldSource | null): string {
+  const method = String(source?.method ?? '').toLowerCase()
+  if (!method) return '来源未知'
+  if (method.includes('vision') || method.includes('qwen') || method.includes('ai') || method.includes('llm')) return 'AI核实'
+  if (method.includes('ocr') || method.includes('textin') || method.includes('xparse') || method.includes('paddle')) return 'OCR/代码'
+  return '代码'
+}
+
 function validLocator(source: ParsedField['source']): source is NonNullable<ParsedField['source']> {
   const bbox = source?.bbox
   return Number.isInteger(source?.page) && (source?.page ?? 0) > 0
@@ -149,6 +162,9 @@ function getRows(document: DocumentOut): FieldRow[] {
       effective_value: fieldAudit.machine?.effective_value ?? decision?.effective_value,
       verification_status: fieldAudit.machine?.verification_status ?? decision?.verification_status,
     } as ParsedField
+    const effectiveValue = mergedAudit.final_value ?? mergedAudit.effective_value ?? machine.effective_value
+    const suggestedValue = mergedAudit.suggested_value ?? machine.suggested_value
+    const source = decision?.source ?? document.field_sources?.[key] ?? machine.source ?? null
     const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
       candidate.raw_value?.trim() || textValue(candidate.value),
     ).filter((candidate) => candidate && candidate !== '未识别')
@@ -161,8 +177,14 @@ function getRows(document: DocumentOut): FieldRow[] {
       // New parser receipts may provide a useful suggestion before human
       // confirmation. Show it as a suggestion and keep the row unresolved.
       status: mergedAudit.verification_status || mergedAudit.status || machine.verification_status || machine.status || 'needs_review',
-      value: mergedAudit.final_value ?? mergedAudit.effective_value ?? mergedAudit.suggested_value
-        ?? machine.effective_value ?? machine.suggested_value,
+      value: effectiveValue ?? suggestedValue,
+      effectiveValue,
+      suggestedValue,
+      source,
+      sourceLabel: sourceLabel(source),
+      confidence: typeof source?.confidence === 'number'
+        ? source.confidence
+        : typeof machine.confidence === 'number' ? machine.confidence : null,
       machine,
       audit: mergedAudit,
       candidates,
@@ -187,15 +209,25 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
         <Tag color={row.status === 'accepted' || row.status === 'confirmed' ? 'success' : row.status === 'conflict' ? 'error' : 'warning'}>
           {statusLabels[row.status] ?? row.status}
         </Tag>
+        <Tag color={row.effectiveValue != null ? 'success' : row.suggestedValue != null ? 'warning' : 'default'}>
+          {row.effectiveValue != null ? '可用值' : row.suggestedValue != null ? '建议值' : '无值'}
+        </Tag>
+        <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null ? ` · ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
       </Space>,
     },
     {
-      title: '识别值 / 建议值',
+      title: '当前值（可修改）',
       dataIndex: 'value',
       width: 180,
-      render: (value) => value == null || value === ''
-        ? <Typography.Text type="secondary">未识别到</Typography.Text>
-        : textValue(value),
+      render: (value, row) => <Space direction="vertical" size={2}>
+        {value == null || value === ''
+          ? <Typography.Text type="secondary">未识别到</Typography.Text>
+          : <Typography.Text strong>{textValue(value)}</Typography.Text>}
+        {row.effectiveValue != null && row.suggestedValue != null && textValue(row.effectiveValue) !== textValue(row.suggestedValue) && (
+          <Typography.Text type="warning">建议：{textValue(row.suggestedValue)}</Typography.Text>
+        )}
+        {row.effectiveValue == null && row.suggestedValue != null && <Tag color="warning">待核实建议</Tag>}
+      </Space>,
     },
     {
       title: '候选原文',
