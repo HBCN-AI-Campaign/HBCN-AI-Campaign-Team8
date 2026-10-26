@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { businessPrompt, businessSlice, structuredResult } from "./business-mode"
+import { businessCursor, businessOffsets, businessPrompt, businessSlice, structuredResult } from "./business-mode"
 
 describe("business execution input and JSON", () => {
   test("all long evidence is readable with stable offsets and hash", () => {
@@ -13,11 +13,39 @@ describe("business execution input and JSON", () => {
     expect("next_offset" in last ? last.next_offset : undefined).toBeNull()
     expect(businessPrompt("field_resolution", payload, "schema")).toContain("offset")
     expect(() => businessSlice(payload, -1)).toThrow()
+    expect(businessOffsets(payload)).toEqual(manifest.offsets)
+    let cursor: number | undefined
+    const seen: number[] = []
+    while (true) {
+      const next = businessCursor(payload, cursor)
+      if (next === null) break
+      seen.push(next)
+      cursor = next
+    }
+    expect(seen).toEqual(manifest.offsets)
   })
   test("small payload is complete; fenced JSON accepts all lines and truncation fails", () => {
     const payload = { parse_run_id: "parse", items: [{ id: "DOC:amount" }] }
     expect(businessPrompt("field_resolution", payload, "schema")).toContain(JSON.stringify(payload))
     expect(structuredResult('```json\n{\n"items":[]\n}\n```')).toEqual({ items: [] })
     expect(structuredResult('{"items":[')).toBeNull()
+  })
+  test("cursor reads converge before the complete item envelope is accepted", () => {
+    const payload = { items: [{ id: "DOC:a" }, { id: "DOC:b" }, { id: "DOC:c" }], documents: [{ text: "x".repeat(40_000) }] }
+    let cursor: number | undefined
+    let complete = false
+    let reads = 0
+    while (!complete) {
+      const next = businessCursor(payload, cursor)
+      expect(next).not.toBeNull()
+      const part = businessSlice(payload, next!)
+      reads += 1
+      complete = part.next_offset === null
+      cursor = next!
+      expect(reads).toBeLessThan(10)
+    }
+    const result = structuredResult(JSON.stringify({ items: payload.items.map(item => ({ id: item.id, value: null, verification_status: "needs_review", reason: "缺口", evidence_refs: [] })) }))
+    expect(result?.items).toHaveLength(3)
+    expect(reads).toBeGreaterThan(1)
   })
 })
