@@ -348,16 +348,20 @@ async function handleRun(request: Request) {
             pumpPromise,
           ])
           runPromise.catch(() => undefined)
-          await Promise.race([
-            runPromise,
-            new Promise<never>((_, reject) => {
-              deadline = setTimeout(() => {
-                timedOut = true
-                abort.abort()
-                reject(new Error("Agent run timed out"))
-              }, timeoutMs)
-            }),
-          ])
+          if (input!.mode === "business") {
+            await runPromise
+          } else {
+            await Promise.race([
+              runPromise,
+              new Promise<never>((_, reject) => {
+                deadline = setTimeout(() => {
+                  timedOut = true
+                  abort.abort()
+                  reject(new Error("Agent run timed out"))
+                }, timeoutMs)
+              }),
+            ])
+          }
         } catch {
           if (!terminalEventSent) {
             sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })
