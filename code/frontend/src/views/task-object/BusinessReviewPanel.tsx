@@ -61,9 +61,10 @@ interface Props {
   canReview: boolean
   onLocate?: (source?: FieldSource | null) => void
   onReviewChanged?: (review: BusinessReviewRun) => void
+  onProcessingFinished?: () => Promise<void>
 }
 
-export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, onLocate, onReviewChanged }: Props) {
+export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, onLocate, onReviewChanged, onProcessingFinished }: Props) {
   const { message } = App.useApp()
   const [review, setReview] = useState<BusinessReviewRun | null>(null)
   const [loading, setLoading] = useState(true)
@@ -93,12 +94,13 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   useEffect(() => { void load() }, [load])
 
   const runReview = async () => {
+    if (acting) return
     const startedRunId = review?.run_id ?? null
     setActing(true)
     message.info('智能审核正在处理，请勿重复提交')
     try {
       applyReview(await api.runBusinessReview(code))
-      message.success('已读取重试后的业务审核结果')
+      message.success('已读取本次初审结果')
     } catch {
       // The POST may time out after the backend has already persisted a run.
       // Read the current snapshot only; never retry the mutating POST here.
@@ -128,6 +130,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
         message.warning('审核请求未返回，当前结果未改变；请稍后刷新查看')
       }
     } finally {
+      await onProcessingFinished?.().catch(() => {}) // Read snapshots only; never repeat the POST.
       setActing(false)
     }
   }
@@ -297,8 +300,8 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
-      {canReview && ['failed', 'error'].includes(modelStatus) && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
-        重试审核
+      {canReview && (['pending', 'not_run', 'failed', 'error'].includes(modelStatus) || review.status === 'not_run') && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
+        {['failed', 'error'].includes(modelStatus) ? '重试审核' : '开始初审'}
       </Button>}
       <Button loading={loading} disabled={acting} onClick={() => void load()}>刷新审核状态</Button>
     </Space>
@@ -307,7 +310,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       showIcon
       style={{ marginBottom: 12 }}
       message="此版本尚无AI审核结果"
-      description="当前未提供正在处理的状态。刷新仅查看已有结果，不会启动审核。"
+      description="当前未提供正在处理的状态。刷新仅查看已有结果；开始初审会处理字段并执行规则审核。"
     />}
     {(modelStatus === 'unknown' || modelStatus === 'failed' || modelStatus === 'error' || review.decision_model.reason) && review.status !== 'not_run' && modelStatus !== 'pending' && <Alert
       type={modelStatus === 'failed' || modelStatus === 'error' ? 'warning' : 'info'}

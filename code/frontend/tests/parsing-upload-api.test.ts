@@ -5,6 +5,7 @@ import { summarizeFieldResolution } from '@/views/task-object/fieldResolution'
 
 const { transport } = vi.hoisted(() => ({ transport: {
   post: vi.fn().mockResolvedValue({ data: { run_id: 'a'.repeat(32) } }),
+  patch: vi.fn().mockResolvedValue({ data: {} }),
   get: vi.fn().mockResolvedValue({ data: { state: 'completed', result: { documents: [] } } }),
 } }))
 vi.mock('axios', () => ({ default: { create: () => ({ ...transport, interceptors: {
@@ -18,25 +19,33 @@ describe('解析上传类别元数据', () => {
     transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: [] } } })
   })
 
-  it('AI补全字段显式携带 resolve_with_ai，普通刷新不携带该参数', async () => {
+  it('现有刷新固定走自动主链并使用业务超时，不传人工AI开关', async () => {
     transport.post.mockResolvedValue({ data: { task: {}, changed: false, status: 'noop' } })
     await api.refreshParsing('TASK-1')
-    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, undefined)
-    await api.refreshParsing('TASK-1', { resolveWithAi: true })
     expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, {
-      params: { resolve_with_ai: true }, timeout: 360000,
+      params: {}, timeout: 900000,
     })
   })
   it('单文档补全仅传任务document.id，默认全量不带document_id', async () => {
     transport.post.mockResolvedValue({ data: { task: {}, changed: false, status: 'noop' } })
-    await api.refreshParsing('2026-0006', { resolveWithAi: true, documentId: 40 })
+    await api.refreshParsing('2026-0006', { documentId: 40 })
     expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/2026-0006/refresh-parsing', {}, {
-      params: { resolve_with_ai: true, document_id: 40 }, timeout: 360000,
+      params: { document_id: 40 }, timeout: 900000,
     })
-    await api.refreshParsing('2026-0006', { resolveWithAi: true })
+    await api.refreshParsing('2026-0006')
     expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/2026-0006/refresh-parsing', {}, {
-      params: { resolve_with_ai: true }, timeout: 360000,
+      params: {}, timeout: 900000,
     })
+  })
+  it('创建、更正、核实与既有启动均使用统一业务处理超时', async () => {
+    await api.createTask({} as Parameters<typeof api.createTask>[0])
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks', {}, { timeout: 900000 })
+    await api.updateDocFields('TASK-1', 40, [])
+    expect(transport.patch).toHaveBeenLastCalledWith('/api/tasks/TASK-1/documents/40/fields', { updates: [] }, { timeout: 900000 })
+    await api.verifyDocumentFields('TASK-1', 40, [])
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/documents/40/field-verifications', [], { timeout: 900000 })
+    await api.runBusinessReview('TASK-1')
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/business-review/run', {}, { timeout: 900000 })
   })
   it('同名文件按原顺序以multipart上传，类别由单独表单字段承载', async () => {
     const files = [new File(['first'], 'same.pdf'), new File(['second'], 'same.pdf')]

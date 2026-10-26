@@ -269,7 +269,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       setReviewRefreshKey((value) => value + 1)
       message.success('已更新并自动重新核对')
     } catch {
-      /* 拦截器已提示 */
+      await refreshSnapshot()
+      message.warning('字段保存响应未确认，已尝试读取最新结果；未重复提交，请核对后再操作。')
     } finally {
       setSavingEdit(false)
     }
@@ -308,7 +309,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       setReviewRefreshKey((value) => value + 1)
       message.success('字段已确认，并刷新规则与审核状态')
     } catch {
-      // The shared API interceptor displays the server error.
+      await refreshSnapshot()
+      message.warning('字段核实响应未确认，已尝试读取最新结果；未重复提交。')
     }
   }
 
@@ -331,7 +333,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setFieldResolutionNotice(null)
     setResolvingFieldsWithAi(true)
     try {
-      const response = await api.refreshParsing(code, { resolveWithAi: true, ...(documentId != null ? { documentId } : {}) })
+      const response = await api.refreshParsing(code, documentId != null ? { documentId } : undefined)
       setDetail(response.task)
       await refreshResults()
       setReviewRefreshKey((value) => value + 1)
@@ -344,6 +346,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       else message.error(summary.message)
     } catch (error) {
       if (axios.isAxiosError(error) && ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code || '')) {
+        await refreshSnapshot()
         setFieldResolutionError('AI 补全等待超时；服务可能仍在处理，请刷新任务查看结果后再决定是否重试。')
       } else if (axios.isAxiosError(error) && error.response?.status) {
         setFieldResolutionError(`AI 补全未完成（HTTP ${error.response.status}）；当前任务和离线识别结果已保留。`)
@@ -516,6 +519,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             code={code}
             refreshKey={reviewRefreshKey}
             canReview={canReview && detail?.status !== 'completed'}
+            onProcessingFinished={load}
             onLocate={pdf.locateRow}
             onReviewChanged={(run) => {
               setReviewLoaded(true)
@@ -567,11 +571,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </Button>
     </Space>}
     {detail?.status !== 'completed' && <Space style={{ marginBottom: 12 }} wrap>
-      <Button disabled={!reviewVerified} icon={<EyeOutlined />} loading={processReportPreviewLoading}
+      <Button icon={<EyeOutlined />} loading={processReportPreviewLoading}
         onClick={() => void previewBusinessProcessReport()}>
         查看审核过程报告（含未决项）
       </Button>
-      <Button disabled={!reviewVerified} icon={<DownloadOutlined />} onClick={() => void downloadBusinessProcessReport()}>
+      <Button icon={<DownloadOutlined />} onClick={() => void downloadBusinessProcessReport()}>
         下载审核过程报告（含未决项）
       </Button>
     </Space>}
@@ -931,7 +935,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </div>
 
       {!reviewVerified && <Alert style={{ marginBottom: 12 }} type="warning"
-        message="当前材料尚无有效业务审核版本，报告与审批结论暂不可确认。请完成业务审核后再下载正式报告。" />}
+        message="当前材料尚无有效业务审核结论。可查看或下载含未决项的过程报告；最终审批仍须依据有效审核版本。" />}
       <div className="review-workspace">
         <aside className="workspace-materials" aria-label="客户与材料">
           <Card title="材料" size="small" loading={loading}>

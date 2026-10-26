@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import {
   Alert,
@@ -107,12 +108,16 @@ function summarizeParse(result: ParseResult) {
   }
 }
 
-function ensureReadableBatch(result: ParseResult) {
-  const pages = result.documents.flatMap(doc => doc.page_diagnostics ?? [])
-  if ((pages.length > 0 && pages.every(page => page.block_count === 0))
-      || result.documents.every(doc => doc.fields.length === 0)) {
-    throw new Error('整套材料未获得可读取文字，尚未创建审核任务。请检查 OCR 服务后通过解析编号恢复或重新提交。')
+function ensureParsedDocuments(result: ParseResult) {
+  if (!result.documents.length) {
+    throw new Error('未返回解析单据，尚未创建审核任务。请通过解析编号恢复或重新提交。')
   }
+}
+
+function taskCreationError(error: unknown): string {
+  return axios.isAxiosError(error) && ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '')
+    ? '创建任务等待超时，处理可能仍在继续。请先到我的待办查看是否已生成任务，勿重复上传或创建；现有解析编号已保留。'
+    : parseErrorMessage(error)
 }
 
 const FIELD_ISSUE_LABELS: Record<string, string> = {
@@ -344,7 +349,7 @@ export default function CreateTaskView() {
     setParsing(true)
     try {
       const res = await api.parseFiles(files, setParseProgress, setParseRunId)
-      ensureReadableBatch(res)
+      ensureParsedDocuments(res)
       openFieldReview(res)
       const quality = summarizeParse(res)
       const custHint = res.suggested_customer_no
@@ -375,7 +380,7 @@ export default function CreateTaskView() {
       const result = await api.resumeParseRun(runId, setParseProgress)
       const restored = { ...result, parse_run_id: result.parse_run_id ?? runId }
       setParseRunId(runId)
-      ensureReadableBatch(restored)
+      ensureParsedDocuments(restored)
       openFieldReview(restored)
       const quality = summarizeParse(restored)
       message.success(`已恢复解析结果：${restored.documents.length} 份单据，${quality.unresolved} 项待核实`)
@@ -461,13 +466,15 @@ export default function CreateTaskView() {
     setParseRunId('')
     setCreating(true)
     setParsing(true)
+    let creatingTask = false
     try {
       const res = await api.parseFiles(files, setParseProgress, setParseRunId)
       setParsing(false)
       if (!res.parse_run_id) throw new Error('解析结果缺少服务端凭据，请重新提交材料')
       // Ordinary field/locator defects become review findings, not a workflow pause.
-      ensureReadableBatch(res)
+      ensureParsedDocuments(res)
       const documents = toDocumentInputs(res)
+      creatingTask = true
       const created = await api.createTask({
         customer_no: res.suggested_customer_no ?? null,
         borrower: res.suggested_borrower ?? '',
@@ -477,12 +484,12 @@ export default function CreateTaskView() {
       })
       message.success(
         created.customer_no
-          ? `任务 ${created.task_code} 已创建并完成自动初审`
+          ? `任务 ${created.task_code} 已创建，请查看初审结果与未决项`
           : `任务 ${created.task_code} 已保存为待处理，客户待关联`,
       )
-      navigate(`/tasks/${encodeURIComponent(created.task_code)}?initialReview=1`)
+      navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
     } catch (error) {
-      const detail = parseErrorMessage(error)
+      const detail = creatingTask ? taskCreationError(error) : parseErrorMessage(error)
       setParseError(detail)
       message.error(detail)
     } finally {
@@ -516,7 +523,9 @@ export default function CreateTaskView() {
       )
       navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
     } catch (error) {
-      message.error(parseErrorMessage(error))
+      const detail = taskCreationError(error)
+      setParseError(detail)
+      message.error(detail)
     } finally {
       setCreating(false)
     }
