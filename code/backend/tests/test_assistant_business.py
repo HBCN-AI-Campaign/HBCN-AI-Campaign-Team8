@@ -30,6 +30,28 @@ class BusinessAdapterTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["status"], "needs_review")
         self.assertEqual(result["items"][1]["status"], "needs_review")
 
+    def test_field_refs_and_definition_decimal_contract(self):
+        payload = {"items": [{"id": "DOC:amount", "definition": {"data_type": "money"}}]}
+        item = {"id": "DOC:amount", "value": "123456789123456789.00", "verification_status": "needs_review", "reason": "原文", "evidence_refs": [{"doc_code": "DOC", "page": 2, "text": "金额", "bbox": None}]}
+        result = _normalize("field_resolution", payload, {"items": [item]}, [])
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["items"][0]["evidence_refs"], item["evidence_refs"])
+        for refs in (["E1"], [{"doc_code": "OTHER", "text": "错误来源"}]):
+            bad = _normalize("field_resolution", payload, {"items": [{**item, "evidence_refs": refs}]}, [])
+            self.assertEqual(bad["items"][0]["error"], "invalid_item")
+        for data_type in ("money", "decimal"):
+            payload["items"][0]["definition"]["data_type"] = data_type
+            bad = _normalize("field_resolution", payload, {"items": [{**item, "value": 123.4}]}, [])
+            self.assertEqual(bad["items"][0]["error"], "invalid_item")
+
+    def test_upstream_error_preserves_original_value_and_origin(self):
+        payload = {"items": [{"id": "DOC:amount", "value": "99.00", "value_origin": "code"}]}
+        result = _normalize("field_resolution", payload, {"items": [{"id": "DOC:amount", "value": "10.00", "verification_status": "verified", "reason": "bad", "error": "failed"}]}, [])
+        self.assertEqual(result["items"][0]["value"], "99.00")
+        self.assertEqual(result["items"][0]["value_origin"], "code")
+        self.assertEqual(result["items"][0]["error"], "invalid_item")
+        self.assertTrue(result["error"])
+
     def test_invalid_operation_does_not_call_runtime(self):
         with patch("app.assistant_business.run_business_analysis_async") as execute:
             result = run_business_analysis("chat", {"items": []})
