@@ -9,6 +9,12 @@ from app.parsing.pipeline import ParsingPipeline, resolve_parse_fields, refresh_
 from app.parsing.config import ParserSettings
 from app.parsing.rule_fields import project_rule_fields
 
+PAYMENT_FIELD_KEYS = (
+    'currency','amount','amount_in_words','payee','payee_account','payment_account',
+    'remitter_name','payee_bank_country','payment_date','purpose','payee_bank_code',
+    'payee_bank_name','application_date','debit_date','transaction_remark',
+)
+
 
 def receipt():
     return {'parse_run_id':'parse-1','task_id':17,'task_version':3,'documents':[
@@ -39,7 +45,18 @@ class SdkResolutionTests(unittest.TestCase):
         resolve_parse_fields(source,run)
         payload=captured[0]
         self.assertEqual(source,expected)
-        self.assertEqual(payload['documents'],expected['documents'])
+        # The frozen-but-absent keys are appended for the SDK; every extracted field is sent verbatim
+        # and in place, and the caller's receipt is still untouched (asserted just above).
+        sent=payload['documents'][0]['fields']
+        original=expected['documents'][0]['fields']
+        self.assertEqual(sent[:len(original)],original)
+        self.assertEqual([field['key'] for field in sent],
+                         ['amount','currency',*[key for key in PAYMENT_FIELD_KEYS
+                                                if key not in {'amount','currency'}]])
+        self.assertEqual([item['id'] for item in payload['items']],
+                         [f'PAY1:{key}' for key in PAYMENT_FIELD_KEYS if key!='currency'])
+        self.assertIn('PAY1:amount_in_words',[item['id'] for item in payload['items']])
+        self.assertIn('PAY1:payee',[item['id'] for item in payload['items']])
         self.assertIn('documents[].fields',payload['field_evidence_instruction'])
         for item in payload['items']:
             self.assertEqual(set(item),{'id','definition','current_value','gaps'})
@@ -51,6 +68,25 @@ class SdkResolutionTests(unittest.TestCase):
             field=next(f for f in expected['documents'][0]['fields'] if f['key']==item['definition']['key'])
             item.update(field=field,candidates=field.get('candidates',[]))
         self.assertLess(len(json.dumps(payload)),len(json.dumps(legacy)))
+
+    def test_empty_document_fields_instantiate_and_cover_fixed_schema_as_unknown(self):
+        source=receipt();source['documents'][0]['fields']=[];calls=[]
+        def run(operation,payload):
+            calls.append((operation,payload))
+            return {'items':[],'model_trace':[]}
+        output=resolve_parse_fields(source,run)
+        fields=output['documents'][0]['fields']
+        self.assertEqual([field['key'] for field in fields],list(PAYMENT_FIELD_KEYS))
+        self.assertEqual(calls[0][0],'field_resolution')
+        payload_fields=calls[0][1]['documents'][0]['fields']
+        self.assertEqual([field['key'] for field in payload_fields],list(PAYMENT_FIELD_KEYS))
+        self.assertEqual([item['id'] for item in calls[0][1]['items']],
+                         [f'PAY1:{key}' for key in PAYMENT_FIELD_KEYS])
+        for field in fields:
+            self.assertIsNone(field['value'])
+            self.assertEqual(field['verification_status'],'needs_review')
+            self.assertEqual(field['absence_kind'],'unknown')
+            self.assertIn('RULE_FIELD_NOT_INSTANTIATED',field['issues'])
 
     def test_low_ocr_conflict_no_box_and_document_error_do_not_block_sdk_value(self):
         original=receipt(); snapshot=deepcopy(original); calls=[]
