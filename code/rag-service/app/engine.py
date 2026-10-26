@@ -108,3 +108,12 @@ def get_engine() -> Any:
     raise RAGFlowNotConfiguredError(
         "RAG 引擎尚未配置：设置 RAGFLOW_BASE_URL/RAGFLOW_API_KEY，或 BAILIAN_BASE_URL/BAILIAN_API_KEY"
     )
+
+
+def retrieval_diagnostics_supported(engine: Any) -> bool:
+    """是否真的提供 ``retrieve_with_diagnostics``。
+
+    按**类**而不是实例查找：unittest 的 ``Mock()`` 对任意属性名都会自动生成
+    Mock，用实例查找会把"引擎不支持诊断"误判成支持。
+    """
+    return callable(getattr(type(engine), "retrieve_with_diagnostics", None))

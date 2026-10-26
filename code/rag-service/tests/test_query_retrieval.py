@@ -350,5 +350,103 @@ class RetrievalGraphTests(unittest.TestCase):
         self.assertEqual(statement["quote"], "支付指令")
 
 
+class _DiagnosticEngine:
+    """最少实现：同时提供 retrieve 与带诊断的 retrieve_with_diagnostics。"""
+
+    def __init__(self, items, diagnostics):
+        self.items, self.diagnostics = items, diagnostics
+
+    def retrieve(self, **kwargs):
+        return self.items
+
+    def retrieve_with_diagnostics(self, **kwargs):
+        return self.items, self.diagnostics
+
+
+class RetrievalDiagnosticsTests(unittest.TestCase):
+    """把"质量门禁隐藏"与"确实没有资料"分开，不以空证据冒充后者。"""
+
+    hidden = {"search_mode": "vector", "raw_matches": 3, "rejected_by_min_score": 0,
+              "candidates_after_fusion": 3, "hidden_by_quality_gate": 3,
+              "unverifiable_candidates": 0, "returned": 0}
+    below = {"search_mode": "vector", "raw_matches": 2, "rejected_by_min_score": 2,
+             "candidates_after_fusion": 0, "hidden_by_quality_gate": 0,
+             "unverifiable_candidates": 0, "returned": 0}
+    absent = {"search_mode": "vector", "raw_matches": 0, "rejected_by_min_score": 0,
+              "candidates_after_fusion": 0, "hidden_by_quality_gate": 0,
+              "unverifiable_candidates": 0, "returned": 0}
+
+    def test_warnings_distinguish_the_three_empty_evidence_causes(self):
+        from app.main import _retrieval_warnings
+        hidden = _retrieval_warnings([], self.hidden)
+        below = _retrieval_warnings([], self.below)
+        absent = _retrieval_warnings([], self.absent)
+        no_diagnostics = _retrieval_warnings([], None)
+        self.assertEqual(len(hidden), 1)
+        self.assertIn("3 条候选", hidden[0])
+        self.assertIn("被质量门禁隐藏", hidden[0])
+        self.assertIn("不是知识库没有资料", hidden[0])
+        self.assertIn("相似度均低于当前阈值", below[0])
+        self.assertEqual(absent, ["没有检索到证据；不应据此生成确定性审核结论"])
+        self.assertEqual(no_diagnostics, absent)
+        self.assertNotEqual(hidden[0], absent[0])
+
+    def test_evidence_present_never_carries_an_empty_evidence_warning(self):
+        from app.main import _retrieval_warnings
+        self.assertEqual(_retrieval_warnings([evidence("A", "金额核查")], self.hidden), [])
+
+    def test_mock_engine_is_not_treated_as_supporting_diagnostics(self):
+        # unittest 的 Mock 对任意属性名都会自动生成 Mock；按实例查找会把
+        # "引擎不支持诊断"误判成支持，这里固定住类级查找这个前提。
+        from app.engine import retrieval_diagnostics_supported
+        self.assertFalse(retrieval_diagnostics_supported(Mock()))
+        self.assertTrue(retrieval_diagnostics_supported(_DiagnosticEngine([], self.absent)))
+
+    def test_postgres_engine_keeps_the_old_contract_and_exposes_diagnostics(self):
+        from app.postgres_engine import PostgresEngine
+        self.assertTrue(callable(getattr(PostgresEngine, "retrieve_with_diagnostics", None)))
+        self.assertTrue(callable(getattr(PostgresEngine, "current_evidence_with_counts", None)))
+        # retrieve 仍是"只返回列表"的旧契约，调用方无需同步改动。
+        import inspect
+        source = inspect.getsource(PostgresEngine.retrieve)
+        self.assertIn("retrieve_with_diagnostics", source)
+        self.assertIn("[0]", source)
+
+    def test_authenticated_query_endpoint_reports_hidden_candidates_distinctly(self):
+        with patch.object(settings, "SERVICE_TOKEN", "test-only"), \
+                patch("app.main.engine_kind", return_value="postgres"), \
+                patch("app.main.get_engine", return_value=_DiagnosticEngine([], self.hidden)):
+            response = TestClient(app).post("/api/v1/query",
+                                            headers={"Authorization": "Bearer test-only"},
+                                            json={"query": "支付指令金额错误如何处理", "scope": "law"})
+        self.assertEqual(response.status_code, 200, response.text)
+        warnings = response.json()["warnings"]
+        self.assertTrue(any("被质量门禁隐藏" in item for item in warnings), warnings)
+        self.assertFalse(any("没有检索到证据" in item for item in warnings), warnings)
+
+    def test_authenticated_query_endpoint_still_reports_absent_knowledge_plainly(self):
+        with patch.object(settings, "SERVICE_TOKEN", "test-only"), \
+                patch("app.main.engine_kind", return_value="postgres"), \
+                patch("app.main.get_engine", return_value=_DiagnosticEngine([], self.absent)):
+            response = TestClient(app).post("/api/v1/query",
+                                            headers={"Authorization": "Bearer test-only"},
+                                            json={"query": "支付指令金额错误如何处理", "scope": "law"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["warnings"], ["没有检索到证据；不应据此生成确定性审核结论"])
+
+    def test_graph_reports_hidden_candidates_instead_of_absent_knowledge(self):
+        # 混合情形：一条查询分支返回了可用片段，另一条分支的候选全被质量门禁
+        # 隐藏。证据非空所以覆盖核对会执行，门禁计数必须出现在缺口里。
+        runtime = Mock()
+        runtime.complete.side_effect = [encoded_plan(), assess(selected=[1])]
+        engine = _DiagnosticEngine([evidence("A", "金额核查")], self.hidden)
+        result = build_answer_graph(engine, runtime, generate_answer=False).invoke(
+            {"query": "支付指令金额错误如何核查和更正？", "scope": "business_rules", "top_k": 5})["result"]
+        self.assertEqual(result["evidence_status"], "insufficient")
+        joined = " ".join(result["missing"])
+        self.assertIn("被质量门禁隐藏", joined)
+        self.assertIn("不是知识库没有资料", joined)
+
+
 if __name__ == "__main__":
     unittest.main()

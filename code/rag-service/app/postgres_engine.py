@@ -243,7 +243,15 @@ class PostgresEngine:
         This guards locally held candidates, not already delivered responses or
         provider requests already in flight. External sources own their lifecycle.
         """
-        external, keys = set(), set()
+        return self.current_evidence_with_counts(items)[0]
+
+    def current_evidence_with_counts(self, items):
+        """Same recheck, plus why candidates were dropped.
+
+        Callers use the counts to tell "知识库确实没有资料" apart from "有候选但被
+        质量门禁隐藏"；后者此前只能得到一句"没有检索到证据"。
+        """
+        external, keys, parseable = set(), set(), set()
         for index, item in enumerate(items):
             if item.get("document_id", "").startswith("pkulaw:") and item.get("metadata", {}).get("source_type") == "pkulaw":
                 external.add(index)
@@ -252,6 +260,7 @@ class PostgresEngine:
                 keys.add(uuid.UUID(item["chunk_id"]))
             except (KeyError, ValueError, TypeError, AttributeError):
                 continue
+            parseable.add(index)
         valid = set()
         if keys:
             d = self.documents.table
@@ -261,7 +270,17 @@ class PostgresEngine:
                     select(self.chunks.c.document_id, self.chunks.c.langchain_id).join(d, d.c.id == self.chunks.c.document_id).where(
                         self.chunks.c.langchain_id.in_(keys), self.chunks.c.searchable.is_(True),
                         self.chunks.c.embedding_model == settings.EMBEDDING_MODEL, d.c.state == "ready", quality_predicate(d)))}
-        return [item for index, item in enumerate(items) if index in external or (item.get("document_id"), item.get("chunk_id")) in valid]
+        kept, hidden, unverifiable = [], 0, 0
+        for index, item in enumerate(items):
+            if index in external:
+                kept.append(item)
+            elif index not in parseable:
+                unverifiable += 1
+            elif (item.get("document_id"), item.get("chunk_id")) in valid:
+                kept.append(item)
+            else:
+                hidden += 1
+        return kept, {"hidden_by_quality_gate": hidden, "unverifiable_candidates": unverifiable}
 
     def recheck_quality(self, document_id, expected_sha256, actor):
         if not self.slots.acquire(blocking=False):
@@ -297,6 +316,14 @@ class PostgresEngine:
         return [row["id"]]
 
     def retrieve(self, *, query, scope, top_k):
+        return self.retrieve_with_diagnostics(query=query, scope=scope, top_k=top_k)[0]
+
+    def retrieve_with_diagnostics(self, *, query, scope, top_k):
+        """Return ``(results, diagnostics)``; ``retrieve`` keeps its old contract.
+
+        Diagnostics let callers tell "知识库确实没有资料" apart from "有候选但被质量
+        门禁隐藏" or "候选相似度不足"；这三种情况此前都只表现为空证据。
+        """
         if settings.RAG_SEARCH_MODE == "hybrid":
             self._require_lexical_ready()
         filters = {"embedding_model": settings.EMBEDDING_MODEL, "searchable": True}
@@ -304,9 +331,11 @@ class PostgresEngine:
             filters["scope"] = scope
         matches = self.vectors.similarity_search_with_score(query, k=top_k, filter=filters)
         results = []
+        below_min_score = 0
         for document, distance in matches:
             score = max(0.0, min(1.0, 1.0 - float(distance)))
             if score < settings.RAG_RETRIEVAL_MIN_SCORE:
+                below_min_score += 1
                 continue
             metadata = document.metadata
             document_id = metadata["document_id"]
@@ -319,7 +348,18 @@ class PostgresEngine:
             })
         if settings.RAG_SEARCH_MODE == "hybrid":
             results = fuse_channels(results, self._lexical_retrieve(query=query, scope=scope, top_k=top_k), top_k=top_k)
-        return self.current_evidence(results)
+        candidates = len(results)
+        kept, gate = self.current_evidence_with_counts(results)
+        diagnostics = {
+            "search_mode": settings.RAG_SEARCH_MODE,
+            "raw_matches": len(matches),
+            "rejected_by_min_score": below_min_score,
+            "candidates_after_fusion": candidates,
+            "hidden_by_quality_gate": gate["hidden_by_quality_gate"],
+            "unverifiable_candidates": gate["unverifiable_candidates"],
+            "returned": len(kept),
+        }
+        return kept, diagnostics
 
     def _require_lexical_ready(self):
         inspector = inspect(self.documents.engine)

@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import ipaddress
+import logging
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -15,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .config import settings
 from .embedding import EmbeddingError
-from .engine import engine_kind, get_engine
+from .engine import engine_kind, get_engine, retrieval_diagnostics_supported
 from .local_store import LocalVectorStore
 from .ragflow import (
     DATASET_SETTINGS,
@@ -31,6 +32,18 @@ from .rerank import reranker_configured
 from .evidence_validation import EvidenceValidationBoundary
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
+
+_NO_EVIDENCE_WARNING = "没有检索到证据；不应据此生成确定性审核结论"
+_HIDDEN_BY_QUALITY_GATE_WARNING = (
+    "检索到 {hidden} 条候选，但均被质量门禁隐藏：相关文档的解析尚未通过质量核验。"
+    "这不是知识库没有资料；请先完成资料复核（或按授权重检）后再检索。"
+)
+_BELOW_MIN_SCORE_WARNING = (
+    "检索到 {below} 条候选，但相似度均低于当前阈值 {threshold}，未返回证据。"
+    "这属于相关性不足，不是知识库没有资料。"
+)
 
 
 @asynccontextmanager
@@ -235,10 +248,21 @@ def capabilities(request: Request = None):
 _QUERY_SCOPES = ("business_rules", "project_design", "law")
 
 
-def _retrieve_evidence(query: str, scope: str, top_k: int) -> list[dict]:
-    """按 scope 检索；scope 为 ``all`` 时合并默认范围并去重排序。"""
+def _retrieve_evidence(query: str, scope: str, top_k: int, diagnostics: dict | None = None) -> list[dict]:
+    """按 scope 检索；scope 为 ``all`` 时合并默认范围并去重排序。
+
+    仍是调用方唯一的检索入口（既有消费方与测试据此打桩）。``diagnostics`` 非
+    None 且引擎支持带诊断的检索时，就地写入检索诊断，用于区分"确实没有资料"
+    与"候选被质量门禁隐藏/相似度不足"；不传则行为与从前完全一致。
+    """
     if engine_kind() == "postgres":
-        return get_engine().retrieve(query=query, scope=scope, top_k=top_k)
+        engine = get_engine()
+        if retrieval_diagnostics_supported(engine):
+            items, detail = engine.retrieve_with_diagnostics(query=query, scope=scope, top_k=top_k)
+            if diagnostics is not None:
+                diagnostics.update(detail)
+            return items
+        return engine.retrieve(query=query, scope=scope, top_k=top_k)
     if scope == "all":
         merged: list[dict] = []
         seen: set[tuple[str, str]] = set()
@@ -254,6 +278,21 @@ def _retrieve_evidence(query: str, scope: str, top_k: int) -> list[dict]:
     return get_engine().retrieve(query=query, scope=scope, top_k=top_k)
 
 
+def _retrieval_warnings(evidence: list[dict], diagnostics: dict | None) -> list[str]:
+    """没有证据时给出可区分的原因；有证据则不附加警告。"""
+    if evidence:
+        return []
+    if not diagnostics:
+        return [_NO_EVIDENCE_WARNING]
+    hidden = diagnostics.get("hidden_by_quality_gate") or 0
+    below = diagnostics.get("rejected_by_min_score") or 0
+    if hidden:
+        return [_HIDDEN_BY_QUALITY_GATE_WARNING.format(hidden=hidden)]
+    if below and not diagnostics.get("candidates_after_fusion"):
+        return [_BELOW_MIN_SCORE_WARNING.format(below=below, threshold=settings.RAG_RETRIEVAL_MIN_SCORE)]
+    return [_NO_EVIDENCE_WARNING]
+
+
 @app.post("/api/v1/query", response_model=QueryResponse, dependencies=[Depends(require_service_token)])
 def query(payload: QueryRequest):
     if payload.scope == "task_documents":
@@ -261,12 +300,21 @@ def query(payload: QueryRequest):
             status.HTTP_501_NOT_IMPLEMENTED,
             "此范围需先完成任务级权限过滤",
         )
+    diagnostics: dict = {}
     try:
-        chunks = _retrieve_evidence(payload.query, payload.scope, payload.top_k)
+        chunks = _retrieve_evidence(payload.query, payload.scope, payload.top_k, diagnostics)
     except RAGFlowNotConfiguredError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "检索引擎尚未配置，请检查服务就绪状态") from None
     except (RAGFlowError, EmbeddingError) as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "检索依赖调用失败，请稍后重试") from None
+
+    if diagnostics:
+        logger.info(
+            "检索诊断 scope=%s 原始命中=%s 低于阈值=%s 融合后候选=%s 质量门禁隐藏=%s 无法核验=%s 返回=%s",
+            payload.scope, diagnostics.get("raw_matches"), diagnostics.get("rejected_by_min_score"),
+            diagnostics.get("candidates_after_fusion"), diagnostics.get("hidden_by_quality_gate"),
+            diagnostics.get("unverifiable_candidates"), diagnostics.get("returned"),
+        )
 
     evidence = [
         Evidence(
@@ -279,7 +327,7 @@ def query(payload: QueryRequest):
         )
         for chunk in chunks
     ]
-    warnings = [] if evidence else ["没有检索到证据；不应据此生成确定性审核结论"]
+    warnings = _retrieval_warnings(chunks, diagnostics)
     from .source_coverage import coverage_warnings
     warnings.extend(coverage_warnings(chunks))
     return QueryResponse(query=payload.query, scope=payload.scope, evidence=evidence, warnings=warnings)
