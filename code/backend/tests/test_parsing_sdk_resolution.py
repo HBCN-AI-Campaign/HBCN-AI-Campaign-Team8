@@ -147,6 +147,37 @@ class SdkResolutionTests(unittest.TestCase):
                       out['field_resolution']['errors'])
         self.assertEqual(out['documents'][0]['rule_fields']['amount']['value'],'12.34')
 
+    def test_ai_bbox_must_match_parser_owned_source_box(self):
+        source=receipt(); field=source['documents'][0]['fields'][0]
+        actual={'page':28,'bbox':[.14,.22,.88,.29],'text':'Working capital purposes',
+                'block_id':'p28b2'}
+        field['candidates']=[{'method':'ocr_semantic','evidence':[actual]}]
+        item=decision();item['evidence_refs']=[
+            {'doc_code':'PAY1','page':28,'bbox':[.14,.22,.88,.29],'text':'working capital'}]
+        item['evidence_refs'].append(
+            {'doc_code':'PAY1','page':28,'bbox':[.2,.3,.4,.5],'text':'unverified invented box'})
+        out=resolve_parse_fields(source,lambda *_:{'items':[item]})
+        resolved=out['documents'][0]['fields'][0]
+        self.assertEqual(resolved['value'],'9007199254740993.01')
+        self.assertEqual(resolved['evidence_refs'][0]['bbox'],actual['bbox'])
+        self.assertIsNone(resolved['evidence_refs'][1]['bbox'])
+        self.assertEqual(resolved['source'],{'page':28,'bbox':actual['bbox']})
+        self.assertEqual(resolved['location_status'],'available')
+
+    def test_ai_text_evidence_survives_when_bbox_is_not_in_original_candidates(self):
+        source=receipt();field=source['documents'][0]['fields'][0]
+        field['candidates']=[{'method':'ocr_semantic','evidence':[
+            {'page':32,'bbox':[.1,.2,.9,.25],'text':'accept RMB bank acceptance drafts'}]}]
+        item=decision();item['evidence_refs']=[{'doc_code':'PAY1','page':34,
+                                                  'bbox':[.2,.2,.7,.3],'text':'discounting bank drafts'}]
+        out=resolve_parse_fields(source,lambda *_:{'items':[item]})
+        resolved=out['documents'][0]['fields'][0]
+        self.assertEqual(resolved['value'],'9007199254740993.01')
+        self.assertEqual(resolved['evidence_refs'][0]['text'],'discounting bank drafts')
+        self.assertIsNone(resolved['evidence_refs'][0]['bbox'])
+        self.assertIsNone(resolved['source'])
+        self.assertEqual(resolved['location_status'],'unavailable')
+
     def test_mixed_item_error_does_not_block_normal_resolution(self):
         source=receipt();source['documents'][0]['fields'].append(
             {'key':'payee','status':'missing','value':None,'value_origin':'unknown','source':None})
