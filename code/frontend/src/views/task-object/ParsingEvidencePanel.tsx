@@ -95,11 +95,13 @@ function textValue(value: unknown): string {
 }
 
 function sourceLabel(source: FieldSource | null): string {
-  const method = String(source?.method ?? '').toLowerCase()
+  const method = String(source?.method ?? '').toLowerCase().trim()
   if (!method) return '来源未知'
-  if (method.includes('vision') || method.includes('qwen') || method.includes('ai') || method.includes('llm')) return 'AI核实'
-  if (method.includes('ocr') || method.includes('textin') || method.includes('xparse') || method.includes('paddle')) return 'OCR/代码'
-  return '代码'
+  if (method === 'human' || method === 'manual' || method === 'reviewer' || method === 'human_confirmed') return '人工'
+  if (new Set(['vision', 'vision_ocr', 'vision_records', 'vision_scoped_clauses', 'blind_region_pixels', 'llm']).has(method)) return 'AI核实'
+  if (new Set(['native', 'pdfplumber_native_table', 'ocr_semantic', 'regional_ocr', 'textin_sdk', 'paddle_http']).has(method)
+    || method.startsWith('registered_')) return 'OCR/代码'
+  return '来源未知'
 }
 
 function validLocator(source: ParsedField['source']): source is NonNullable<ParsedField['source']> {
