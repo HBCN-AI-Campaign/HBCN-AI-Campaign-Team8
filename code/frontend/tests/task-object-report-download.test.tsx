@@ -110,7 +110,7 @@ describe('TaskObjectView report download', () => {
       is_current: true,
       findings: [],
     })
-    downloadProcessReport.mockResolvedValue(new Blob(['report'], { type: 'text/html' }))
+    downloadProcessReport.mockResolvedValue({ text: async () => '<html><body>report</body></html>' } as Blob)
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
       value: vi.fn(() => 'blob:test-report'),
@@ -150,12 +150,12 @@ describe('TaskObjectView report download', () => {
     await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
     const dialog = await screen.findByRole('dialog')
     const frame = dialog.querySelector<HTMLIFrameElement>('iframe[title="审核过程报告预览"]')
-    expect(frame?.getAttribute('src')).toBe('blob:test-report')
+    expect(frame).not.toBeNull()
     expect(frame?.getAttribute('sandbox')).toBe('')
     expect(dialog.contains(screen.getByText('审核过程报告（含未决项）'))).toBe(true)
 
     fireEvent.click(dialog.querySelector<HTMLButtonElement>('.ant-modal-close')!)
-    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-report'))
+    await waitFor(() => expect(document.querySelector('iframe[title="审核过程报告预览"]')).toBeNull())
   })
 
   it('shows a visible error when process report preview fails', async () => {

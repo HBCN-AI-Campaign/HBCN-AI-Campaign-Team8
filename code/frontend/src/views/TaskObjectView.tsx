@@ -73,7 +73,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
-  const [processReportPreviewUrl, setProcessReportPreviewUrl] = useState<string | null>(null)
+  const [processReportPreviewHtml, setProcessReportPreviewHtml] = useState<string | null>(null)
   const [processReportPreviewError, setProcessReportPreviewError] = useState<string | null>(null)
   const [processReportPreviewLoading, setProcessReportPreviewLoading] = useState(false)
   const canReview = role === 'reviewer'
@@ -150,7 +150,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }
 
   const closeProcessReportPreview = () => {
-    setProcessReportPreviewUrl(null)
+    setProcessReportPreviewHtml(null)
     setProcessReportPreviewError(null)
   }
 
@@ -159,7 +159,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setProcessReportPreviewError(null)
     try {
       const blob = await api.downloadBusinessReviewProcessReport(code)
-      setProcessReportPreviewUrl(URL.createObjectURL(blob))
+      setProcessReportPreviewHtml(await blob.text())
     } catch {
       setProcessReportPreviewError('审核过程报告暂时无法查看，请稍后重试或下载报告文件。')
       message.error('审核过程报告查看失败')
@@ -167,10 +167,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       setProcessReportPreviewLoading(false)
     }
   }
-
-  useEffect(() => () => {
-    if (processReportPreviewUrl) URL.revokeObjectURL(processReportPreviewUrl)
-  }, [processReportPreviewUrl])
 
   // 初始加载：详情 + 结果
   useEffect(() => {
@@ -747,12 +743,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   )
 
   const processReportPreview = (
-    <Modal title="审核过程报告（含未决项）" open={!!processReportPreviewUrl || !!processReportPreviewError}
+    <Modal title="审核过程报告（含未决项）" open={!!processReportPreviewHtml || !!processReportPreviewError}
       onCancel={closeProcessReportPreview} footer={null} width="min(1200px, 92vw)" destroyOnHidden>
       {processReportPreviewError
         ? <Alert type="error" showIcon message={processReportPreviewError} />
-        : processReportPreviewUrl
-          ? <iframe title="审核过程报告预览" src={processReportPreviewUrl} sandbox=""
+        : processReportPreviewHtml
+          ? <iframe title="审核过程报告预览" srcDoc={processReportPreviewHtml} sandbox=""
               style={{ width: '100%', height: '70vh', border: 0 }} />
           : <Alert type="info" showIcon message="正在加载审核过程报告……" />}
     </Modal>
