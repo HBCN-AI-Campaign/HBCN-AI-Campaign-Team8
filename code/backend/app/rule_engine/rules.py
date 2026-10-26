@@ -654,6 +654,18 @@ class R_PaymentSumCoversDrawdown(Rule):
         payments = docs.all("PAYMENT_INSTRUCTION")
         if not dd or not payments:
             return _skip(self.id, self.name, self.dimension, "缺少提款指令或支付指令，无法校验。")
+        missing = []
+        for label, instruction in [("提款指令", dd)] + [
+                (f"支付指令第{index}笔", payment) for index, payment in enumerate(payments, 1)]:
+            for key, field_name in (("amount", "金额"), ("currency", "币种")):
+                value = _norm(instruction.get(key))
+                if not value or (key == "amount" and not re.search(r"\d", value)):
+                    missing.append(label + field_name)
+        if missing:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                why="缺少可比较字段：" + "、".join(missing) + "；尚不能判断支付是否覆盖提款，不能据此认定跨币种。",
+                suggestion="核实各指令自身的金额和币种后重跑；不以提款币种代填支付币种。",
+                detail=[["待核实字段", "、".join(missing), ""]], automation_blocked=True)
         dd_amt = _dec(dd.get("amount"))
         dd_ccy = _norm(dd.get("currency"))
         pay_ccys = {_norm(p.get("currency")) for p in payments}
@@ -871,6 +883,28 @@ class R_SupportingPurposeCoverage(Rule):
         return RuleResult(self.id, self.name, self.dimension, Status.WARN,
             why="已取得提款用途与商品描述，须按明细规则第57行核实概括用途是否涵盖实际商品。",
             suggestion="独立进行用途覆盖语义判断，不以商品单据一致代替用途核验。", detail=rows)
+
+
+@register
+class R_SupportingGoodsFolPurpose(Rule):
+    """Workbook row 60: goods eligibility under the applicable FOL purpose."""
+    id = "SUPPORTING__GOODS_FOL_PURPOSE"
+    name = "采购标的符合FOL用途及贷款支付范围"
+    dimension = "C"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        fol = docs.first("FACILITY_LETTER")
+        purpose = _norm(fol.get("purpose")) if fol else ""
+        rows = [["FOL用途", purpose or "—", "", docs.locate("FACILITY_LETTER", "purpose")]]
+        for kind in ("COMMERCIAL_CONTRACT", "COMMERCIAL_ORDER", "PROFORMA_INVOICE", "WAYBILL", "CUSTOMS_DECLARATION"):
+            for index, doc in enumerate(docs.all(kind)):
+                goods = _norm(doc.get("goods_or_service"))
+                if goods:
+                    rows.append(_field_row(docs, kind, "goods_or_service", "采购/服务标的", goods, idx=index))
+        return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+            why="须按明细规则第60行，将实际采购/服务标的与本次适用授信产品的FOL用途及贷款支付条件独立核对。",
+            suggestion="结合授信产品、Purpose原文和商品证据进行C1分析；不以提款用途覆盖结果代替本项。",
+            detail=rows, automation_blocked=not purpose or len(rows) < 2)
 
 
 @register

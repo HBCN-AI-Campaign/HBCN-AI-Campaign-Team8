@@ -300,10 +300,10 @@ class C1GoodsRoutingTests(unittest.TestCase):
             out = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
             self.assertEqual({s['code'] for s in out['skipped']},
                              {'raw_status_not_warn', 'completion_blocked', 'node_not_emitted'})
-            self.assertEqual(len(out['skipped']), len(findings) + 2)
+            self.assertEqual(len(out['skipped']), len(findings) + 3)
             empty = run_c1(SimpleNamespace(documents=[]), [], _has_complete_source_location)
             self.assertIn('no_findings', [s['code'] for s in empty['skipped']])
-            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 4)
+            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 5)
             with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
                 disabled = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
                 self.assertEqual(disabled['status'], 'not_configured')

@@ -28,6 +28,11 @@ SOFT_NODES = {
          "PROFORMA_INVOICE": "goods_or_service", "WAYBILL": "goods_or_service",
          "CUSTOMS_DECLARATION": "goods_or_service", "DRAWDOWN_INSTRUCTION": "purpose"},
         "仅按明细规则第57行核对：提款指令填写的概括贷款用途涵盖所列实际商品，方向是用途范围包含本批商品。不能反向要求每个概括用途都有对应单据：例如用途列货款和服务费而本批是货物，只判断货款是否涵盖该货物，不以缺服务合同否定货款覆盖；这不证明服务费已经核实。本项不判商品间一致、FOL用途或最终批准。根据原文和图像核实候选分析，证据确实不足才unknown。"),
+    "SUPPORTING__GOODS_FOL_PURPOSE": (
+        {"COMMERCIAL_CONTRACT": "goods_or_service", "COMMERCIAL_ORDER": "goods_or_service",
+         "PROFORMA_INVOICE": "goods_or_service", "WAYBILL": "goods_or_service",
+         "CUSTOMS_DECLARATION": "goods_or_service", "FACILITY_LETTER": "purpose"},
+        "仅按明细规则第60行独立核对：实际采购/服务标的是否符合本次适用FOL贷款用途，以及是否可以使用贷款支付。先结合scope_request的拟用授信选择facility_scopes对应产品的Purpose及支付条件；不把承兑/贴现用途套到循环贷款，不以提款用途涵盖商品或商品间一致代替本项。商品/原材料采购条款、费用条款及贷款人同意条件分别核对。明确不符回答no，符合但有条件须保留条件；无法对应产品或证据不足回答unknown。本项不是最终批准。"),
 }
 
 
@@ -174,14 +179,20 @@ def run_c1(task, findings, valid_location):
                      raw_status=finding["raw_status"])
                 continue
             keys, proposition = spec
-            node_scopes = scopes if finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") else []
+            fol_node = (finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") or
+                        finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE")
+            node_scopes = scopes if fol_node else []
             evidence, gaps = semantic_inputs(task, keys, valid_location, findings, verification, node_scopes)
             blocker = blocking_reason(finding)
             provisional = bool(gaps or blocker or finding["raw_status"] in {"skip", "fail"} or node_scopes)
             required_types = ({"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}
                               if finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") else
                               {"DRAWDOWN_INSTRUCTION"} if finding["rule_id"] == "SUPPORTING__PURPOSE_COVERAGE" else set())
-            if len(evidence) < 2 or not required_types.issubset({e["type_code"] for e in evidence}) or (finding["rule_id"].endswith("__FACILITY") and
+            evidence_types = {e["type_code"] for e in evidence}
+            goods_fol_incomplete = (finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE" and
+                                   ("FACILITY_LETTER" not in evidence_types or not
+                                    (evidence_types & (set(keys) - {"FACILITY_LETTER"}))))
+            if goods_fol_incomplete or len(evidence) < 2 or not required_types.issubset(evidence_types) or (finding["rule_id"].endswith("__FACILITY") and
                     {e["type_code"] for e in evidence} != {"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}):
                 skip(finding, "evidence_incomplete", "缺少本项至少两份可分析文字或必要单据类型，保留待复核",
                      gaps=gaps, evidence_count=len(evidence),
