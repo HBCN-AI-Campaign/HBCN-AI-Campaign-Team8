@@ -42,12 +42,12 @@ class Question:
 
 
 class C1Client:
-    def __init__(self, jev_url, jev_key, llm_url, llm_key, *, timeout=60, glm_timeout=120, transport=None):
+    def __init__(self, jev_url, jev_key, llm_url, llm_key, *, transport=None):
         self.jev_url, self.jev_key = jev_url.rstrip("/"), jev_key
         self.llm_url, self.llm_key = llm_url.rstrip("/"), llm_key
-        self.http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=False)
-        self.timeout = timeout
-        self.glm_timeout = glm_timeout
+        # Bound connection/request transfer failures; model execution has no read deadline.
+        self.http = httpx.Client(timeout=httpx.Timeout(None, connect=10, write=10, pool=10),
+                                 transport=transport, follow_redirects=False)
         self.calls = []
 
     def close(self):
@@ -55,9 +55,8 @@ class C1Client:
 
     def _post(self, url, key, body):
         start = time.perf_counter()
-        read_timeout = self.glm_timeout if body["model"] == "glm-5.3" else self.timeout
         trace = {"model_requested": body["model"], "seconds": 0, "usage": {}, "error": None,
-                 "read_timeout_seconds": read_timeout, "thinking_enabled": body.get("enable_thinking"),
+                 "read_timeout_seconds": None, "thinking_enabled": body.get("enable_thinking"),
                  "max_output_tokens": body.get("max_tokens"),
                  "reasoning_effort": body.get("reasoning_effort"),
                  "response_format": body.get("response_format"),
@@ -66,8 +65,7 @@ class C1Client:
             if not key or not url.startswith("https://"):
                 trace["error"] = "not_configured"
                 return None, trace
-            response = self.http.post(url, headers={"Authorization": "Bearer " + key}, json=body,
-                timeout=httpx.Timeout(read_timeout, connect=min(10, read_timeout)))
+            response = self.http.post(url, headers={"Authorization": "Bearer " + key}, json=body)
             if response.status_code != 200:
                 trace["error"] = f"http_{response.status_code}"
                 return None, trace

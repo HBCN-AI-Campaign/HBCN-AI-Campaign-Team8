@@ -54,7 +54,8 @@ class SDKRouteTests(unittest.TestCase):
                  httpx.Response(200,json={}), httpx.Response(200,json={'answers': {'r': {'noul': True}}}),
                  httpx.Response(200,json={'answers': {'r': {'noul': 1.1}}}),
                  httpx.Response(200,json={'answers': {'r': {'noul': .5}}}),
-                 httpx.ReadTimeout('private endpoint')]
+                 httpx.ReadTimeout('private endpoint'), httpx.ConnectTimeout('private endpoint'),
+                 httpx.ConnectError('private endpoint'), httpx.ReadError('connection closed')]
         for response in cases:
             with self.subTest(response=str(response)):
                 def respond(request):
@@ -71,6 +72,21 @@ class SDKRouteTests(unittest.TestCase):
                 self.assertEqual(row['status'],'fail')
                 self.assertEqual(row['reminder'],['verify later'])
                 self.assertEqual(row['trace'][-1]['provider'],'opencode_sdk')
+
+    def test_jev_execution_has_no_read_deadline_but_transport_failures_are_bounded(self):
+        observed=[]
+        def respond(request):
+            observed.append(request.extensions['timeout'])
+            return httpx.Response(200,json={'answers':{'r':{'noul':.95}}})
+        client=self.client(respond)
+        with patch('app.business_review.c1.run_business_analysis') as sdk:
+            row=decide('{}',[Question('r','condition')],client)['items']['r']
+        self.assertIsNone(observed[0]['read'])
+        for phase in ('connect','write','pool'):
+            self.assertGreater(observed[0][phase],0)
+        self.assertIsNone(row['trace'][0]['read_timeout_seconds'])
+        self.assertEqual(row['route'],'jev')
+        sdk.assert_not_called()
 
     def test_llm_opposite_to_jev_is_effective_without_vote_or_glm(self):
         client=self.client(lambda request:httpx.Response(200,json={'answers':{'r':{'noul':.8}}}))
