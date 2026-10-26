@@ -72,9 +72,10 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
             # existing source excerpts for semantic reference, not that value as
             # a fact. Keep every candidate/issue for the model to resolve.
             excerpts, seen = [], set()
-            for candidate in candidate_details(machine):
+            for candidate in [*candidate_details(machine), {"evidence": machine.get("evidence_refs") or []}]:
                 for proof in candidate.get("evidence") or []:
-                    if not isinstance(proof, dict) or not proof.get("text") or not valid_location(proof):
+                    if (not isinstance(proof, dict) or not proof.get("text") or
+                            type(proof.get("page")) is not int or proof["page"] < 1):
                         continue
                     signature = json.dumps([proof.get("page"), proof.get("bbox"), proof["text"]], ensure_ascii=False)
                     if signature not in seen:
@@ -93,8 +94,7 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
                 source = None
                 value_kind = "product_scoped_candidates"
         if value in (None, "", [], {}):
-            gaps.append({"doc_code": doc.doc_code, "field_key": key, "codes": ["missing_value"]})
-            continue
+            reasons.append("missing_value")
         if isinstance(value, str) and "\ufffd" in value:
             reasons.append("garbled_text")
         if not valid_location(source):
@@ -180,6 +180,9 @@ def run_c1(task, findings, valid_location):
                 skip(finding, "raw_status_not_warn", "原规则为通过、不适用或硬失败，未进入C1",
                      raw_status=finding["raw_status"])
                 continue
+            if finding.get("applicable") is False or finding.get("applicability") == "not_applicable":
+                skip(finding, "explicitly_not_applicable", "本项已明确不适用，不重复调用C1")
+                continue
             keys, proposition = spec
             fol_node = (finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") or
                         finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE")
@@ -191,15 +194,20 @@ def run_c1(task, findings, valid_location):
                               if finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") else
                               {"DRAWDOWN_INSTRUCTION"} if finding["rule_id"] == "SUPPORTING__PURPOSE_COVERAGE" else set())
             evidence_types = {e["type_code"] for e in evidence}
-            goods_fol_incomplete = (finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE" and
-                                   ("FACILITY_LETTER" not in evidence_types or not
-                                    (evidence_types & (set(keys) - {"FACILITY_LETTER"}))))
-            if goods_fol_incomplete or len(evidence) < 2 or not required_types.issubset(evidence_types) or (finding["rule_id"].endswith("__FACILITY") and
-                    {e["type_code"] for e in evidence} != {"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}):
-                skip(finding, "evidence_incomplete", "缺少本项至少两份可分析文字或必要单据类型，保留待复核",
-                     gaps=gaps, evidence_count=len(evidence),
-                     missing_types=sorted(required_types - {e["type_code"] for e in evidence}))
-                continue
+            if finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE":
+                required_types = {"FACILITY_LETTER"}
+                if not evidence_types & (set(keys) - {"FACILITY_LETTER"}):
+                    gaps.append({"doc_code": "TRADE_DOCUMENTS", "field_key": "goods_or_service",
+                                 "codes": ["missing_goods_context"]})
+            for missing_type in sorted(required_types - evidence_types):
+                gaps.append({"doc_code": missing_type, "field_key": keys[missing_type],
+                             "codes": ["missing_document_or_context"]})
+            if len(evidence) < 2:
+                gaps.append({"doc_code": finding["rule_id"], "field_key": "comparison_context",
+                             "codes": ["partial_comparison_context"]})
+            # Missing fields/counts are model context, not an entry gate. C1 can
+            # use the remaining originals/candidates/scopes or answer unknown.
+            provisional = provisional or bool(gaps) or not evidence
             if client is None:
                 client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
                                   settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(),
@@ -230,7 +238,7 @@ def run_c1(task, findings, valid_location):
                 and (0 <= probability <= .1 or .9 <= probability <= 1) and row.get("value") is not None)
             substantive_gaps = any(set(g["codes"]) - {"unverified_suggestion", "unverified_field",
                 "unusable_projection", "parse_quality_pending", "invalid_location"} for g in gaps)
-            source_evidence = all(isinstance(e.get("source"), dict) and
+            source_evidence = bool(evidence) and all(e.get("value") not in (None, "", [], {}) and isinstance(e.get("source"), dict) and
                 isinstance(e["source"].get("page"), int) and e["source"]["page"] >= 1 and
                 (e["source"].get("text") or e.get("value_kind") in {"current_value", "product_scoped_reference"})
                 and not any(any(word in str(issue).upper() for word in ("CONFLICT", "NOT_GROUNDED", "MASK", "UNREADABLE"))

@@ -10,12 +10,43 @@ import httpx
 from app.business_review.c1 import C1Client, Question
 from app.business_review.verifications import field_decisions
 from app.business_review.service import _candidate_comparisons
-from app.business_review.c1_workflow import run_c1, semantic_inputs
+from app.business_review.c1_workflow import run_c1, semantic_inputs, SOFT_NODES
 from app.business_review.service import _has_complete_source_location
 from tests.test_candidate_comparison import doc
 
 
 class ReferenceInputsTests(unittest.TestCase):
+    def test_unresolved_nodes_reach_existing_c1_with_partial_unlocated_original(self):
+        d = doc('C', 'untrusted', ['RAW_VALUE_NOT_GROUNDED'])
+        d.type_code = 'FACILITY_LETTER'
+        machine = d.fields['_parsing']['fields'].pop('seller')['machine']
+        machine['candidates'][0]['evidence'] = [dict(page=28, text='Purpose: purchase of raw materials')]
+        d.fields = {'purpose': None, '_parsing': {'fields': {'purpose': {'machine': machine}}}}
+        captured = []
+        def decision(state, questions, client):
+            captured.append((questions[0].id, json.loads(state)))
+            return {'items': {questions[0].id: {'value': None, 'reason': 'unknown', 'stage': 'human'}}}
+        findings = [dict(rule_id=rid, raw_status='skip' if index % 2 else 'warn',
+            status='needs_review', requires_resolution=True, automation_blocked=True)
+            for index, rid in enumerate(SOFT_NODES)]
+        findings.extend([dict(rule_id='HARD_AMOUNT', raw_status='fail', status='fail'),
+                         dict(rule_id='SUPPORTING__GOODS_OR_SERVICE', raw_status='pass', status='pass'),
+                         dict(rule_id='SUPPORTING__PURPOSE_COVERAGE', raw_status='skip', status='not_applicable', applicable=False)])
+        with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
+             patch('app.business_review.c1_workflow.C1Client'), \
+             patch('app.business_review.c1_workflow.decide', side_effect=decision):
+            result = run_c1(SimpleNamespace(documents=[d]), findings, _has_complete_source_location)
+        self.assertEqual(result['executed_nodes'], 5)
+        self.assertEqual({rid for rid, _ in captured}, set(SOFT_NODES))
+        purpose = next(state for rid, state in captured if rid.endswith('__PURPOSE'))
+        self.assertEqual(purpose['evidence'][0]['value'], 'Purpose: purchase of raw materials')
+        self.assertNotIn('bbox', purpose['evidence'][0]['source'])
+        self.assertTrue(any('missing_document_or_context' in gap['codes'] for gap in purpose['gaps']))
+        self.assertEqual(findings[-3]['status'], 'fail')
+        self.assertEqual(findings[-2]['status'], 'pass')
+        self.assertEqual(findings[-1]['status'], 'not_applicable')
+        self.assertNotIn('evidence_incomplete', [s['code'] for s in result['skipped']])
+
     def test_rejected_normalization_keeps_original_excerpts_for_semantic_reference(self):
         d = doc('C', 'untrusted normalized text', ['RAW_VALUE_NOT_GROUNDED'])
         machine = d.fields['_parsing']['fields']['seller']['machine']
@@ -36,7 +67,8 @@ class ReferenceInputsTests(unittest.TestCase):
         machine['candidates'][0]['evidence'] = []
         evidence, gaps = semantic_inputs(SimpleNamespace(documents=[d]),
             {'COMMERCIAL_CONTRACT': 'seller'}, _has_complete_source_location, [], {})
-        self.assertEqual(evidence, [])
+        self.assertIsNone(evidence[0]['value'])
+        self.assertTrue(evidence[0]['candidates'])
         self.assertIn('missing_value', gaps[0]['codes'])
 
     def test_candidate_only_inputs_execute_ai_and_keep_each_product_scope(self):

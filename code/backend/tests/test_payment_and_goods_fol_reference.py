@@ -223,11 +223,13 @@ class GoodsFolReferenceTests(unittest.TestCase):
         docs = [candidate_doc('FACILITY_LETTER', {'purpose': 'purchase of raw materials'})]
         finding = _finding(R_SupportingGoodsFolPurpose().evaluate(DocBundle({})))
         with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
-             patch('app.business_review.c1_workflow.C1Client') as client:
+             patch('app.business_review.c1_workflow.C1Client'), \
+             patch('app.business_review.c1_workflow.decide', return_value={'items': {GOODS_FOL:
+                {'value': None, 'reason': 'unknown', 'stage': 'human'}}}) as decision:
             result = run_c1(SimpleNamespace(documents=docs), [finding], _has_complete_source_location)
-        client.assert_not_called()
-        self.assertEqual(result['executed_nodes'], 0)
-        self.assertIn('evidence_incomplete', [s['code'] for s in result['skipped']])
+        decision.assert_called_once()
+        self.assertEqual(result['executed_nodes'], 1)
+        self.assertIsNone(finding['candidate_reference']['value'])
 
 
 if __name__ == '__main__':

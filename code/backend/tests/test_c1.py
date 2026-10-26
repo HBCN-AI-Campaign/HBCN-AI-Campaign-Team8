@@ -184,8 +184,11 @@ class C1Tests(unittest.TestCase):
                    'status':'fail','requires_resolution':True},
                   {'rule_id':'SUPPORTING__GOODS_OR_SERVICE','raw_status':'warn',
                    'status':'needs_review','requires_resolution':True,'automation_blocked':True}]
+        decide_mock.return_value={'items':{'SUPPORTING__GOODS_OR_SERVICE':
+            {'value':None,'stage':'human','reason':'unknown'}}}
         run_c1(SimpleNamespace(documents=[]),findings,_has_complete_source_location)
-        decide_mock.assert_not_called()
+        decide_mock.assert_called_once()
+        self.assertEqual(decide_mock.call_args.args[1][0].id, 'SUPPORTING__GOODS_OR_SERVICE')
         self.assertTrue(all(f['requires_resolution'] for f in findings))
 
     @patch('app.business_review.c1_workflow.decide')

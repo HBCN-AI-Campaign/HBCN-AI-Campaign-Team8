@@ -54,7 +54,11 @@ class C1GoodsRoutingTests(unittest.TestCase):
         self.addCleanup(self.enabled.stop)
 
     def findings(self, docs):
-        return [_finding(row) for row in run_all(docs)]
+        # These fixtures exercise goods and drawdown-purpose only; other C1
+        # nodes have their own partial-context regression coverage.
+        return [_finding(row) for row in run_all(docs) if row.rule_id not in {
+            'DRAWDOWN_VS_FACILITY_LETTER__FACILITY', 'DRAWDOWN_VS_FACILITY_LETTER__PURPOSE',
+            'SUPPORTING__GOODS_FOL_PURPOSE'}]
 
     def client(self, answer):
         def respond(request):
@@ -91,8 +95,8 @@ class C1GoodsRoutingTests(unittest.TestCase):
             db.commit()
             db.expire_all()
             saved = db.get(models.BusinessReviewRun, run.id)
-            self.assertEqual(saved.decision_model['status'], 'completed')
-            self.assertEqual(len(saved.decision_model['calls']), 6)
+            self.assertEqual(saved.decision_model['status'], 'partial')
+            self.assertEqual(len(saved.decision_model['calls']), 15)
             goods = next(f for f in saved.findings if f['rule_id'] == GOODS)
             self.assertEqual(goods['status'], 'pass')
             self.assertEqual(goods['c1']['items'][GOODS]['stage'], 'glm')
@@ -228,13 +232,12 @@ class C1GoodsRoutingTests(unittest.TestCase):
         for doc in docs[:-1]:
             doc.fields['goods_or_service'] = None
         fs = self.findings(docs)
-        with patch('app.business_review.c1_workflow.C1Client') as client:
+        with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('unknown')):
             out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
-        client.assert_not_called()
-        reason = next(s for s in out['skipped'] if s['rule_id'] == GOODS)
-        self.assertEqual(reason['code'], 'evidence_incomplete')
-        self.assertEqual(reason['evidence_count'], 0)
-        self.assertEqual(reason['gaps'][0]['codes'], ['missing_value'])
+        self.assertEqual(out['executed_nodes'], 2)
+        goods = next(f for f in fs if f['rule_id'] == GOODS)
+        self.assertIsNone(goods['candidate_reference']['value'])
+        self.assertTrue(any('missing_value' in gap['codes'] for gap in goods['candidate_reference']['gaps']))
 
     def test_unverified_semantic_warn_is_analyzed_without_becoming_pass(self):
         docs = documents()
@@ -339,8 +342,8 @@ class C1GoodsRoutingTests(unittest.TestCase):
         self.assertEqual((goods['status'], len(goods['c1_evidence'])), ('pass', 4))
         self.assertIsNotNone(blocking_reason(purpose))
         self.assertTrue(purpose['requires_resolution'])
-        self.assertEqual(len(out['calls']), 3)
-        self.assertEqual(out['executed_nodes'], 1)
+        self.assertEqual(len(out['calls']), 6)
+        self.assertEqual(out['executed_nodes'], 2)
         self.assertNotIn('purpose', [e['field_key'] for e in goods['c1_evidence']])
 
     def test_matching_goods_does_not_imply_missing_purpose_is_verified(self):
