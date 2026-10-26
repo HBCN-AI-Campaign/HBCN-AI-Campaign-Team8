@@ -262,6 +262,7 @@ async function handleRun(request: Request) {
   }
   if (!input) return Response.json({ detail: "Invalid agent run request" }, { status: 422 })
   if (reservedRuns >= maxConcurrentRuns) return Response.json({ detail: "Assistant runtime is busy" }, { status: 429 })
+  if (input.mode === "business") server.timeout(request, 0)
 
   reservedRuns += 1
   let sessionID: string | undefined
