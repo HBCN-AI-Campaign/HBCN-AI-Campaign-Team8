@@ -88,6 +88,8 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertLess(len(sent["message"]), 100)
         self.assertEqual(sent["mode"], "business")
         self.assertNotIn("task_id", sent["business_payload"])
+        self.assertEqual(requests[-1].extensions['timeout'],
+                         dict(connect=5.0, read=None, write=10.0, pool=10.0))
 
     def test_invalid_item_does_not_drop_valid_rule_or_reminder(self):
         payload = {"task_id": 6, "task_version": 2, "items": [{"id": "R1"}, {"id": "R2"}]}

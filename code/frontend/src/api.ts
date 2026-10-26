@@ -67,7 +67,8 @@ export interface MaterialDocumentsResponse {
 }
 
 export const http = axios.create({ baseURL: '/', timeout: 20000 })
-const BUSINESS_PROCESSING_TIMEOUT_MS = 900000
+// Axios uses zero to wait for completion without an elapsed-time cutoff.
+const BUSINESS_PROCESSING_TIMEOUT_MS = 0
 
 // 由 App 注入的导航回调（替代 Vue 的 router.push）——避免在非组件环境直接依赖 react-router
 let navigate: ((path: string) => void) | null = null
@@ -105,8 +106,7 @@ async function pollParsingRun(
   onProgress?: (text: string) => void,
 ): Promise<ParseResult> {
   if (!/^[a-f0-9]{32}$/.test(runId)) throw new Error('解析编号格式不正确')
-  const deadline = Date.now() + 30 * 60 * 1000
-  while (Date.now() < deadline) {
+  while (true) {
     const { data: run } = await http.get<ParseRunStatus>(`/api/parsing/runs/${runId}`)
     onProgress?.(parsingProgressText(run))
     if (run.state === 'completed' && run.result) return run.result
@@ -119,9 +119,6 @@ async function pollParsingRun(
     }
     await new Promise((resolve) => window.setTimeout(resolve, 1500))
   }
-  const detail = `等待解析超时。任务 ${runId} 可能仍在后台运行，请稍后重新提交材料。`
-  message.warning(detail)
-  throw new Error(detail)
 }
 
 // 请求拦截：注入 Bearer token

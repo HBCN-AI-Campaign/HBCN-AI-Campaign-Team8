@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import httpx
 
 from .assistant_readiness import ASSISTANT_PROTOCOL, runtime_readiness
-from .assistant_execution import run_transport_timeout
 from .config import settings
 
 class _ResultItem(BaseModel):
@@ -159,7 +158,7 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
                     "evidence": [],
                     "business_payload": payload,
                 },
-                timeout=run_transport_timeout(ready, _DEFAULT_TIMEOUT),
+                timeout=httpx.Timeout(None, connect=5.0, write=10.0, pool=10.0),
             )
             response.raise_for_status()
             answer: str | None = None
