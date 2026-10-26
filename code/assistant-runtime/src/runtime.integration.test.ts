@@ -239,7 +239,7 @@ describe("OpenCode assistant runtime", () => {
           assistant_protocol: 2,
           mode: "business",
           operation: "field_resolution",
-          message: JSON.stringify(businessPayload),
+          message: "Execute authorized business analysis",
           instructions: "Preserve every id and return structured JSON.",
           conversation: [],
           evidence: businessPayload.documents,
@@ -268,10 +268,10 @@ describe("OpenCode assistant runtime", () => {
         body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item", conversation: [], evidence: [], business_payload: payload }),
       })
       const inlinePayload = { source_scope: { doc_code: "inline-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}` })), documents: [{ text: "INLINE_CONTEXT_MARKER" + "END_CONTEXT_MARKER" }] }
-      inlinePayload.documents[0].text += "x".repeat(113_982 - JSON.stringify(inlinePayload).length)
+      inlinePayload.documents[0].text += "x".repeat(450_000 - JSON.stringify(inlinePayload).length)
       const inlineStream = await (await executeBusiness(inlinePayload)).text()
       expect(inlineContext).toContain(JSON.stringify(inlinePayload))
-      expect(JSON.stringify(inlinePayload).length).toBe(113_982)
+      expect(JSON.stringify(inlinePayload).length).toBe(450_000)
       expect(inlineRequests).toBe(1)
       expect(inlineStream).not.toContain('"event":"tool"')
       expect(inlineStream).toContain('"id":"inline:14"')
@@ -286,8 +286,8 @@ describe("OpenCode assistant runtime", () => {
       const timeoutEvents = timeoutStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
       const timeoutTrace = timeoutEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
       expect(timeoutTrace.input_chars).toBe(JSON.stringify(timeoutPayload).length)
-      expect(timeoutTrace.input_delivery).toBe("tool_slices")
-      expect(timeoutTrace.required_slices).toBe(9)
+      expect(timeoutTrace.input_delivery).toBe("inline")
+      expect(timeoutTrace.required_slices).toBe(0)
       expect(timeoutTrace.evidence_reads).toHaveLength(1)
       expect(timeoutTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
       expect(timeoutTrace.evidence_reads[0]).not.toHaveProperty("text")

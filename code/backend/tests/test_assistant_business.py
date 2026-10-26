@@ -73,7 +73,7 @@ class BusinessTransportTests(unittest.TestCase):
         return result, requests
 
     def test_full_payload_bypasses_chat_truncation_and_preserves_amount(self):
-        documents = [{"source_scope": str(i), "text": "x" * 6000} for i in range(25)]
+        documents = [{"source_scope": str(i), "text": "x" * 20000} for i in range(25)]
         payload = {"parse_run_id": "parse-only", "items": [{"id": "DOC:amount", "data_type": "decimal"}], "documents": documents}
         result, requests = self.execute("field_resolution", payload, [
             {"event": "model_trace", "trace": {"tokens": {"input": 12, "output": 3}}},
@@ -83,6 +83,9 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertEqual(result["model_trace"], [{"tokens": {"input": 12, "output": 3}}])
         sent = json.loads(requests[-1].content)
         self.assertEqual(sent["business_payload"], payload)
+        self.assertEqual(sent["message"], "Execute authorized business analysis")
+        self.assertGreater(len(json.dumps(payload)), 400000)
+        self.assertLess(len(sent["message"]), 100)
         self.assertEqual(sent["mode"], "business")
         self.assertNotIn("task_id", sent["business_payload"])
 
