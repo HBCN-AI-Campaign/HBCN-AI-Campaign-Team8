@@ -111,10 +111,20 @@ _SDK_FIELD_GROUPS = {
     "purpose": {"purpose", "facility_terms", "term"},
     "facility": {"facility", "facility_terms", "facility_limits", "borrower_allocations"},
 }
+_SDK_B1_RULE_IDS = {
+    "FACILITY_APPLICABILITY",
+    "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+    "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
+    "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
+    "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
+    "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+}
 
 
 def _sdk_state(base, batch_questions, batch_rules):
     """Build a bounded SDK context while retaining reviewable source evidence."""
+    if not batch_rules or any(rule.get("rule_id") not in _SDK_B1_RULE_IDS for rule in batch_rules):
+        return json.dumps({**base, "rules": batch_rules}, ensure_ascii=False, default=str)
     ids = " ".join(q.id.lower() for q in batch_questions)
     groups = {group for group in _SDK_FIELD_GROUPS if group in ids}
     # Applicability is the join itself, so retain the join dimensions explicitly.
