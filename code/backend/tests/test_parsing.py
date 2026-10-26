@@ -315,6 +315,40 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['status'],'accepted')
         self.assertEqual(field['effective_value'],'440593.46')
 
+    def test_cached_payment_date_maps_debit_suggestion_without_confirming_it(self):
+        source={'page':1,'bbox':[.8,.04,.93,.06]}
+        debit=dict(key='debit_date',status='needs_review',value=None,effective_value=None,
+                   suggested_value='2026-10-12',source=source,candidates=[dict(
+                       normalized_value='2026-10-12',raw_value='12/10/2026',method='vision',
+                       issues=['VALUE_SOURCE_MISMATCH'],source=source,
+                       evidence=[dict(page=1,text='12/10/2026',method='textin_sdk',score=.98)])])
+        payment=dict(key='payment_date',status='missing',value=None,effective_value=None,
+                     suggested_value=None,candidates=[])
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,debit])
+        refresh_cached_decisions(doc)
+        self.assertEqual(payment['suggested_value'],'2026-10-12')
+        self.assertIsNone(payment['effective_value'])
+        self.assertEqual(payment['status'],'needs_review')
+        self.assertEqual(payment['method'],'code_mapping')
+        self.assertEqual(payment['derived_from'],{'field_key':'debit_date','method':'vision'})
+        self.assertEqual(payment['source'],source)
+        self.assertEqual(payment['scope'],{'pages':[1]})
+        self.assertIn('VALUE_SOURCE_MISMATCH',payment['issues'])
+        refresh_cached_decisions(doc)
+        self.assertEqual(len(payment['candidates']),1)
+        payment['suggested_value']='2026-11-01'
+        refresh_cached_decisions(doc)
+        self.assertEqual(payment['suggested_value'],'2026-11-01')
+
+    def test_cached_payment_date_never_uses_application_date_or_empty_debit(self):
+        payment=dict(key='payment_date',status='missing',value=None,suggested_value=None,candidates=[])
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,
+                 dict(key='application_date',suggested_value='2026-10-12',candidates=[]),
+                 dict(key='debit_date',status='missing',suggested_value=None,candidates=[])])
+        refresh_cached_decisions(doc)
+        self.assertIsNone(payment['suggested_value'])
+        self.assertEqual(payment['status'],'missing')
+
     def test_refresh_parse_result_keeps_doc_codes_and_reports_delta(self):
         result={'documents':[{'doc_code':'PI-01','type_code':'PAYMENT_INSTRUCTION','fields':[
             dict(key='amount',label='金额',data_type='money',required=True,status='needs_review',value=None,
