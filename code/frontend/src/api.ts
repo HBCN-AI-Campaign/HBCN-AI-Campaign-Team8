@@ -133,12 +133,26 @@ http.interceptors.request.use((config) => {
   return config
 })
 
+function apiErrorText(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail.trim() || null
+  if (Array.isArray(detail)) {
+    const messages = detail.map(item => item && typeof item === 'object' && 'msg' in item
+      && typeof item.msg === 'string' ? item.msg.trim() : '').filter(Boolean)
+    return messages.join('；') || null
+  }
+  if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+    return detail.message.trim() || null
+  }
+  return null
+}
+
 // 响应拦截：统一错误处理
 http.interceptors.response.use(
   (resp) => resp,
   (error) => {
+    if (error.code === 'ERR_CANCELED' || error.name === 'CanceledError') return Promise.reject(error)
     const status = error.response?.status
-    const detail = error.response?.data?.detail
+    const detail = apiErrorText(error.response?.data?.detail)
     if (status === 401) {
       useAuthStore.getState().logout()
       navigate?.('/login')

@@ -16,6 +16,7 @@ describe('解析上传类别元数据', () => {
   beforeEach(() => {
     bindMessage({ error: vi.fn() } as unknown as MessageInstance)
     transport.post.mockResolvedValue({ data: { run_id: 'a'.repeat(32) } })
+    transport.patch.mockResolvedValue({ data: {} })
     transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: [] } } })
   })
 
@@ -46,6 +47,9 @@ describe('解析上传类别元数据', () => {
     expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/documents/40/field-verifications', [], { timeout: 900000 })
     await api.runBusinessReview('TASK-1')
     expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/business-review/run', {}, { timeout: 900000 })
+    const supplement = { note: '', input_digest: 'current', documents: [], field_updates: [] }
+    await api.supplementTask('TASK-1', supplement)
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/supplement', supplement, { timeout: 900000 })
   })
   it('同名文件按原顺序以multipart上传，类别由单独表单字段承载', async () => {
     const files = [new File(['first'], 'same.pdf'), new File(['second'], 'same.pdf')]
