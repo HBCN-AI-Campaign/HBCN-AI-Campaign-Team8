@@ -21,6 +21,14 @@ describe("business execution input and JSON", () => {
     expect(structuredResult('```json\n{\n"items":[]\n}\n```')).toEqual({ items: [] })
     expect(structuredResult('{"items":[')).toBeNull()
   })
+  test("document-sized input is verbatim in context; larger input keeps a full manifest", () => {
+    const payload = { items: Array.from({ length: 15 }, (_, i) => ({ id: `DOC:${i}` })), documents: [{ text: "x".repeat(113_000) }] }
+    expect(businessPrompt("field_resolution", payload, "schema")).toContain(JSON.stringify(payload))
+    const large = { ...payload, documents: [{ text: "x".repeat(140_000) }] }
+    const prompt = businessPrompt("field_resolution", large, "schema")
+    expect(prompt).toContain(JSON.stringify(businessSlice(large)))
+    expect(prompt).not.toContain(JSON.stringify(large))
+  })
   test("cursor reads converge before the complete item envelope is accepted", () => {
     const payload = { items: [{ id: "DOC:a" }, { id: "DOC:b" }, { id: "DOC:c" }], documents: [{ text: "x".repeat(40_000) }] }
     const state: BusinessEvidenceState = {}

@@ -4,7 +4,7 @@ import { timingSafeEqual } from "node:crypto"
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
+import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
 import { finalAnswer } from './final-answer'
 
 // The HSBC Model Studio API (AI_BASE_URL) is a direct endpoint and must never be
@@ -166,8 +166,9 @@ function runtimePlugin() {
             if (run.mode === "business") {
               const requestedOffset = (_input as { offset?: number }).offset
               const slice = readBusinessEvidence(run.business_payload!, run, requestedOffset)
-              ;(run.evidence_reads ||= []).push({ sha256: slice.sha256, offset: slice.offset, end: slice.end })
-              return { content: JSON.stringify(slice), metadata: { operation: run.operation } }
+              const read = { sha256: slice.sha256, offset: slice.offset, end: slice.end, total_chars: slice.total_chars, complete: slice.complete, remaining_offsets: slice.remaining_offsets, returned_chars: slice.text.length, already_complete: slice.already_complete }
+              ;(run.evidence_reads ||= []).push(read)
+              return { content: JSON.stringify(slice), metadata: { operation: run.operation, ...read } }
             }
             return {
               content: JSON.stringify({ evidence: run.evidence }),
@@ -284,6 +285,9 @@ async function handleRun(request: Request) {
         let timedOut = false
         let deadline: ReturnType<typeof setTimeout> | undefined
         let pumpPromise: Promise<void> | undefined
+        const sendEvidenceTrace = () => {
+          if (input!.mode === "business") sendSse(controller, "model_trace", { trace: { operation: input!.operation, model: modelID, route: "opencode-sdk", evidence_reads: input!.evidence_reads || [], ...businessInputInfo(input!.business_payload!) } })
+        }
 
         const pump = async () => {
           while (!abort.signal.aborted) {
@@ -302,7 +306,7 @@ async function handleRun(request: Request) {
               sendSse(controller, "tool", { tool: { name: EVIDENCE_TOOL, status: "running" } })
             } else if (event.type === "session.tool.success") {
               sendSse(controller, "tool", {
-                tool: { name: EVIDENCE_TOOL, status: "completed", result_count: input!.evidence.filter((item) => item.type !== "expert").length },
+                tool: { name: EVIDENCE_TOOL, status: "completed", result_count: input!.evidence.filter((item) => item.type !== "expert").length, ...(input!.mode === "business" ? { evidence_read: input!.evidence_reads?.at(-1) } : {}) },
               })
             } else if (event.type === "session.tool.failed") {
               sendSse(controller, "tool", { tool: { name: EVIDENCE_TOOL, status: "error" } })
@@ -313,15 +317,14 @@ async function handleRun(request: Request) {
                 step: { key: "compose", label: "生成审核建议", status: answer ? "completed" : "error" },
               })
               const structured = input!.mode === "business" ? structuredResult(answer) : null
-              if (input!.mode === "business") {
-                sendSse(controller, "model_trace", { trace: { operation: input!.operation, model: modelID, route: "opencode-sdk", evidence_reads: input!.evidence_reads || [], input_chars: JSON.stringify(input!.business_payload).length } })
-              }
+              sendEvidenceTrace()
               sendSse(controller, "assistant_result", { answer: answer || null, structured })
               terminalEventSent = true
               return
             } else if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
               sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })
               sendSse(controller, "warning", { message: "OpenCode agent run did not complete" })
+              sendEvidenceTrace()
               sendSse(controller, "assistant_result", { answer: null, structured: null })
               terminalEventSent = true
               return
@@ -362,6 +365,7 @@ async function handleRun(request: Request) {
             sendSse(controller, "warning", {
               message: timedOut ? "OpenCode agent run timed out" : "OpenCode runtime request failed",
             })
+            sendEvidenceTrace()
             sendSse(controller, "assistant_result", { answer: null, structured: null })
           }
         } finally {

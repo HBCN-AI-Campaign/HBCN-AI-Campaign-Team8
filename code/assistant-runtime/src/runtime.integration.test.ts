@@ -51,6 +51,8 @@ describe("OpenCode assistant runtime", () => {
     let businessRequests = 0
     let businessEvidenceText = ""
     let businessOffsets: number[] = []
+    let inlineRequests = 0
+    let inlineContext = ""
 
     const model = Bun.serve({
       hostname: "127.0.0.1",
@@ -67,6 +69,13 @@ describe("OpenCode assistant runtime", () => {
         const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
         requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
         if (JSON.stringify(body.messages || []).includes("field_resolution")) {
+          if (JSON.stringify(body.messages).includes("INLINE_CONTEXT_MARKER")) {
+            inlineRequests += 1
+            inlineContext = (body.messages || []).map(message => message.content || "").join("\n")
+            return new Response(chunks([
+              responseChunk({ content: JSON.stringify({ items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}`, value: `value:${i}`, verification_status: "needs_review", evidence_refs: [] })) }) }, "stop"),
+            ]), { headers: { "Content-Type": "text/event-stream" } })
+          }
           businessRequests += 1
           const reads = (body.messages || []).filter(message => message.role === "tool").map(message => {
             let result = JSON.parse(message.content || "{}")
@@ -74,6 +83,9 @@ describe("OpenCode assistant runtime", () => {
             return result
           })
           const latest = reads.at(-1)
+          if (JSON.stringify(body.messages).includes("TIMEOUT_CONTEXT_MARKER") && latest) {
+            return new Response(new ReadableStream({ start() {} }), { headers: { "Content-Type": "text/event-stream" } })
+          }
           if (!latest?.complete) {
             return new Response(chunks([
               responseChunk({ tool_calls: [{ index: 0, id: `call-business-${businessRequests}`, type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "next business evidence" }) } }] }, "tool_calls"),
@@ -217,7 +229,7 @@ describe("OpenCode assistant runtime", () => {
 
       const businessPayload = {
         parse_run_id: "parse-test",
-        documents: [{ source_scope: "invoice-1", text: "金额 12000.00" + "x".repeat(40_000) }],
+        documents: [{ source_scope: "invoice-1", text: "金额 12000.00" + "x".repeat(140_000) }],
         items: ["amount", "buyer", "seller"].map(field => ({ id: `invoice-1:${field}` })),
       }
       const businessResponse = await fetch(`${baseURL}/runs`, {
@@ -243,8 +255,42 @@ describe("OpenCode assistant runtime", () => {
       expect(businessStream).toContain('"id":"invoice-1:buyer"')
       expect(businessStream).toContain('"id":"invoice-1:seller"')
       expect(businessEvidenceText).toBe(JSON.stringify(businessPayload))
-      expect(businessOffsets).toEqual([0, 16_000, 32_000])
-      expect(businessRequests).toBe(4)
+      expect(businessOffsets).toEqual(Array.from({ length: 9 }, (_, i) => i * 16_000))
+      expect(businessRequests).toBe(10)
+      const toolEvents = businessStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5))).filter(event => event.event === "tool" && event.tool.status === "completed")
+      expect(toolEvents).toHaveLength(9)
+      expect(toolEvents[0].tool.evidence_read).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
+      expect(toolEvents.at(-1).tool.evidence_read).toMatchObject({ offset: 128_000, complete: true, remaining_offsets: 0 })
+      expect(toolEvents[0].tool.evidence_read).not.toHaveProperty("text")
+
+      const executeBusiness = (payload: Record<string, unknown>) => fetch(`${baseURL}/runs`, {
+        method: "POST", headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item", conversation: [], evidence: [], business_payload: payload }),
+      })
+      const inlinePayload = { source_scope: { doc_code: "inline-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}` })), documents: [{ text: "INLINE_CONTEXT_MARKER" + "END_CONTEXT_MARKER" }] }
+      inlinePayload.documents[0].text += "x".repeat(113_982 - JSON.stringify(inlinePayload).length)
+      const inlineStream = await (await executeBusiness(inlinePayload)).text()
+      expect(inlineContext).toContain(JSON.stringify(inlinePayload))
+      expect(JSON.stringify(inlinePayload).length).toBe(113_982)
+      expect(inlineRequests).toBe(1)
+      expect(inlineStream).not.toContain('"event":"tool"')
+      expect(inlineStream).toContain('"id":"inline:14"')
+      expect(inlineStream).toContain('"structured":{"items"')
+      expect(inlineStream).toContain('"evidence_reads":[]')
+      expect(inlineStream).toContain('"input_delivery":"inline"')
+
+      const timeoutPayload = { test_marker: "TIMEOUT_CONTEXT_MARKER", ...businessPayload }
+      const timeoutStream = await (await executeBusiness(timeoutPayload)).text()
+      expect(timeoutStream).toContain("OpenCode agent run timed out")
+      expect(timeoutStream).toContain('"answer":null,"structured":null')
+      const timeoutEvents = timeoutStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+      const timeoutTrace = timeoutEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
+      expect(timeoutTrace.input_chars).toBe(JSON.stringify(timeoutPayload).length)
+      expect(timeoutTrace.input_delivery).toBe("tool_slices")
+      expect(timeoutTrace.required_slices).toBe(9)
+      expect(timeoutTrace.evidence_reads).toHaveLength(1)
+      expect(timeoutTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
+      expect(timeoutTrace.evidence_reads[0]).not.toHaveProperty("text")
     } finally {
       child.kill()
       model.stop(true)

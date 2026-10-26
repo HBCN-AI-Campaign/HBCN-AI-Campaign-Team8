@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto"
 
 const SLICE_CHARS = 16_000
+// Keep a document-sized input in the existing SDK context rather than requiring
+// one model round trip per slice. Larger inputs retain the lossless tool path.
+const INLINE_CHARS = 128_000
 
 /** No source is dropped: the manifest identifies the full immutable input. */
 export function businessSlice(payload: Record<string, unknown>, offset?: number) {
@@ -15,6 +18,11 @@ export function businessSlice(payload: Record<string, unknown>, offset?: number)
 export function businessOffsets(payload: Record<string, unknown>) {
   const text = JSON.stringify(payload)
   return Array.from({ length: Math.ceil(text.length / SLICE_CHARS) }, (_, i) => i * SLICE_CHARS)
+}
+
+export function businessInputInfo(payload: Record<string, unknown>) {
+  const manifest = businessSlice(payload)
+  return { input_chars: manifest.total_chars, input_sha256: manifest.sha256, input_delivery: manifest.total_chars <= INLINE_CHARS ? "inline" : "tool_slices", required_slices: manifest.total_chars <= INLINE_CHARS ? 0 : businessOffsets(payload).length }
 }
 
 export type BusinessEvidenceState = { business_read_offsets?: number[] }
@@ -40,7 +48,7 @@ export function businessPrompt(operation: string, payload: Record<string, unknow
   return [
     "业务结构化执行：只输出JSON，完整保留所有items.id；不输出思维链。不写数据库、不作最终贷款批准。",
     `operation=${operation}`, instructions,
-    text.length <= SLICE_CHARS ? `完整授权输入：\n${text}` : [
+    text.length <= INLINE_CHARS ? `完整授权输入（已全部提供，无需为读取输入调用工具）：\n${text}` : [
       "完整输入由read_authorized_evidence工具提供，无原文截断。清单：", JSON.stringify(businessSlice(payload)),
       "调用证据工具读取业务输入。每次省略offset时工具会自动给出下一个未读分片；不要重复同一offset。收到complete=true后立即逐个items返回完整JSON。",
       "不得等待更多工具调用才输出；局部无法判断说明具体缺口，其他项继续。",
