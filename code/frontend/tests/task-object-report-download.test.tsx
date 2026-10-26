@@ -129,10 +129,9 @@ describe('TaskObjectView report download', () => {
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
     fireEvent.click(tab('final'))
 
-    const button = document.querySelector<HTMLButtonElement>(
-      '.ant-tabs-tabpane-active button',
-    )
-    expect(button?.textContent).toContain('下载审核过程报告（含未决项）')
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.ant-tabs-tabpane-active button')]
+      .find((candidate) => candidate.textContent?.includes('下载审核过程报告（含未决项）'))
+    expect(button).toBeDefined()
     expect(button?.disabled).toBe(false)
     fireEvent.click(button!)
 

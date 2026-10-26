@@ -73,6 +73,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
+  const [processReportPreviewUrl, setProcessReportPreviewUrl] = useState<string | null>(null)
+  const [processReportPreviewError, setProcessReportPreviewError] = useState<string | null>(null)
+  const [processReportPreviewLoading, setProcessReportPreviewLoading] = useState(false)
   const canReview = role === 'reviewer'
 
   const checks = useChecks(code, displayName, message, reviewPending, reviewFindings, reviewVerified)
@@ -145,6 +148,29 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       // The shared API interceptor displays the server error.
     }
   }
+
+  const closeProcessReportPreview = () => {
+    setProcessReportPreviewUrl(null)
+    setProcessReportPreviewError(null)
+  }
+
+  const previewBusinessProcessReport = async () => {
+    setProcessReportPreviewLoading(true)
+    setProcessReportPreviewError(null)
+    try {
+      const blob = await api.downloadBusinessReviewProcessReport(code)
+      setProcessReportPreviewUrl(URL.createObjectURL(blob))
+    } catch {
+      setProcessReportPreviewError('审核过程报告暂时无法查看，请稍后重试或下载报告文件。')
+      message.error('审核过程报告查看失败')
+    } finally {
+      setProcessReportPreviewLoading(false)
+    }
+  }
+
+  useEffect(() => () => {
+    if (processReportPreviewUrl) URL.revokeObjectURL(processReportPreviewUrl)
+  }, [processReportPreviewUrl])
 
   // 初始加载：详情 + 结果
   useEffect(() => {
@@ -495,7 +521,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         下载最终审核报告
       </Button>
     </Space>}
-    {detail?.status !== 'completed' && <Space style={{ marginBottom: 12 }}>
+    {detail?.status !== 'completed' && <Space style={{ marginBottom: 12 }} wrap>
+      <Button disabled={!reviewVerified} icon={<EyeOutlined />} loading={processReportPreviewLoading}
+        onClick={() => void previewBusinessProcessReport()}>
+        查看审核过程报告（含未决项）
+      </Button>
       <Button disabled={!reviewVerified} icon={<DownloadOutlined />} onClick={() => void downloadBusinessProcessReport()}>
         下载审核过程报告（含未决项）
       </Button>
@@ -716,6 +746,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     </>
   )
 
+  const processReportPreview = (
+    <Modal title="审核过程报告（含未决项）" open={!!processReportPreviewUrl || !!processReportPreviewError}
+      onCancel={closeProcessReportPreview} footer={null} width="min(1200px, 92vw)" destroyOnHidden>
+      {processReportPreviewError
+        ? <Alert type="error" showIcon message={processReportPreviewError} />
+        : processReportPreviewUrl
+          ? <iframe title="审核过程报告预览" src={processReportPreviewUrl} sandbox=""
+              style={{ width: '100%', height: '70vh', border: 0 }} />
+          : <Alert type="info" showIcon message="正在加载审核过程报告……" />}
+    </Modal>
+  )
+
   const tabItems = [
     {
       key: 'parsing-evidence',
@@ -848,6 +890,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
         mode={pdf.pdfMode} documents={pdf.pdfDocuments} onSelectDocument={pdf.selectDocument} />
+
+      {processReportPreview}
 
       {/* 字段更正弹窗（经办人/审核人皆可） */}
       <Modal
