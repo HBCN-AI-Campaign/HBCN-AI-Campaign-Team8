@@ -61,6 +61,47 @@ def _source_rule(rid):
             "mapping_rows": [], "reason": reason}
 
 
+def _jev_state(base, batch_questions):
+    """Keep Jev's first-pass context compact; SDK fallback keeps full ``state``."""
+    documents = []
+    for document in base["documents"]:
+        fields = {}
+        for key, value in (document.get("fields") or {}).items():
+            decision = (document.get("field_decisions") or {}).get(key) or {}
+            fields[key] = {
+                "value": value,
+                "working_value": decision.get("working_value", value),
+                "verification_status": decision.get("verification_status"),
+                "issues": decision.get("issues") or [],
+                "source": (document.get("sources") or {}).get(key),
+            }
+        machine_fields = {}
+        for key, machine in (document.get("machine_fields") or {}).items():
+            if not isinstance(machine, dict):
+                continue
+            evidence = []
+            for item in machine.get("evidence") or machine.get("evidence_refs") or []:
+                if isinstance(item, dict):
+                    evidence.append({name: item.get(name) for name in ("ref", "page", "bbox")
+                                     if item.get(name) is not None})
+            candidates = []
+            for item in machine.get("candidates") or []:
+                if isinstance(item, dict):
+                    candidates.append({name: item.get(name) for name in
+                        ("raw_value", "normalized_value", "scope", "issues") if item.get(name) is not None})
+            machine_fields[key] = {name: machine.get(name) for name in
+                ("value", "effective_value", "value_origin", "verification_status", "issues")
+                if machine.get(name) is not None}
+            machine_fields[key].update(evidence=evidence, candidates=candidates)
+        documents.append({"doc_code": document.get("doc_code"),
+            "type_code": document.get("type_code"), "fields": fields,
+            "machine_fields": machine_fields,
+            "document_errors": document.get("document_errors") or []})
+    return json.dumps({"task_id": base.get("task_id"), "task_version": base.get("task_version"),
+        "rule_ids": [q.id for q in batch_questions],
+        "documents": documents}, ensure_ascii=False, default=str, separators=(",", ":"))
+
+
 def review_rules(task, findings, client):
     from .c1_workflow import node_type
     selected = {f['rule_id']: f for f in findings if
@@ -108,12 +149,14 @@ def review_rules(task, findings, client):
     for offset in range(0, len(questions), 6):
         batch_questions, batch_rules = questions[offset:offset+6], rules[offset:offset+6]
         state = json.dumps({**base, 'rules': batch_rules}, ensure_ascii=False, default=str)
+        jev_state = _jev_state(base, batch_questions)
         try:
-            output = decide(state, batch_questions, client)
+            output = decide(state, batch_questions, client, jev_state=jev_state)
         except Exception as exc:
             output = {'items': {q.id: {'value': None, 'status': 'needs_review', 'stage': 'sdk',
                 'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'llm_fallback'} for q in batch_questions}}
         output['request_chars'] = len(state)
+        output['jev_request_chars'] = len(jev_state)
         outputs.append(output)
         all_rows.update(output['items'])
     current_version = input_fingerprint(task)
