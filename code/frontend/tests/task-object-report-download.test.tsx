@@ -137,6 +137,7 @@ describe('TaskObjectView report download', () => {
     fireEvent.click(button!)
 
     await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
   })
 
   it('switches all three controlled tabs and their panels with native DOM clicks', async () => {
