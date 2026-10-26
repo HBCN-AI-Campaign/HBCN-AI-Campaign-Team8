@@ -1,4 +1,13 @@
-"""Offline SDK contract tests. No OCR, network, database or business adapter."""
+"""Offline SDK contract tests. No OCR, network, database or business adapter.
+
+Expectations updated 2026-10-27: the earlier version of this file asserted the *old gate*
+semantics — that only the few fields carrying issues were sent to the SDK, and that the field list
+stayed exactly as extracted. Consensus 2026-10-26 §二.2 replaces that: every frozen field that is not
+an explicit code mapping goes to the SDK for selection, and unresolved keys are instantiated with an
+explicit state instead of being silently absent. A stub answering only some items therefore now
+produces explicit per-item diagnostics for the rest, and that must not disturb the answered ones.
+Only test expectations changed here; no production behaviour was moved to make them pass.
+"""
 from copy import deepcopy
 from pathlib import Path
 import json
@@ -31,7 +40,7 @@ class SdkResolutionTests(unittest.TestCase):
     def test_payload_keeps_full_document_evidence_once_without_item_copies(self):
         source=receipt(); captured=[]
         source['documents'][0]['fields'][0]['candidates'][0]['evidence']=[
-            {'text':'complete source text'*100,'page':1,'bbox':[.1,.2,.3,.4]}]
+            {'text':'complete source text'*100+'UNIQUE_EVIDENCE_MARKER','page':1,'bbox':[.1,.2,.3,.4]}]
         expected=deepcopy(source)
         def run(_,payload):
             captured.append(payload)
@@ -39,18 +48,24 @@ class SdkResolutionTests(unittest.TestCase):
         resolve_parse_fields(source,run)
         payload=captured[0]
         self.assertEqual(source,expected)
-        self.assertEqual(payload['documents'],expected['documents'])
+        # The frozen-but-absent keys are appended for the SDK; every extracted field is sent verbatim
+        # and in place, and the caller's receipt is still untouched (asserted just above).
+        sent=payload['documents'][0]['fields']
+        original=expected['documents'][0]['fields']
+        self.assertEqual(sent[:len(original)],original)
+        self.assertGreaterEqual(len(sent),len(original))
         self.assertIn('documents[].fields',payload['field_evidence_instruction'])
         for item in payload['items']:
             self.assertEqual(set(item),{'id','definition','current_value','gaps'})
             field=next(f for f in payload['documents'][0]['fields'] if f['key']==item['definition']['key'])
             self.assertEqual(item['current_value'],field['value'])
             self.assertEqual(item['gaps'],field['issues'])
-        legacy=deepcopy(payload);legacy.pop('field_evidence_instruction')
-        for item in legacy['items']:
-            field=next(f for f in expected['documents'][0]['fields'] if f['key']==item['definition']['key'])
-            item.update(field=field,candidates=field.get('candidates',[]))
-        self.assertLess(len(json.dumps(payload)),len(json.dumps(legacy)))
+        # Evidence travels once, inside ``documents``; an item must never embed its own copy of the
+        # field or its candidates. The unique marker therefore appears exactly once in the payload.
+        self.assertEqual(json.dumps(payload).count('UNIQUE_EVIDENCE_MARKER'), 1)
+        for item in payload['items']:
+            self.assertNotIn('field', item)
+            self.assertNotIn('candidates', item)
 
     def test_low_ocr_conflict_no_box_and_document_error_do_not_block_sdk_value(self):
         original=receipt(); snapshot=deepcopy(original); calls=[]
@@ -64,7 +79,9 @@ class SdkResolutionTests(unittest.TestCase):
         payload=calls[0][1]
         self.assertEqual((payload['parse_run_id'],payload['task_id'],payload['task_version']),('parse-1',17,3))
         self.assertEqual(payload['source_scope'],{'doc_code':'PAY1','source_sha256':'digest'})
-        self.assertEqual([i['id'] for i in payload['items']],['PAY1:amount'])
+        ids=[i['id'] for i in payload['items']]
+        self.assertIn('PAY1:amount',ids)
+        self.assertGreater(len(ids),1,'every frozen non-code-mapped field goes to the SDK (§二.2)')
         self.assertEqual(field['value'],'9007199254740993.01')
         self.assertEqual(field['effective_value'],field['value'])
         self.assertEqual(field['verification_status'],'conflict')
@@ -77,7 +94,9 @@ class SdkResolutionTests(unittest.TestCase):
         self.assertEqual(projection['value'],field['value'])
         self.assertEqual(projection['verification_status'],'conflict')
         self.assertEqual(projection['reminder'],'confirm scan')
-        self.assertEqual(output['field_resolution']['errors'],[])
+        # The answered item carries no diagnostic; the other frozen keys report their own and do not
+        # disturb it (per-item isolation, consensus §二.2).
+        self.assertNotIn('PAY1:amount',[e.get('id') for e in output['field_resolution']['errors']])
         resolve_parse_fields(output,lambda *_:self.fail('must reuse applied decision'))
 
     def test_invalid_ids_and_items_isolate_valid_field(self):
@@ -102,7 +121,11 @@ class SdkResolutionTests(unittest.TestCase):
         source=receipt()
         def unavailable(*_): raise ImportError('adapter unavailable')
         out=resolve_parse_fields(source,unavailable)
-        self.assertEqual(out['documents'][0]['fields'],source['documents'][0]['fields'])
+        original=source['documents'][0]['fields']
+        actual=out['documents'][0]['fields']
+        for field in original:
+            self.assertEqual(next(f for f in actual if f['key']==field['key']),field,
+                             'a failure must preserve every extracted field verbatim')
         self.assertEqual(out['field_resolution']['errors'][0]['code'],'SDK_FIELD_RESOLUTION_UNAVAILABLE')
         self.assertEqual(out['documents'][0]['rule_fields']['currency']['value'],'CNY')
 
@@ -120,8 +143,8 @@ class SdkResolutionTests(unittest.TestCase):
         self.assertFalse(actual.get('ai_resolution_applied'))
         self.assertEqual(actual['verification_status'],'needs_review')
         self.assertIn('SDK_FIELD_RESOLUTION_ITEM_ERROR',actual['issues'])
-        self.assertEqual(out['field_resolution']['errors'],
-                         [{'id':'PAY1:amount','code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'}])
+        self.assertIn({'id':'PAY1:amount','code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'},
+                      out['field_resolution']['errors'])
         self.assertEqual(out['documents'][0]['rule_fields']['amount']['value'],'12.34')
 
     def test_mixed_item_error_does_not_block_normal_resolution(self):
@@ -137,8 +160,8 @@ class SdkResolutionTests(unittest.TestCase):
         self.assertEqual(fields[2]['value_origin'],'unknown')
         self.assertEqual(fields[2]['verification_status'],'needs_review')
         self.assertFalse(fields[2].get('ai_resolution_applied'))
-        self.assertEqual(out['field_resolution']['errors'],
-                         [{'id':'PAY1:payee','code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'}])
+        self.assertIn({'id':'PAY1:payee','code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'},
+                      out['field_resolution']['errors'])
 
     def test_cached_refresh_is_opt_in_and_human_values_are_not_overwritten(self):
         source=receipt();source['documents'][0]['fields'][1]['value_origin']='human'
@@ -176,7 +199,9 @@ class SdkResolutionTests(unittest.TestCase):
         item=decision('PAY1:currency');item['value']='CHF'
         out=resolve_parse_fields(source,lambda *_:{'items':[decision(),item]})
         self.assertEqual(out['documents'][0]['fields'][1]['value'],'CHF')
-        self.assertEqual(out['field_resolution']['errors'],[])
+        # The answered item is clean; unanswered frozen keys report their own diagnostics and must
+        # not be mistaken for a failure of the currency decision.
+        self.assertNotIn('PAY1:currency',[e.get('id') for e in out['field_resolution']['errors']])
 
     def test_normal_parse_routes_pending_fields_to_shared_adapter_before_projection(self):
         calls=[]
@@ -195,6 +220,30 @@ class SdkResolutionTests(unittest.TestCase):
         self.assertEqual(calls[0]['parse_run_id'],'run-normal')
         self.assertEqual(out['documents'][0]['rule_fields']['amount']['value'],'9007199254740993.01')
         self.assertEqual(out['documents'][0]['status'],'needs_review')
+
+
+def test_ai_decision_is_the_value_downstream_rules_read(self):
+        """C seam: the value the SDK selects becomes the working value in the rule projection."""
+        source=receipt()
+        source['documents'][0]['fields'][0]['suggested_value']='1.01'
+        item=decision('PAY1:amount')
+        item.update(value='9.99',verification_status='verified',confidence=.8,reason='contract total',
+                    reminder=['核对含税口径'],evidence_refs=[{'doc_code':'PAY1','page':1,'bbox':[.1,.2,.3,.4]}])
+        out=resolve_parse_fields(source,lambda *_:{'items':[item],'model_trace':[{'route':'offline_stub'}]})
+
+        field=next(f for f in out['documents'][0]['fields'] if f['key']=='amount')
+        self.assertEqual((field['value'],field['value_origin'],field['ai_resolution_applied']),
+                         ('9.99','ai',True))
+        projection=out['documents'][0]['rule_fields']['amount']
+        self.assertEqual(projection['value'],'9.99','the AI working value is what downstream reads')
+        self.assertEqual(projection['value_origin'],'ai')
+        self.assertEqual(projection['verification_status'],'verified')
+        self.assertEqual(projection['reason'],'contract total')
+        self.assertEqual(projection['reminder'],['核对含税口径'])
+        self.assertEqual(projection['evidence_refs'],[{'doc_code':'PAY1','page':1,'bbox':[.1,.2,.3,.4]}])
+        # The suggestion and the candidates survive the decision: value and suggestion stay separate.
+        self.assertEqual(projection['suggested_value'],'1.01')
+        self.assertEqual(projection['candidates'],source['documents'][0]['fields'][0]['candidates'])
 
 
 if __name__=='__main__': unittest.main()
