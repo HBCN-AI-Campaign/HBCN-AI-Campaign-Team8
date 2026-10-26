@@ -198,7 +198,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       setReviewFindings(run.findings)
       setReviewVerified(run.is_current)
       setReviewPending(run.findings.filter(
-        (item) => item.requires_resolution && !item.resolution).length)
+        (item) => item.completion_blocked_reason || (item.requires_resolution && !item.resolution)).length)
     }).catch(() => {
       if (active) { setReviewLoaded(true); setReviewPending(1); setReviewFindings([]); setReviewVerified(false) }
     })
@@ -515,7 +515,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               setReviewLoaded(true)
               setReviewFindings(run.findings)
               setReviewVerified(run.is_current)
-              setReviewPending(run.findings.filter((item) => item.requires_resolution && !item.resolution).length)
+              setReviewPending(run.findings.filter((item) => item.completion_blocked_reason || (item.requires_resolution && !item.resolution)).length)
             }}
           />
         </Card>

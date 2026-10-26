@@ -203,6 +203,7 @@ export interface BusinessReviewRun {
   findings: BusinessReviewFinding[]
   decision_model: {
     status: 'configured' | 'not_configured' | 'completed' | 'partial' | 'awaiting_review' | 'no_eligible_nodes' | string
+    reason?: string | null
     threshold: number
     version?: string | null
     executed_nodes?: number
