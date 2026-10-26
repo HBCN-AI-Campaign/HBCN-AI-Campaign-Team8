@@ -1381,5 +1381,16 @@
     "直接通过表示本次初审规则结论，不等于最终审批。",
     "网站finding包含流程门禁和专项节点，不能直接与33个业务规则组按总数比较。",
     "原件标准、规则结论和人工终审必须保留来源与审计记录。"
-  ]
+  ],
+  "_artifact_provenance": {
+    "status": "historical_partial_non_normative",
+    "original_bytes_sha256": "d1541d6fd742b38a2001c976a10ed94ac6b52210f81f6cb1813922b850bcc2f8",
+    "original_results_preserved": true,
+    "limitation": "本产物是历史局部AI分析/证据参考，不是完整独立核完原件、实际规则引擎执行或网站全流程验收。8项选样、14/54页读取、33组/86子规则及38 findings口径不可混用。旧route=rule/AI回答不证明实际引擎调用；提醒不等于needs_review。原始结论和计数保留供追溯，不作为最终审核真值。",
+    "current_normative_reference": "../integration/全链路AI自主初判共识-20261026.md",
+    "benchmark_use_reference": "../integration/第八套全流程基准使用与重建-20261026.md",
+    "new_ocr_calls": 0,
+    "new_model_calls": 0,
+    "site_verification": false
+  }
 }

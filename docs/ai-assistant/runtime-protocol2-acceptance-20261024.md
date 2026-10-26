@@ -2,6 +2,8 @@
 
 本记录只覆盖 `lfc-assistant` 的内部 runtime，不代表主站、RAG 或业务审核页面已经联调通过。
 
+> 2026-10-26：保留以下历史真实验收事实。协议2的 `assistant_result.answer` 不是字段/逐规则结构化DTO，也不证明C1已接共享SDK并落表。目标与待改接缝见 [全链路共识](../integration/全链路AI自主初判共识-20261026.md)和 [AI模块架构 §0](AI模块架构.md#0-ai-执行内核与业务落表)。单次空答不能当通过，局部失败也不能直接中止其他独立初判。
+
 ## 运行实例
 
 - 工作树：`C:/Users/28462/.codex/worktrees/team8-lfc-modules/assistant`

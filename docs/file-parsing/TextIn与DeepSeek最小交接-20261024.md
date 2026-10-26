@@ -1,10 +1,12 @@
-# TextIn 主路由与 DeepSeek 真实图像复核交接
+# TextIn主路与历史模型请求交接（图像能力结论已纠正）
+
+> **历史记录及纠错（2026-10-26）**：本文保留当时请求/适配记录；此前“DeepSeek图片请求获准、已证明多模态”的推论错误，撤销。现行文字DeepSeek、图像qwen3.8-flash，不能因HTTP200认定读图能力。历史像素/候选采用门槛不再作为字段落表闸门。现行规范见[全链路共识](../integration/全链路AI自主初判共识-20261026.md)。
 
 工作树：`C:/Users/28462/.codex/worktrees/team8-lfc-modules/parser`，分支`lfc-parser`；基线`1a5f0e5`。本轮只交付解析模块；没有修改/重启业务审核工作树或服务，没有推送或写main。
 
 ## 用户授权与最小改动
 
-2026-10-24用户最新授权TextIn xParse为主OCR、汇丰Paddle备用，先用现有额度测试一套。此决定替代历史Paddle优先口径；仍保留独立材料上传授权开关，不因凭证存在而允许任意文件外发。DeepSeek普通及图片请求均获准。
+2026-10-24用户最新授权TextIn xParse为主OCR、汇丰Paddle备用，先用现有额度测试一套。此决定替代历史Paddle优先口径；仍保留独立材料上传授权开关，不因凭证存在而允许任意文件外发。当时文档曾把DeepSeek图片请求写为已获准；此授权/能力推论错误，现已纠正为文字DeepSeek、图像qwen3.8-flash。
 
 - `ParserSettings.ocr_provider`默认改为`textin`；既有RoutedOcrProvider负责失败/空页按页回退Paddle，授权拒绝不回退。
 - 金额、币种的原文为`(e) 金额：...`、`(d) 币种：...`，现有标签规范化误留`(e)/(d)`导致`VALUE_SOURCE_MISMATCH`。只允许枚举紧邻已登记标签时去除，不删任意前缀、不猜数字。用途登记原表完整标签，同一响应可保留原文并正常验证。
