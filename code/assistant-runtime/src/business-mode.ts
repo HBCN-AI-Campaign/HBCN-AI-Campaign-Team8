@@ -17,9 +17,22 @@ export function businessOffsets(payload: Record<string, unknown>) {
   return Array.from({ length: Math.ceil(text.length / SLICE_CHARS) }, (_, i) => i * SLICE_CHARS)
 }
 
-export function businessCursor(payload: Record<string, unknown>, previous?: number) {
+export type BusinessEvidenceState = { business_read_offsets?: number[] }
+
+/** Shared by the SDK tool and offline tests; state belongs to one run. */
+export function readBusinessEvidence(payload: Record<string, unknown>, state: BusinessEvidenceState, requestedOffset?: number) {
   const offsets = businessOffsets(payload)
-  return offsets.find(offset => previous === undefined || offset > previous) ?? null
+  const seen = new Set(state.business_read_offsets || [])
+  if (requestedOffset !== undefined && !offsets.includes(requestedOffset)) throw new Error("Use an offset from the business evidence manifest")
+  const unread = offsets.filter(offset => !seen.has(offset))
+  // A repeated offset advances instead of retransmitting the same evidence.
+  const offset = requestedOffset !== undefined && !seen.has(requestedOffset) ? requestedOffset : unread[0]
+  const slice = businessSlice(payload, offset ?? JSON.stringify(payload).length)
+  if (!("text" in slice)) throw new Error("Business evidence slice missing")
+  if (offset !== undefined) seen.add(offset)
+  state.business_read_offsets = [...seen]
+  const remaining = offsets.filter(item => !seen.has(item))
+  return { ...slice, next_offset: remaining[0] ?? null, complete: remaining.length === 0, remaining_offsets: remaining.length, already_complete: offset === undefined }
 }
 
 export function businessPrompt(operation: string, payload: Record<string, unknown>, instructions: string) {
