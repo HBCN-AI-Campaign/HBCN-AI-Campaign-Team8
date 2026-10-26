@@ -315,6 +315,49 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['status'],'accepted')
         self.assertEqual(field['effective_value'],'440593.46')
 
+    def test_high_score_literal_is_working_value_without_erasing_review_state(self):
+        import copy
+        candidate=dict(normalized_value='EFG Ltd',raw_value='EFG Ltd',value='EFG Ltd',
+                       method='ocr_semantic',issues=['LOW_OCR_SCORE'],confidence=1,
+                       evidence=[dict(block_id='low',page=1,bbox=[.1,.1,.3,.2],score=.5,text='EFG Ltd as seller',method='textin_sdk'),
+                                 dict(block_id='high',page=1,bbox=[.1,.8,.3,.9],score=.994,text='EFG Ltd',method='textin_sdk')])
+        result=resolve(spec('seller','卖方'),[candidate])
+        self.assertEqual(result['effective_value'],'EFG Ltd')
+        self.assertEqual(result['verification_status'],'needs_review')
+        self.assertEqual(result['source']['bbox'],[.1,.8,.3,.9])
+        self.assertEqual(len(result['candidates']),2)
+        self.assertEqual(result['candidates'][0]['issues'],['LOW_OCR_SCORE'])
+        self.assertEqual(result['confidence'],.994)
+        self.assertEqual(result['confidence_source'],'ocr_block')
+        self.assertEqual(result['adoption_threshold'],.9)
+        for score in (.899,0,None,float('nan'),True):
+            bad=copy.deepcopy(candidate);bad['evidence'][1]['score']=score
+            self.assertIsNone(resolve(spec('seller','卖方'),[bad])['effective_value'])
+        for issue in ('VALUE_SOURCE_MISMATCH','VISUAL_REVIEW_REQUIRED','PIXEL_VERIFICATION_REQUIRED'):
+            bad=copy.deepcopy(candidate);bad['issues'].append(issue)
+            self.assertIsNone(resolve(spec('seller','卖方'),[bad])['effective_value'])
+        other=dict(normalized_value='Other Ltd',value='Other Ltd',raw_value='Other Ltd',issues=[],method='vision',evidence=[])
+        self.assertEqual(resolve(spec('seller','卖方'),[candidate,other])['status'],'conflict')
+        doc=dict(type_code='COMMERCIAL_CONTRACT',fields=[dict(key='seller',status='needs_review',
+                 value=None,effective_value=None,suggested_value='EFG Ltd',candidates=[candidate])])
+        refresh_cached_decisions(doc);refresh_cached_decisions(doc)
+        self.assertEqual(doc['fields'][0]['effective_value'],'EFG Ltd')
+        self.assertEqual(doc['fields'][0]['verification_status'],'needs_review')
+        self.assertEqual(len(doc['fields'][0]['candidates']),2)
+        missing=copy.deepcopy(candidate)
+        missing['issues']=['EVIDENCE_BBOX_MISSING']
+        missing['evidence'][1]['bbox']=None
+        result=resolve(spec('seller','卖方'),[missing])
+        self.assertEqual(result['effective_value'],'EFG Ltd')
+        self.assertEqual(result['location_status'],'unavailable')
+        self.assertIsNone(result['source']['bbox'])
+        self.assertIn('EVIDENCE_BBOX_MISSING',result['verification_issues'])
+        ai=copy.deepcopy(candidate)
+        ai['evidence'][1]['method']='vision'
+        self.assertIsNone(resolve(spec('seller','卖方'),[ai])['effective_value'])
+        with patch.dict('os.environ',{'PARSER_AUTO_ADOPT_THRESHOLD':'0.999'}):
+            self.assertIsNone(resolve(spec('seller','卖方'),[candidate])['effective_value'])
+
     def test_cached_payment_date_maps_debit_suggestion_without_confirming_it(self):
         source={'page':1,'bbox':[.8,.04,.93,.06]}
         debit=dict(key='debit_date',status='needs_review',value=None,effective_value=None,
