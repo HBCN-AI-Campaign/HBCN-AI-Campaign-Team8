@@ -1,0 +1,21 @@
+{
+  "task_code": "2026-0006",
+  "parse_run": "9df591f97552481fac2142e3a412d09d",
+  "scope": "8项核心业务规则",
+  "direct_initial_conclusion_count": 5,
+  "manual_review_count": 3,
+  "manual_review_rules": [
+    {"rule_id": "E15", "name": "授信对应关系", "reason": "需确认提款授信与FOL循环贷款章节、额度及主体对应关系"},
+    {"rule_id": "E34", "name": "FOL用途", "reason": "需确认货款、技术服务费与适用FOL用途及费用条件"},
+    {"rule_id": "E42", "name": "完整支付覆盖范围", "reason": "当前单笔支付不足，但尚未证明支付指令集合完整"}
+  ],
+  "direct_rules": [
+    {"rule_id": "E53", "conclusion": "yes_reference", "condition": "报关单中文品名对应钢材；运单未列完整规格"},
+    {"rule_id": "E57", "conclusion": "yes_reference", "condition": "货款覆盖实际钢材；不替代技术服务费核实"},
+    {"rule_id": "E17", "conclusion": "yes_conditional", "condition": "前提是适用FOL为第28页循环贷款章节"},
+    {"rule_id": "E19", "conclusion": "yes", "condition": "提款金额12,000,000.00已存在"},
+    {"rule_id": "E42", "conclusion": "visible_batch_shortfall", "condition": "CNY440,593.46低于CNY12,000,000.00，缺口11,559,406.54；完整批次仍需确认"}
+  ],
+  "model_calls": {"deepseek": 1, "qwen_visual": 1, "ocr": 0, "retries": 0},
+  "source_directory": "C:/Users/28462/AppData/Local/Temp/hbcn-set8-direct-benchmark-20261026"
+}
