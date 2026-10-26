@@ -539,8 +539,28 @@ def resolve_parse_fields(result, runner=None):
     output=deepcopy(result or {})
     traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[]
     for document in output.get('documents') or []:
-        definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in rule_field_catalog(document['type_code'])}
+        catalog=rule_field_catalog(document['type_code'])
+        definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
         definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(document['type_code'],[])})
+        if document.get('fields') is None:
+            document['fields']=[]
+        existing_keys={field['key'] for field in document['fields']}
+        for entry in catalog:
+            key=entry['rule_field']
+            if key in existing_keys:
+                continue
+            definition=definitions[key]
+            # Only instantiate already-frozen keys. An empty extraction task
+            # says nothing about whether the original document has the value.
+            document['fields'].append(dict(
+                key=key,label=definition.get('label',key),data_type=definition['data_type'],
+                required=definition['required'],value=None,effective_value=None,suggested_value=None,
+                value_origin='unknown',status='needs_review',verification_status='needs_review',
+                absence_kind=ABSENCE_UNKNOWN,confidence=None,source=None,raw_value=None,
+                candidates=[],evidence_refs=[],method=None,
+                kind={'money':'currency','decimal':'number','list':'list','rows':'json'}.get(definition['data_type'],'text'),
+                issues=['RULE_FIELD_NOT_INSTANTIATED']))
+            existing_keys.add(key)
         if document['type_code']=='FACILITY_LETTER':
             from .structured import STRUCTURED_FIELDS
             definitions.update({d['key']:{**d,'data_type':'rows'} for d in STRUCTURED_FIELDS})
