@@ -1,17 +1,21 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 
-const { downloadProcessReport, businessReview, stableResults } = vi.hoisted(() => ({
+const { downloadProcessReport, businessReview, taskDetail, getResults } = vi.hoisted(() => ({
   downloadProcessReport: vi.fn(),
   businessReview: vi.fn(),
-  stableResults: [] as unknown[],
+  taskDetail: vi.fn(),
+  getResults: vi.fn(),
 }))
 
 vi.mock('@/api', () => ({
   api: {
     businessReview,
+    taskDetail,
+    getResults,
     downloadBusinessReviewProcessReport: downloadProcessReport,
   },
 }))
@@ -61,51 +65,47 @@ vi.mock('@/views/task-object/hooks/useObjectGraph', () => ({
   useObjectGraph: () => ({ nodes: [], supports: [], headerFacts: {} }),
 }))
 
-vi.mock('@/views/task-object/hooks/useChecks', () => ({
-  useChecks: () => ({
-    detail: {
-      task_code: '2026-0006',
-      status: 'to_recheck',
-      borrower: '测试客户',
-      customer_name: '测试客户',
-      customer_no: 'C-0006',
-      drawdown_currency: 'CNY',
-      drawdown_amount: '100',
-      documents: [],
-      result_counts: {},
-    },
-    setDetail: vi.fn(),
-    results: stableResults,
-    loading: false,
-    acting: false,
-    comment: '',
-    setComment: vi.fn(),
-    mail: { to: '', subject: '', body: '' },
-    setMail: vi.fn(),
-    includeAttachments: true,
-    setIncludeAttachments: vi.fn(),
-    counts: { pass: 0, fail: 0, warn: 0 },
-    attachableDocs: [],
-    downloadDoc: vi.fn(),
-    genMail: vi.fn(),
-    mailLanguage: 'en',
-    setMailLanguage: vi.fn(),
-    downloadMail: vi.fn(),
-    copyMail: vi.fn(),
-    load: vi.fn(),
-    refreshResults: vi.fn(),
-    patchFieldValue: vi.fn(),
-    doReturn: vi.fn(),
-    doComplete: vi.fn(),
-  }),
-  toRows: (rows: unknown[]) => rows,
-}))
-
 import TaskObjectView from '@/views/TaskObjectView'
+
+function mountTask() {
+  return render(
+    <StrictMode>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App>
+          <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <TaskObjectView taskCode="2026-0006" />
+          </MemoryRouter>
+        </App>
+      </ConfigProvider>
+    </StrictMode>,
+  )
+}
+
+function tab(key: string) {
+  const element = document.querySelector<HTMLElement>(`[data-node-key="${key}"] [role="tab"]`)
+  expect(element).not.toBeNull()
+  return element!
+}
+
+function expectActive(key: string) {
+  const selected = tab(key)
+  expect(selected.getAttribute('aria-selected')).toBe('true')
+  expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
+  const panel = document.getElementById(selected.getAttribute('aria-controls')!)
+  expect(panel?.classList.contains('ant-tabs-tabpane-active')).toBe(true)
+  expect(panel?.getAttribute('aria-hidden')).not.toBe('true')
+  return panel!
+}
 
 describe('TaskObjectView report download', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    taskDetail.mockResolvedValue({
+      id: 6, task_code: '2026-0006', status: 'to_recheck', borrower: '测试客户',
+      customer_name: '测试客户', customer_no: 'C-0006', drawdown_currency: 'CNY',
+      drawdown_amount: '100', documents: [], result_counts: {},
+    })
+    getResults.mockResolvedValue([])
     businessReview.mockResolvedValue({
       is_current: true,
       findings: [],
@@ -123,20 +123,11 @@ describe('TaskObjectView report download', () => {
   })
 
   it('calls the process-report API from the enabled final-tab button', async () => {
-    render(
-      <ConfigProvider>
-        <App>
-          <MemoryRouter>
-            <TaskObjectView taskCode="2026-0006" />
-          </MemoryRouter>
-        </App>
-      </ConfigProvider>,
-    )
+    mountTask()
 
     await waitFor(() => expect(businessReview).toHaveBeenCalledWith('2026-0006'))
-    const finalTab = document.querySelector<HTMLElement>('[data-node-key="final"] [role="tab"]')
-    expect(finalTab).not.toBeNull()
-    fireEvent.click(finalTab!)
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    fireEvent.click(tab('final'))
 
     const button = document.querySelector<HTMLButtonElement>(
       '.ant-tabs-tabpane-active button',
@@ -146,5 +137,34 @@ describe('TaskObjectView report download', () => {
     fireEvent.click(button!)
 
     await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
+  })
+
+  it('switches all three controlled tabs and their panels with native DOM clicks', async () => {
+    mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    expectActive('review')
+
+    for (const key of ['parsing-evidence', 'review', 'final', 'review', 'parsing-evidence', 'final']) {
+      act(() => tab(key).click())
+      await waitFor(() => expectActive(key))
+    }
+    expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）')
+    expect(downloadProcessReport).not.toHaveBeenCalled()
+  })
+
+  it('keeps the chosen tab when the pending review snapshot arrives', async () => {
+    let finishReview!: (value: { is_current: boolean; findings: never[] }) => void
+    businessReview.mockImplementation(() => new Promise(resolve => { finishReview = resolve }))
+    mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    act(() => tab('final').click())
+    expectActive('final')
+
+    await act(async () => { finishReview({ is_current: true, findings: [] }) })
+    expectActive('final')
+    const button = expectActive('final').querySelector<HTMLButtonElement>('button')
+    expect(button?.disabled).toBe(false)
+    act(() => tab('parsing-evidence').click())
+    expectActive('parsing-evidence')
   })
 })
