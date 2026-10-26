@@ -9,7 +9,8 @@ import { api } from '@/api'
 import type { ParseResult } from '@/types'
 
 vi.mock('react-router-dom', async original => ({ ...await original<object>(), useNavigate: () => vi.fn() }))
-vi.mock('@/api', () => ({ api: { parseFiles: vi.fn(), resumeParsing: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn() } }))
+vi.mock('@/api', () => ({ api: { parseFiles: vi.fn(), resumeParseRun: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(),
+  materialSets: vi.fn().mockResolvedValue({ configured: false, sets: [] }) } }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -62,25 +63,22 @@ describe('文件类别选择与未知类型回退', () => {
     expect((screen.getByLabelText('第1份文件类别依据') as HTMLInputElement).value).toBe('销售合同标题')
   })
 
-  it('上传前必须填写类别依据，未知结果不能继续创建，可返回重新识别', async () => {
+  it('上传入口自动解析并送审未决材料，不要求先人工选择文件类别', async () => {
     vi.mocked(api.parseFiles).mockResolvedValue(result)
+    vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-UNRESOLVED' } as Awaited<ReturnType<typeof api.createTask>>)
     const { container } = render(<App><CreateTaskView /></App>)
     const file = new File(['synthetic bytes'], '合同.pdf', { type: 'application/pdf' })
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
-    await screen.findByRole('combobox', { name: '第1份文件类别' })
-    await select('第1份文件类别', '商业合同')
-    const parse = screen.getByRole('button', { name: /先逐项复核再创建/ }) as HTMLButtonElement
-    expect(parse.disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('第1份文件类别依据'), { target: { value: '原件Sales Contract标题' } })
-    expect(parse.disabled).toBe(false)
-    fireEvent.click(parse)
-    await screen.findByRole('button', { name: '返回选择文件类别' })
-    expect(api.parseFiles).toHaveBeenCalledWith([file], expect.any(Function), expect.any(Function),
-      [{ type_code: 'COMMERCIAL_CONTRACT', reason: '原件Sales Contract标题' }])
-    expect((screen.getByRole('button', { name: /下一步：确认/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect(api.createTask).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '返回选择文件类别' }))
-    expect((await screen.findByLabelText('第1份文件类别依据') as HTMLInputElement).value).toBe('原件Sales Contract标题')
-    expect(screen.queryByText('未识别(可在下一步调整)')).toBeNull()
+    const upload = screen.getByRole('button', { name: /上传并创建任务/ }) as HTMLButtonElement
+    await waitFor(() => expect(upload.disabled).toBe(false))
+    expect(screen.queryByRole('combobox', { name: '第1份文件类别' })).toBeNull()
+    fireEvent.click(upload)
+    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
+      documents: [expect.objectContaining({ parse_run_id: result.parse_run_id, type_code: 'UNKNOWN', fields: {}, field_confirmations: {} })],
+    })))
+    expect(api.parseFiles).toHaveBeenCalledWith([file], expect.any(Function), expect.any(Function))
+    expect(api.parseFiles).toHaveBeenCalledTimes(1)
+    expect(api.createTask).toHaveBeenCalledTimes(1)
+    expect(result.documents[0]).toMatchObject({ type_code: 'UNKNOWN', fields: [], issues: ['UNKNOWN_DOCUMENT_TYPE'] })
   })
 })

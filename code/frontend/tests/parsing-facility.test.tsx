@@ -8,7 +8,8 @@ import { api } from '@/api'
 import type { FacilityContext, FacilityRecord, ParseResult } from '@/types'
 
 vi.mock('react-router-dom', async original => ({ ...await original<object>(), useNavigate: () => vi.fn() }))
-vi.mock('@/api', () => ({ api: { resumeParsing: vi.fn(), checkFacilityContext: vi.fn(), searchCustomers: vi.fn() } }))
+vi.mock('@/api', () => ({ api: { resumeParseRun: vi.fn(), createTask: vi.fn(), checkFacilityContext: vi.fn(),
+  searchCustomers: vi.fn(), materialSets: vi.fn().mockResolvedValue({ configured: false, sets: [] }) } }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -66,27 +67,29 @@ describe('提款与FOL关联核实', () => {
     expect(check).toHaveBeenCalledTimes(1)
   })
 
-  it('任务信息改变后保留脏状态，忽略修改前请求的迟到结果', async () => {
-    let complete!: (result: FacilityContext) => void
-    vi.mocked(api.checkFacilityContext).mockReturnValue(new Promise(resolve => { complete = resolve }))
-    const ready = { ...context, status: 'ready' as const, issues: [] }
+  it('恢复回执后可将未决授信材料提交初审，不额外要求先人工核对关联', async () => {
     const result: ParseResult = { suggested_task_code: 'preview', suggested_borrower: 'Alpha Legal', suggested_currency: 'USD', suggested_amount: '1000.00',
-      parse_run_id: 'c'.repeat(32), facility_context: ready, documents: [{ doc_code: 'FOL-01', type_code: 'FACILITY_LETTER', type_label: 'FOL', source_filename: 'FOL.pdf', fields: [
+      parse_run_id: 'c'.repeat(32), facility_context: context, documents: [{ doc_code: 'FOL-01', type_code: 'FACILITY_LETTER', type_label: 'FOL', source_filename: 'FOL.pdf', fields: [
         { key: 'date', label: '授信函日期', kind: 'text', value: '2026-01-01', status: 'accepted', confidence: .99 },
       ] }] }
-    vi.mocked(api.resumeParsing).mockResolvedValue(result)
+    vi.mocked(api.resumeParseRun).mockResolvedValue(result)
+    vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-FOL' } as Awaited<ReturnType<typeof api.createTask>>)
     render(<App><CreateTaskView /></App>)
-    fireEvent.change(screen.getByLabelText('解析编号'), { target: { value: 'c'.repeat(32) } })
+    fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: 'c'.repeat(32) } })
     fireEvent.click(screen.getByRole('button', { name: '恢复解析结果' }))
-    await screen.findByLabelText('任务借款人')
-    fireEvent.click(screen.getByRole('button', { name: '重新核对授信关联' }))
-    await waitFor(() => expect(api.checkFacilityContext).toHaveBeenCalledTimes(1))
-    fireEvent.change(screen.getByLabelText('任务借款人'), { target: { value: '不同主体' } })
-    complete(ready)
-    await waitFor(() => expect(screen.getByText(/字段或关联已修改/)).toBeTruthy())
-    const next = screen.getByRole('button', { name: 'check 下一步：确认' }) as HTMLButtonElement
+    await screen.findByLabelText('授信函日期')
+    expect(api.resumeParseRun).toHaveBeenCalledWith(result.parse_run_id, expect.any(Function))
+    expect(screen.queryByRole('button', { name: '重新核对授信关联' })).toBeNull()
+    const next = screen.getByRole('button', { name: /继续保存待处理任务/ }) as HTMLButtonElement
     expect(next.disabled).toBe(false)
     fireEvent.click(next)
-    expect(await screen.findByText('授信关联仍待核实')).toBeTruthy()
+    await screen.findByText('任务将以待处理状态保存')
+    fireEvent.click(screen.getByRole('button', { name: /创建待处理任务/ }))
+    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
+      borrower: 'Alpha Legal', documents: [expect.objectContaining({ parse_run_id: result.parse_run_id,
+        doc_code: 'FOL-01', fields: { date: '2026-01-01' }, field_confirmations: {} })],
+    })))
+    expect(api.checkFacilityContext).not.toHaveBeenCalled()
+    expect(result.facility_context).toMatchObject({ status: 'needs_review', selected_borrower_id: null, selected_allocation_id: null })
   })
 })

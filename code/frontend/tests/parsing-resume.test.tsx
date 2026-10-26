@@ -106,7 +106,9 @@ describe('解析结果恢复', () => {
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: {
       files: [new File(['synthetic unreadable'], 'synthetic.pdf', { type: 'application/pdf' })],
     } })
-    fireEvent.click(screen.getByRole('button', { name: /上传并创建任务/ }))
+    const upload = screen.getByRole('button', { name: /上传并创建任务/ }) as HTMLButtonElement
+    await waitFor(() => expect(upload.disabled).toBe(false))
+    fireEvent.click(upload)
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
       documents: [expect.objectContaining({ parse_run_id: runId, fields: {} })],
     })))
