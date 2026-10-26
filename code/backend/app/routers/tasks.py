@@ -266,7 +266,8 @@ def _get_task(db: Session, task_code: str) -> models.ReviewTask:
     return task
 
 
-def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None = None, *, run_models: bool = True) -> list:
+def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None = None, *,
+                     run_models: bool = True, field_resolution: dict | None = None) -> list:
     """对任务执行一次规则核对并落库（清空历史结果后重跑，幂等）。
 
     返回实际落库（非 skip）的结果对象列表。调用方负责 commit。
@@ -276,6 +277,11 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
     db.query(models.CheckResult).filter_by(task_id=task.id).delete()
     eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
+    automatic_resolution = field_resolution is None
+    if field_resolution is None and any((doc.fields or {}).get('_parsing', {}).get('run_id')
+                                        for doc in task.documents):
+        from ..business_review.parsing_refresh import refresh_task_documents
+        field_resolution = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True)['field_resolution']
     from ..business_review.service import persist_working_values
     persist_working_values(task, actor_id)
     results = run_all(task.documents)
@@ -289,7 +295,12 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
             why=r.why, suggestion=r.suggestion, detail=r.detail,
         ))
         persisted.append(r)
-    create_review_run(db, task, results=results, actor_id=actor_id, run_models=run_models)
+    review = create_review_run(db, task, results=results, actor_id=actor_id, run_models=run_models)
+    if field_resolution is not None:
+        review.decision_model = {**(review.decision_model or {}), 'field_resolution': field_resolution}
+    if field_resolution is not None and automatic_resolution:
+        db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=actor_id,
+            action='resolve_fields_ai', reason='现有写入主链自动完成未处理字段并继续初审', detail=field_resolution))
     return persisted
 
 
@@ -399,7 +410,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     changed = bool(refreshed["changed_documents"])
     if changed or current is None or not is_current(current, task):
         db.flush()
-        _run_and_persist(db, task, actor_id=user.id, run_models=False)
+        _run_and_persist(db, task, actor_id=user.id, field_resolution=refreshed['field_resolution'])
         current = latest_review_run(db, task.id)
         db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
             action="refresh_parsing", reason="应用原回执离线重裁决，保留人工覆盖",
@@ -459,10 +470,9 @@ def update_document_fields(
                   "at": datetime.now(timezone.utc).isoformat()} for item in payload.updates)
     doc.fields = {**doc.fields, "_field_edits": edits}
 
-    # Save corrections and deterministic results immediately; explicit /run owns
-    # model execution after the final input (including human confirmation) is ready.
+    # Save corrections and continue the existing field/rule/C1 chain together.
     db.flush()
-    _run_and_persist(db, task, actor_id=user.id, run_models=False)
+    _run_and_persist(db, task, actor_id=user.id)
     task.needs_recheck = False
     db.commit()
     db.refresh(task)
@@ -549,7 +559,7 @@ def create_field_verifications(
             basis_note=basis_note, source_ref=source_ref, actor=user,
         )
 
-    _run_and_persist(db, task, actor_id=user.id, run_models=False)
+    _run_and_persist(db, task, actor_id=user.id)
     task.needs_recheck = False
     db.commit()
     db.refresh(task)

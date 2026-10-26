@@ -23,8 +23,8 @@ def _protected_keys(doc):
 
 
 def _resolve_cached_result(task, result, task_version, runner=None, document_id=None):
-    """Opt-in field resolution on cached source evidence; never reruns OCR."""
-    from ..parsing.pipeline import refresh_parse_result
+    """Resolve unfinished cached fields through the existing SDK; never rerun OCR."""
+    from ..parsing.pipeline import resolve_parse_fields
     output = deepcopy(result)
     output.update(task_id=task.id, task_version=task_version)
     task_docs = {(doc.fields or {}).get("_parsing", {}).get("source_doc_code") or doc.doc_code: doc
@@ -34,9 +34,15 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
         if bound is None:
             continue
         fields = bound.fields or {}
+        current = current_parsing(fields).get('fields') or {}
+        protected = _protected_keys(bound)
         for machine in document.get("fields") or []:
             key = machine.get("key")
-            if key in _protected_keys(bound):
+            completed = (current.get(key) or {}).get('machine') or {}
+            if completed.get('value_origin') == 'ai' and completed.get('ai_resolution_applied'):
+                machine.clear()
+                machine.update(deepcopy(completed), key=key)
+            if key in protected:
                 machine.update(value=fields.get(key), effective_value=fields.get(key), value_origin="human")
     output['documents'] = [document for document in output.get('documents') or []
                            if document.get('doc_code') in task_docs]
@@ -58,7 +64,12 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
                     returned.add(identity)
         return response
 
-    resolved = refresh_parse_result(output, resolve_with_ai=True, runner=tracked_runner)
+    # recover_run already refreshed code decisions. Do not re-adjudicate completed
+    # AI nulls or human input after restoring their current application markers.
+    resolved = resolve_parse_fields(output, runner=tracked_runner)
+    resolved['field_resolution']['errors'].extend(error
+        for error in (result.get('field_resolution') or {}).get('errors') or []
+        if error.get('code') == 'SOURCE_BINDING_MISMATCH')
     resolution = resolved.setdefault('field_resolution', {})
     failed = {item.get('id') for item in resolution.get('errors') or []}
     resolution['attempted_ids'] = list(dict.fromkeys(attempted))
@@ -197,7 +208,13 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
         if not run_id:
             continue
         if run_id not in results:
-            results[run_id] = recover_run(run_id, task.submitted_by)
+            try:
+                results[run_id] = recover_run(run_id, task.submitted_by)
+            except (OSError, ValueError) as exc:
+                results[run_id] = {'documents': [], 'field_resolution': {'model_trace': [],
+                    'errors': [{'run_id': run_id, 'code': 'SOURCE_RECEIPT_UNAVAILABLE',
+                                'exception_type': type(exc).__name__}]}}
+                continue
             if resolve_with_ai:
                 # Validate original binding before sending any cached evidence to SDK.
                 for bound in documents:
@@ -211,7 +228,10 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                         matches[0].get('source_sha256') != receipt.get('source_sha256') or
                         matches[0].get('pdf_file') != bound.pdf_file or
                         matches[0].get('type_code') != getattr(bound.type_code, 'value', bound.type_code)):
-                        raise ValueError(f'单据{bound.doc_code}的恢复结果与原件不匹配')
+                        results[run_id].setdefault('field_resolution', {}).setdefault('errors', []).append(
+                            {'doc_code': source_code, 'code': 'SOURCE_BINDING_MISMATCH'})
+                        results[run_id]['documents'] = [item for item in results[run_id].get('documents', [])
+                                                       if item.get('doc_code') != source_code]
                 results[run_id] = _resolve_cached_result(task, results[run_id], task_version, runner,
                                                        document_id=document_id)
     if resolve_with_ai and input_fingerprint(task) != task_version:
@@ -228,6 +248,10 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
         source_code = original.get("source_doc_code") or doc.doc_code
         matches = [item for item in results[run_id].get("documents", []) if item["doc_code"] == source_code]
         if len(matches) != 1:
+            if any(error.get('code') == 'SOURCE_RECEIPT_UNAVAILABLE' or
+                   (error.get('code') == 'SOURCE_BINDING_MISMATCH' and error.get('doc_code') == source_code)
+                   for error in resolutions[run_id].get('errors', [])):
+                continue
             raise ValueError(f"恢复回执中找不到单据{doc.doc_code}")
         if apply_document(doc, matches[0], actor_id=actor_id,
                           resolution=resolutions[run_id] if resolve_with_ai else None,
