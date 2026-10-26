@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
 import type { BusinessReviewFinding, CheckResult, FieldSource, TaskDetail } from '@/types'
@@ -35,6 +35,8 @@ export function useChecks(
   reviewPending = 0,
   reviewFindings: BusinessReviewFinding[] = [],
   reviewVerified = false,
+  reviewVersion = '',
+  reviewLoaded = false,
 ) {
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [results, setResults] = useState<CheckResult[]>([])
@@ -45,6 +47,13 @@ export function useChecks(
 
   // 回复邮件草稿
   const [mail, setMail] = useState({ to: '', subject: '', body: '' })
+  const generatedDraft = useRef<{ code: string; subject: string; body: string } | null>(null)
+  const [mailVersion, setMailVersion] = useState<string | null>(null)
+  const currentMailVersion = `${code}:${reviewVerified ? reviewVersion : 'unverified'}`
+  const mailEdited = generatedDraft.current?.code === code
+    ? mail.subject !== generatedDraft.current.subject || mail.body !== generatedDraft.current.body
+    : !generatedDraft.current && Boolean(mail.subject || mail.body)
+  const mailStale = Boolean(mail.subject || mail.body) && (mailVersion !== currentMailVersion || !reviewLoaded)
   const [includeAttachments, setIncludeAttachments] = useState(true)
   const [mailLanguage, setMailLanguage] = useState<MailLanguage>('en')
 
@@ -99,9 +108,18 @@ export function useChecks(
       reviewFindings, reviewVerified, comment, displayName, language: mailLanguage,
       attachments: includeAttachments ? attachableDocs : [],
     })
-    setMail((previous) => ({ ...draft, to: previous.to }))
+    const sameCase = generatedDraft.current?.code === code
+    generatedDraft.current = { code, subject: draft.subject, body: draft.body }
+    setMail((previous) => ({ ...draft, to: sameCase ? previous.to : '' }))
+    setMailVersion(currentMailVersion)
   }, [code, detail, results, reviewPending, reviewFindings, reviewVerified, comment,
-    displayName, mailLanguage, includeAttachments, attachableDocs])
+    displayName, mailLanguage, includeAttachments, attachableDocs, currentMailVersion])
+
+  useEffect(() => {
+    if (!reviewLoaded || !detail || detail.task_code !== code) return
+    if ((generatedDraft.current && generatedDraft.current.code !== code)
+      || (mailVersion !== currentMailVersion && !mailEdited)) genMail()
+  }, [code, detail, reviewLoaded, mailVersion, currentMailVersion, mailEdited, genMail])
 
   const copyMail = useCallback(async () => {
     try {
@@ -212,6 +230,7 @@ export function useChecks(
     setComment,
     mail,
     setMail,
+    mailStale,
     includeAttachments,
     setIncludeAttachments,
     counts,

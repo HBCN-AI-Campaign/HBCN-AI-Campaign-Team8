@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   App,
   Alert,
@@ -74,6 +74,8 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const defaultQuestion = '请依据本项规则原文和材料证据，区分可确定结论与待人工核实内容。'
   const [questions, setQuestions] = useState<Record<string, string>>({})
   const [expandedAnswers, setExpandedAnswers] = useState<Record<string, boolean>>({})
+  const notifyReview = useRef(onReviewChanged)
+  notifyReview.current = onReviewChanged
 
   const applyReview = (next: BusinessReviewRun) => {
     setReview(next)
@@ -83,7 +85,9 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      setReview(await api.businessReview(code))
+      const next = await api.businessReview(code)
+      setReview(next)
+      notifyReview.current?.(next)
     } catch {
       setReview(null)
     } finally {

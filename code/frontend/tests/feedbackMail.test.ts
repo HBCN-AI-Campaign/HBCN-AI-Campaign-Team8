@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createFeedbackMail, mailEml } from '../src/views/task-object/feedbackMail'
 import type { CheckResult, TaskDetail } from '../src/types'
+import { syntheticFinding } from './fixtures/synthetic-review'
 
 const base = { code: 'UI-TEST', detail: null, results: [], reviewPending: 0,
   reviewFindings: [], reviewVerified: false, comment: '', displayName: '审核人',
@@ -16,11 +17,19 @@ describe('feedback mail evidence and draft boundaries', () => {
   it('includes actual discrepancies, evidence and requested documents once', () => {
     const result = { status: 'fail', rule_name: '收款人核实', why: 'DEF 与 EFG 不同',
       suggestion: '请补充主体关系说明', detail: [['发票收款人', 'EFG']] } as CheckResult
-    const mail = createFeedbackMail({ ...base, results: [result, result], language: 'zh' })
+    const finding = { ...syntheticFinding('fail'), rule_name: result.rule_name, why: result.why, reason: result.why,
+      suggestion: result.suggestion, evidence: result.detail }
+    const mail = createFeedbackMail({ ...base, results: [result, result], reviewFindings: [finding, finding], reviewVerified: true, language: 'zh' })
     expect(mail.body.match(/1\. 收款人核实/g)).toHaveLength(1)
     expect(mail.body).toContain('发票收款人: EFG')
     expect(mail.body).toContain('请补充主体关系说明')
     expect(mail.body).not.toContain('一个月')
+  })
+  it('does not reuse original rule failures when the current review is unavailable', () => {
+    const result = { status: 'fail', rule_name: '旧规则', why: '旧字段缺失', suggestion: '旧建议', detail: [] } as unknown as CheckResult
+    const mail = createFeedbackMail({ ...base, results: [result], language: 'zh' })
+    expect(mail.body).toContain('当前审核版本尚未取得或已失效')
+    expect(mail.body).not.toContain('旧字段缺失')
   })
   it('round trips long Unicode headers/body and prevents injected headers', () => {
     const subject = '审核邮件😀'.repeat(30)
