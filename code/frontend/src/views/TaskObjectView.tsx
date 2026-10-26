@@ -280,19 +280,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }
     try {
       const current = document.fields?.[row.key]
-      const suggested = row.value
-      const parsing = document.fields?._parsing_current ?? document.fields?._parsing
-      const sourceSha = parsing?.source_sha256
-      // A suggestion is not yet the document's effective value. Persist it with
-      // the selected real source before recording the verification.
       if (current == null || current === '') {
-        const updated = await api.updateDocFields(code, document.id, [{
-          field_key: row.key,
-          value: suggested,
-          source,
-          source_sha256: sourceSha,
-        }])
-        setDetail(updated)
+        message.warning('当前尚无已保存的工作值，候选保持待核实。可在字段编辑中查改，不影响初审及含未决报告。')
+        return
       }
       const updated = await api.verifyDocumentFields(code, document.id, [{
         field_key: row.key,
