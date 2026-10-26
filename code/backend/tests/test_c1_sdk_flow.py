@@ -90,29 +90,30 @@ class SDKRouteTests(unittest.TestCase):
         sdk.assert_not_called()
 
     def test_compact_jev_state_keeps_evidence_and_sdk_receives_compact_state(self):
+        rid = 'DRAWDOWN_VS_FACILITY_LETTER__AMOUNT'
         seen = {}
         def respond(request):
             seen['jev'] = json.loads(request.content)
-            return httpx.Response(200, json={'answers': {'r': {'noul': .5}}})
+            return httpx.Response(200, json={'answers': {rid: {'noul': .5}}})
         full = json.dumps({'task_id': 1, 'task_version': 'v1',
             'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': '100', 'unrelated': 'z' * 10000},
                            'machine_fields': {'amount': {'evidence_refs': [{'page': 2, 'bbox': [1, 2, 3, 4]}],
                                                          'candidates': [{'raw_value': '100'}]}}}],
-            'rules': [{'rule_id': 'r', 'source_definition': {'large': 'x' * 5000}}]})
+            'rules': [{'rule_id': rid, 'source_definition': {'large': 'x' * 5000}}]})
         compact = json.dumps({'task_id': 1, 'task_version': 'v1',
             'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': {'value': '100',
                 'source': {'page': 2, 'bbox': [1, 2, 3, 4]}}}}], 'rule_ids': ['r']})
         client = self.client(respond)
-        sdk_result = {'items': [{'id': 'r', 'status': 'pass', 'confidence': .8,
+        sdk_result = {'items': [{'id': rid, 'status': 'pass', 'confidence': .8,
             'reason': 'sdk', 'evidence_refs': []}], 'model_trace': [], 'error': None}
         sdk_state = json.dumps({'task_id': 1, 'task_version': 'v1',
-            'documents': [{'doc_code': 'DOC-1', 'type_code': 'PAYMENT_INSTRUCTION',
+            'documents': [{'doc_code': 'DOC-1', 'type_code': 'DRAWDOWN_INSTRUCTION',
                 'fields': {'amount': {'value': '100', 'verification_status': 'needs_review',
                     'source': {'page': 2, 'bbox': [1, 2, 3, 4]}}}}],
-            'rules': [{'rule_id': 'r', 'source_definition': {'large': 'x' * 5000}}]})
+            'rules': [{'rule_id': rid, 'source_definition': {'large': 'x' * 5000}}]})
         with patch('app.business_review.c1.run_business_analysis', return_value=sdk_result) as sdk:
-            row = decide(full, [Question('r', 'condition')], client, jev_state=compact,
-                         sdk_state=sdk_state)['items']['r']
+            row = decide(full, [Question(rid, 'condition')], client, jev_state=compact,
+                         sdk_state=sdk_state)['items'][rid]
         body = seen['jev']
         self.assertLess(len(json.dumps(body, ensure_ascii=False)), len(full))
         self.assertEqual(body['state'], compact)
@@ -127,6 +128,16 @@ class SDKRouteTests(unittest.TestCase):
         self.assertNotIn('machine_fields', sdk_payload['documents'][0])
         self.assertLess(len(json.dumps(sdk_payload, ensure_ascii=False)), len(full))
         self.assertEqual(row['status'], 'pass')
+
+    def test_sdk_unknown_or_transaction_batch_keeps_full_context(self):
+        base = {'task_id': 7, 'task_version': 'v1', 'documents': [
+            {'doc_code': 'FOL-1', 'type_code': 'FACILITY_LETTER', 'fields': {'facility': 'F', 'rate': '5%'}},
+            {'doc_code': 'GOODS-1', 'type_code': 'COMMERCIAL_CONTRACT', 'fields': {'goods': 'steel'}},
+            {'doc_code': 'ACCOUNT-1', 'type_code': 'PAYMENT_INSTRUCTION', 'fields': {'account': 'A'}}]}
+        rules = [{'rule_id': 'GOODS__ACCOUNT_UNKNOWN', 'source_definition': {'text': 'retain'}}]
+        context = json.loads(_sdk_state(base, [Question(rules[0]['rule_id'], 'condition')], rules))
+        self.assertEqual(context['documents'], base['documents'])
+        self.assertEqual(context['rules'], rules)
 
     def test_review_context_compaction_reduces_full_document_payload(self):
         large = {'raw_value': '100', 'normalized_value': '100', 'scope': 'document',
