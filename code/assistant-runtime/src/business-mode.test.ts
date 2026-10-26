@@ -11,7 +11,7 @@ describe("business execution input and JSON", () => {
     expect(new Set(parts.map(part => part.sha256)).size).toBe(1)
     const last = parts.at(-1)!
     expect("next_offset" in last ? last.next_offset : undefined).toBeNull()
-    expect(businessPrompt("field_resolution", payload, "schema")).toContain("offset")
+    expect(businessPrompt("field_resolution", payload, "schema")).toContain(JSON.stringify(payload))
     expect(() => businessSlice(payload, -1)).toThrow()
     expect(businessOffsets(payload)).toEqual(manifest.offsets)
   })
@@ -21,13 +21,13 @@ describe("business execution input and JSON", () => {
     expect(structuredResult('```json\n{\n"items":[]\n}\n```')).toEqual({ items: [] })
     expect(structuredResult('{"items":[')).toBeNull()
   })
-  test("document-sized input is verbatim in context; larger input keeps a full manifest", () => {
+  test("all business input is verbatim in context without a size-based tool requirement", () => {
     const payload = { items: Array.from({ length: 15 }, (_, i) => ({ id: `DOC:${i}` })), documents: [{ text: "x".repeat(113_000) }] }
     expect(businessPrompt("field_resolution", payload, "schema")).toContain(JSON.stringify(payload))
-    const large = { ...payload, documents: [{ text: "x".repeat(140_000) }] }
+    const large = { ...payload, documents: [{ text: "x".repeat(450_000) }] }
     const prompt = businessPrompt("field_resolution", large, "schema")
-    expect(prompt).toContain(JSON.stringify(businessSlice(large)))
-    expect(prompt).not.toContain(JSON.stringify(large))
+    expect(prompt).toContain(JSON.stringify(large))
+    expect(prompt).not.toContain("调用证据工具读取业务输入")
   })
   test("cursor reads converge before the complete item envelope is accepted", () => {
     const payload = { items: [{ id: "DOC:a" }, { id: "DOC:b" }, { id: "DOC:c" }], documents: [{ text: "x".repeat(40_000) }] }
