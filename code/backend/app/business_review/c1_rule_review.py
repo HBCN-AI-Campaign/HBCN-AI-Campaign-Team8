@@ -62,8 +62,9 @@ def _source_rule(rid):
 
 
 def review_rules(task, findings, client):
+    from .c1_workflow import node_type
     selected = {f['rule_id']: f for f in findings if
-        f.get('tier') != 'parse_quality' and not f['rule_id'].startswith('OCR_')}
+        f.get('tier') != 'parse_quality' and node_type(f['rule_id']) == 'business_c1'}
     if not selected:
         return None
     questions, rules = [], []

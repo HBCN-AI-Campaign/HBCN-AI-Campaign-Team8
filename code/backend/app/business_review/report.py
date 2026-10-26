@@ -66,23 +66,27 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
 
     `is_current=False`（材料已变）时报告必须显式写明"基于历史版本"，防止把旧结论当当前结论。
     """
+    from .c1_workflow import node_type
     findings = run.findings or []
+    business_findings = [f for f in findings
+                         if f.get("tier") != "parse_quality" and node_type(f["rule_id"]) == "business_c1"]
+    diagnostic_count = len(findings) - len(business_findings)
     pending_count = sum(
-        1 for finding in findings
+        1 for finding in business_findings
         if finding.get("requires_resolution") and not finding.get("resolution")
     )
     counts = {key: 0 for key in ("pass", "fail", "needs_review", "not_applicable")}
-    for finding in findings:
+    for finding in business_findings:
         status = finding.get("status")
         if status in counts:
             counts[status] += 1
-    requires_resolution = sum(1 for finding in findings if finding.get("requires_resolution"))
+    requires_resolution = sum(1 for finding in business_findings if finding.get("requires_resolution"))
     counts_line = (
-        f"合计 {len(findings)} 项 · 通过 {counts['pass']} · 不一致 {counts['fail']} · "
+        f"业务规则 {len(business_findings)} 项 · 通过 {counts['pass']} · 不一致 {counts['fail']} · "
         f"无法比较/未核验 {counts['needs_review']} · 未执行或不适用 {counts['not_applicable']} · "
-        f"需人工处置 {requires_resolution}（其中尚未处置 {pending_count}）"
+        f"需人工处置 {requires_resolution}（其中尚未处置 {pending_count}） · 解析诊断 {diagnostic_count} 项"
     )
-    reviewed = [f['c1_review'] for f in findings if f.get('c1_review')]
+    reviewed = [f['c1_review'] for f in business_findings if f.get('c1_review')]
     if reviewed:
         counts_line += f" · C1规则复核 {len(reviewed)} 项（已判断 {sum(r.get('status') != 'needs_review' for r in reviewed)}，未决 {sum(r.get('status') == 'needs_review' for r in reviewed)}）"
     document_rows = []
