@@ -74,9 +74,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN__DATE",
+          "subrule_id": "DRAWDOWN__DATE__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "提款指令日期、拟使用日和授信函签发日期均为2026-10-12。",
+      "offline_ai_reminder": "仅提醒复核原件日期格式与实际签署版本。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -103,9 +113,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN__DATE",
+          "subrule_id": "DRAWDOWN__DATE__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "提款指令日期、拟使用日和授信函签发日期均为2026-10-12。",
+      "offline_ai_reminder": "仅提醒复核原件日期格式与实际签署版本。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -132,9 +152,13 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
+      "evidence_status": "evidence_supplemented_offline",
       "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "提款指令日期、拟使用日和授信函签发日期均为2026-10-12。",
+      "offline_ai_reminder": "仅提醒复核原件日期格式与实际签署版本。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -248,9 +272,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "提款指令引用的授信函日期与FOL日期一致。",
+      "offline_ai_reminder": "保留原文日期引用。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -422,9 +456,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "提款指令写明人民币循环贷款授信；FOL存在多种facility，且第34页明确RMB银承贴现产品。当前证据能缩小候选但不能证明本次实际引用唯一产品。",
+      "offline_ai_reminder": "优先确认本次12,000,000 CNY提款实际对应“Multiple Currency Revolving Loan”还是“RMB Bank Acceptance Draft Discounting”，并核对对应主体分配额度。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -451,9 +495,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "提款指令写明人民币循环贷款授信；FOL存在多种facility，且第34页明确RMB银承贴现产品。当前证据能缩小候选但不能证明本次实际引用唯一产品。",
+      "offline_ai_reminder": "优先确认本次12,000,000 CNY提款实际对应“Multiple Currency Revolving Loan”还是“RMB Bank Acceptance Draft Discounting”，并核对对应主体分配额度。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -480,9 +534,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "CNY与RMB归一化一致，且FOL候选产品均允许RMB/CNY；产品选择仍是独立提醒。",
+      "offline_ai_reminder": "币种匹配不等于授信品种已唯一确定。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -509,9 +573,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "CNY与RMB归一化一致，且FOL候选产品均允许RMB/CNY；产品选择仍是独立提醒。",
+      "offline_ai_reminder": "币种匹配不等于授信品种已唯一确定。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -538,9 +612,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY__3"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "CNY与RMB归一化一致，且FOL候选产品均允许RMB/CNY；产品选择仍是独立提醒。",
+      "offline_ai_reminder": "币种匹配不等于授信品种已唯一确定。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -712,9 +796,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "提款指令有“LPR另减3%”片段，但FOL候选facility没有同一笔提款的明确固定利率可直接比对；不能简单判定提款利率为空，也不能证明已匹配。",
+      "offline_ai_reminder": "确认所选facility及该笔提款适用的LPR期限和加减点，并核对是否有独立利率约定。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -741,9 +835,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "提款指令有“LPR另减3%”片段，但FOL候选facility没有同一笔提款的明确固定利率可直接比对；不能简单判定提款利率为空，也不能证明已匹配。",
+      "offline_ai_reminder": "确认所选facility及该笔提款适用的LPR期限和加减点，并核对是否有独立利率约定。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -770,9 +874,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__3"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "提款指令有“LPR另减3%”片段，但FOL候选facility没有同一笔提款的明确固定利率可直接比对；不能简单判定提款利率为空，也不能证明已匹配。",
+      "offline_ai_reminder": "确认所选facility及该笔提款适用的LPR期限和加减点，并核对是否有独立利率约定。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -973,9 +1087,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "货款可与进口/营运资金用途关联；“技术服务费”及RMB银承贴现候选的对应关系不能仅靠当前提款文本唯一确定。",
+      "offline_ai_reminder": "确认提款实际产品后，再核对“货款、技术服务费”是否均属于该产品允许用途；不要把用途提醒直接当作不通过。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1002,9 +1126,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "货款可与进口/营运资金用途关联；“技术服务费”及RMB银承贴现候选的对应关系不能仅靠当前提款文本唯一确定。",
+      "offline_ai_reminder": "确认提款实际产品后，再核对“货款、技术服务费”是否均属于该产品允许用途；不要把用途提醒直接当作不通过。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1031,9 +1165,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__3"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "货款可与进口/营运资金用途关联；“技术服务费”及RMB银承贴现候选的对应关系不能仅靠当前提款文本唯一确定。",
+      "offline_ai_reminder": "确认提款实际产品后，再核对“货款、技术服务费”是否均属于该产品允许用途；不要把用途提醒直接当作不通过。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1060,9 +1204,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+          "subrule_id": "DRAWDOWN__PAYMENT_ACCOUNT__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "账号原文可读且规范化后为12位，前导零保留。",
+      "offline_ai_reminder": "这是放款/借记账户格式判断，不等同于收款账户一致性。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1089,9 +1243,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+          "subrule_id": "DRAWDOWN__PAYMENT_ACCOUNT__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "账号原文可读且规范化后为12位，前导零保留。",
+      "offline_ai_reminder": "这是放款/借记账户格式判断，不等同于收款账户一致性。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1176,9 +1340,19 @@
       "website_finding_row_kind": "business_rule_missing_finding",
       "standard_reference_status": "manual",
       "standard_reference_conclusion": "unknown",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Business catalog row has no exact website finding; must remain visible in coverage gap."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN__COMMITMENT_TEXT",
+          "subrule_id": "DRAWDOWN__COMMITMENT_TEXT__1"
+        }
+      ],
+      "mapping_note": "Business catalog row has no exact website finding; must remain visible in coverage gap.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "low",
+      "offline_ai_reason": "该业务规则在网站finding中没有对应项，现有缓存未提供可核对的承诺文本规则结果。",
+      "offline_ai_reminder": "补建规则到网站ID的接线后再执行；当前不能把缺失finding当作通过或不适用。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1205,9 +1379,19 @@
       "website_finding_row_kind": "business_rule_missing_finding",
       "standard_reference_status": "not_applicable",
       "standard_reference_conclusion": "not_applicable",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Business catalog row has no exact website finding; must remain visible in coverage gap."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_PAYMENT__CURRENCY",
+          "subrule_id": "DRAWDOWN_VS_PAYMENT__CURRENCY__1"
+        }
+      ],
+      "mapping_note": "Business catalog row has no exact website finding; must remain visible in coverage gap.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "提款和支付均为CNY/Renminbi；该源规则在网站finding中缺失，但原件证据支持币种一致。",
+      "offline_ai_reminder": "需要把该源规则接入网站finding/C1覆盖清单。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1234,9 +1418,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+          "subrule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "fail",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "同币种下支付金额440,593.46小于提款金额12,000,000.00；按源规则支付合计应大于等于提款金额，存在11,559,406.54缺口。",
+      "offline_ai_reminder": "确认是否存在未提交的其他支付指令或分笔支付；金额方向不能被“支付覆盖提款”之外的解释改写。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1263,9 +1457,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+          "subrule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT__2"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "fail",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "同币种下支付金额440,593.46小于提款金额12,000,000.00；按源规则支付合计应大于等于提款金额，存在11,559,406.54缺口。",
+      "offline_ai_reminder": "确认是否存在未提交的其他支付指令或分笔支付；金额方向不能被“支付覆盖提款”之外的解释改写。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1292,9 +1496,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "PAYMENT__AMOUNT_IN_WORDS",
+          "subrule_id": "PAYMENT__AMOUNT_IN_WORDS__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "fail",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "大写金额文本包含异常拼接的账号片段，不能视为与440,593.46完整、清晰一致。",
+      "offline_ai_reminder": "核对支付指令原始大写栏是否被版面/OCR串行污染；若原件确有账号串，应作为实质文本错误处理。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1321,9 +1535,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+          "subrule_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "pass",
+      "offline_ai_confidence": "high",
+      "offline_ai_reason": "规则比较的是提款/借记账户与支付指令付款账户，两者均为012345678901；12091000000123是收款人账户，角色不同，不能混入该比较。",
+      "offline_ai_reminder": "报告中分别展示付款账户与收款账户角色；另行核对收款账户相关规则。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1463,9 +1687,19 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
-      "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "evidence_status": "evidence_supplemented_offline",
+      "evidence_refs": [
+        {
+          "artifact": "第八套关键争议原件证据与初判-20261026.json",
+          "rule_id": "SUPPORTING__BILL_OF_LADING_NO",
+          "subrule_id": "SUPPORTING__BILL_OF_LADING_NO__1"
+        }
+      ],
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "报关单明确给出HIJKLMN2512301；运单原件需定向核读以确认同号，当前不能把单边证据写成一致。",
+      "offline_ai_reminder": "核对运单第1页提单号；当前缺少可引用运单文本。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
@@ -1492,9 +1726,13 @@
       "website_finding_row_kind": "business_rule_finding",
       "standard_reference_status": "direct",
       "standard_reference_conclusion": "pass",
-      "evidence_status": "pending_source_page_review",
+      "evidence_status": "evidence_supplemented_offline",
       "evidence_refs": [],
-      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+      "offline_ai_initial_status": "needs_review",
+      "offline_ai_confidence": "medium",
+      "offline_ai_reason": "报关单明确给出HIJKLMN2512301；运单原件需定向核读以确认同号，当前不能把单边证据写成一致。",
+      "offline_ai_reminder": "核对运单第1页提单号；当前缺少可引用运单文本。"
     },
     {
       "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",

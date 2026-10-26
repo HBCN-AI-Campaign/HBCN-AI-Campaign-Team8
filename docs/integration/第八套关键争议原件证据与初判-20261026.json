@@ -1,0 +1,387 @@
+{
+  "artifact": "set8_key_dispute_evidence",
+  "created": "2026-10-26",
+  "scope": "offline evidence supplement; no new OCR/model/C1 call",
+  "task_code": "2026-0006",
+  "parse_run": "9df591f97552481fac2142e3a412d09d",
+  "source_files": {
+    "FOL-编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\FOL-编造完.pdf",
+      "sha256": "68eb01adf085e0e713f883728d7117706f11a8004a41ee26d9371a21809aaad7"
+    },
+    "商业合同 - 编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\商业合同 - 编造完.pdf",
+      "sha256": "66df6ee635cdc1bd39f8d8b5626de2639e5cdce11b25f6cd04c8fbc8c6f49332"
+    },
+    "形式发票 - 编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\形式发票 - 编造完.pdf",
+      "sha256": "3dd03a1a30f5fd9750732f012343c6ebdfcf78e8b8bd202d00f0a9ff9c163998"
+    },
+    "报关单 - 编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\报关单 - 编造完.pdf",
+      "sha256": "cd3f5981320b060d2aaf6a38d7f215152d171f26e4a21a563f1ed914121db3fc"
+    },
+    "提款指令 - 编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\提款指令 - 编造完.pdf",
+      "sha256": "92b7f929523a2dbe9b100b4546db450cc8b8c398ba5d0d0d9c09c7c50044d1ab"
+    },
+    "支付指令 - 编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\支付指令 - 编造完.pdf",
+      "sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa"
+    },
+    "运单 - 编造完.pdf": {
+      "path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\运单 - 编造完.pdf",
+      "sha256": "9a3dbdb951de13dc4763728828c57a02de961ff6afdbd6edf2ecf10787974943"
+    }
+  },
+  "evidence": [
+    {
+      "rule_id": "DRAWDOWN__DATE",
+      "subrule_ids": [
+        "DRAWDOWN__DATE__1",
+        "DRAWDOWN__DATE__2"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 1,
+          "quote": "日期：2026/10/12；拟授信使用日：2026年10月12日",
+          "field": "date/drawdown_date"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 5,
+          "quote": "Facility Letter issued on 12 October 2026",
+          "field": "facility_letter_date"
+        }
+      ],
+      "ai_initial_status": "pass",
+      "confidence": "high",
+      "reason": "提款指令日期、拟使用日和授信函签发日期均为2026-10-12。",
+      "reminder": "仅提醒复核原件日期格式与实际签署版本。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+      "subrule_ids": [
+        "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE__1"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 1,
+          "quote": "我司谨提及...于2026年10月12日订立的银行授信函",
+          "field": "facility_letter_date"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 5,
+          "quote": "facility letter issued by us on 12 October 2026",
+          "field": "date"
+        }
+      ],
+      "ai_initial_status": "pass",
+      "confidence": "high",
+      "reason": "提款指令引用的授信函日期与FOL日期一致。",
+      "reminder": "保留原文日期引用。"
+    },
+    {
+      "rule_id": "SUPPORTING__BILL_OF_LADING_NO",
+      "subrule_ids": [
+        "SUPPORTING__BILL_OF_LADING_NO__1"
+      ],
+      "documents": [
+        {
+          "document": "CUSTOMS_DECLARATION-01",
+          "page": 1,
+          "quote": "提运单号 HIJKLMN2512301",
+          "field": "bill_of_lading_no"
+        },
+        {
+          "document": "WAYBILL-01",
+          "page": 1,
+          "quote": "原解析缓存未取得可读运单字段",
+          "field": "bill_of_lading_no"
+        }
+      ],
+      "ai_initial_status": "needs_review",
+      "confidence": "medium",
+      "reason": "报关单明确给出HIJKLMN2512301；运单原件需定向核读以确认同号，当前不能把单边证据写成一致。",
+      "reminder": "核对运单第1页提单号；当前缺少可引用运单文本。"
+    },
+    {
+      "rule_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+      "subrule_ids": [
+        "DRAWDOWN__PAYMENT_ACCOUNT__1",
+        "DRAWDOWN__PAYMENT_ACCOUNT__2"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 2,
+          "quote": "放款/贷款支付账号 012-345678-901（规范化012345678901）",
+          "field": "payment_account"
+        }
+      ],
+      "ai_initial_status": "pass",
+      "confidence": "high",
+      "reason": "账号原文可读且规范化后为12位，前导零保留。",
+      "reminder": "这是放款/借记账户格式判断，不等同于收款账户一致性。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+      "subrule_ids": [
+        "DRAWDOWN_VS_PAYMENT__ACCOUNT__1"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 2,
+          "quote": "012-345678-901",
+          "field": "payment_account"
+        },
+        {
+          "document": "PAYMENT_INSTRUCTION-01",
+          "page": 1,
+          "quote": "付款账号 012-345678-901",
+          "field": "payment_account"
+        },
+        {
+          "document": "PAYMENT_INSTRUCTION-01",
+          "page": 1,
+          "quote": "收款人账号 12091000000123",
+          "field": "payee_account"
+        }
+      ],
+      "ai_initial_status": "pass",
+      "confidence": "high",
+      "reason": "规则比较的是提款/借记账户与支付指令付款账户，两者均为012345678901；12091000000123是收款人账户，角色不同，不能混入该比较。",
+      "reminder": "报告中分别展示付款账户与收款账户角色；另行核对收款账户相关规则。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+      "subrule_ids": [
+        "DRAWDOWN_VS_PAYMENT__AMOUNT__1",
+        "DRAWDOWN_VS_PAYMENT__AMOUNT__2"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 1,
+          "quote": "金额 12,000,000.00；币种 CNY",
+          "field": "amount/currency"
+        },
+        {
+          "document": "PAYMENT_INSTRUCTION-01",
+          "page": 1,
+          "quote": "相应币种及金额 CNY 440,593.46；付款币种CNY-Renminbi",
+          "field": "amount/currency"
+        }
+      ],
+      "ai_initial_status": "fail",
+      "confidence": "high",
+      "reason": "同币种下支付金额440,593.46小于提款金额12,000,000.00；按源规则支付合计应大于等于提款金额，存在11,559,406.54缺口。",
+      "reminder": "确认是否存在未提交的其他支付指令或分笔支付；金额方向不能被“支付覆盖提款”之外的解释改写。"
+    },
+    {
+      "rule_id": "PAYMENT__AMOUNT_IN_WORDS",
+      "subrule_ids": [
+        "PAYMENT__AMOUNT_IN_WORDS__1"
+      ],
+      "documents": [
+        {
+          "document": "PAYMENT_INSTRUCTION-01",
+          "page": 1,
+          "quote": "数字金额440,593.46；大写文本为 Four Hundred Forty Thousand Five Hundred Ninety-three Renminbi ... Forty-six Fens，后接疑似账号串",
+          "field": "amount/amount_in_words"
+        }
+      ],
+      "ai_initial_status": "fail",
+      "confidence": "high",
+      "reason": "大写金额文本包含异常拼接的账号片段，不能视为与440,593.46完整、清晰一致。",
+      "reminder": "核对支付指令原始大写栏是否被版面/OCR串行污染；若原件确有账号串，应作为实质文本错误处理。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+      "subrule_ids": [
+        "DRAWDOWN_VS_FACILITY_LETTER__FACILITY__1",
+        "DRAWDOWN_VS_FACILITY_LETTER__FACILITY__2"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 1,
+          "quote": "拟使用的授信：最高不超过人民币100000000的人民币循环贷款授信",
+          "field": "facility"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 7,
+          "quote": "Multiple Currency Revolving Loan Facility；Facility for RMB Bank Acceptance Draft Acceptance；Facility for RMB Bank Acceptance Draft Discounting",
+          "field": "facility_candidates"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 34,
+          "quote": "Facility for RMB Bank Acceptance Draft Discounting",
+          "field": "facility/purpose"
+        }
+      ],
+      "ai_initial_status": "needs_review",
+      "confidence": "medium",
+      "reason": "提款指令写明人民币循环贷款授信；FOL存在多种facility，且第34页明确RMB银承贴现产品。当前证据能缩小候选但不能证明本次实际引用唯一产品。",
+      "reminder": "优先确认本次12,000,000 CNY提款实际对应“Multiple Currency Revolving Loan”还是“RMB Bank Acceptance Draft Discounting”，并核对对应主体分配额度。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+      "subrule_ids": [
+        "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY__1",
+        "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY__2",
+        "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY__3"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 1,
+          "quote": "币种：CNY",
+          "field": "currency"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 7,
+          "quote": "Multiple Currency Revolving Loan Facility；可在RMB或USD使用",
+          "field": "allowed_currencies"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 32,
+          "quote": "Facility for RMB Bank Acceptance Draft Acceptance；仅RMB",
+          "field": "facility_currency"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 34,
+          "quote": "Facility for RMB Bank Acceptance Draft Discounting；RMB",
+          "field": "facility_currency"
+        }
+      ],
+      "ai_initial_status": "pass",
+      "confidence": "high",
+      "reason": "CNY与RMB归一化一致，且FOL候选产品均允许RMB/CNY；产品选择仍是独立提醒。",
+      "reminder": "币种匹配不等于授信品种已唯一确定。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+      "subrule_ids": [
+        "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__1",
+        "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__2",
+        "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__3"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 2,
+          "quote": "用途：货款，技术服务费",
+          "field": "purpose"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 30,
+          "quote": "Import Facilities用于营运资金，包括购买原材料和其他货物及贷款人同意的其他营运资金需求",
+          "field": "purpose"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 34,
+          "quote": "RMB银承贴现用于贴现借款人在真实交易中取得的人民币银行承兑汇票",
+          "field": "purpose"
+        }
+      ],
+      "ai_initial_status": "needs_review",
+      "confidence": "medium",
+      "reason": "货款可与进口/营运资金用途关联；“技术服务费”及RMB银承贴现候选的对应关系不能仅靠当前提款文本唯一确定。",
+      "reminder": "确认提款实际产品后，再核对“货款、技术服务费”是否均属于该产品允许用途；不要把用途提醒直接当作不通过。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+      "subrule_ids": [
+        "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__1",
+        "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__2",
+        "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__3"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 2,
+          "quote": "勾选LPR，另减年利率3%；LPR期限品种[1]/[5]年",
+          "field": "interest_rate"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 30,
+          "quote": "Import Facilities利率在提款日前由贷款人与借款人约定并写入提款申请",
+          "field": "interest_rate"
+        },
+        {
+          "document": "FACILITY_LETTER-01",
+          "page": 34,
+          "quote": "RMB银承贴现页未给出本次提款具体利率",
+          "field": "interest_rate"
+        }
+      ],
+      "ai_initial_status": "needs_review",
+      "confidence": "medium",
+      "reason": "提款指令有“LPR另减3%”片段，但FOL候选facility没有同一笔提款的明确固定利率可直接比对；不能简单判定提款利率为空，也不能证明已匹配。",
+      "reminder": "确认所选facility及该笔提款适用的LPR期限和加减点，并核对是否有独立利率约定。"
+    },
+    {
+      "rule_id": "DRAWDOWN__COMMITMENT_TEXT",
+      "subrule_ids": [
+        "DRAWDOWN__COMMITMENT_TEXT__1"
+      ],
+      "documents": [],
+      "ai_initial_status": "needs_review",
+      "confidence": "low",
+      "reason": "该业务规则在网站finding中没有对应项，现有缓存未提供可核对的承诺文本规则结果。",
+      "reminder": "补建规则到网站ID的接线后再执行；当前不能把缺失finding当作通过或不适用。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_PAYMENT__CURRENCY",
+      "subrule_ids": [
+        "DRAWDOWN_VS_PAYMENT__CURRENCY__1"
+      ],
+      "documents": [
+        {
+          "document": "DRAWDOWN_INSTRUCTION-01",
+          "page": 1,
+          "quote": "币种 CNY",
+          "field": "currency"
+        },
+        {
+          "document": "PAYMENT_INSTRUCTION-01",
+          "page": 1,
+          "quote": "CNY-Renminbi；交易相应币种CNY",
+          "field": "currency"
+        }
+      ],
+      "ai_initial_status": "pass",
+      "confidence": "high",
+      "reason": "提款和支付均为CNY/Renminbi；该源规则在网站finding中缺失，但原件证据支持币种一致。",
+      "reminder": "需要把该源规则接入网站finding/C1覆盖清单。"
+    }
+  ],
+  "summary": {
+    "evidence_backed_items": 13,
+    "pending_items": [
+      "SUPPORTING__BILL_OF_LADING_NO__1",
+      "DRAWDOWN_VS_FACILITY_LETTER__FACILITY__1/2",
+      "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__1/2/3",
+      "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE__1/2/3",
+      "DRAWDOWN__COMMITMENT_TEXT__1"
+    ],
+    "notes": [
+      "PDF text extraction is empty for scanned one-page trade documents; quotes for those use existing parse/OCR cache.",
+      "AI initial status is an offline evidence-based draft, not website output or final approval.",
+      "Reminder is separate from needs_review; a reminder does not downgrade a supported pass/fail."
+    ]
+  }
+}
