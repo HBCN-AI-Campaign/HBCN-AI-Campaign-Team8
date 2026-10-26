@@ -157,17 +157,44 @@ def field_decisions(doc):
         machine = entry.get("machine") or {}
         current = fields.get(key)
         state = verified.get(key) or entry.get("status") or "needs_review"
-        if current != entry.get("final_value") and key not in verified:
+        if current not in (None, "", [], {}) and current != entry.get("final_value") and key not in verified:
             state = "needs_review"
         trusted = state in {"accepted", "confirmed"}
-        suggestion = current if current is not None else machine.get("suggested_value")
+        nonempty = lambda value: value not in (None, "", [], {})
+        suggestion = current if nonempty(current) else machine.get("suggested_value")
+        source = (getattr(doc, "field_sources", None) or {}).get(key) if nonempty(current) else machine.get("source")
+        issues = list(machine.get("issues") or [])
+        candidates = [c for c in machine.get("candidates") or [] if isinstance(c, dict)
+                      and not c.get("superseded") and nonempty(c.get("normalized_value"))]
+        if not nonempty(suggestion):
+            usable = [c for c in candidates if c.get("source") and not set(c.get("issues") or []) & {
+                "RAW_VALUE_NOT_GROUNDED", "LIST_ITEM_NOT_GROUNDED", "ROW_CELL_NOT_GROUNDED"}]
+            unique = {json.dumps(c["normalized_value"], sort_keys=True, ensure_ascii=False) for c in usable}
+            if len(unique) == 1:
+                suggestion, source = usable[0]["normalized_value"], usable[0]["source"]
+                issues = list(usable[0].get("issues") or [])
+        selected = next((c for c in candidates if c["normalized_value"] == suggestion), {})
+        issues = list(dict.fromkeys([*issues, *(selected.get("issues") or [])]))
+        if not source:
+            source = selected.get("source")
+        if not source and current == machine.get("suggested_value"):
+            source = machine.get("source") or selected.get("source")
+        method = selected.get("method") or machine.get("method")
+        edited = any(isinstance(e, dict) and e.get("field_key") == key for e in fields.get("_field_edits") or [])
+        origin = "human" if state == "confirmed" or edited else (
+            "ai" if method in {"vision", "ocr_semantic", "llm"} else
+            "code" if method in {"native", "regex", "deterministic", "code"} else "unknown")
+        eligible = (nonempty(suggestion) and state not in {"absent_in_source", "masked_in_source"}
+                    and (state == "confirmed" or not set(issues) & {
+                        "RAW_VALUE_NOT_GROUNDED", "LIST_ITEM_NOT_GROUNDED", "ROW_CELL_NOT_GROUNDED"}))
         result[key] = {
             "value": current, "suggested_value": suggestion,
             "effective_value": current if trusted else None,
             "verification_status": state,
             "selected_candidate_id": machine.get("selected_candidate_id"),
             "evidence_refs": machine.get("evidence_refs") or [],
-            "source": (getattr(doc, "field_sources", None) or {}).get(key),
+            "source": source,
+            "value_origin": origin, "analysis_eligible": eligible, "issues": issues,
             "scope": machine.get("scope"), "revision": machine.get("revision", 1),
         }
     return result

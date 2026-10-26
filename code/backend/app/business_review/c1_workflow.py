@@ -5,7 +5,7 @@ from ..config import settings
 from .c1 import C1Client, Question, VERSION, decide
 from .completion_gate import blocking_reason
 from ..rule_engine.runner import _field_state, _verification_latest
-from .verifications import effective_rule_projection
+from .verifications import effective_rule_projection, field_decisions
 from ..parsing.current import current_parsing
 from .c1_evidence import candidate_details, facility_scopes
 
@@ -46,6 +46,7 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
         fields = doc.fields or {}
         audit = (current_parsing(fields).get("fields") or {}).get(key) or {}
         machine = audit.get("machine") or {}
+        decision = field_decisions(doc).get(key) or {}
         value = fields.get(key)
         source = (doc.field_sources or {}).get(key)
         human_status = verification.get(index, {}).get(key)
@@ -55,8 +56,8 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
         reasons = []
         value_kind = "current_value"
         if value in (None, "", [], {}):
-            value = machine.get("suggested_value")
-            source = machine.get("source")
+            value = decision.get("suggested_value") if decision.get("analysis_eligible") else None
+            source = decision.get("source")
             value_kind = "parser_suggestion"
             reasons.append("unverified_suggestion")
         if value in (None, "", [], {}) and type_code == "FACILITY_LETTER" and key == "purpose":
@@ -185,6 +186,12 @@ def run_c1(task, findings, valid_location):
                 request, request_gaps = semantic_inputs(task, {"DRAWDOWN_INSTRUCTION": "facility"},
                     valid_location, findings, verification)
                 state.update(facility_scopes=node_scopes, scope_request=request, scope_request_gaps=request_gaps)
+                # Clause text and full source metadata already live under scopes.
+                # Reference their IDs here; never drop a different product/scope.
+                state['evidence'] = [
+                    {k: e[k] for k in ('scope_id', 'doc_code', 'field_key', 'verification_status')}
+                    if e.get('scope_id') in {s['scope_id'] for s in node_scopes} else e
+                    for e in evidence]
             output = decide(json.dumps(state, ensure_ascii=False), [question], client)
             row = output["items"][question.id]
             finding["c1"] = output
@@ -195,7 +202,7 @@ def run_c1(task, findings, valid_location):
                 finding["c1_facility_scopes"] = node_scopes
             if provisional:
                 provisional_nodes += 1
-                reference = {"status": "unverified", "value": row["value"],
+                reference = {"status": "unverified", "value": row["value"], "value_origin": "ai",
                              "why": ("候选文字初步判断：" + ("语义一致" if row["value"] is True else
                                      "存在差异" if row["value"] is False else "无法判断") + "；" + row["reason"]), "gaps": gaps,
                              "notice": "基于未核实建议值的AI初审参考，不是已核实事实或放行结论。请核实冲突或缺口后重跑。",
