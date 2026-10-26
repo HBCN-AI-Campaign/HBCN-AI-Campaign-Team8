@@ -644,7 +644,7 @@ def supplement_task(
     from ..business_review.supplements import apply_supplement_locked
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
     _run_and_persist(db, task, actor_id=user.id)
-    review = latest_review_run(db, task)
+    review = latest_review_run(db, task.id)
     db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=user.id,
         action="supplement", reason=payload.note.strip() or "未填写理由", detail=supplement_detail))
     task.needs_recheck = False

@@ -1,5 +1,6 @@
 """Apply real, receipt-bound supplements atomically; keep old material in audit."""
 from copy import deepcopy
+from datetime import datetime, timezone
 import json
 from fastapi import HTTPException
 
@@ -93,7 +94,13 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     for doc,item in updates:
         key=item.field_key
         previous=doc.fields[key]
+        old_source=deepcopy((doc.field_sources or {}).get(key))
         doc.fields=update_fields(doc,[item])
+        edits=list(doc.fields.get("_field_edits") or [])
+        edits.append({"field_key":key,"old_value":previous,"value":doc.fields[key],
+                      "old_source":old_source,"source":(doc.field_sources or {}).get(key),
+                      "actor_id":user.id,"at":datetime.now(timezone.utc).isoformat()})
+        doc.fields={**doc.fields,"_field_edits":edits}
         changes.append({"doc_code":doc.doc_code,"field":key,"before":previous,"after":doc.fields[key]})
     task.supplement_note=note
     task.status=TaskStatus.PENDING
