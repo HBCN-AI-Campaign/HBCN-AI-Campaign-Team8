@@ -143,7 +143,7 @@ describe('business review panel', () => {
   it('pending状态只读取快照，不把付费重跑作为正常流程步骤', async () => {
     vi.mocked(api.businessReview).mockResolvedValue({ ...base, decision_model: { ...base.decision_model, status: 'pending' } })
     mount()
-    await screen.findByText('字段结果已更新，审核结果待同步')
+    await screen.findByText('此版本尚无AI审核结果')
     expect(screen.queryByRole('button', { name: /重试审核|重新运行审核/ })).toBeNull()
     expect(api.runBusinessReview).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))

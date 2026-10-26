@@ -76,6 +76,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [resolvingFieldsWithAi, setResolvingFieldsWithAi] = useState(false)
   const [fieldResolutionError, setFieldResolutionError] = useState<string | null>(null)
   const [fieldResolutionNotice, setFieldResolutionNotice] = useState<FieldResolutionSummary | null>(null)
+  const [reviewFieldErrors, setReviewFieldErrors] = useState<Record<string, unknown>[]>([])
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
@@ -189,9 +190,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     let active = true
     setReviewVerified(false)
     setReviewLoaded(false)
+    setReviewFieldErrors([])
     void api.businessReview(code).then((run) => {
       if (!active) return
       setReviewLoaded(true)
+      setReviewFieldErrors(run.decision_model.field_resolution?.errors ?? [])
       setReviewFindings(run.findings)
       setReviewVerified(run.is_current)
       setReviewPending(run.findings.filter(
@@ -394,8 +397,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   // 各类核对集中展示；按材料筛选时保留缺少关联元数据的全案规则。
   const selectedMaterial = detail?.documents.find((doc) => doc.id === selectedDocumentId)
+  const persistedFieldErrors = [
+    ...reviewFieldErrors,
+    ...(selectedMaterial ? [selectedMaterial] : detail?.documents ?? []).flatMap(doc =>
+      doc.fields?._parsing_current?.field_resolution?.errors ?? []),
+  ]
   const fieldRecognitionFailed = !!fieldResolutionError
     || !!fieldResolutionNotice && fieldResolutionNotice.outcome !== 'success'
+    || persistedFieldErrors.length > 0
     || (selectedMaterial ? [selectedMaterial] : detail?.documents ?? []).some(doc => Object.values(
       doc.fields?._parsing_current?.fields ?? {},
     ).some((entry: any) => (entry.machine?.issues ?? []).some((issue: string) => issue.startsWith('SDK_FIELD_RESOLUTION_'))))
@@ -804,7 +813,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           showIcon
           style={{ marginBottom: 12 }}
           message="原件字段识别与审核结果"
-          description="新上传材料在处理阶段自动识别字段、消解候选并整理遗漏内容。此处展示服务端已有结果，历史任务不因打开页面重新处理。可查看值、来源、置信度、理由及疑点；原件没有、遮挡或不确定的内容如实保留，不生成或补造原件。"
+          description="系统自动从已上传原件识别、消歧并填入字段，疑点和依据供查阅修改。原件缺失或无法确定的内容如实提示，不补造材料。"
           action={<Button size="small" loading={refreshingParsing} disabled={resolvingFieldsWithAi}
             onClick={() => void refreshSnapshot()}>刷新状态</Button>}
         />
@@ -817,6 +826,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           action={<Button size="small" type="primary" loading={resolvingFieldsWithAi}
             disabled={refreshingParsing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
         />}
+        {!!persistedFieldErrors.length && <Collapse size="small" items={[{
+          key: 'field-errors', label: '字段处理技术诊断',
+          children: <ul>{persistedFieldErrors.map((error, index) => <li key={index}>{[
+            error.id ?? error.doc_code ?? error.run_id ?? '未提供定位', error.code, error.exception_type,
+          ].filter(Boolean).map(String).join(' · ')}</li>)}</ul>,
+        }]} />}
         {resolvingFieldsWithAi && <Alert type="info" showIcon message="正在重新识别字段并同步审核状态，请稍候。" />}
         {fieldResolutionNotice && <FieldResolutionNotice summary={fieldResolutionNotice} />}
         {fieldResolutionError && <Alert type="error" showIcon closable onClose={() => setFieldResolutionError(null)} message={fieldResolutionError} />}
