@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, bindMessage } from '@/api'
 import type { MessageInstance } from 'antd/es/message/interface'
+import { summarizeFieldResolution } from '@/views/task-object/fieldResolution'
 
 const { transport } = vi.hoisted(() => ({ transport: {
   post: vi.fn().mockResolvedValue({ data: { run_id: 'a'.repeat(32) } }),
@@ -73,5 +74,17 @@ describe('解析上传类别元数据', () => {
     const result = { documents: [{ source_filename: 'auto.pdf', type_code: 'WAYBILL' }] }
     transport.get.mockResolvedValue({ data: { state: 'completed', result } })
     await expect(api.parseFiles([new File(['auto'], 'auto.pdf')], undefined, undefined, choices)).resolves.toEqual(result)
+  })
+
+  it('按实际 AI 落值和 errors 区分成功、部分失败、全部失败，不把 HTTP 200 当成功', () => {
+    const task = { documents: [{ doc_code: 'D1', field_decisions: {
+      amount: { value: '12.3', value_origin: 'ai' },
+    } }] }
+    expect(summarizeFieldResolution({ task, field_resolution: { errors: [] } }).outcome).toBe('success')
+    expect(summarizeFieldResolution({ task, field_resolution: { errors: [{ id: 'D1:currency' }] } }).outcome).toBe('partial_failure')
+    expect(summarizeFieldResolution({ task: { documents: [{ doc_code: 'D1', field_decisions: {} }] },
+      field_resolution: { errors: [{ id: 'D1:amount' }] } }).outcome).toBe('failure')
+    expect(summarizeFieldResolution({ task: { documents: [{ doc_code: 'D1', field_decisions: {} }] },
+      field_resolution: { model_trace: [], errors: [{ id: 'D1:amount' }] } }).message).toContain('未形成可用 AI 字段值')
   })
 })

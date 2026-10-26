@@ -51,6 +51,8 @@ import MaterialSidebar from './task-object/MaterialSidebar'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
 import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
+import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
+import FieldResolutionNotice from './task-object/FieldResolutionNotice'
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -73,6 +75,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [refreshingParsing, setRefreshingParsing] = useState(false)
   const [resolvingFieldsWithAi, setResolvingFieldsWithAi] = useState(false)
   const [fieldResolutionError, setFieldResolutionError] = useState<string | null>(null)
+  const [fieldResolutionNotice, setFieldResolutionNotice] = useState<FieldResolutionSummary | null>(null)
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
@@ -329,13 +332,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const resolveFieldsWithAi = async () => {
     if (resolvingFieldsWithAi || refreshingParsing) return
     setFieldResolutionError(null)
+    setFieldResolutionNotice(null)
     setResolvingFieldsWithAi(true)
     try {
       const response = await api.refreshParsing(code, { resolveWithAi: true })
       setDetail(response.task)
       await refreshResults()
       setReviewRefreshKey((value) => value + 1)
-      message.success(response.field_resolution ? 'AI 已补全字段并保存解析轨迹，审核结果已刷新' : 'AI 补全已完成，审核结果已刷新')
+      const summary = summarizeFieldResolution(response)
+      setFieldResolutionNotice(summary)
+      if (summary.outcome === 'success') message.success(summary.message)
+      else if (summary.outcome === 'partial_failure') message.warning(summary.message)
+      else message.error(summary.message)
     } catch (error) {
       if (axios.isAxiosError(error) && ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code || '')) {
         setFieldResolutionError('AI 补全等待超时；服务可能仍在处理，请刷新任务查看结果后再决定是否重试。')
@@ -809,6 +817,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             disabled={refreshingParsing} onClick={() => void resolveFieldsWithAi()}>AI补全字段</Button>}
         />
         {resolvingFieldsWithAi && <Alert type="info" showIcon message="正在调用 AI 补全字段并保存轨迹，请稍候。" />}
+        {fieldResolutionNotice && <FieldResolutionNotice summary={fieldResolutionNotice} />}
         {fieldResolutionError && <Alert type="error" showIcon closable onClose={() => setFieldResolutionError(null)} message={fieldResolutionError} />}
         {selectedDocumentId != null && <div className="selected-material-head">
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
