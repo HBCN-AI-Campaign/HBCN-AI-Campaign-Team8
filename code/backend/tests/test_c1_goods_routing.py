@@ -178,16 +178,15 @@ class C1GoodsRoutingTests(unittest.TestCase):
         self.assertEqual(next(f for f in fs if f['rule_id'] == GOODS)['raw_status'], 'skip')
         with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
             out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
-        self.assertEqual((out['executed_nodes'], out['provisional_nodes'], len(out['calls'])), (2, 2, 6))
+        self.assertEqual((out['executed_nodes'], out['provisional_nodes'], len(out['calls'])), (2, 0, 6))
         for rule_id in (GOODS, PURPOSE):
             finding = next(f for f in fs if f['rule_id'] == rule_id)
-            self.assertEqual(finding['status'], 'needs_review')
-            self.assertTrue(finding['requires_resolution'])
-            self.assertIsNotNone(blocking_reason(finding))
-            self.assertTrue(finding['candidate_reference']['value'])
-            self.assertIn('未核实', finding['candidate_reference']['notice'])
+            self.assertEqual(finding['status'], 'pass')
+            self.assertFalse(finding['requires_resolution'])
+            self.assertIsNone(blocking_reason(finding))
+            self.assertEqual(finding['initial_review_basis']['stage'], 'glm')
         self.assertEqual([doc.fields for doc in docs], originals)
-        self.assertEqual(out['status'], 'awaiting_review')
+        self.assertEqual(out['status'], 'completed')
         state = self.seen_states[0]
         self.assertTrue(state['analysis_only'])
         candidate = state['evidence'][0]
@@ -249,11 +248,10 @@ class C1GoodsRoutingTests(unittest.TestCase):
         with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
             out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
         self.assertEqual(len(out['calls']), 6)
-        self.assertEqual(out['provisional_nodes'], 2)
-        self.assertEqual(goods['status'], 'needs_review')
-        self.assertTrue(goods['automation_blocked'])
-        self.assertTrue(goods['c1_analysis_only'])
-        self.assertEqual(goods['candidate_reference']['status'], 'unverified')
+        self.assertEqual(out['provisional_nodes'], 0)
+        self.assertEqual(goods['status'], 'pass')
+        self.assertFalse(goods['automation_blocked'])
+        self.assertNotIn('c1_analysis_only', goods)
 
     def test_current_confirmation_overrides_stale_projection_in_c1_without_rewriting_it(self):
         docs = documents()
@@ -288,9 +286,12 @@ class C1GoodsRoutingTests(unittest.TestCase):
                 with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('yes')):
                     out = run_c1(SimpleNamespace(documents=docs), fs, _has_complete_source_location)
                 self.assertEqual(len(out['calls']), 3)
-                self.assertEqual(out['provisional_nodes'], 1)
-                self.assertTrue(fs[0]['candidate_reference']['gaps'])
-                self.assertEqual(fs[0]['status'], 'needs_review')
+                if gap == 'value':
+                    self.assertEqual(out['provisional_nodes'], 1)
+                    self.assertEqual(fs[0]['status'], 'needs_review')
+                else:
+                    self.assertEqual(out['provisional_nodes'], 0)
+                    self.assertEqual(fs[0]['status'], 'pass')
 
     def test_every_pre_route_exit_is_explained_including_disabled_empty_and_absent_nodes(self):
         findings = [

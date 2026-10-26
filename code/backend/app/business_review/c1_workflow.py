@@ -233,20 +233,21 @@ def run_c1(task, findings, valid_location):
                     for e in evidence]
             output = decide(json.dumps(state, ensure_ascii=False), [question], client)
             row = output["items"][question.id]
-            probability = row.get("p_jev")
-            high_confidence = (isinstance(probability, (int, float)) and not isinstance(probability, bool)
-                and (0 <= probability <= .1 or .9 <= probability <= 1) and row.get("value") is not None)
-            substantive_gaps = any(set(g["codes"]) - {"unverified_suggestion", "unverified_field",
-                "unusable_projection", "parse_quality_pending", "invalid_location"} for g in gaps)
-            source_evidence = bool(evidence) and all(e.get("value") not in (None, "", [], {}) and isinstance(e.get("source"), dict) and
-                isinstance(e["source"].get("page"), int) and e["source"]["page"] >= 1 and
-                (e["source"].get("text") or e.get("value_kind") in {"current_value", "product_scoped_reference"})
-                and not any(any(word in str(issue).upper() for word in ("CONFLICT", "NOT_GROUNDED", "MASK", "UNREADABLE"))
-                            for issue in e.get("issues") or []) for e in evidence)
-            if provisional and high_confidence and source_evidence and not substantive_gaps:
+            # `decide()` already owns the C1 route: Jev threshold, DeepSeek
+            # agreement, or GLM final review. Do not add a second probability or
+            # location gate after that route. Only concrete missing material,
+            # missing value, or an explicit conflict keeps an otherwise valid
+            # model answer provisional; parser quality labels and unresolved
+            # normalization are context for the model, not automatic vetoes.
+            substantive_gaps = any(code in {
+                "missing_document_or_context", "missing_goods_context", "missing_value",
+                "conflict", "CONFLICTING_VALUES"}
+                for gap in gaps for code in gap.get("codes", []))
+            effective_stage = row.get("stage") in {"jev", "deepseek_agreement", "glm"}
+            if provisional and effective_stage and row.get("value") is not None and not substantive_gaps:
                 provisional = False
-                finding["initial_review_basis"] = {"kind": "evidence_backed_jev_threshold",
-                    "p_jev": probability, "threshold": .9, "final_approval": False}
+                finding["initial_review_basis"] = {"kind": "c1_decision_stage",
+                    "stage": row.get("stage"), "final_approval": False}
                 finding["automation_blocked"] = False
             finding["c1"] = output
             finding["tier"] = "semantic_c1_reference" if provisional else "semantic_c1"

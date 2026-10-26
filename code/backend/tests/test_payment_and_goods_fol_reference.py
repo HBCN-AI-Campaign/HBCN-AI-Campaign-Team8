@@ -215,8 +215,10 @@ class GoodsFolReferenceTests(unittest.TestCase):
             self.assertEqual(result['executed_nodes'], 1)
             self.assertEqual(captured[0]['facility_scopes'], scopes)
             self.assertEqual(captured[0]['scope_request'][0]['value'], 'revolving loan')
-            self.assertEqual(current['candidate_reference']['value'], answer)
-            self.assertEqual(current['status'], 'needs_review')
+            if answer is None:
+                self.assertEqual(current['status'], 'needs_review')
+            else:
+                self.assertEqual(current['status'], 'pass' if answer else 'fail')
         self.assertEqual([d.fields for d in docs], original)
 
     def test_multiple_fol_clauses_do_not_replace_missing_goods(self):
