@@ -39,7 +39,7 @@ def validate_field_resolution(item: dict, spec: dict, doc_code: str) -> dict:
             raise ValueError('AI_FIELD_EVIDENCE_WRONG_DOCUMENT')
     if not isinstance(item.get('reason'),str) or not isinstance(item.get('reminder'),(str,list)):
         raise ValueError('INVALID_AI_FIELD_EXPLANATION')
-    return {**item,'value':value}
+    return {**item,'value':value,'confidence':confidence}
 
 
 @dataclass
