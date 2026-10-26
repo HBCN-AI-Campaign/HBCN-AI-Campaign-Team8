@@ -83,10 +83,9 @@ describe("OpenCode assistant runtime", () => {
             return result
           })
           const latest = reads.at(-1)
-          if (JSON.stringify(body.messages).includes("TIMEOUT_CONTEXT_MARKER") && latest) {
-            return new Response(new ReadableStream({ start() {} }), { headers: { "Content-Type": "text/event-stream" } })
-          }
-          if (!latest?.complete) {
+          const delayedBusiness = JSON.stringify(body.messages).includes("DELAYED_BUSINESS_MARKER")
+          if (delayedBusiness) await Bun.sleep(5_500)
+          if (!latest?.complete && !(delayedBusiness && latest)) {
             return new Response(chunks([
               responseChunk({ tool_calls: [{ index: 0, id: `call-business-${businessRequests}`, type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "next business evidence" }) } }] }, "tool_calls"),
             ]), { headers: { "Content-Type": "text/event-stream" } })
@@ -279,18 +278,20 @@ describe("OpenCode assistant runtime", () => {
       expect(inlineStream).toContain('"evidence_reads":[]')
       expect(inlineStream).toContain('"input_delivery":"inline"')
 
-      const timeoutPayload = { test_marker: "TIMEOUT_CONTEXT_MARKER", ...businessPayload }
-      const timeoutStream = await (await executeBusiness(timeoutPayload)).text()
-      expect(timeoutStream).toContain("OpenCode agent run timed out")
-      expect(timeoutStream).toContain('"answer":null,"structured":null')
-      const timeoutEvents = timeoutStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
-      const timeoutTrace = timeoutEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
-      expect(timeoutTrace.input_chars).toBe(JSON.stringify(timeoutPayload).length)
-      expect(timeoutTrace.input_delivery).toBe("inline")
-      expect(timeoutTrace.required_slices).toBe(0)
-      expect(timeoutTrace.evidence_reads).toHaveLength(1)
-      expect(timeoutTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
-      expect(timeoutTrace.evidence_reads[0]).not.toHaveProperty("text")
+      const delayedPayload = { test_marker: "DELAYED_BUSINESS_MARKER", ...businessPayload }
+      const delayedStarted = Date.now()
+      const delayedStream = await (await executeBusiness(delayedPayload)).text()
+      expect(Date.now() - delayedStarted).toBeGreaterThan(10_000)
+      expect(delayedStream).not.toContain("OpenCode agent run timed out")
+      expect(delayedStream).toContain('"structured":{"items"')
+      const delayedEvents = delayedStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+      const delayedTrace = delayedEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
+      expect(delayedTrace.input_chars).toBe(JSON.stringify(delayedPayload).length)
+      expect(delayedTrace.input_delivery).toBe("inline")
+      expect(delayedTrace.required_slices).toBe(0)
+      expect(delayedTrace.evidence_reads).toHaveLength(1)
+      expect(delayedTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
+      expect(delayedTrace.evidence_reads[0]).not.toHaveProperty("text")
     } finally {
       child.kill()
       model.stop(true)
