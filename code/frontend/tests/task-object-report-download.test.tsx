@@ -30,7 +30,11 @@ vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 vi.mock('@/business-review/SupplementDocuments', () => ({ default: () => null }))
 vi.mock('@/views/task-object/MaterialSidebar', () => ({ default: () => null }))
 vi.mock('@/views/task-object/ParsingEvidencePanel', () => ({ default: () => null }))
-vi.mock('@/views/task-object/BusinessReviewPanel', () => ({ default: () => null }))
+const panelSnapshot = vi.hoisted(() => ({ changed: null as null | ((run: typeof syntheticRun) => void) }))
+vi.mock('@/views/task-object/BusinessReviewPanel', () => ({ default: (props: { onReviewChanged: (run: typeof syntheticRun) => void }) => {
+  panelSnapshot.changed = props.onReviewChanged
+  return null
+} }))
 
 vi.mock('@/views/task-object/hooks/usePdfLocator', () => ({
   usePdfLocator: () => ({
@@ -138,6 +142,18 @@ describe('TaskObjectView report download', () => {
     expect(screen.queryByText(/存在 7 项不通过/)).toBeNull()
   })
 
+  it('does not let an earlier parent GET replace a newer panel snapshot', async () => {
+    const pending: ((run: typeof syntheticRun) => void)[] = []
+    businessReview.mockImplementation(() => new Promise(resolve => pending.push(resolve)))
+    const view = mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0))
+    const newer = { ...syntheticRun, run_id: 46, task_code: '2026-0006', findings: [syntheticRun.findings[0]] }
+    act(() => panelSnapshot.changed!(newer))
+    expect(view.container.querySelector('.hdr-redline')?.textContent).toContain('1 项通过 · 0 项不通过')
+    await act(async () => { pending.forEach(resolve => resolve({ ...syntheticRun, task_code: '2026-0006' })) })
+    expect(view.container.querySelector('.hdr-redline')?.textContent).toContain('1 项通过 · 0 项不通过')
+  })
   it('calls the process-report API from the enabled final-tab button', async () => {
     mountTask()
 
