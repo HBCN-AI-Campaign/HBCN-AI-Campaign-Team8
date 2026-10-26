@@ -16,7 +16,7 @@ def _protected_keys(doc):
     fields = doc.fields or {}
     parsing = current_parsing(fields)
     protected = {item["field_key"] for item in fields.get("_field_edits") or [] if item.get("field_key")}
-    protected.update(row.field_key for row in doc.field_verifications)
+    protected.update(effective_statuses(doc))
     protected.update(key for key, audit in (parsing.get("fields") or {}).items()
                      if audit.get("status") == "confirmed" or fields.get(key) != audit.get("final_value"))
     return protected
@@ -118,7 +118,7 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
     preserved, applied = [], []
     verified = effective_statuses(doc)
     protected = {item["field_key"] for item in fields.get("_field_edits") or [] if item.get("field_key")}
-    human_keys = {row.field_key for row in doc.field_verifications}
+    human_keys = set(verified)
     protected.update(human_keys)
     protected.update(key for key, audit in (previous.get("fields") or {}).items()
                      if audit.get("status") == "confirmed" or fields.get(key) != audit.get("final_value"))
