@@ -1,6 +1,15 @@
 export function fmt(n: string | number | null | undefined): string {
-  if (n == null || String(n).trim() === '' || !Number.isFinite(Number(n))) return '待核实'
-  return Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  if (typeof n === 'number') {
+    return Number.isFinite(n)
+      ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : '待核实'
+  }
+  // Server decimal strings must not pass through binary floating point.
+  const decimal = n?.trim().match(/^([+-]?)(\d+)(?:\.(\d+))?$/)
+  if (!decimal) return '待核实'
+  const [, sign, digits, fraction = ''] = decimal
+  const integer = digits.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign === '-' ? '-' : ''}${integer}.${fraction.padEnd(2, '0')}`
 }
 
 // 任务状态文案（按角色区分视角）
