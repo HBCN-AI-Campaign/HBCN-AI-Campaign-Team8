@@ -103,6 +103,28 @@ def _resolution_failures(refreshed: dict) -> dict[str, dict]:
     return failures
 
 
+def _document_resolution(resolution, source_code):
+    """Project run diagnostics without copying other documents or unscoped errors.
+
+    The caller retains the complete run resolution in the task-level summary.
+    """
+    prefix = f"{source_code}:"
+    errors = []
+    for error in resolution.get('errors') or []:
+        doc_code, identity = error.get('doc_code'), error.get('id')
+        if not doc_code and not identity:
+            continue
+        if doc_code and doc_code != source_code:
+            continue
+        if identity and (not isinstance(identity, str) or not identity.startswith(prefix)):
+            continue
+        errors.append(deepcopy(error))
+    return {'errors': errors,
+            **{key: [identity for identity in resolution.get(key) or []
+                     if isinstance(identity, str) and identity.startswith(prefix)]
+               for key in ('attempted_ids', 'applied_ids')}}
+
+
 def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai=False):
     """Keep the original receipt/bindings; update only unoverridden machine fields."""
     fields = deepcopy(doc.fields or {})
@@ -113,8 +135,9 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
         raise ValueError(f"单据{doc.doc_code}的恢复结果与原件不匹配")
     sources = deepcopy(doc.field_sources or {})
     previous = current_parsing(fields)
-    failures = _resolution_failures({**refreshed, "field_resolution": resolution or refreshed.get("field_resolution") or {}})
     source_code = original.get("source_doc_code") or doc.doc_code
+    document_resolution = _document_resolution(resolution or refreshed.get("field_resolution") or {}, source_code)
+    failures = _resolution_failures({**refreshed, "field_resolution": document_resolution})
     preserved, applied = [], []
     verified = effective_statuses(doc)
     protected = {item["field_key"] for item in fields.get("_field_edits") or [] if item.get("field_key")}
@@ -193,12 +216,12 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
                "page_diagnostics": deepcopy(refreshed.get("page_diagnostics") or []),
                "field_diagnostics": deepcopy(refreshed.get("field_diagnostics") or [])}
     if resolution is not None or refreshed.get("field_resolution") or preserved:
-        current["field_resolution"] = {"status": "partial_error" if preserved else "completed",
+        current["field_resolution"] = {"status": "partial_error" if preserved or document_resolution['errors'] else "completed",
             "actor_id": actor_id, "applied_fields": applied, "preserved_fields": preserved,
-            "attempted_ids": deepcopy((resolution or {}).get('attempted_ids', [])),
+            "attempted_ids": document_resolution['attempted_ids'],
             "applied_ids": [f"{source_code}:{key}" for key in applied
                             if f"{source_code}:{key}" in (resolution or {}).get('applied_ids', [])],
-            "errors": deepcopy((resolution or refreshed.get("field_resolution") or {}).get("errors") or [])}
+            "errors": document_resolution['errors']}
     fields["_parsing_current"] = current
     fields["_rule_fields"] = project_rule_fields(getattr(doc.type_code, "value", doc.type_code), fields)
     changed = fields != (doc.fields or {}) or sources != (doc.field_sources or {})
