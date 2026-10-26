@@ -15,13 +15,43 @@ const parsed: ParseResult = {
       { key: 'amount', label: '金额', value: '12000000.00', kind: 'currency', confidence: .9, status: 'accepted', source: { page: 1, bbox: [.1, .1, .5, .2] } },
     ] }],
 }
-const messages = { info: vi.fn(), error: vi.fn(), success: vi.fn() } as unknown as MessageInstance
+const messages = { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() } as unknown as MessageInstance
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(api.businessReview).mockResolvedValue({ status: 'not_started', stale: false, report: null, current_input_digest: 'before' })
+  vi.mocked(api.businessReview).mockResolvedValue({ status: 'needs_review', is_current: true,
+    input_hash: 'before', current_input_digest: 'before', findings: [], decision_model: { status: 'completed', threshold: .9 }, advisories: {} })
 })
 
 describe('real supplement workflow', () => {
+  it('缺少当前材料摘要时不以历史审核hash代替版本检查', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ status: 'needs_review', is_current: false,
+      input_hash: 'old-review', findings: [], decision_model: { status: 'pending', threshold: .9 }, advisories: {} })
+    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages))
+    await waitFor(() => expect(messages.error).toHaveBeenCalledWith('未取得当前材料版本，暂不能提交补件；请刷新后再操作。'))
+    expect(result.current.inputDigest).toBe('')
+    await act(async () => result.current.doSupplement())
+    expect(api.supplementTask).not.toHaveBeenCalled()
+  })
+  it('说明可空，仍携带当前版本提交补件', async () => {
+    vi.mocked(api.supplementTask).mockResolvedValue({ task_code: 'CASE' } as never)
+    vi.mocked(api.taskDetail).mockResolvedValue({ task_code: 'CASE' } as TaskDetail)
+    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages))
+    await waitFor(() => expect(result.current.inputDigest).toBe('before'))
+    await act(async () => result.current.doSupplement())
+    expect(api.supplementTask).toHaveBeenCalledWith('CASE', expect.objectContaining({ note: '', input_digest: 'before' }))
+  })
+  it('已知材料零字段不阻止带回执提交，仍展示原件', async () => {
+    vi.mocked(api.parseFiles).mockResolvedValue({ ...parsed, documents: [{ ...parsed.documents[0], fields: [] }] })
+    const onChange = vi.fn()
+    const view = render(<App><SupplementDocuments code="CASE" existing={[]} disabled={false}
+      onChange={onChange} onBusy={vi.fn()} onSource={vi.fn()} /></App>)
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: {
+      files: [new File(['synthetic'], '支付指令.pdf', { type: 'application/pdf' })],
+    } })
+    await waitFor(() => expect((screen.getByRole('button', { name: '识别补充文件' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '识别补充文件' }))
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ parse_run_id: 'receipt', fields: {} })]))
+  })
   it('uploads actual bytes, binds the receipt and lets the operator choose a replacement', async () => {
     vi.mocked(api.parseFiles).mockResolvedValue(parsed)
     const onChange = vi.fn(), onBusy = vi.fn()
@@ -57,6 +87,8 @@ describe('real supplement workflow', () => {
 
   it('submits versioned parsed documents and preserves the draft after a rejected save', async () => {
     vi.mocked(api.supplementTask).mockRejectedValue(new Error('stale'))
+    const fresh = { task_code: 'CASE' } as TaskDetail
+    vi.mocked(api.taskDetail).mockResolvedValue(fresh)
     const refresh = vi.fn()
     const { result } = renderHook(() => useSupplement('CASE', refresh, messages))
     await waitFor(() => expect(result.current.inputDigest).toBe('before'))
@@ -67,7 +99,10 @@ describe('real supplement workflow', () => {
     expect(api.supplementTask).toHaveBeenCalledWith('CASE', expect.objectContaining({ input_digest: 'before', documents: docs }))
     expect(result.current.suppDocuments).toEqual(docs)
     expect(result.current.suppNote).toContain('已补充实际')
-    expect(refresh).not.toHaveBeenCalled()
+    expect(api.supplementTask).toHaveBeenCalledTimes(1)
+    expect(api.taskDetail).toHaveBeenCalledWith('CASE')
+    expect(refresh).toHaveBeenCalledWith(fresh)
+    expect(result.current.inputDigest).toBe('before')
   })
 
   it('clears drafts between cases and does not accept a late response from the old case', async () => {

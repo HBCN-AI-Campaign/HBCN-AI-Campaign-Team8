@@ -45,9 +45,7 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
       field_sources: Object.fromEntries(d.fields.filter(f => f.source).map(f => [f.key, f.source!])),
     })) ?? [])
   }, [parsed, replacements, machineParsed])
-  const correctionCount = parsed?.documents.reduce((sum, doc, di) => sum + doc.fields.filter((field, fi) =>
-    fieldReview(field, machineParsed?.documents[di]?.fields[fi]).blocked).length, 0) ?? 0
-  useEffect(() => { onBusy(busy || files.length > 0 && !parsed || correctionCount > 0) }, [busy, files.length, parsed, correctionCount, onBusy])
+  useEffect(() => { onBusy(busy || files.length > 0 && !parsed) }, [busy, files.length, parsed, onBusy])
   const parse = async () => {
     if (!typeSelectionsValid(typeSelections)) return
     const current = generation.current
@@ -56,7 +54,7 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
     try {
       const result = await api.parseFiles(realFiles, text => { if (current === generation.current) setProgress(text) }, undefined, typeSelectionPayload(realFiles, typeSelections))
       if (current !== generation.current) return
-      if (!result.parse_run_id || !result.documents.length || result.documents.some(d => d.type_code === 'UNKNOWN' || !d.fields.length)) {
+      if (!result.parse_run_id || !result.documents.length || result.documents.some(d => d.type_code === 'UNKNOWN')) {
         setError('存在尚未完成识别的文件，请核实文件类别并重新识别。'); return
       }
       setParsed(result); setMachineParsed(result); setReplacements({}); message.success('已读取实际文件，请核对内容并选择新增或替换')
@@ -81,8 +79,6 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
     <Button onClick={() => void parse()} loading={busy} disabled={disabled || !files.length || !typeSelectionsValid(typeSelections)}>识别补充文件</Button>
     {busy && <Typography.Text>{progress || '正在读取实际文件'}</Typography.Text>}
     {error && <Alert type="error" message={error} showIcon />}
-    {correctionCount > 0 && <Alert type="warning" showIcon
-      message={`有 ${correctionCount} 项更正尚未完成，请填写有效值和核实说明后提交补件。`} />}
     <Typography.Text type="secondary">先识别原件，再确认新增或替换。替换会保留旧版依据，并要求重新审核。</Typography.Text>
     {parsed && <Collapse key={parsed.parse_run_id} items={parsed.documents.map((d, di) => ({
       key: d.doc_code, label: `${d.source_filename} · ${d.type_label}`,

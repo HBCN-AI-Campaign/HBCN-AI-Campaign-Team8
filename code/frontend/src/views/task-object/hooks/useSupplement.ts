@@ -23,8 +23,10 @@ export function useSupplement(
     const current = ++generation.current
     setSuppEdits({}); setSuppDocuments([]); setSuppNote(''); setInputDigest(''); setSupping(false); setParsing(false)
     api.businessReview(code).then(data => {
-      const digest = 'current_input_digest' in data ? data.current_input_digest : null
-      if (current === generation.current) setInputDigest(typeof digest === 'string' ? digest : '')
+      if (current !== generation.current) return
+      const digest = data.current_input_digest
+      setInputDigest(typeof digest === 'string' ? digest : '')
+      if (!digest) message.error('未取得当前材料版本，暂不能提交补件；请刷新后再操作。')
     }).catch(() => { if (current === generation.current) message.error('未能读取材料版本，请刷新页面后补件') })
     return () => { generation.current++ }
   }, [code, message])
@@ -56,10 +58,6 @@ export function useSupplement(
       }
     }
     if (!inputDigest || parsing) { message.info('请等待材料版本读取及文件识别完成'); return }
-    if (suppNote.trim().length < 10) {
-      message.info('请说明本次补充或更正内容，至少10个字符')
-      return
-    }
     const current = generation.current
     setSupping(true)
     try {
@@ -76,9 +74,15 @@ export function useSupplement(
       setSuppEdits({})
       setSuppDocuments([])
       setSuppNote('')
-      message.success('补件已提交，任务已回到「待处理」，等待审核人重新智能审核')
+      message.success('补件已提交，已读取最新任务；请查看字段和审核结果')
     } catch {
-      /* 拦截器已提示 */
+      // 写入可能已完成；只读取快照，保留草稿与提交时的版本，不重试写请求。
+      try {
+        const fresh = await api.taskDetail(code)
+        if (current !== generation.current) return
+        onDetailRefresh(fresh)
+      } catch { /* 拦截器已提示读取失败 */ }
+      if (current === generation.current) message.warning('补件响应未确认，已尝试读取最新结果；未重复提交，补件草稿已保留。')
     } finally {
       if (current === generation.current) setSupping(false)
     }
