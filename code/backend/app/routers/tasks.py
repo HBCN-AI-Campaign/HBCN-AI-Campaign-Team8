@@ -908,7 +908,9 @@ def export_business_review_process_report(
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权查看其他经办人的初审报告")
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务请下载最终审核报告")
-    review_run = _current_business_run(db, task)
+    review_run = latest_review_run(db, task.id)
+    if review_run is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="尚无审核记录可导出过程报告")
     return _render_business_review_report(db, task, review_run, process_report=True)
 
 
