@@ -82,10 +82,18 @@ def seed():
             db.commit()
             print(f"✓ 已创建 {len(CUSTOMERS)} 个客户: {CUSTOMERS[0][0]} ~ {CUSTOMERS[-1][0]}")
 
+        # 样本任务的经办人：系统内的 operator 用户（工作台 mine 过滤依赖此字段）
+        operator = db.query(User).filter_by(username="operator").first()
+
         # --- 样本任务 ---
         code = "2026-0001"
         existing_task = db.query(ReviewTask).filter_by(task_code=code).first()
         if existing_task:
+            # 补齐经办人归属（旧库可能未设置 submitted_by）
+            if operator and existing_task.submitted_by != operator.id:
+                existing_task.submitted_by = operator.id
+                db.commit()
+                print(f"✓ 任务 {code} 已存在，已将经办人设置为 operator")
             if not existing_task.results:
                 count = persist_initial_check_results(db, existing_task)
                 db.commit()
@@ -102,6 +110,7 @@ def seed():
             customer_id=customer.id if customer else None,
             drawdown_currency="USD", drawdown_amount=2_000_000,
             status=TaskStatus.PENDING,
+            submitted_by=operator.id if operator else None,
         )
         # 第九套数据（合同价格）：FOL / 提款指令 / 支付指令 / 商业合同 / 形式发票 / 报关单 / 运单
         # 原件 PDF 均来自 sample_pdfs/set9_*.pdf（部署后 /pdf/<file> 可预览）。

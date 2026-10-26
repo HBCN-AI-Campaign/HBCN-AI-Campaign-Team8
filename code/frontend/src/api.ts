@@ -15,7 +15,6 @@ import type {
   TaskOut,
   AISession,
   AIResolveOut,
-  SupplementIn,
 } from '@/types'
 
 const http = axios.create({ baseURL: '/', timeout: 20000 })
@@ -159,10 +158,17 @@ export const api = {
     return data
   },
 
-  // 经办人补件：回填字段值 / 补充文件 + 补件说明
-  async supplementTask(code: string, payload: SupplementIn): Promise<TaskOut> {
-    const { data } = await http.post<TaskOut>(
-      `/api/tasks/${encodeURIComponent(code)}/supplement`, payload,
+  // 经办人补件：上传一个或多个补件文件，后端 OCR 后对整任务重跑规则核对
+  async supplementTask(code: string, files: File[], note = ''): Promise<TaskDetail> {
+    const form = new FormData()
+    files.forEach((f) => form.append('files', f))
+    form.append('note', note)
+    const { data } = await http.post<TaskDetail>(
+      `/api/tasks/${encodeURIComponent(code)}/supplement`, form,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 300000,
+      },
     )
     return data
   },

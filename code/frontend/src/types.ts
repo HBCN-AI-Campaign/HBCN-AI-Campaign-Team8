@@ -29,19 +29,6 @@ export interface Customer {
   name: string
 }
 
-// --- 补件（经办人回填） ---
-export interface SupplementFieldUpdate {
-  doc_code: string
-  field_key: string
-  value: any
-}
-
-export interface SupplementIn {
-  note?: string
-  field_updates?: SupplementFieldUpdate[]
-  added_files?: string[]
-}
-
 export interface FieldSource {
   doc_id?: number // 单据主键（编辑字段用）
   doc_code?: string

@@ -1,5 +1,5 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -23,7 +23,6 @@ from ..schemas import (
     RunSummary,
     StatusAction,
     SummaryGenerateIn,
-    SupplementIn,
     TaskCreate,
     TaskDetail,
     TaskOut,
@@ -452,6 +451,14 @@ def return_for_supplement(
     task = _get_task(db, task_code)
     task.status = models.TaskStatus.NEED_SUPPLEMENT
     task.review_comment = payload.comment or task.review_comment
+    latest_seq = max((s.seq or 0 for s in task.supplements), default=0)
+    db.add(models.Supplement(
+        task_id=task.id,
+        seq=latest_seq + 1,
+        require_note=task.review_comment,
+        status="requested",
+        required_by=user.id,
+    ))
     db.commit()
     db.refresh(task)
     return _task_out(task)
@@ -472,47 +479,118 @@ def complete_task(
     return _task_out(task)
 
 
-@router.post("/{task_code}/supplement", response_model=TaskOut)
-def supplement_task(
+@router.post("/{task_code}/supplement", response_model=TaskDetail)
+async def supplement_task(
     task_code: str,
-    payload: SupplementIn,
+    files: list[UploadFile] = File(...),
+    note: str = Form(""),
     db: Session = Depends(get_db),
     # 仅业务经办人可补件
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
-    """经办人补件：可更正单据字段值、登记新补充文件，并附补件说明。
+    """经办人补件：一次补件可上传一个或多个文件。
 
-    补件后任务状态置为「待处理」(pending)，回到审核人重新发起智能审核；
-    同时清空历史规则结果，待重新核对。
+    上传的补件文件先落盘并 OCR/抽取为新的 t_doc 记录，统一挂到本次
+    t_supplement 批次下；随后对整个任务重新执行规则核对。
     """
+    import asyncio
+    import datetime as _dt
+    import uuid
+    from pathlib import Path
+
+    from ..config import UPLOAD_DIR as _UPLOAD_DIR
+
     task = _get_task(db, task_code)
     if task.status != models.TaskStatus.NEED_SUPPLEMENT:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="仅「待补件」的任务可以补件")
+    if not files:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="请至少上传一个补件文件")
 
-    # 1) 字段级更正：按 doc_code 定位单据，写回对应 DocField 行（保留定位，标记已编辑）
-    docs_by_code = {d.doc_code: d for d in task.documents}
-    for upd in payload.field_updates:
-        d = docs_by_code.get(upd.doc_code)
-        if not d:
+    batch_id = uuid.uuid4().hex[:12]
+    batch_dir = Path(_UPLOAD_DIR) / batch_id
+    batch_dir.mkdir(parents=True, exist_ok=True)
+
+    saved: list[dict] = []
+    for i, f in enumerate(files):
+        raw_name = f.filename or f"补件_{i + 1}.pdf"
+        safe_name = Path(raw_name).name or f"file_{i + 1}.pdf"
+        dest = batch_dir / safe_name
+        content = await f.read()
+        if not content:
             continue
-        d.update_field(upd.field_key, upd.value, is_edited=True)
+        dest.write_bytes(content)
+        saved.append({"filename": raw_name, "pdf_url": f"uploads/{batch_id}/{safe_name}"})
 
-    # 2) 登记补充文件（仅记录文件名，便于审核人看到补了哪些件）
-    if payload.added_files:
-        note_files = "；".join(payload.added_files)
-        extra = f"[补充文件] {note_files}"
-        payload.note = f"{payload.note}\n{extra}".strip() if payload.note else extra
+    if not saved:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="补件文件为空")
 
-    # 3) 记录补件说明 + 状态流转（回到待处理，等待审核人重新智能审核）
-    task.supplement_note = payload.note or task.supplement_note
+    loop = asyncio.get_event_loop()
+    parsed = await loop.run_in_executor(None, parse_files, saved)
+    parsed_docs = parsed.get("documents") or []
+    if not parsed_docs:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail="补件文件 OCR 未识别到有效单据")
+
+    supplement = next(
+        (s for s in sorted(task.supplements, key=lambda item: item.seq or 0, reverse=True)
+         if s.status == "requested"),
+        None,
+    )
+    if supplement is None:
+        latest_seq = max((s.seq or 0 for s in task.supplements), default=0)
+        supplement = models.Supplement(
+            task_id=task.id,
+            seq=latest_seq + 1,
+            require_note=task.review_comment,
+            status="requested",
+        )
+        db.add(supplement)
+
+    supplement.supply_note = note.strip() or None
+    supplement.status = "supplied"
+    supplement.supplied_by = user.id
+    supplement.supply_time = _dt.datetime.utcnow()
+    db.flush()
+
+    existing_doc_codes = {d.doc_code for d in task.documents}
+    for index, doc_in in enumerate(parsed_docs, start=1):
+        parsed_fields = doc_in.get("fields") or []
+        fields = {f.get("key"): f.get("value") for f in parsed_fields if f.get("key")}
+        field_sources = {
+            f.get("key"): f.get("source")
+            for f in parsed_fields
+            if f.get("key") and f.get("source")
+        }
+        field_confidences = {
+            f.get("key"): f.get("confidence")
+            for f in parsed_fields
+            if f.get("key") and f.get("confidence") is not None
+        }
+        parsed_doc_code = doc_in.get("doc_code") or f"S{supplement.seq}-{index}"
+        doc_code = parsed_doc_code
+        if doc_code in existing_doc_codes:
+            doc_code = f"{parsed_doc_code}-S{supplement.seq}"
+        existing_doc_codes.add(doc_code)
+        task.documents.append(
+            models.Document(
+                doc_code=doc_code,
+                type_code=doc_in.get("type_code"),
+                fields=fields,
+                pdf_file=doc_in.get("pdf_file"),
+                field_sources=field_sources,
+                field_confidences=field_confidences,
+                supplement_id=supplement.id,
+            )
+        )
+
+    task.supplement_note = note.strip() or task.supplement_note
     task.status = models.TaskStatus.PENDING
-
-    # 4) 清空历史规则结果，等审核人重新核对
-    db.query(models.CheckResult).filter_by(task_id=task.id).delete()
+    db.flush()
+    _run_and_persist(db, task)
+    task.needs_recheck = False
 
     db.commit()
     db.refresh(task)
-    return _task_out(task)
+    return get_task_detail(task_code, db=db, user=user)
 
 
 # ======================= 智能审核 Agent =======================

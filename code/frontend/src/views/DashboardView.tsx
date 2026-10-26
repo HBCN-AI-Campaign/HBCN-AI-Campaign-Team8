@@ -171,7 +171,7 @@ export default function DashboardView() {
               style={{ color: 'var(--amber)', padding: 0 }}
               onClick={(e) => {
                 e.stopPropagation()
-                goTask(row.task_code)
+                navigate(`/tasks/${encodeURIComponent(row.task_code)}?tab=final`)
               }}
             >
               去补件

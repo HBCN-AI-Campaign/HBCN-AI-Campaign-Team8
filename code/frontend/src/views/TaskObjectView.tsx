@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   App as AntdApp,
   Alert,
@@ -21,6 +21,7 @@ import {
   Tabs,
   Tag,
   Tooltip,
+  Upload,
 } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -29,6 +30,7 @@ import {
   EditOutlined,
   EyeOutlined,
   FileDoneOutlined,
+  InboxOutlined,
   MailOutlined,
   PaperClipOutlined,
   ReloadOutlined,
@@ -77,6 +79,7 @@ function fmtFieldValue(raw: unknown): string {
 export default function TaskObjectView() {
   const { code = '' } = useParams<{ code: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
   const displayName = useAuthStore((s) => s.displayName)
@@ -126,6 +129,10 @@ export default function TaskObjectView() {
 
   const pdf = usePdfLocator(detail, message)
   const supp = useSupplement(code, (d) => setDetail(d), message)
+  const initialTab = new URLSearchParams(location.search).get('tab')
+  // Tab 顺序不变（单据字段复核仍为第一个），但进入详情默认落到第二个 Tab：
+  // 审核人 → 智能审核(ai)，经办人 → 最终结果(final)。URL 带 tab 时优先。
+  const [activeTab, setActiveTab] = useState(initialTab || (canReview ? 'ai' : 'final'))
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results)
@@ -139,6 +146,11 @@ export default function TaskObjectView() {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
+
+  useEffect(() => {
+    const nextTab = new URLSearchParams(location.search).get('tab')
+    if (nextTab) setActiveTab(nextTab)
+  }, [location.search])
 
   // 结果/详情/意见/附件选项变化时重新生成邮件草稿（对应 Vue 的 watch(results, genMail)）
   useEffect(() => {
@@ -877,7 +889,7 @@ export default function TaskObjectView() {
                 type="warning"
                 showIcon
                 style={{ marginBottom: 14 }}
-                message="审核人已退回，请根据下方补件意见更正字段或补充材料后提交。"
+                message="审核人已退回，请根据补件意见上传需补充的材料。系统会自动识别本次补件文件，并对整个任务重新核对。"
               />
 
               {detail?.review_comment && (
@@ -894,32 +906,6 @@ export default function TaskObjectView() {
                 </Card>
               )}
 
-              <Card size="small" style={{ marginBottom: 14 }} title="✏️ 字段补充 / 更正">
-                <Form layout="vertical">
-                  {detail!.documents.map((d) => (
-                    <div key={d.id} className="supp-doc">
-                      <div className="supp-doc-head">
-                        <Tag>{d.doc_code}</Tag>
-                        <span className="supp-doc-type">{typeLabel(d.type_code)}</span>
-                      </div>
-                      <Row gutter={12}>
-                        {Object.entries(d.fields).map(([key, val]) => (
-                          <Col span={12} key={key}>
-                            <Form.Item label={key} style={{ marginBottom: 12 }}>
-                              <Input
-                                size="small"
-                                value={supp.fieldVal(d.doc_code, key, val)}
-                                onChange={(e) => supp.setField(d.doc_code, key, e.target.value)}
-                              />
-                            </Form.Item>
-                          </Col>
-                        ))}
-                      </Row>
-                    </div>
-                  ))}
-                </Form>
-              </Card>
-
               <Card
                 size="small"
                 style={{ marginBottom: 14 }}
@@ -929,35 +915,19 @@ export default function TaskObjectView() {
                   </span>
                 }
               >
-                <Space>
-                  <Button
-                    size="small"
-                    icon={<PaperClipOutlined />}
-                    onClick={() => {
-                      const name = window.prompt('输入要补充的文件名（仅登记文件名）')
-                      if (name) supp.setSuppFileList([...supp.suppFileList, { name }])
-                    }}
-                  >
-                    选择要补充的文件
-                  </Button>
-                </Space>
-                {supp.suppFileList.length > 0 && (
-                  <div style={{ marginTop: 8 }}>
-                    {supp.suppFileList.map((f, i) => (
-                      <Tag
-                        key={i}
-                        closable
-                        onClose={() => supp.setSuppFileList(supp.suppFileList.filter((_, j) => j !== i))}
-                        style={{ marginBottom: 4 }}
-                      >
-                        {f.name}
-                      </Tag>
-                    ))}
-                  </div>
-                )}
-                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  可补充审核人要求的缺失单据（仅登记文件名，随补件说明一并提交）。
-                </div>
+                <Upload.Dragger
+                  multiple
+                  accept="application/pdf,.pdf"
+                  beforeUpload={() => false}
+                  fileList={supp.suppFileList}
+                  onChange={supp.onSuppUploadChange}
+                >
+                  <p className="ant-upload-drag-icon">
+                    <InboxOutlined />
+                  </p>
+                  <p className="ant-upload-text">点击或拖拽上传补件材料</p>
+                  <p className="ant-upload-hint">支持一次上传多个 PDF，上传后将仅 OCR 本次补件文件，并重跑整个任务的规则核对。</p>
+                </Upload.Dragger>
               </Card>
 
               <Input.TextArea
@@ -972,9 +942,10 @@ export default function TaskObjectView() {
                 style={{ width: '100%' }}
                 icon={<SendOutlined />}
                 loading={supp.supping}
+                disabled={!supp.suppFiles.length}
                 onClick={() => void supp.doSupplement()}
               >
-                提交补件（转交审核人复核）
+                上传补件并重新核对
               </Button>
             </>
           ) : (
@@ -987,7 +958,7 @@ export default function TaskObjectView() {
             />
           )}
         </Card>
-        <div style={{ marginTop: 16 }}>{attachmentsCard}</div>
+        {canReview && <div style={{ marginTop: 16 }}>{attachmentsCard}</div>}
       </Col>
     </Row>
   )
@@ -1003,17 +974,22 @@ export default function TaskObjectView() {
       ),
       children: docFieldsTab,
     },
-    {
-      key: 'ai',
-      label: (
-        <span className="tab-label">
-          ✨ 智能审核
-          {counts.fail > 0 && <Badge count={counts.fail} />}
-          {ai.openEvents.length > 0 && <Badge count={ai.openEvents.length} color="orange" />}
-        </span>
-      ),
-      children: intelligentAuditTab,
-    },
+    // 智能审核仅审核人可见，经办人不展示
+    ...(canReview
+      ? [
+          {
+            key: 'ai',
+            label: (
+              <span className="tab-label">
+                ✨ 智能审核
+                {counts.fail > 0 && <Badge count={counts.fail} />}
+                {ai.openEvents.length > 0 && <Badge count={ai.openEvents.length} color="orange" />}
+              </span>
+            ),
+            children: intelligentAuditTab,
+          },
+        ]
+      : []),
     {
       key: 'final',
       label: (
@@ -1085,7 +1061,11 @@ export default function TaskObjectView() {
       </div>
 
       <Card loading={loading}>
-        <Tabs defaultActiveKey={canReview ? 'ai' : 'fields'} items={tabItems} />
+        <Tabs
+          activeKey={tabItems.some((t) => t.key === activeTab) ? activeTab : 'fields'}
+          onChange={setActiveTab}
+          items={tabItems}
+        />
       </Card>
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close} />

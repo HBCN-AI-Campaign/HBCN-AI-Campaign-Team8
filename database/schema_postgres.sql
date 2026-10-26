@@ -7,8 +7,9 @@
 --   psql -d loan_review -f schema_postgres.sql
 --
 -- 本版相较初版的改进（对应需求 1~6）：
---   1. 补件改为独立表 t_supplement，支持一个任务多次补件；
---      区分补件类型（字段值 / 文件）、补件说明（经办人）、补件要求（审核人）、value、file。
+--   1. 补件改为「批次主表 t_supplement」，支持一个任务多次补件；
+--      每次补件针对一个或多个文件，文件直接存入 t_doc 并以 supplement_id 关联（1~N 份）；
+--      t_supplement 记录审核人要求、经办人说明、补件状态。
 --   2. 单据不再混在一张表，改为「文件主表 + 字段明细表」，
 --      文件主表以 task_id 标明所属审核任务，doc_type 区分文件类型；
 --      类型由字典表 t_doc_type 维护，未来新增类型 INSERT 一行即可，无需改表。
@@ -141,7 +142,7 @@ CREATE TABLE t_doc (
     doc_category  VARCHAR(16)  NOT NULL,     -- 核心业务文件 / 支持性文件（冗余自 t_doc_type）
     file_name     VARCHAR(256),              -- 中文名称
     pdf_file      VARCHAR(256),              -- 原件 PDF 文件名
-    supplement_id BIGINT,                    -- 若为补件产生，指向 t_supplement.id（可空）
+    supplement_id BIGINT,                    -- 若为补件产生，指向 t_supplement.id（补件批次，可空）
     create_time   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_doc_task FOREIGN KEY (task_id)  REFERENCES t_review_task(id),
@@ -155,7 +156,7 @@ COMMENT ON COLUMN t_doc.doc_type      IS '文件类型码 -> t_doc_type.code（�
 COMMENT ON COLUMN t_doc.doc_category  IS '文件大类：核心业务文件 / 支持性文件（冗余自 t_doc_type）';
 COMMENT ON COLUMN t_doc.file_name     IS '文件中文名称';
 COMMENT ON COLUMN t_doc.pdf_file      IS '原件PDF文件名';
-COMMENT ON COLUMN t_doc.supplement_id IS '若由补件产生则指向 t_supplement.id';
+COMMENT ON COLUMN t_doc.supplement_id IS '若由补件产生则指向 t_supplement.id（补件批次）';
 COMMENT ON COLUMN t_doc.create_time   IS '创建时间';
 COMMENT ON COLUMN t_doc.update_time   IS '更新时间';
 CREATE INDEX idx_doc_task_id ON t_doc(task_id);
@@ -199,53 +200,46 @@ CREATE INDEX idx_field_doc_id ON t_doc_field(doc_id);
 CREATE INDEX idx_field_key    ON t_doc_field(field_key);
 
 -- ============================================================
--- 五、补件（需求 1）：一个任务可多次补件 —— 独立表
---   区分补件类型（字段值 / 文件）、补件要求（审核人）、补件说明（经办人）。
+-- 五、补件（需求 1）：一个任务可多次补件 —— 批次主表 + 文件子表
+--   每次补件（一批）针对一个或多个文件；含审核人要求、经办人说明、状态。
 -- ============================================================
 CREATE TABLE t_supplement (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     task_id         BIGINT       NOT NULL,     -- 所属审核任务
     seq             INTEGER      NOT NULL,      -- 该任务内第几次补件（1,2,3...）
-    supplement_type VARCHAR(16)  NOT NULL,      -- field 字段值补件 / file 文件补件
     require_note    TEXT,                       -- 补件要求（审核人退回时填写）
     supply_note     TEXT,                       -- 补件说明（经办人补件时填写）
-    field_value     TEXT,                       -- 当 type=field：补充/更正的字段值
-    target_doc_id   BIGINT,                     -- 当 type=field：针对的文件
-    target_field_id BIGINT,                     -- 当 type=field：针对的字段明细
-    file_name       VARCHAR(256),               -- 当 type=file：补充的文件名
-    file_doc_id     BIGINT,                     -- 当 type=file：补充后生成的 t_doc.id
     status          VARCHAR(16)  NOT NULL DEFAULT 'requested',
     -- requested 已要求 / supplied 已补件 / accepted 已采纳 / rejected 已驳回
     required_by     BIGINT,                     -- 提出补件要求的审核人
     supplied_by     BIGINT,                     -- 执行补件的经办人
     create_time     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     supply_time     TIMESTAMP,                  -- 经办人完成补件的时间
-    CONSTRAINT fk_supp_task     FOREIGN KEY (task_id)         REFERENCES t_review_task(id),
-    CONSTRAINT fk_supp_tdoc     FOREIGN KEY (target_doc_id)   REFERENCES t_doc(id),
-    CONSTRAINT fk_supp_tfield   FOREIGN KEY (target_field_id) REFERENCES t_doc_field(id),
-    CONSTRAINT fk_supp_fdoc     FOREIGN KEY (file_doc_id)     REFERENCES t_doc(id),
-    CONSTRAINT fk_supp_reqby    FOREIGN KEY (required_by)     REFERENCES t_user(id),
-    CONSTRAINT fk_supp_supby    FOREIGN KEY (supplied_by)     REFERENCES t_user(id)
+    CONSTRAINT fk_supp_task  FOREIGN KEY (task_id)     REFERENCES t_review_task(id),
+    CONSTRAINT fk_supp_reqby FOREIGN KEY (required_by) REFERENCES t_user(id),
+    CONSTRAINT fk_supp_supby FOREIGN KEY (supplied_by) REFERENCES t_user(id)
 );
-COMMENT ON TABLE  t_supplement                 IS '补件记录（一个任务可多次补件）';
-COMMENT ON COLUMN t_supplement.id              IS '自增主键';
-COMMENT ON COLUMN t_supplement.task_id         IS '所属审核任务 -> t_review_task.id';
-COMMENT ON COLUMN t_supplement.seq             IS '该任务内第几次补件（1,2,3...）';
-COMMENT ON COLUMN t_supplement.supplement_type IS '补件类型：field 字段值 / file 文件';
-COMMENT ON COLUMN t_supplement.require_note    IS '补件要求（审核人退回时填写）';
-COMMENT ON COLUMN t_supplement.supply_note     IS '补件说明（经办人补件时填写）';
-COMMENT ON COLUMN t_supplement.field_value     IS '补充/更正的字段值（type=field）';
-COMMENT ON COLUMN t_supplement.target_doc_id   IS '针对的文件（type=field）-> t_doc.id';
-COMMENT ON COLUMN t_supplement.target_field_id IS '针对的字段明细（type=field）-> t_doc_field.id';
-COMMENT ON COLUMN t_supplement.file_name       IS '补充的文件名（type=file）';
-COMMENT ON COLUMN t_supplement.file_doc_id     IS '补充后生成的文件（type=file）-> t_doc.id';
-COMMENT ON COLUMN t_supplement.status          IS '状态：requested/supplied/accepted/rejected';
-COMMENT ON COLUMN t_supplement.required_by     IS '提出补件要求的审核人 -> t_user.id';
-COMMENT ON COLUMN t_supplement.supplied_by     IS '执行补件的经办人 -> t_user.id';
-COMMENT ON COLUMN t_supplement.create_time     IS '补件要求创建时间';
-COMMENT ON COLUMN t_supplement.supply_time     IS '经办人完成补件时间';
+COMMENT ON TABLE  t_supplement             IS '补件批次（一个任务可多次补件，一次针对一个或多个文件）';
+COMMENT ON COLUMN t_supplement.id          IS '自增主键';
+COMMENT ON COLUMN t_supplement.task_id     IS '所属审核任务 -> t_review_task.id';
+COMMENT ON COLUMN t_supplement.seq         IS '该任务内第几次补件（1,2,3...）';
+COMMENT ON COLUMN t_supplement.require_note IS '补件要求（审核人退回时填写）';
+COMMENT ON COLUMN t_supplement.supply_note IS '补件说明（经办人补件时填写）';
+COMMENT ON COLUMN t_supplement.status      IS '状态：requested/supplied/accepted/rejected';
+COMMENT ON COLUMN t_supplement.required_by IS '提出补件要求的审核人 -> t_user.id';
+COMMENT ON COLUMN t_supplement.supplied_by IS '执行补件的经办人 -> t_user.id';
+COMMENT ON COLUMN t_supplement.create_time IS '补件要求创建时间';
+COMMENT ON COLUMN t_supplement.supply_time IS '经办人完成补件时间';
 CREATE INDEX        idx_supp_task_id ON t_supplement(task_id);
 CREATE UNIQUE INDEX uk_supp_task_seq ON t_supplement(task_id, seq);
+
+-- t_doc.supplement_id 外键（t_supplement 定义在 t_doc 之后，故此处补加）
+ALTER TABLE t_doc
+    ADD CONSTRAINT fk_doc_supplement FOREIGN KEY (supplement_id) REFERENCES t_supplement(id);
+
+-- 说明：一次补件涉及的文件直接记录在 t_doc 中（t_doc.supplement_id 指向本批次），
+--   补件上传的文件与首次上传同构，复用 t_doc 即可，无需单独的补件文件子表。
+--   查询某次补件的文件：SELECT * FROM t_doc WHERE supplement_id = ?;
 
 -- ============================================================
 -- 六、规则审核结果（需求 6）：智能审核对任务逐条规则的比对明细
@@ -402,6 +396,7 @@ CREATE UNIQUE INDEX uk_summary_task_version ON t_review_summary(task_id, version
 -- ============================================================
 -- 清理脚本（如需重建，按依赖倒序执行）：
 --   DROP TABLE IF EXISTS
---     t_review_summary, t_review_todo, t_rule_result_operand, t_rule_result, t_supplement,
+--     t_review_summary, t_review_todo, t_rule_result_operand, t_rule_result,
+--     t_supplement,
 --     t_doc_field, t_doc, t_doc_type, t_review_task, t_customer, t_user CASCADE;
 -- ============================================================

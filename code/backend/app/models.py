@@ -181,6 +181,9 @@ class Document(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="documents")
+    supplement: Mapped["Supplement | None"] = relationship(
+        back_populates="documents", foreign_keys=[supplement_id]
+    )
     doc_fields: Mapped[list["DocField"]] = relationship(
         back_populates="document",
         cascade="all, delete-orphan",
@@ -313,21 +316,18 @@ class Supplement(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("t_review_task.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=1)
-    supplement_type: Mapped[str] = mapped_column(String(16))      # field / file
     require_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     supply_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    field_value: Mapped[object] = mapped_column(JSON, nullable=True)
-    target_doc_id: Mapped[int | None] = mapped_column(ForeignKey("t_doc.id"), nullable=True)
-    target_field_id: Mapped[int | None] = mapped_column(ForeignKey("t_doc_field.id"), nullable=True)
-    file_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    file_doc_id: Mapped[int | None] = mapped_column(ForeignKey("t_doc.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="requested")
     required_by: Mapped[int | None] = mapped_column(ForeignKey("t_user.id"), nullable=True)
     supplied_by: Mapped[int | None] = mapped_column(ForeignKey("t_user.id"), nullable=True)
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    created_at: Mapped[dt.datetime] = mapped_column("create_time", DateTime, default=_now)
     supply_time: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="supplements")
+    documents: Mapped[list["Document"]] = relationship(
+        back_populates="supplement", foreign_keys="Document.supplement_id"
+    )
 
 
 # ============================================================
