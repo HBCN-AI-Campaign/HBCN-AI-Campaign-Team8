@@ -39,7 +39,8 @@ class ReceiptTests(unittest.TestCase):
         from app.parsing.registry import SCHEMA_VERSION
         # This failure fixture must reach the mocked parser, not reuse a prior
         # successful result for the same synthetic bytes from the disk cache.
-        pipeline = ParsingPipeline(ParserSettings(_env_file=None, result_cache_enabled=False))
+        pipeline = ParsingPipeline(ParserSettings(_env_file=None, result_cache_enabled=False),
+                                   business_runner=lambda *_: {'items': [], 'model_trace': [], 'error': None})
         good = dict(self.original)
         try:
             with patch.object(pipeline, 'parse_document', side_effect=[ParseError('INVALID_PDF'), good]):

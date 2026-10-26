@@ -1,9 +1,45 @@
 from dataclasses import dataclass, field
 from typing import Protocol
+import math
 
 
 class ParseError(RuntimeError):
     """Public message must be a code, never a provider response or secret."""
+
+
+def validate_field_resolution(item: dict, spec: dict, doc_code: str) -> dict:
+    """Technical SDK DTO validation only; no confidence/semantic approval gate."""
+    from .normalization import normalize
+    if not isinstance(item,dict) or item.get('value_origin')!='ai':
+        raise ValueError('INVALID_AI_FIELD_ORIGIN')
+    state=item.get('verification_status')
+    if state not in {'verified','needs_review','missing','conflict','unreadable'}:
+        raise ValueError('INVALID_AI_FIELD_STATE')
+    confidence=item.get('confidence')
+    if confidence is not None and (isinstance(confidence,bool) or not isinstance(confidence,(float,int)) or
+            not math.isfinite(confidence) or not 0<=confidence<=1):
+        raise ValueError('INVALID_AI_FIELD_CONFIDENCE')
+    if spec['data_type'] in {'money','decimal'} and item.get('value') is not None and not isinstance(item['value'],str):
+        raise ValueError('AI_DECIMAL_MUST_BE_STRING')
+    data_type=spec['data_type']
+    # Existing OCR vocabulary/choice normalizers must not become a semantic
+    # approval list for SDK decisions (e.g. valid currencies outside that list).
+    if data_type in {'money','decimal','date','list','rows'}:
+        value=normalize(item.get('value'),data_type)
+    else:
+        value=item.get('value')
+        if value is not None and not isinstance(value,str):
+            raise ValueError('INVALID_AI_FIELD_TEXT_TYPE')
+        value=value.strip() or None if value is not None else None
+    refs=item.get('evidence_refs')
+    if not isinstance(refs,list) or any(not isinstance(ref,dict) for ref in refs):
+        raise ValueError('INVALID_AI_FIELD_EVIDENCE')
+    for ref in refs:
+        if ref.get('doc_code',doc_code)!=doc_code:
+            raise ValueError('AI_FIELD_EVIDENCE_WRONG_DOCUMENT')
+    if not isinstance(item.get('reason'),str) or not isinstance(item.get('reminder'),(str,list)):
+        raise ValueError('INVALID_AI_FIELD_EXPLANATION')
+    return {**item,'value':value}
 
 
 @dataclass

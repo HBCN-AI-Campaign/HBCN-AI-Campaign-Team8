@@ -135,6 +135,7 @@ def _catalog(type_code: str) -> list[dict]:
             "aliases": aliases,
             "data_type": spec.get("data_type", "text"),
             "required": bool(spec.get("required")),
+            "extraction_spec_available": True,
         })
     known = {item["rule_field"] for item in result}
     for key, label, data_type in WORKBOOK_EXTRA_FIELDS.get(type_code, []):
@@ -146,6 +147,7 @@ def _catalog(type_code: str) -> list[dict]:
             "aliases": [label, *WORKBOOK_ALIASES.get(type_code, {}).get(key, [])],
             "data_type": data_type,
             "required": False,
+            "extraction_spec_available": False,
         })
     return result
 
@@ -192,6 +194,13 @@ def project_rule_fields(type_code: str, fields: dict) -> dict:
             "required": definition["required"],
             "issues": ["RULE_FIELD_NOT_FOUND"],
         }
+        if not definition['extraction_spec_available']:
+            entry['issues'].append('RULE_FIELD_EXTRACTION_SPEC_MISSING')
+        # An SDK/human decision for the canonical key is already the working
+        # value. Historical aliases remain in the audit, not a second veto.
+        canonical = (audit.get(target) or {}).get('machine') or {}
+        if canonical.get('value_origin') in {'ai', 'human'} and target in raw:
+            matches = [(target, raw[target], 'source_key')]
         if len(matches) > 1:
             entry["status"] = "conflict"
             entry["source_field_keys"] = [item[0] for item in matches]
@@ -216,5 +225,10 @@ def project_rule_fields(type_code: str, fields: dict) -> dict:
             if entry["value"] is None:
                 entry["status"] = "missing"
                 entry["issues"] = list(dict.fromkeys([*entry["issues"], "RULE_FIELD_EMPTY"]))
+            for key in ('effective_value', 'value_origin', 'verification_status',
+                        'confidence', 'confidence_source', 'reason', 'reminder',
+                        'evidence_refs', 'location_status', 'candidates'):
+                if isinstance(machine, dict) and key in machine:
+                    entry[key] = deepcopy(machine[key])
         projection[target] = entry
     return projection

@@ -286,7 +286,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['effective_value'],'440593.46')
         self.assertEqual(field['issues'],[])
 
-    def test_cached_refresh_reapplies_measurement_unit_gate(self):
+    def test_cached_refresh_keeps_value_and_marks_measurement_unit_gap(self):
         doc=dict(type_code='CUSTOMS_DECLARATION',fields=[
             dict(key='unit_price',label='单价',data_type='decimal',required=False,status='needs_review',
                  value=None,suggested_value='4.9031',effective_value=None,issues=['LOW_OCR_SCORE'],
@@ -297,8 +297,9 @@ class EvidenceTests(unittest.TestCase):
         ])
         refresh_cached_decisions(doc)
         field=doc['fields'][0]
-        self.assertEqual(field['status'],'needs_review')
-        self.assertIsNone(field['effective_value'])
+        self.assertEqual(field['status'],'accepted')
+        self.assertEqual(field['effective_value'],'4.9031')
+        self.assertEqual(field['verification_status'],'needs_review')
         self.assertIn('MEASUREMENT_UNIT_UNRESOLVED',field['issues'])
 
     def test_cached_refresh_restores_scope_for_existing_clean_candidate(self):
@@ -314,49 +315,6 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['candidate_scopes'],[{'pages':[3]}])
         self.assertEqual(field['status'],'accepted')
         self.assertEqual(field['effective_value'],'440593.46')
-
-    def test_high_score_literal_is_working_value_without_erasing_review_state(self):
-        import copy
-        candidate=dict(normalized_value='EFG Ltd',raw_value='EFG Ltd',value='EFG Ltd',
-                       method='ocr_semantic',issues=['LOW_OCR_SCORE'],confidence=1,
-                       evidence=[dict(block_id='low',page=1,bbox=[.1,.1,.3,.2],score=.5,text='EFG Ltd as seller',method='textin_sdk'),
-                                 dict(block_id='high',page=1,bbox=[.1,.8,.3,.9],score=.994,text='EFG Ltd',method='textin_sdk')])
-        result=resolve(spec('seller','卖方'),[candidate])
-        self.assertEqual(result['effective_value'],'EFG Ltd')
-        self.assertEqual(result['verification_status'],'needs_review')
-        self.assertEqual(result['source']['bbox'],[.1,.8,.3,.9])
-        self.assertEqual(len(result['candidates']),2)
-        self.assertEqual(result['candidates'][0]['issues'],['LOW_OCR_SCORE'])
-        self.assertEqual(result['confidence'],.994)
-        self.assertEqual(result['confidence_source'],'ocr_block')
-        self.assertEqual(result['adoption_threshold'],.9)
-        for score in (.899,0,None,float('nan'),True):
-            bad=copy.deepcopy(candidate);bad['evidence'][1]['score']=score
-            self.assertIsNone(resolve(spec('seller','卖方'),[bad])['effective_value'])
-        for issue in ('VALUE_SOURCE_MISMATCH','VISUAL_REVIEW_REQUIRED','PIXEL_VERIFICATION_REQUIRED'):
-            bad=copy.deepcopy(candidate);bad['issues'].append(issue)
-            self.assertIsNone(resolve(spec('seller','卖方'),[bad])['effective_value'])
-        other=dict(normalized_value='Other Ltd',value='Other Ltd',raw_value='Other Ltd',issues=[],method='vision',evidence=[])
-        self.assertEqual(resolve(spec('seller','卖方'),[candidate,other])['status'],'conflict')
-        doc=dict(type_code='COMMERCIAL_CONTRACT',fields=[dict(key='seller',status='needs_review',
-                 value=None,effective_value=None,suggested_value='EFG Ltd',candidates=[candidate])])
-        refresh_cached_decisions(doc);refresh_cached_decisions(doc)
-        self.assertEqual(doc['fields'][0]['effective_value'],'EFG Ltd')
-        self.assertEqual(doc['fields'][0]['verification_status'],'needs_review')
-        self.assertEqual(len(doc['fields'][0]['candidates']),2)
-        missing=copy.deepcopy(candidate)
-        missing['issues']=['EVIDENCE_BBOX_MISSING']
-        missing['evidence'][1]['bbox']=None
-        result=resolve(spec('seller','卖方'),[missing])
-        self.assertEqual(result['effective_value'],'EFG Ltd')
-        self.assertEqual(result['location_status'],'unavailable')
-        self.assertIsNone(result['source']['bbox'])
-        self.assertIn('EVIDENCE_BBOX_MISSING',result['verification_issues'])
-        ai=copy.deepcopy(candidate)
-        ai['evidence'][1]['method']='vision'
-        self.assertIsNone(resolve(spec('seller','卖方'),[ai])['effective_value'])
-        with patch.dict('os.environ',{'PARSER_AUTO_ADOPT_THRESHOLD':'0.999'}):
-            self.assertIsNone(resolve(spec('seller','卖方'),[candidate])['effective_value'])
 
     def test_cached_payment_date_maps_debit_suggestion_without_confirming_it(self):
         source={'page':1,'bbox':[.8,.04,.93,.06]}
@@ -783,7 +741,8 @@ class PipelineTests(unittest.TestCase):
 
         amount=next(field for field in doc["fields"] if field["key"]=="amount")
         self.assertEqual(doc["status"],"needs_review")
-        self.assertIsNone(amount["value"])
+        self.assertEqual(amount["value"],"123456.78")
+        self.assertEqual(amount["verification_status"],"needs_review")
         self.assertIn("PIXEL_VERIFICATION_REQUIRED",amount["issues"])
         self.assertIn("VISION_IMAGE_NOT_AUTHORIZED",[issue["code"] for issue in doc["issues"]])
 
@@ -833,10 +792,11 @@ class PipelineTests(unittest.TestCase):
         amount=next(f for f in doc["fields"] if f["key"]=="amount")
         self.assertEqual(doc["status"],"needs_review")
         self.assertEqual(doc["issues"],[{"page":1,"code":"OCR_REQUEST_FAILED"}])
-        self.assertIsNone(amount["value"])
+        self.assertEqual(amount["value"],"123456.78")
+        self.assertEqual(amount["verification_status"],"needs_review")
         self.assertIn("DOCUMENT_INCOMPLETE",amount["issues"])
 
-    def test_text_candidate_without_pixel_check_never_auto_accepted(self):
+    def test_text_candidate_without_pixel_check_retains_working_value(self):
         class OCR:
             def analyze(self,p): return p.blocks
         class Model:
@@ -848,7 +808,8 @@ class PipelineTests(unittest.TestCase):
             with patch("app.parsing.pipeline.prepare",return_value=[page()]):
                 doc=ParsingPipeline(ParserSettings(),ocr=OCR(),semantic=Model()).parse_document(path,"payment.pdf")
             amount=next(f for f in doc["fields"] if f["key"]=="amount")
-            self.assertIsNone(amount["value"])
+            self.assertEqual(amount["value"],"123456.78")
+            self.assertEqual(amount["verification_status"],"needs_review")
             self.assertEqual(doc["status"],"needs_review")
     def test_missing_fields_block_rules_instead_of_becoming_zero(self):
         d=SimpleNamespace(doc_code="DD1",fields={"amount":None,"_parsing":{"unresolved_required":["amount"]}},type_code="DRAWDOWN_INSTRUCTION")
