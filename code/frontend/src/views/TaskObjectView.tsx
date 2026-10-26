@@ -70,6 +70,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [reviewFindings, setReviewFindings] = useState<BusinessReviewFinding[]>([])
   const [reviewRefreshKey, setReviewRefreshKey] = useState(0)
   const [refreshingParsing, setRefreshingParsing] = useState(false)
+  const [resolvingFieldsWithAi, setResolvingFieldsWithAi] = useState(false)
+  const [fieldResolutionError, setFieldResolutionError] = useState<string | null>(null)
   const generatedMailFor = useRef('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
@@ -316,6 +318,23 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       // Shared API interceptor displays the server error.
     } finally {
       setRefreshingParsing(false)
+    }
+  }
+
+  const resolveFieldsWithAi = async () => {
+    if (resolvingFieldsWithAi || refreshingParsing) return
+    setFieldResolutionError(null)
+    setResolvingFieldsWithAi(true)
+    try {
+      const response = await api.refreshParsing(code, { resolveWithAi: true })
+      setDetail(response.task)
+      await refreshResults()
+      setReviewRefreshKey((value) => value + 1)
+      message.success(response.field_resolution ? 'AI 已补全字段并保存解析轨迹，审核结果已刷新' : 'AI 补全已完成，审核结果已刷新')
+    } catch {
+      setFieldResolutionError('AI 补全字段失败；当前任务和离线识别结果已保留，可稍后重试。')
+    } finally {
+      setResolvingFieldsWithAi(false)
     }
   }
 
@@ -769,6 +788,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           description="使用已有解析回执重新整理字段，不会重新上传材料或调用 OCR。若结果有变化，旧的 AI 结论不会沿用。"
           action={<Button size="small" loading={refreshingParsing} onClick={() => void refreshParsing()}>更新识别结果</Button>}
         />
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="按需使用 AI 补全字段"
+          description="仅在你明确点击后调用字段补全；不会重新上传材料或触发 OCR。完成后会保存字段解析轨迹并刷新审核结果。"
+          action={<Button size="small" type="primary" loading={resolvingFieldsWithAi}
+            disabled={refreshingParsing} onClick={() => void resolveFieldsWithAi()}>AI补全字段</Button>}
+        />
+        {resolvingFieldsWithAi && <Alert type="info" showIcon message="正在调用 AI 补全字段并保存轨迹，请稍候。" />}
+        {fieldResolutionError && <Alert type="error" showIcon closable onClose={() => setFieldResolutionError(null)} message={fieldResolutionError} />}
         {selectedDocumentId != null && <div className="selected-material-head">
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>

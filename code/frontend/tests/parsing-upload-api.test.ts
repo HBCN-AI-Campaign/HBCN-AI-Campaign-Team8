@@ -16,6 +16,14 @@ describe('解析上传类别元数据', () => {
     transport.post.mockResolvedValue({ data: { run_id: 'a'.repeat(32) } })
     transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: [] } } })
   })
+
+  it('AI补全字段显式携带 resolve_with_ai，普通刷新不携带该参数', async () => {
+    transport.post.mockResolvedValue({ data: { task: {}, changed: false, status: 'noop' } })
+    await api.refreshParsing('TASK-1')
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, undefined)
+    await api.refreshParsing('TASK-1', { resolveWithAi: true })
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, { params: { resolve_with_ai: true } })
+  })
   it('同名文件按原顺序以multipart上传，类别由单独表单字段承载', async () => {
     const files = [new File(['first'], 'same.pdf'), new File(['second'], 'same.pdf')]
     const choices = [{ type_code: 'COMMERCIAL_CONTRACT', reason: '销售合同' }, { type_code: null, reason: '' }]
