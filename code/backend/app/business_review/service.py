@@ -299,6 +299,24 @@ def create_review_run(
 ) -> models.BusinessReviewRun:
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
+        from .verifications import field_decisions
+        for doc in task.documents:
+            decisions = field_decisions(doc)
+            fields, sources = dict(doc.fields or {}), dict(doc.field_sources or {})
+            adoption = dict(fields.get('_auto_adoptions') or {})
+            for key, decision in decisions.items():
+                if not decision.get('auto_adopted'):
+                    continue
+                fields[key] = decision['working_value']
+                sources[key] = decision['source']
+                adoption[key] = {name: decision[name] for name in (
+                    'working_value', 'confidence', 'confidence_source', 'adoption_basis',
+                    'verification_issues', 'source', 'value_origin', 'verification_status')}
+                adoption[key].update(actor_id=actor_id, adopted_by='system',
+                    adopted_at=datetime.now(timezone.utc).isoformat())
+            if adoption:
+                fields['_auto_adoptions'] = adoption
+                doc.fields, doc.field_sources = fields, sources
     findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
     _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))

@@ -114,6 +114,11 @@ def effective_rule_projection(doc) -> dict:
         type_code = getattr(doc, "type_code", "")
         projection = project_rule_fields(getattr(type_code, "value", type_code), fields)
     result = dict(projection)
+    for key, decision in field_decisions(doc).items():
+        if decision.get("auto_adopted"):
+            result[key] = {**(result.get(key) or {}), "value": decision["suggested_value"],
+                "status": "auto_adopted", "source_field_keys": [key], "source": decision["source"],
+                "mapping_method": "confidence_auto_adoption", "issues": []}
     for key, status in effective_statuses(doc).items():
         if status != "confirmed" or fields.get(key) in (None, "", [], {}):
             continue
@@ -157,6 +162,10 @@ def field_decisions(doc):
         machine = entry.get("machine") or {}
         current = fields.get(key)
         state = verified.get(key) or entry.get("status") or "needs_review"
+        parser_adopted = (machine.get("status") == "accepted" and
+                          machine.get("adoption_basis") == "high_score_literal")
+        if parser_adopted and key not in verified:
+            state = machine.get("verification_status") or state
         if current not in (None, "", [], {}) and current != entry.get("final_value") and key not in verified:
             state = "needs_review"
         trusted = state in {"accepted", "confirmed"}
@@ -173,7 +182,9 @@ def field_decisions(doc):
             if len(unique) == 1:
                 suggestion, source = usable[0]["normalized_value"], usable[0]["source"]
                 issues = list(usable[0].get("issues") or [])
-        selected = next((c for c in candidates if c["normalized_value"] == suggestion), {})
+        selected = next((c for c in candidates if c["normalized_value"] == suggestion and
+                         c.get("adoption_basis") == "high_score_literal"), None) if parser_adopted else None
+        selected = selected or next((c for c in candidates if c["normalized_value"] == suggestion), {})
         issues = list(dict.fromkeys([*issues, *(selected.get("issues") or [])]))
         if not source:
             source = selected.get("source")
@@ -187,9 +198,48 @@ def field_decisions(doc):
         eligible = (nonempty(suggestion) and state not in {"absent_in_source", "masked_in_source"}
                     and (state == "confirmed" or not set(issues) & {
                         "RAW_VALUE_NOT_GROUNDED", "LIST_ITEM_NOT_GROUNDED", "ROW_CELL_NOT_GROUNDED"}))
+        from ..config import settings
+        from math import isfinite
+        confidence = selected.get("confidence", machine.get("confidence", entry.get("confidence")))
+        if confidence is None and isinstance(source, dict):
+            confidence = source.get("confidence")
+        if isinstance(confidence, bool):
+            confidence = None
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError):
+            confidence = None
+        alternatives = {json.dumps(c["normalized_value"], sort_keys=True, ensure_ascii=False)
+                        for c in candidates}
+        disallowed = any(any(word in str(issue).upper() for word in (
+            "CONFLICT", "NOT_GROUNDED", "MASK", "UNREADABLE", "MISSING", "INVALID",
+            "MISMATCH", "DISAGREE", "NOT_CLEAR", "INCOMPLETE")) for issue in issues
+            if issue != "EVIDENCE_BBOX_MISSING")
+        proofs = [p for p in selected.get("evidence") or machine.get("evidence_refs") or machine.get("evidence") or [] if isinstance(p, dict)]
+        if isinstance(source, dict):
+            proofs.append(source)
+        # Coordinates are for navigation. Grounding needs a real page and source
+        # text supporting the value; a model's confidence alone never suffices.
+        import re
+        token = lambda value: re.sub(r"[^\w]", "", str(value).casefold())
+        grounded = any(isinstance(p.get("page"), int) and not isinstance(p.get("page"), bool)
+            and p["page"] >= 1 and p.get("text") and token(suggestion)
+            and token(suggestion) in token(p["text"]) for p in proofs)
+        auto_adopted = bool(eligible and not edited and not disallowed and (parser_adopted or len(alternatives) <= 1
+            and (not alternatives or json.dumps(suggestion, sort_keys=True, ensure_ascii=False) in alternatives))
+            and not current_parsing(fields).get("document_errors")
+            and grounded and confidence is not None and isfinite(confidence)
+            and 0 <= settings.BUSINESS_REVIEW_AUTO_ADOPT_CONFIDENCE <= confidence <= 1)
         result[key] = {
             "value": current, "suggested_value": suggestion,
-            "effective_value": current if trusted else None,
+            "effective_value": suggestion if auto_adopted else current if trusted else None,
+            "working_value": suggestion if auto_adopted else current,
+            "auto_adopted": auto_adopted, "confidence": confidence,
+            "confidence_source": selected.get("confidence_source") or machine.get("confidence_source") or (
+                "candidate" if "confidence" in selected else "machine" if "confidence" in machine else
+                "receipt_field" if "confidence" in entry else "source"),
+            "adoption_basis": machine.get("adoption_basis") if parser_adopted else "business_grounded_compatibility" if auto_adopted else None,
+            "verification_issues": machine.get("verification_issues") or [],
             "verification_status": state,
             "selected_candidate_id": machine.get("selected_candidate_id"),
             "evidence_refs": machine.get("evidence_refs") or [],

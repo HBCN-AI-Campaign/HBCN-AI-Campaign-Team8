@@ -292,6 +292,10 @@ def run_all(documents: list) -> list[RuleResult]:
             without_receipt += 1
         doc_code = getattr(d, "doc_code", None) or "未命名单据"
         blocking, no_pass = _field_state(fields, verification.get(idx, {}))
+        from ..business_review.verifications import field_decisions
+        adopted = {key for key, decision in field_decisions(d).items() if decision.get("auto_adopted")}
+        blocking -= adopted
+        no_pass -= adopted
         trackers[idx] = _DocTracker(doc_code, no_pass, _terminal_fields(verification.get(idx, {})))
         if blocking or parsing.get("document_errors"):
             pending.append(doc_code)
