@@ -31,6 +31,7 @@ class _ResultItem(BaseModel):
 
 
 class _FieldItem(_ResultItem):
+    evidence_refs: list[dict[str, Any]] = Field(default_factory=list)
     value: Any = None
     verification_status: Literal["verified", "needs_review", "missing", "conflict", "unreadable"]
 
@@ -59,6 +60,12 @@ def _business_instructions(operation: str) -> str:
             "For every input item preserve id exactly and return value (null when not found), "
             "value_origin='ai', verification_status in verified/needs_review/missing/conflict/unreadable, "
             "confidence as a number or null, reason, reminder, evidence_refs. "
+            "evidence_refs must be an array of objects, never string citation ids: "
+            "[{doc_code: the input item's document code, page: real page number or null, "
+            "text: actual source excerpt, bbox: actual coordinates or null}]. "
+            "Keep real page/text/BBox without inventing them; missing BBox does not prevent a value. "
+            "Use only references belonging to this item's doc_code. Empty references are allowed when unavailable; "
+            "explain the gap separately, without withholding an otherwise supported working value. "
             "Do not invent values or evidence. Keep decimal amounts as exact strings."
         )
     return (
@@ -94,9 +101,14 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
         try:
             if len(matches) != 1:
                 raise ValueError("missing_or_duplicate_item")
+            if matches[0].get("error"):
+                raise ValueError("upstream_item_error")
             candidate = (_FieldItem if operation == "field_resolution" else _RuleItem).model_validate(matches[0]).model_dump()
             candidate["id"] = item_id
             if operation == "field_resolution":
+                doc_code = original.get("doc_code") or item_id.rsplit(":", 1)[0]
+                if any(ref.get("doc_code", doc_code) != doc_code for ref in candidate["evidence_refs"]):
+                    raise ValueError("wrong_document_reference")
                 candidate["value_origin"] = "ai"
                 # Never accept a float for a monetary field: precision is already lost.
                 definition = original.get("definition") or original.get("field_definition") or {}
