@@ -246,7 +246,50 @@ def absence_kind(spec,candidates,page_failed=False):
     return ABSENCE_UNKNOWN
 
 
+def _high_score_literal_candidates(spec,candidates):
+    """A redundant low-score citation must not erase an independently clear literal."""
+    result=list(candidates)
+    threshold=ParserSettings().auto_adopt_threshold
+    if spec['data_type']!='text' or spec.get('visual') or spec.get('choices'):
+        return result
+    for candidate in candidates:
+        pending=set(candidate.get('issues') or [])
+        if (candidate.get('superseded') or not pending or
+                pending-{'LOW_OCR_SCORE','EVIDENCE_BBOX_MISSING'}):
+            continue
+        raw=candidate.get('raw_value')
+        if not isinstance(raw,str) or not raw.strip():continue
+        try:
+            if not field_equivalent(normalize_source(raw,spec),candidate.get('normalized_value'),spec):continue
+        except (ValueError,TypeError):continue
+        for evidence in candidate.get('evidence') or []:
+            score=evidence.get('score')
+            if (isinstance(score,bool) or not isinstance(score,(int,float)) or
+                    not math.isfinite(score) or not threshold<=score<=1 or
+                    type(evidence.get('page')) is not int or evidence['page']<1 or
+                    evidence.get('method') not in {'textin_sdk','paddle','paddleocr','native_text','regional_ocr'} or
+                    compact(raw) not in compact(evidence.get('text',''))):continue
+            if any(c.get('adoption_basis')=='high_score_literal' and
+                   c.get('normalized_value')==candidate.get('normalized_value') and
+                   c.get('evidence')==[evidence] for c in result):continue
+            adopted=deepcopy(candidate)
+            located=_valid_bbox(evidence.get('bbox'))
+            warnings=['LOW_OCR_SCORE_ON_OTHER_CITATION'] if 'LOW_OCR_SCORE' in pending else []
+            if not located:warnings.append('EVIDENCE_BBOX_MISSING')
+            adopted.update(method='code_mapping',issues=[],adoption_basis='high_score_literal',
+                           derived_from={'method':candidate.get('method')},
+                           confidence=score,confidence_source='ocr_block',
+                           adoption_threshold=threshold,location_status='available' if located else 'unavailable',
+                           verification_issues=warnings,
+                           evidence=[deepcopy(evidence)],block_ids=[evidence.get('block_id')],
+                           source={'page':evidence['page'],'bbox':deepcopy(evidence.get('bbox')) if located else None},
+                           scope={'pages':[evidence['page']]})
+            result.append(adopted)
+    return result
+
+
 def resolve(spec,candidates,page_failed=False):
+    candidates=_high_score_literal_candidates(spec,candidates)
     def inactive(c):
         state=c.get('visual_state')
         return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
@@ -330,11 +373,17 @@ def resolve(spec,candidates,page_failed=False):
     kind={"money":"currency","decimal":"number","list":"list","rows":"json"}.get(spec["data_type"],"text")
     return dict(key=spec["key"],label=spec["label"],value=value,
         suggested_value=suggested_value,effective_value=value,
-        verification_status=status,selected_candidate_id=selected_candidate_id,
+        verification_status=('needs_review' if chosen and chosen.get('adoption_basis')=='high_score_literal' else status),
+        verification_issues=chosen.get('verification_issues',[]) if chosen else [],
+        adoption_basis=chosen.get('adoption_basis') if chosen else None,
+        confidence_source=chosen.get('confidence_source') if chosen else None,
+        adoption_threshold=chosen.get('adoption_threshold') if chosen else None,
+        location_status=chosen.get('location_status') if chosen else None,
+        selected_candidate_id=selected_candidate_id,
         evidence_refs=chosen.get("evidence",[]) if chosen else [],
         scope={"pages":pages} if pages else None,revision=1,kind=kind,
         data_type=spec["data_type"],status=status,required=spec["required"],
-        confidence=0.9 if status=="accepted" else 0.0,
+        confidence=(chosen.get('confidence',0.9) if status=="accepted" else 0.0),
         source=chosen.get("source") if chosen else None,
         raw_value=chosen.get("raw_value") if chosen else None,
         candidates=candidates,
@@ -454,6 +503,9 @@ def refresh_cached_decisions(document):
                 changed=True
             normalized.append(candidate)
         applicability_pending=("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED" in (field.get("issues") or []))
+        promoted=_high_score_literal_candidates(spec,normalized)
+        changed=changed or len(promoted)!=len(normalized)
+        normalized=promoted
         if not changed and not applicability_pending:
             continue
         active=[c for c in normalized if not c.get("superseded")]
@@ -461,7 +513,6 @@ def refresh_cached_decisions(document):
         refreshed["candidates"]=normalized
         refreshed["candidate_scopes"]=[c.get('scope') for c in normalized if c.get('scope')]
         refreshed["effective_value"]=refreshed.get("value")
-        refreshed["verification_status"]=refreshed.get("status")
         field.update(refreshed)
     by_key={f.get('key'):f for f in document.get('fields') or []}
     # The shared field mapping names Debit Date as the payment date used for
@@ -808,7 +859,7 @@ class ParsingPipeline:
         # document completeness, unit coupling and facility applicability).
         for f in fields:
             f["effective_value"] = f.get("value")
-            f["verification_status"] = f.get("status")
+            f["verification_status"] = ('needs_review' if f.get('adoption_basis')=='high_score_literal' else f.get('status'))
             f.setdefault("suggested_value", None)
         unresolved=[f["key"] for f in fields if f["required"] and f["status"]!="accepted"]
         pending=[f["key"] for f in fields if f["status"] in {"conflict","needs_review"}]

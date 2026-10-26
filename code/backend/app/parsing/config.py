@@ -34,6 +34,7 @@ class ParserSettings(BaseSettings):
     # multimodal model may verify images; document quality is tested separately.
     vision_image_enabled: bool = False
     request_timeout: float = Field(default=120, gt=0, le=600)
+    auto_adopt_threshold: float = Field(default=.9, ge=.9, le=1)
     max_file_bytes: int = Field(default=30 * 1024 * 1024, gt=0)
     max_batch_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
     max_pages: int = Field(default=80, ge=1, le=500)
