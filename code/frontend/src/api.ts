@@ -67,6 +67,7 @@ export interface MaterialDocumentsResponse {
 }
 
 export const http = axios.create({ baseURL: '/', timeout: 20000 })
+const FIELD_RESOLUTION_TIMEOUT_MS = 360000
 
 // 由 App 注入的导航回调（替代 Vue 的 router.push）——避免在非组件环境直接依赖 react-router
 let navigate: ((path: string) => void) | null = null
@@ -193,7 +194,9 @@ export const api = {
     const { data } = await http.post<RefreshParsingResponse>(
       `/api/tasks/${encodeURIComponent(code)}/refresh-parsing`,
       {},
-      options?.resolveWithAi ? { params: { resolve_with_ai: true } } : undefined,
+      options?.resolveWithAi
+        ? { params: { resolve_with_ai: true }, timeout: FIELD_RESOLUTION_TIMEOUT_MS }
+        : undefined,
     )
     return data
   },
