@@ -42,6 +42,14 @@ class _RuleItem(_ResultItem):
 
 OPERATIONS = {"field_resolution", "rule_review"}
 _DEFAULT_TIMEOUT = httpx.Timeout(settings.AI_REQUEST_TIMEOUT, connect=5.0)
+_RUNTIME_EVENTS = {"session.execution.failed", "session.execution.interrupted"}
+_RUNTIME_TYPES = {
+    "provider.rate-limit", "provider.auth", "provider.quota", "provider.content-filter",
+    "provider.transport", "provider.internal", "provider.invalid-output", "provider.invalid-request",
+    "provider.unsupported-operation", "provider.no-route", "provider.unknown", "provider.timeout",
+    "provider.error", "permission.rejected", "tool.execution", "interrupted", "unknown",
+}
+_RUNTIME_REASONS = {"context_limit", "output_token_limit", "details_withheld", "unknown", "user", "shutdown", "superseded", "inactivity"}
 
 
 def _error_result(message: str) -> dict[str, Any]:
@@ -51,6 +59,28 @@ def _error_result(message: str) -> dict[str, Any]:
 def _item_ids(payload: dict[str, Any]) -> list[str]:
     return [str(item.get("id")) for item in payload.get("items", [])
             if isinstance(item, dict) and item.get("id") is not None]
+
+
+def _safe_runtime_warning(event: dict[str, Any]) -> dict[str, Any] | None:
+    """Keep only the runtime's already-safe execution diagnosis in model_trace."""
+    if event.get("event") != "warning" or not isinstance(event.get("error"), dict):
+        return None
+    error = event["error"]
+    event_type = error.get("event")
+    error_type = error.get("type")
+    reason = error.get("reason")
+    if event_type not in _RUNTIME_EVENTS or error_type not in _RUNTIME_TYPES:
+        return None
+    trace: dict[str, Any] = {
+        "runtime_event": "execution_warning",
+        "event": event_type,
+        "type": error_type,
+        "reason": reason if reason in _RUNTIME_REASONS else "unknown",
+    }
+    status = error.get("status")
+    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
+        trace["status"] = status
+    return trace
 
 
 def _business_instructions(operation: str) -> str:
@@ -170,6 +200,9 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
                     event = json.loads(line[5:].strip())
                 except json.JSONDecodeError:
                     continue
+                warning_trace = _safe_runtime_warning(event)
+                if warning_trace:
+                    trace.append(warning_trace)
                 if event.get("event") == "model_trace" and isinstance(event.get("trace"), dict):
                     trace.append(event["trace"])
                 if event.get("event") == "assistant_result":

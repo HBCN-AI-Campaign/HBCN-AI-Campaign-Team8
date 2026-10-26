@@ -4,7 +4,7 @@ import json
 import httpx
 from unittest.mock import patch
 
-from app.assistant_business import _normalize, run_business_analysis
+from app.assistant_business import _normalize, run_business_analysis, _safe_runtime_warning
 
 
 class BusinessAdapterTests(unittest.TestCase):
@@ -108,6 +108,37 @@ class BusinessTransportTests(unittest.TestCase):
         result, _ = self.execute("rule_review", {"items": [{"id": "R1"}]}, [{"event": "assistant_result", "answer": '{"items":['}])
         self.assertTrue(result["error"])
         self.assertEqual(result["items"], [])
+
+    def test_runtime_warning_is_retained_as_safe_trace_when_result_is_missing(self):
+        payload = {"items": [{"id": "R1"}]}
+        result, _ = self.execute("rule_review", payload, [
+            {"event": "warning", "message": "OpenCode agent run did not complete", "error": {
+                "event": "session.execution.failed", "type": "provider.invalid-request", "status": 400,
+                "reason": "context_limit", "message": "PRIVATE_INPUT", "response": {"body": "SECRET"},
+            }},
+            {"event": "assistant_result", "answer": None, "structured": None},
+        ])
+        self.assertEqual(result["error"], "OpenCode runtime returned no structured result")
+        self.assertEqual(result["model_trace"], [{
+            "runtime_event": "execution_warning", "event": "session.execution.failed",
+            "type": "provider.invalid-request", "reason": "context_limit", "status": 400,
+        }])
+        self.assertNotIn("PRIVATE_INPUT", json.dumps(result))
+        self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_runtime_warning_rejects_untrusted_fields_and_keeps_interrupt_reason(self):
+        self.assertEqual(_safe_runtime_warning({
+            "event": "warning", "error": {"event": "session.execution.interrupted", "type": "interrupted", "reason": "user", "status": 999}
+        }), {
+            "runtime_event": "execution_warning", "event": "session.execution.interrupted",
+            "type": "interrupted", "reason": "user",
+        })
+        self.assertEqual(_safe_runtime_warning({
+            "event": "warning", "error": {"event": "session.execution.interrupted", "type": "unknown", "reason": "shutdown", "status": 200, "raw": "secret"}
+        }), {
+            "runtime_event": "execution_warning", "event": "session.execution.interrupted",
+            "type": "unknown", "reason": "shutdown", "status": 200,
+        })
 
 
 if __name__ == "__main__":
