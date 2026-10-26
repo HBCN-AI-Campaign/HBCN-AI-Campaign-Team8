@@ -565,8 +565,8 @@ def resolve_parse_fields(result, runner=None):
         payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
+                 'field_evidence_instruction':'Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document.',
                  'items':[{'id':identity,'definition':deepcopy(definition),'current_value':field.get('value'),
-                           'candidates':deepcopy(field.get('candidates') or []),'field':deepcopy(field),
                            'gaps':deepcopy(field.get('issues') or [])}
                           for identity,(field,definition) in pending.items()],
                  'documents':[deepcopy(document)]}
