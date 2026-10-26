@@ -315,6 +315,13 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       message="此版本尚无AI审核结果"
       description="当前未提供正在处理的状态。刷新仅查看已有结果；开始初审会处理字段并执行规则审核。"
     />}
+    {(modelStatus === 'unknown' || modelStatus === 'failed' || modelStatus === 'error' || review.decision_model.reason) && review.status !== 'not_run' && modelStatus !== 'pending' && <Alert
+      type={modelStatus === 'failed' || modelStatus === 'error' ? 'warning' : 'info'}
+      showIcon
+      style={{ marginBottom: 12 }}
+      message={modelStatusText[modelStatus] ?? 'AI 结果待核实'}
+      description={review.decision_model.reason || '当前没有形成正式 AI 判定；保留未知结果，不将其视为字段不通过。'}
+    />}
     {review.status !== 'not_run' && modelStatus === 'not_configured' && <Alert
       type="warning"
       showIcon
