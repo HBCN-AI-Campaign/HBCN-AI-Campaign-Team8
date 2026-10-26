@@ -56,7 +56,7 @@ def _item_ids(payload: dict[str, Any]) -> list[str]:
 def _business_instructions(operation: str) -> str:
     if operation == "field_resolution":
         return (
-            "Return JSON only, with object {items:[...],model_trace:[...]}. "
+            "Return JSON only, with object {items:[...]}. "
             "For every input item preserve id exactly and return value (null when not found), "
             "value_origin='ai', verification_status in verified/needs_review/missing/conflict/unreadable, "
             "confidence as a number or null, reason, reminder, evidence_refs. "
@@ -69,7 +69,7 @@ def _business_instructions(operation: str) -> str:
             "Do not invent values or evidence. Keep decimal amounts as exact strings."
         )
     return (
-        "Return JSON only, with object {items:[...],model_trace:[...]}. "
+        "Return JSON only, with object {items:[...]}. "
         "For every input rule preserve id exactly and return status in "
         "pass/fail/needs_review/not_applicable, confidence as a number or null, "
         "reason, reminder, evidence_refs. Keep the original rule result alongside the AI view; "
