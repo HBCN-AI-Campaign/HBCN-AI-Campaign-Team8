@@ -28,7 +28,7 @@ class C1SourceDefinitionTests(unittest.TestCase):
                                drawdown_amount="1", documents=[])
         captured = []
 
-        def decide(state, questions, client):
+        def decide(state, questions, client, **kwargs):
             payload = json.loads(state)
             captured.extend((payload["rules"], questions))
             return {"items": {rule["rule_id"]: {"status": "needs_review", "route": "llm_middle", "trace": []}

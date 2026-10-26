@@ -173,7 +173,7 @@ class GoodsFolReferenceTests(unittest.TestCase):
         for doc in docs:
             for audit in doc.fields['_parsing']['fields'].values():
                 audit['machine']['source'] = {'page': 1, 'text': audit['machine']['suggested_value']}
-        def decide(state, questions, client):
+        def decide(state, questions, client, **kwargs):
             return {'items': {rid: {'value': True, 'p_jev': .96, 'reason': 'threshold', 'stage': 'jev'}}}
         finding = dict(rule_id=rid, raw_status='warn', status='needs_review', requires_resolution=True,
                        automation_blocked=True)
@@ -203,7 +203,7 @@ class GoodsFolReferenceTests(unittest.TestCase):
         for answer in (True, False, None):
             current = copy.deepcopy(finding)
             captured = []
-            def decide(state, questions, client):
+            def decide(state, questions, client, **kwargs):
                 captured.append(json.loads(state))
                 self.assertEqual(questions[0].id, GOODS_FOL)
                 return {'items': {GOODS_FOL: {'value': answer, 'reason': 'synthetic independent answer', 'stage': 'jev'}}}

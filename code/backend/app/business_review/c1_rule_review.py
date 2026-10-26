@@ -102,6 +102,76 @@ def _jev_state(base, batch_questions):
         "documents": documents}, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
+_SDK_FIELD_GROUPS = {
+    "borrower": {"borrower", "borrowers", "borrower_allocations"},
+    "currency": {"currency", "allowed_currencies", "utilization_currency", "facility_currency"},
+    "amount": {"amount", "facility_amount", "facility_limits", "borrower_allocations"},
+    "branch": {"lender_branch", "branch"},
+    "tranche": {"tranche", "tranches"},
+    "purpose": {"purpose", "facility_terms", "term"},
+    "facility": {"facility", "facility_terms", "facility_limits", "borrower_allocations"},
+}
+
+
+def _sdk_state(base, batch_questions, batch_rules):
+    """Build a bounded SDK context while retaining reviewable source evidence."""
+    ids = " ".join(q.id.lower() for q in batch_questions)
+    groups = {group for group in _SDK_FIELD_GROUPS if group in ids}
+    # Applicability is the join itself, so retain the join dimensions explicitly.
+    if any("applicability" in q.id.lower() for q in batch_questions):
+        groups.update({"borrower", "currency", "amount", "facility"})
+    keys = set().union(*(_SDK_FIELD_GROUPS[group] for group in groups)) if groups else set()
+    type_codes = {"FACILITY_LETTER", "DRAWDOWN_INSTRUCTION"}
+    if "currency" in groups or "amount" in groups:
+        type_codes.update({"COMMERCIAL_CONTRACT", "PROFORMA_INVOICE", "CUSTOMS_DECLARATION", "PAYMENT_INSTRUCTION"})
+
+    documents = []
+    for document in base["documents"]:
+        if document.get("type_code") not in type_codes:
+            continue
+        fields, machine_fields = {}, {}
+        for key, value in (document.get("fields") or {}).items():
+            if key not in keys:
+                continue
+            decision = (document.get("field_decisions") or {}).get(key) or {}
+            fields[key] = {name: value for name, value in (
+                ("value", value), ("working_value", decision.get("working_value", value)),
+                ("verification_status", decision.get("verification_status")),
+                ("value_origin", decision.get("value_origin")),
+                ("scope", decision.get("scope")),
+                ("issues", decision.get("issues") or []),
+                ("source", (document.get("sources") or {}).get(key)),
+            ) if value is not None or name in {"verification_status", "issues", "source"}}
+        for key, machine in (document.get("machine_fields") or {}).items():
+            if key not in keys or not isinstance(machine, dict):
+                continue
+            evidence = []
+            for item in machine.get("evidence") or machine.get("evidence_refs") or []:
+                if isinstance(item, dict):
+                    evidence.append({name: item.get(name) for name in
+                                     ("ref", "page", "bbox", "text") if item.get(name) is not None})
+            candidates = []
+            for item in machine.get("candidates") or []:
+                if isinstance(item, dict):
+                    candidates.append({name: item.get(name) for name in
+                                       ("raw_value", "normalized_value", "scope", "issues", "evidence")
+                                       if item.get(name) is not None})
+            machine_fields[key] = {name: machine.get(name) for name in
+                                   ("value", "effective_value", "value_origin", "verification_status", "issues")
+                                   if machine.get(name) is not None}
+            machine_fields[key].update(evidence=evidence, candidates=candidates)
+        documents.append({"doc_code": document.get("doc_code"), "type_code": document.get("type_code"),
+                          "fields": fields, "machine_fields": machine_fields,
+                          "facility_context": {name: value for name, value in
+                              (document.get("facility_context") or {}).items()
+                              if name in {"status", "selected_borrower_id", "selected_allocation_id",
+                                          "association_method", "facility", "borrower", "comparison", "scope"}},
+                          "document_errors": document.get("document_errors") or []})
+    return json.dumps({"task_id": base.get("task_id"), "task_version": base.get("task_version"),
+                       "documents": documents, "rules": batch_rules}, ensure_ascii=False,
+                      default=str, separators=(",", ":"))
+
+
 def review_rules(task, findings, client):
     from .c1_workflow import node_type
     selected = {f['rule_id']: f for f in findings if
@@ -150,13 +220,15 @@ def review_rules(task, findings, client):
         batch_questions, batch_rules = questions[offset:offset+6], rules[offset:offset+6]
         state = json.dumps({**base, 'rules': batch_rules}, ensure_ascii=False, default=str)
         jev_state = _jev_state(base, batch_questions)
+        sdk_state = _sdk_state(base, batch_questions, batch_rules)
         try:
-            output = decide(state, batch_questions, client, jev_state=jev_state)
+            output = decide(state, batch_questions, client, jev_state=jev_state, sdk_state=sdk_state)
         except Exception as exc:
             output = {'items': {q.id: {'value': None, 'status': 'needs_review', 'stage': 'sdk',
                 'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'llm_fallback'} for q in batch_questions}}
         output['request_chars'] = len(state)
         output['jev_request_chars'] = len(jev_state)
+        output['sdk_request_chars'] = output.get('sdk_request_chars', len(sdk_state))
         outputs.append(output)
         all_rows.update(output['items'])
     current_version = input_fingerprint(task)

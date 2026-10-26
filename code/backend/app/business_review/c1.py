@@ -158,7 +158,8 @@ def run_business_analysis(operation, payload):
     return execute(operation, payload)
 
 
-def decide(state: str, questions: list[Question], client: C1Client, *, jev_state: str | None = None) -> dict:
+def decide(state: str, questions: list[Question], client: C1Client, *, jev_state: str | None = None,
+           sdk_state: str | None = None) -> dict:
     if not state.strip() or not questions or len({q.id for q in questions}) != len(questions):
         raise ValueError("C1 requires nonempty state and unique questions")
     digest = hashlib.sha256(json.dumps([state, [(q.id, q.proposition) for q in questions]],
@@ -187,8 +188,16 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             context = context if isinstance(context, dict) else {"context": context}
         except (ValueError, TypeError):
             context = {"context": state}
-        definitions = {r.get("rule_id"): r for r in context.get("rules", [])}
-        payload = {**context, "items": [{"id": q.id, "definition": q.proposition,
+        sdk_context = context
+        if sdk_state is not None:
+            try:
+                candidate = json.loads(sdk_state)
+                if isinstance(candidate, dict):
+                    sdk_context = candidate
+            except (ValueError, TypeError):
+                pass
+        definitions = {r.get("rule_id"): r for r in sdk_context.get("rules", [])}
+        payload = {**sdk_context, "items": [{"id": q.id, "definition": q.proposition,
                     "rule_result": definitions.get(q.id), "route": rows[q.id]["route"]} for q in pending]}
         try:
             result = run_business_analysis("rule_review", payload)
@@ -232,4 +241,5 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             row.update(status=status, value={"pass": True, "fail": False}.get(status),
                 confidence=confidence, reason=item.get("reason") or "SDK初判", reminder=reminder,
                 evidence_refs=item.get("evidence_refs") or [])
-    return {"version": VERSION, "input_sha256": digest, "thresholds": {"low": .1, "high": .9}, "items": rows}
+    return {"version": VERSION, "input_sha256": digest, "thresholds": {"low": .1, "high": .9},
+            "items": rows, "sdk_request_chars": sdk_trace["request_chars"] if pending else 0}
