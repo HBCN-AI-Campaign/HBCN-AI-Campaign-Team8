@@ -47,6 +47,7 @@ _RUNTIME_TYPES = {
     "provider.transport", "provider.internal", "provider.invalid-output", "provider.invalid-request",
     "provider.unsupported-operation", "provider.no-route", "provider.unknown", "provider.timeout",
     "provider.error", "permission.rejected", "tool.execution", "interrupted", "unknown",
+    "compaction.failed", "compaction.unavailable", "compaction.interrupted",
 }
 _RUNTIME_REASONS = {"context_limit", "output_token_limit", "details_withheld", "unknown", "user", "shutdown", "superseded", "inactivity"}
 
