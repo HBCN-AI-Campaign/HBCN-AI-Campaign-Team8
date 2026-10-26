@@ -134,7 +134,7 @@ class SDKRouteTests(unittest.TestCase):
             {'doc_code': 'FOL-1', 'type_code': 'FACILITY_LETTER', 'fields': {'facility': 'F', 'rate': '5%'}},
             {'doc_code': 'GOODS-1', 'type_code': 'COMMERCIAL_CONTRACT', 'fields': {'goods': 'steel'}},
             {'doc_code': 'ACCOUNT-1', 'type_code': 'PAYMENT_INSTRUCTION', 'fields': {'account': 'A'}}]}
-        rules = [{'rule_id': 'GOODS__ACCOUNT_UNKNOWN', 'source_definition': {'text': 'retain'}}]
+        rules = [{'rule_id': 'UNKNOWN_CHECK', 'source_definition': {'text': 'retain'}}]
         context = json.loads(_sdk_state(base, [Question(rules[0]['rule_id'], 'condition')], rules))
         self.assertEqual(context['documents'], base['documents'])
         self.assertEqual(context['rules'], rules)
@@ -179,6 +179,47 @@ class SDKRouteTests(unittest.TestCase):
         self.assertEqual(compact['documents'][0]['machine_fields']['facility']['evidence'][0]['page'], 3)
         self.assertEqual(compact['documents'][0]['machine_fields']['facility']['evidence'][0]['bbox'], [.1, .2, .3, .4])
         self.assertEqual(compact['rules'][0]['rule_id'], 'FACILITY_APPLICABILITY')
+
+    def test_sdk_eight_rules_across_seven_batches_preserve_evidence(self):
+        rule_ids = ['FACILITY_APPLICABILITY', 'DRAWDOWN_VS_FACILITY_LETTER__CURRENCY',
+                    'DRAWDOWN_VS_FACILITY_LETTER__AMOUNT', 'DRAWDOWN_VS_FACILITY_LETTER__BRANCH',
+                    'DRAWDOWN_VS_FACILITY_LETTER__TRANCHE', 'DRAWDOWN_VS_FACILITY_LETTER__PURPOSE',
+                    'DRAWDOWN_VS_PAYMENT__AMOUNT', 'DRAWDOWN_VS_PAYMENT__ACCOUNT']
+        keys = ['facility', 'currency', 'amount', 'branch', 'tranche', 'purpose', 'account']
+        evidence = {'page': 2, 'bbox': [1, 2, 3, 4], 'text': 'original', 'extension': 'retain'}
+        machine = {'verification_status': 'conflict', 'evidence': [evidence],
+                   'candidates': [{'raw_value': 'A', 'evidence': [evidence]},
+                                  {'raw_value': 'B', 'issues': ['CONFLICTING_VALUES']}]}
+        base = {'task_id': 1, 'task_version': 'v1', 'documents': [{
+            'doc_code': 'DOC-1', 'fields': {**dict.fromkeys(keys, 'value'), 'unrelated': 'z' * 20000},
+            'sources': dict.fromkeys(keys, evidence),
+            'field_decisions': {key: {'verification_status': 'conflict', 'value_origin': 'ai'} for key in keys},
+            'machine_fields': {key: copy.deepcopy(machine) for key in keys},
+            'document_errors': ['PAGE_FAILED']} ]}
+        rules = [{'rule_id': rid, 'source_definition': {'original_rule': rid},
+                  'source_mapping_rows': [{'source_row': i}]} for i, rid in enumerate(rule_ids)]
+        batches = [[rules[(offset + index) % len(rules)] for index in range(size)]
+                   for offset, size in enumerate([6, 6, 6, 6, 6, 6, 3])]
+        self.assertEqual([len(batch) for batch in batches], [6, 6, 6, 6, 6, 6, 3])
+        self.assertEqual({rule['rule_id'] for batch in batches for rule in batch}, set(rule_ids))
+        original = copy.deepcopy(base)
+        for batch in batches:
+            with self.subTest(rules=[rule['rule_id'] for rule in batch]):
+                compact = _sdk_state(base, [], batch)
+                context = json.loads(compact)
+                self.assertLess(len(compact), len(json.dumps({**base, 'rules': batch})) / 2)
+                self.assertEqual(context['rules'], batch)
+                document = context['documents'][0]
+                self.assertEqual(document['document_errors'], ['PAGE_FAILED'])
+                for key, field in document['fields'].items():
+                    self.assertEqual(field['value'], base['documents'][0]['fields'][key])
+                    self.assertEqual(field['source'], evidence)
+                    self.assertEqual(field['verification_status'], 'conflict')
+                    self.assertEqual(document['machine_fields'][key], machine)
+        self.assertEqual(base, original)
+        # One unresolved rule retains the whole batch, even beside a known rule.
+        mixed = [rules[0], {'rule_id': 'UNKNOWN_CHECK'}]
+        self.assertEqual(json.loads(_sdk_state(base, [], mixed)), {**base, 'rules': mixed})
 
     def test_llm_opposite_to_jev_is_effective_without_vote_or_glm(self):
         client=self.client(lambda request:httpx.Response(200,json={'answers':{'r':{'noul':.8}}}))

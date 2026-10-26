@@ -1,5 +1,6 @@
 """Bounded all-rule C1 review; schema/ID checks only on result application."""
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -102,89 +103,49 @@ def _jev_state(base, batch_questions):
         "documents": documents}, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
-_SDK_FIELD_GROUPS = {
-    "borrower": {"borrower", "borrowers", "borrower_allocations"},
-    "currency": {"currency", "allowed_currencies", "utilization_currency", "facility_currency"},
-    "amount": {"amount", "facility_amount", "facility_limits", "borrower_allocations"},
-    "branch": {"lender_branch", "branch"},
-    "tranche": {"tranche", "tranches"},
-    "purpose": {"purpose", "facility_terms", "term"},
-    "facility": {"facility", "facility_terms", "facility_limits", "borrower_allocations"},
-}
-_SDK_B1_RULE_IDS = {
-    "FACILITY_APPLICABILITY",
-    "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
-    "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
-    "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
-    "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
-    "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
-}
-
-
 def _sdk_state(base, batch_questions, batch_rules):
-    """Build a bounded SDK context while retaining reviewable source evidence."""
-    if not batch_rules or any(rule.get("rule_id") not in _SDK_B1_RULE_IDS for rule in batch_rules):
+    """Project explicit batch field references; retain the full input if unresolved."""
+    available_keys = set()
+    for document in base.get("documents", []):
+        available_keys.update((document.get("fields") or {}).keys())
+        available_keys.update((document.get("machine_fields") or {}).keys())
+
+    def tokens(value):
+        return set(re.findall(r"[a-z0-9]+", str(value).lower()))
+
+    keys = set()
+    for rule in batch_rules:
+        rule_tokens = tokens(json.dumps(rule, ensure_ascii=False, default=str))
+        referenced = {key for key in available_keys if tokens(key) & rule_tokens}
+        # An unresolved rule makes the whole batch use its original context.
+        if not referenced:
+            return json.dumps({**base, "rules": batch_rules}, ensure_ascii=False, default=str)
+        keys.update(referenced)
+    if not batch_rules or not keys:
         return json.dumps({**base, "rules": batch_rules}, ensure_ascii=False, default=str)
-    ids = " ".join(q.id.lower() for q in batch_questions)
-    groups = {group for group in _SDK_FIELD_GROUPS if group in ids}
-    # Applicability is the join itself, so retain the join dimensions explicitly.
-    if any("applicability" in q.id.lower() for q in batch_questions):
-        groups.update({"borrower", "currency", "amount", "facility"})
-    keys = set().union(*(_SDK_FIELD_GROUPS[group] for group in groups)) if groups else set()
-    type_codes = {"FACILITY_LETTER", "DRAWDOWN_INSTRUCTION"}
-    rule_ids = " ".join(str(rule.get("rule_id", "")).lower() for rule in batch_rules)
-    # Transaction documents are included only when this batch's rules name them;
-    # amount/currency groups alone do not justify carrying unrelated documents.
-    if "payment" in rule_ids:
-        type_codes.add("PAYMENT_INSTRUCTION")
-    if any(token in rule_ids for token in ("contract", "goods", "customs", "proforma")):
-        type_codes.update({"COMMERCIAL_CONTRACT", "PROFORMA_INVOICE", "CUSTOMS_DECLARATION"})
 
     documents = []
-    for document in base["documents"]:
-        if document.get("type_code") not in type_codes:
+    for document in base.get("documents", []):
+        field_keys = keys.intersection((document.get("fields") or {}).keys())
+        machine_keys = keys.intersection((document.get("machine_fields") or {}).keys())
+        if not field_keys and not machine_keys:
             continue
-        fields, machine_fields = {}, {}
-        for key, value in (document.get("fields") or {}).items():
-            if key not in keys:
-                continue
+        fields = {}
+        for key in field_keys:
+            value = document["fields"][key]
             decision = (document.get("field_decisions") or {}).get(key) or {}
-            fields[key] = {name: value for name, value in (
-                ("value", value), ("working_value", decision.get("working_value", value)),
-                ("verification_status", decision.get("verification_status")),
-                ("value_origin", decision.get("value_origin")),
-                ("scope", decision.get("scope")),
-                ("issues", decision.get("issues") or []),
-                ("source", (document.get("sources") or {}).get(key)),
-            ) if value is not None or name in {"verification_status", "issues", "source"}}
-        for key, machine in (document.get("machine_fields") or {}).items():
-            if key not in keys or not isinstance(machine, dict):
-                continue
-            evidence = []
-            for item in machine.get("evidence") or machine.get("evidence_refs") or []:
-                if isinstance(item, dict):
-                    evidence.append({name: item.get(name) for name in
-                                     ("ref", "page", "bbox", "text") if item.get(name) is not None})
-            candidates = []
-            for item in machine.get("candidates") or []:
-                if isinstance(item, dict):
-                    candidates.append({name: item.get(name) for name in
-                                       ("raw_value", "normalized_value", "scope", "issues", "evidence")
-                                       if item.get(name) is not None})
-            machine_fields[key] = {name: machine.get(name) for name in
-                                   ("value", "effective_value", "value_origin", "verification_status", "issues")
-                                   if machine.get(name) is not None}
-            machine_fields[key].update(evidence=evidence, candidates=candidates)
-        documents.append({"doc_code": document.get("doc_code"), "type_code": document.get("type_code"),
-                          "fields": fields, "machine_fields": machine_fields,
-                          "facility_context": {name: value for name, value in
-                              (document.get("facility_context") or {}).items()
-                              if name in {"status", "selected_borrower_id", "selected_allocation_id",
-                                          "association_method", "facility", "borrower", "comparison", "scope"}},
-                          "document_errors": document.get("document_errors") or []})
-    return json.dumps({"task_id": base.get("task_id"), "task_version": base.get("task_version"),
-                       "documents": documents, "rules": batch_rules}, ensure_ascii=False,
-                      default=str, separators=(",", ":"))
+            fields[key] = {**decision, "value": value,
+                           "working_value": decision.get("working_value", value),
+                           "verification_status": decision.get("verification_status"),
+                           "source": (document.get("sources") or {}).get(key)}
+        # Preserve complete source/candidate objects, including extensions and
+        # conflicting evidence; projection must not reinterpret business values.
+        documents.append({**{key: value for key, value in document.items()
+                             if key not in {"fields", "field_decisions", "sources", "machine_fields"}},
+                          "fields": fields,
+                          "machine_fields": {key: document["machine_fields"][key] for key in machine_keys}})
+    return json.dumps({**base, "documents": documents, "rules": batch_rules},
+                      ensure_ascii=False, default=str, separators=(",", ":"))
 
 
 def review_rules(task, findings, client):
