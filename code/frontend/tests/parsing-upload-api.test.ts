@@ -27,6 +27,17 @@ describe('解析上传类别元数据', () => {
       params: { resolve_with_ai: true }, timeout: 360000,
     })
   })
+  it('单文档补全仅传任务document.id，默认全量不带document_id', async () => {
+    transport.post.mockResolvedValue({ data: { task: {}, changed: false, status: 'noop' } })
+    await api.refreshParsing('2026-0006', { resolveWithAi: true, documentId: 40 })
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/2026-0006/refresh-parsing', {}, {
+      params: { resolve_with_ai: true, document_id: 40 }, timeout: 360000,
+    })
+    await api.refreshParsing('2026-0006', { resolveWithAi: true })
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/2026-0006/refresh-parsing', {}, {
+      params: { resolve_with_ai: true }, timeout: 360000,
+    })
+  })
   it('同名文件按原顺序以multipart上传，类别由单独表单字段承载', async () => {
     const files = [new File(['first'], 'same.pdf'), new File(['second'], 'same.pdf')]
     const choices = [{ type_code: 'COMMERCIAL_CONTRACT', reason: '销售合同' }, { type_code: null, reason: '' }]
