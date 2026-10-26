@@ -303,7 +303,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
-      {canReview && (['pending', 'not_run', 'failed', 'error'].includes(modelStatus) || review.status === 'not_run') && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
+      {canReview && (!current || ['pending', 'not_run', 'failed', 'error'].includes(modelStatus) || review.status === 'not_run') && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
         {['failed', 'error'].includes(modelStatus) ? '重试审核' : '开始初审'}
       </Button>}
       <Button loading={loading} disabled={acting} onClick={() => void load()}>刷新审核状态</Button>
