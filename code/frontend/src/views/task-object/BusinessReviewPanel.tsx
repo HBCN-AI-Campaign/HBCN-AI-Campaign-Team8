@@ -15,6 +15,7 @@ import {
 import { CheckOutlined, QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from '@/api'
 import type { BusinessReviewFinding, BusinessReviewRun, FieldSource } from '@/types'
+import { reviewEvidenceRows, validReviewLocation, type EvidenceDocument } from './reviewEvidence'
 
 const statusLabel: Record<BusinessReviewFinding['status'], string> = {
   pass: '通过',
@@ -30,26 +31,6 @@ const statusColor: Record<BusinessReviewFinding['status'], string> = {
   not_applicable: 'default',
 }
 
-function evidenceRows(value: unknown): { text: string; source?: FieldSource | null }[] {
-  if (!Array.isArray(value)) return value == null ? [] : [{ text: String(value) }]
-  return value.map((row) => {
-    if (Array.isArray(row)) {
-      const text = row.slice(0, 3).map((cell) => typeof cell === 'object' ? '' : String(cell ?? '')).filter(Boolean).join('：')
-      const source = row[3] && typeof row[3] === 'object' ? row[3] as FieldSource : null
-      return { text, source }
-    }
-    if (row && typeof row === 'object') {
-      const record = row as Record<string, unknown>
-      const source = record.source && typeof record.source === 'object' ? record.source as FieldSource : null
-      const text = Object.entries(record)
-        .filter(([, cell]) => cell == null || typeof cell !== 'object')
-        .map(([key, cell]) => `${key}：${String(cell ?? '')}`).join('；')
-      return { text, source }
-    }
-    return { text: String(row ?? '') }
-  }).filter((row) => row.text)
-}
-
 function shortAdvice(value: string): string {
   const sentences = value.match(/[^。！？.!?]+[。！？.!?]?/g) ?? [value]
   return sentences.slice(0, 2).join('').trim()
@@ -59,12 +40,13 @@ interface Props {
   code: string
   refreshKey?: number
   canReview: boolean
+  documents?: EvidenceDocument[]
   onLocate?: (source?: FieldSource | null) => void
   onReviewChanged?: (review: BusinessReviewRun) => void
   onProcessingFinished?: () => Promise<void>
 }
 
-export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, onLocate, onReviewChanged, onProcessingFinished }: Props) {
+export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
   const { message } = App.useApp()
   const [review, setReview] = useState<BusinessReviewRun | null>(null)
   const [loading, setLoading] = useState(true)
@@ -210,17 +192,20 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const statusColorName = review.status === 'not_run' ? 'default' : current ? (pending ? 'warning' : 'success') : 'error'
   const items = review.findings.map((finding) => {
     const advisory = review.advisories[finding.finding_id]
-    const evidence = evidenceRows(finding.evidence_refs ?? finding.evidence)
+    const hasReviewRefs = Boolean(finding.evidence_refs?.length)
+    const evidence = reviewEvidenceRows(hasReviewRefs ? finding.evidence_refs : finding.evidence, current ? documents : [])
     return {
       key: finding.finding_id,
       label: <Space wrap>
         <Tag color={statusColor[finding.status]}>{statusLabel[finding.status]}</Tag>
         <Typography.Text strong>{finding.rule_name}</Typography.Text>
+        <Typography.Text code>{finding.rule_id}</Typography.Text>
         <Typography.Text type="secondary">{finding.dimension}</Typography.Text>
         {finding.business_conflict && <Tag color="warning">规则原文存在口径冲突</Tag>}
         {finding.resolution && <Tag>已留痕</Tag>}
       </Space>,
       children: <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Typography.Text type="secondary">规则标识：{finding.rule_id} · Finding：{finding.finding_id} · 来源层级：{finding.tier}</Typography.Text>
         <Typography.Paragraph style={{ margin: 0 }}>{finding.reason ?? finding.why}</Typography.Paragraph>
         {finding.reminder && <Alert type="warning" showIcon message="人工提醒"
           description={Array.isArray(finding.reminder) ? finding.reminder.join('；') : finding.reminder} />}
@@ -237,24 +222,27 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
         {finding.completion_blocked_reason && <Alert type="warning" showIcon
           message={finding.completion_blocked_reason}
           description="请在材料中核实、更正或补充证据，然后重新运行审核。此项不能通过登记已处理解除。" />}
+        {evidence.length === 0 && <Typography.Text type="secondary">本项未提供材料证据，无法定位。</Typography.Text>}
         {evidence.length > 0 && <div>
-          <Typography.Text strong>材料证据</Typography.Text>
+          <Typography.Text strong>{hasReviewRefs ? "材料证据（本轮初判引用）" : "材料证据（原规则记录，不代表 AI 已核验）"}</Typography.Text>
           {evidence.map((line, index) => <Space key={index} wrap>
             <span>{line.text}</span>
+            <Typography.Text type="secondary">{line.source?.doc_code ?? "来源未提供"} · {validReviewLocation(line.source) ? `第 ${line.source!.page} 页 · BBox ${line.source!.bbox!.join(", ")}` : "无法定位：缺少原件或有效页码/BBox"}</Typography.Text>
             {line.source?.pdf_file && <Button
               type="link"
               size="small"
               onClick={() => onLocate?.(line.source)}
-            >定位原文</Button>}
+            >{validReviewLocation(line.source) ? "定位原文" : "查看原件（无法定位）"}</Button>}
           </Space>)}
         </div>}
         {finding.candidate_reference && <Alert type="warning"
           message={`待核实的文字比对：${finding.candidate_reference.why}`}
           description={<Space direction="vertical">
             <Typography.Text>{finding.candidate_reference.notice}</Typography.Text>
-            {evidenceRows(finding.candidate_reference.evidence).map((line, index) => <Space key={index} wrap>
+            {reviewEvidenceRows(finding.candidate_reference.evidence, current ? documents : []).map((line, index) => <Space key={index} wrap>
               <span>{line.text}</span>
-              {line.source?.pdf_file && <Button type="link" size="small" onClick={() => onLocate?.(line.source)}>查看比对原文</Button>}
+              <Typography.Text type="secondary">{line.source?.doc_code ?? "来源未提供"} · {validReviewLocation(line.source) ? `第 ${line.source!.page} 页 · BBox ${line.source!.bbox!.join(", ")}` : "无法定位：缺少原件或有效页码/BBox"}</Typography.Text>
+            {line.source?.pdf_file && <Button type="link" size="small" onClick={() => onLocate?.(line.source)}>{validReviewLocation(line.source) ? "查看比对原文" : "查看比对原件（无法定位）"}</Button>}
             </Space>)}
           </Space>} />}
         {finding.resolution && <Alert
@@ -307,6 +295,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   })
 
   return <div>
+    <Typography.Paragraph type="secondary">审核批次：{review.run_id ?? "未提供"} · {current ? "当前材料版本" : "历史材料版本"}</Typography.Paragraph>
     <Space wrap style={{ marginBottom: 12 }}>
       <Tag color={statusColorName}>{statusLabelText}</Tag>
       <Typography.Text type="secondary">
