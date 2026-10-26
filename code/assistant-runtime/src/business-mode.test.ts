@@ -2,6 +2,15 @@ import { describe, expect, test } from "bun:test"
 import { businessOffsets, businessPrompt, businessSlice, readBusinessEvidence, structuredResult, type BusinessEvidenceState } from "./business-mode"
 
 describe("business execution input and JSON", () => {
+  test("rule review preserves complete context and four-state structured output", () => {
+    const states = ["pass", "fail", "needs_review", "not_applicable"]
+    const payload = { items: states.map(id => ({ id })), rules: states.map(id => ({ id, source_definition: { text: "synthetic rule" } })),
+      documents: [{ fields: { amount: "100.00" }, sources: { amount: { page: 2, bbox: null } },
+        candidates: [{ normalized_value: "101.00", status: "conflict" }] }] }
+    expect(businessPrompt("rule_review", payload, "four-state contract")).toContain(JSON.stringify(payload))
+    const output = { items: states.map(id => ({ id, status: id, reason: "synthetic result", confidence: 0, reminder: "separate reminder", evidence_refs: [] })) }
+    expect(structuredResult(JSON.stringify(output))).toEqual(output)
+  })
   test("all long evidence is readable with stable offsets and hash", () => {
     const payload = { items: [{ id: "DOC:amount" }], documents: Array.from({ length: 25 }, (_, i) => ({ page: i + 1, text: "原文".repeat(5000) + i })) }
     const manifest = businessSlice(payload)

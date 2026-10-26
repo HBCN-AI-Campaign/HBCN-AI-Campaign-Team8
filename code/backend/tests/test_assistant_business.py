@@ -182,6 +182,26 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in result["items"]], list(ids))
         self.assertIsNone(result["error"])
 
+    def test_rule_review_keeps_all_four_states_and_context_with_compaction_trace(self):
+        states = ("pass", "fail", "needs_review", "not_applicable")
+        payload = {"task_version": "offline-only", "documents": [{"doc_code": "DOC", "fields": {
+            "amount": "100.00"}, "sources": {"amount": {"page": 2, "bbox": None}},
+            "machine_fields": {"amount": {"candidates": [{"normalized_value": "101.00"}]}}}],
+            "rules": [{"rule_id": state, "source_definition": {"text": "synthetic rule"}} for state in states],
+            "items": [{"id": state} for state in states]}
+        trace = {"sdk_event": "session.compaction.ended", "source": "compaction", "phase": "completed"}
+        result, requests = self.execute("rule_review", payload, [
+            {"event": "model_trace", "trace": trace},
+            {"event": "assistant_result", "structured": {"items": [{"id": state, "status": state,
+                "reason": "offline synthetic result", "confidence": 0.0, "reminder": "retain separately",
+                "evidence_refs": [{"doc_code": "DOC", "page": 2, "bbox": None}]} for state in states]}},
+        ])
+        self.assertEqual(json.loads(requests[-1].content)["business_payload"], payload)
+        self.assertEqual([item["status"] for item in result["items"]], list(states))
+        self.assertTrue(all(item["confidence"] == 0.0 and item["reminder"] == "retain separately" for item in result["items"]))
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["model_trace"], [trace])
+
 
 if __name__ == "__main__":
     unittest.main()
