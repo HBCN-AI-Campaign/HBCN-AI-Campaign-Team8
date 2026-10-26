@@ -638,31 +638,16 @@ def supplement_task(
     # 仅业务经办人可补件
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
-    """经办人补件：可更正单据字段值、登记新补充文件，并附补件说明。
-
-    补件后任务状态置为「待处理」(pending)，回到审核人重新发起智能审核；
-    同时清空历史规则结果，待重新核对。
-    """
+    """经办人提交当前版本的真实补件，自动完成字段与 C1 初审并留痕。"""
     task = _get_task(db, task_code)
     task = lock_task_inputs(db, task)
-    if task.status != models.TaskStatus.NEED_SUPPLEMENT:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="仅「待补件」的任务可以补件")
-
-    docs_by_code = {d.doc_code: d for d in task.documents}
-    for upd in payload.field_updates:
-        d = docs_by_code.get(upd.doc_code)
-        if not d:
-            continue
-        d.fields = _updated_document_fields(d, [upd])
-
-    if payload.added_files:
-        note_files = "；".join(payload.added_files)
-        extra = f"[补充文件] {note_files}"
-        payload.note = f"{payload.note}\n{extra}".strip() if payload.note else extra
-
-    task.supplement_note = payload.note or task.supplement_note
-    task.status = models.TaskStatus.PENDING
-    db.query(models.CheckResult).filter_by(task_id=task.id).delete()
+    from ..business_review.supplements import apply_supplement_locked
+    supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
+    _run_and_persist(db, task, actor_id=user.id)
+    review = latest_review_run(db, task)
+    db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=user.id,
+        action="supplement", reason=payload.note.strip() or "未填写理由", detail=supplement_detail))
+    task.needs_recheck = False
     db.commit()
     db.refresh(task)
     return _task_out(task)

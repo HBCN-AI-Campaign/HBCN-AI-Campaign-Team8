@@ -3,30 +3,23 @@ from copy import deepcopy
 import json
 from fastapi import HTTPException
 
-from ..models import CheckResult, Document, Role, TaskStatus
+from ..models import Document, Role, TaskStatus
 from ..parsing.jobs import verified_document
-from .service import make_snapshot
+from .service import input_fingerprint
 from .adapter import document_sha256
-from .storage import BusinessReviewAudit
+from . import verifications
 
 
-def apply_supplement(db, task, payload, user):
-    from .durability import execution_lock
-    with execution_lock(db,task.id):
-        db.expire_all()
-        return apply_supplement_locked(db,task,payload,user)
-
-
-def apply_supplement_locked(db, task, payload, user):
+def apply_supplement_locked(db, task, payload, user, *, update_fields):
+    """Caller holds lock_task_inputs and owns the transaction and review audit."""
     if user.role!=Role.OPERATOR or task.submitted_by!=user.id:
         raise HTTPException(403,"只能为自己提交的任务补件")
     if task.status!=TaskStatus.NEED_SUPPLEMENT:
         raise HTTPException(409,"仅待补件任务可以补件")
-    snapshot=make_snapshot(db,task)
-    if payload.input_digest!=snapshot.digest:
+    current_digest=input_fingerprint(task)
+    if payload.input_digest!=current_digest:
         raise HTTPException(409,"材料版本已变化，请刷新后重新提交补件")
     note=payload.note.strip()
-    if len(note)<10:raise HTTPException(422,"请说明本次补充或更正内容，至少10个字符")
     if payload.added_files:raise HTTPException(422,"请上传真实文件并完成解析，不能仅登记文件名")
     originals={d.doc_code:d for d in task.documents}
     prepared=[];replaced=set();seen_files=set();seen_hashes=set()
@@ -42,6 +35,9 @@ def apply_supplement_locked(db, task, payload, user):
         try:fields,sources=verified_document(incoming,user.id)
         except (ValueError,FileNotFoundError,KeyError):
             raise HTTPException(422,"原件与解析回执校验失败，请核对文件及识别结果后重新提交") from None
+        for item in incoming.field_verifications:
+            try:verifications.validate(verifications.parse_status(item.status),item.source_ref)
+            except ValueError as exc:raise HTTPException(422,str(exc)) from None
         if target and getattr(target.type_code,"value",target.type_code)!=incoming.type_code:
             raise HTTPException(422,"替换文件类别与原单据不同，请确认后作为新增材料提交")
         digest=document_sha256(incoming.pdf_file)
@@ -63,14 +59,16 @@ def apply_supplement_locked(db, task, payload, user):
             if len(encoded)>10000:raise ValueError()
             if isinstance(original,(list,dict,bool)) and type(item.value) is not type(original):raise ValueError()
         except (ValueError,TypeError):raise HTTPException(422,"字段值格式或类型无效，请保留原有明细结构") from None
-        updates.append((doc,item.field_key,item.value))
+        updates.append((doc,item))
+    before=deepcopy([dict(doc_code=doc.doc_code,
+        type_code=getattr(doc.type_code,"value",doc.type_code),pdf_file=doc.pdf_file,
+        fields=doc.fields,field_sources=doc.field_sources) for doc in task.documents])
     # State compare-and-set admits one supplement; a second stale submission fails.
     changed=db.query(type(task)).filter_by(id=task.id,status=TaskStatus.NEED_SUPPLEMENT).update(
         {"status":TaskStatus.PENDING,"needs_recheck":True},synchronize_session=False)
     if changed!=1:
         db.rollback();raise HTTPException(409,"任务已更新，请刷新后再提交")
-    before=snapshot.model_dump(mode="json")
-    changes=[];codes=set(originals)
+    changes=[];codes=set(originals);verification_inputs=[]
     for incoming,target,fields,sources in prepared:
         previous_document=deepcopy(dict(doc_code=target.doc_code,
             type_code=getattr(target.type_code,'value',target.type_code),pdf_file=target.pdf_file,
@@ -84,16 +82,27 @@ def apply_supplement_locked(db, task, payload, user):
         changes.append({"doc_code":target.doc_code,"source_doc_code":incoming.doc_code,
                         "replaces":incoming.replaces_doc_code,"previous_pdf":target.pdf_file,"pdf_file":incoming.pdf_file,
                         "previous_document":previous_document})
+        if previous_document:
+            # Bind every old assertion to the old original, including legacy rows.
+            bindings=deepcopy((target.fields or {}).get("_field_verification_bindings") or {})
+            for row in target.field_verifications:
+                bindings.setdefault(str(row.id),verifications._binding(target,row.field_key))
+            fields["_field_verification_bindings"]=bindings
         target.pdf_file=incoming.pdf_file;target.fields=fields;target.field_sources=sources
-    for doc,key,value in updates:
+        verification_inputs.append((target,incoming.field_verifications))
+    for doc,item in updates:
+        key=item.field_key
         previous=doc.fields[key]
-        doc.fields={**doc.fields,key:value}
-        # An operator edit is explicitly unverified until the reviewer checks it.
-        doc.field_sources={**(doc.field_sources or {}),key:{}}
-        changes.append({"doc_code":doc.doc_code,"field":key,"before":previous,"after":value})
+        doc.fields=update_fields(doc,[item])
+        changes.append({"doc_code":doc.doc_code,"field":key,"before":previous,"after":doc.fields[key]})
     task.supplement_note=note
-    db.query(CheckResult).filter_by(task_id=task.id).delete()
-    db.add(BusinessReviewAudit(task_id=task.id,user_id=user.id,kind="supplement",reason=note,
-                              data={"previous_digest":snapshot.digest,"previous_snapshot":before,"changes":changes}))
-    db.commit();db.refresh(task)
-    return task
+    task.status=TaskStatus.PENDING
+    task.needs_recheck=True
+    db.flush()
+    for doc,items in verification_inputs:
+        for item in items:
+            verifications.record(db,task=task,doc_id=doc.id,field_key=item.field_key,
+                status=verifications.parse_status(item.status),basis_note=item.basis_note,
+                source_ref=item.source_ref,actor=user)
+    return {"previous_digest":current_digest,"previous_documents":before,
+            "changes":changes,"reason_provided":bool(note)}
