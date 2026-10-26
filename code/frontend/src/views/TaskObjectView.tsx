@@ -751,7 +751,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                   </span>
                 }
               >
-                {!supp.inputDigest && <Alert type="warning" message="当前接口尚未提供补件所需的材料版本。请待 C1 补件契约接通后上传原件，不能以登记文件名代替补件。" />}
+                {!supp.inputDigest && <Alert type="warning" message="当前材料版本未取得，请刷新后再操作。" />}
                 <SupplementDocuments code={code} existing={detail?.documents ?? []} disabled={!supp.inputDigest || supp.supping}
                   onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow} />
               </Card>
