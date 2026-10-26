@@ -122,8 +122,13 @@ def _sdk_state(base, batch_questions, batch_rules):
         groups.update({"borrower", "currency", "amount", "facility"})
     keys = set().union(*(_SDK_FIELD_GROUPS[group] for group in groups)) if groups else set()
     type_codes = {"FACILITY_LETTER", "DRAWDOWN_INSTRUCTION"}
-    if "currency" in groups or "amount" in groups:
-        type_codes.update({"COMMERCIAL_CONTRACT", "PROFORMA_INVOICE", "CUSTOMS_DECLARATION", "PAYMENT_INSTRUCTION"})
+    rule_ids = " ".join(str(rule.get("rule_id", "")).lower() for rule in batch_rules)
+    # Transaction documents are included only when this batch's rules name them;
+    # amount/currency groups alone do not justify carrying unrelated documents.
+    if "payment" in rule_ids:
+        type_codes.add("PAYMENT_INSTRUCTION")
+    if any(token in rule_ids for token in ("contract", "goods", "customs", "proforma")):
+        type_codes.update({"COMMERCIAL_CONTRACT", "PROFORMA_INVOICE", "CUSTOMS_DECLARATION"})
 
     documents = []
     for document in base["documents"]:
