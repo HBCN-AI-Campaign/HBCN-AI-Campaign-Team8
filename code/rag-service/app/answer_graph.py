@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
 from .config import settings
+from .engine import retrieval_diagnostics_supported
 from .query_plan import SearchQuery, currency_facts, numeric_facts, plan_question, query_key
 from .retrieval_fusion import evidence_key, fuse_query_results, fuse_sources
 from .pkulaw import PkulawSource, PkulawError
@@ -54,6 +55,7 @@ class AnswerState(TypedDict, total=False):
     external_batches: list
     external_queries: list[str]
     rerank_status: str
+    retrieval_gate: dict
     context_coverage: dict
     purpose: str
     legal_context: dict | None
@@ -141,6 +143,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         external_queries = list(state.get("external_queries", []))
         step("retrieve", f"检索授权知识库（第 {attempt} 轮）", "running")
         pending, reserved = [], set(used)
+        gate_diagnostics = []
         for query in queries if "knowledge_base" in requested_sources else []:
             check_cancelled()
             key = query_key(query.text)
@@ -161,7 +164,13 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
             check_cancelled()
             if time.monotonic() >= state["deadline"]:
                 return None
-            items = engine.retrieve(query=query.text, scope=state["scope"], top_k=min(20, state["top_k"] * 3))
+            top_k = min(20, state["top_k"] * 3)
+            if not retrieval_diagnostics_supported(engine):
+                return engine.retrieve(query=query.text, scope=state["scope"], top_k=top_k)
+            items, diagnostics = engine.retrieve_with_diagnostics(query=query.text, scope=state["scope"], top_k=top_k)
+            # list.append is atomic under the GIL; order is irrelevant here because
+            # these counters only sum why candidates were dropped.
+            gate_diagnostics.append(diagnostics)
             check_cancelled()
             return items
 
@@ -267,9 +276,20 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                        "missing": [*failure.get("missing", state.get("missing", [])), "知识库检索未完成，请稍后重试"],
                        "context_coverage": {"input_complete": False, "selection_checked": False,
                                             "not_run_reason": "retrieval_unavailable"}}
+        gate_totals = {
+            "hidden_by_quality_gate": sum(int(entry.get("hidden_by_quality_gate") or 0) for entry in gate_diagnostics),
+            "unverifiable_candidates": sum(int(entry.get("unverifiable_candidates") or 0) for entry in gate_diagnostics),
+            "rejected_by_min_score": sum(int(entry.get("rejected_by_min_score") or 0) for entry in gate_diagnostics),
+            "raw_matches": sum(int(entry.get("raw_matches") or 0) for entry in gate_diagnostics),
+        }
+        if gate_totals["hidden_by_quality_gate"] or gate_totals["unverifiable_candidates"]:
+            logger.info("知识库候选被质量门禁隐藏 原始命中=%s 被隐藏=%s 无法核验=%s 返回=%s",
+                        gate_totals["raw_matches"], gate_totals["hidden_by_quality_gate"],
+                        gate_totals["unverifiable_candidates"], len(evidence))
         return {**failure, "evidence": evidence, "batches": batches, "used_queries": used, "attempts": attempt,
                 "rewrite": "", "stop_reason": stop_reason, "warnings": warnings, "source_status": statuses,
-                "external_batches": external_batches, "external_queries": external_queries, "rerank_status": rerank_status}
+                "external_batches": external_batches, "external_queries": external_queries,
+                "rerank_status": rerank_status, "retrieval_gate": gate_totals}
 
     def assess(state):
         step("assess", "核对证据覆盖与业务适用性", "running")
@@ -299,6 +319,11 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                 missing.append("知识库部分检索表达执行失败，检索覆盖未完整完成；成功片段仅供参考，请稍后重试")
             if "pkulaw" in state.get("sources", []) and state.get("source_status", {}).get("pkulaw") != "ok":
                 missing.append("所请求的北大法宝检索或正文获取未完整完成，尚不能确认外部法规依据覆盖")
+            gate = state.get("retrieval_gate") or {}
+            if gate.get("hidden_by_quality_gate"):
+                missing.append(
+                    f"知识库检索到 {gate['hidden_by_quality_gate']} 条候选，但均被质量门禁隐藏："
+                    "相关文档的解析尚未通过质量核验。这不是知识库没有资料")
             sufficient = assessment.relevant and assessment.sufficient and bool(selected) and not missing
             rewrite = assessment.rewrite.strip() if not sufficient else ""
             context = "\n".join([state["query"], *[item["content"] for item in state.get("conversation", []) if item.get("role") == "user"]])
