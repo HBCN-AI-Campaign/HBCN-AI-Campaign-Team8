@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -79,6 +79,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [fieldResolutionNotice, setFieldResolutionNotice] = useState<FieldResolutionSummary | null>(null)
   const [reviewFieldErrors, setReviewFieldErrors] = useState<Record<string, unknown>[]>([])
   const [reviewVersion, setReviewVersion] = useState('')
+  const reviewReadVersion = useRef(0)
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
   const [processReportPreviewUrl, setProcessReportPreviewUrl] = useState<string | null>(null)
@@ -195,11 +196,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   useEffect(() => {
     let active = true
+    const readVersion = ++reviewReadVersion.current
     setReviewVerified(false)
     setReviewLoaded(false)
     setReviewFieldErrors([])
     void api.businessReview(code).then((run) => {
-      if (!active) return
+      if (!active || readVersion !== reviewReadVersion.current) return
       setReviewLoaded(true)
       setReviewFieldErrors(run.decision_model?.field_resolution?.errors ?? [])
       setReviewFindings(run.findings)
@@ -207,7 +209,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       setReviewVersion(reviewVersionKey(run))
       setReviewPending(run.findings.filter(findingNeedsAction).length)
     }).catch(() => {
-      if (active) { setReviewLoaded(true); setReviewPending(1); setReviewFindings([]); setReviewVerified(false) }
+      if (active && readVersion === reviewReadVersion.current) { setReviewLoaded(true); setReviewPending(1); setReviewFindings([]); setReviewVerified(false) }
     })
     return () => { active = false }
   }, [code, results])
@@ -512,6 +514,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             onProcessingFinished={load}
             onLocate={pdf.locateRow}
             onReviewChanged={(run) => {
+              // A panel refresh supersedes any earlier parent snapshot request.
+              reviewReadVersion.current += 1
               setReviewLoaded(true)
               setReviewFindings(run.findings)
               setReviewVerified(run.is_current)

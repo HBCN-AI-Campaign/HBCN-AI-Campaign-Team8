@@ -74,28 +74,36 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const defaultQuestion = '请依据本项规则原文和材料证据，区分可确定结论与待人工核实内容。'
   const [questions, setQuestions] = useState<Record<string, string>>({})
   const [expandedAnswers, setExpandedAnswers] = useState<Record<string, boolean>>({})
+  const readVersion = useRef(0)
   const notifyReview = useRef(onReviewChanged)
   notifyReview.current = onReviewChanged
 
   const applyReview = (next: BusinessReviewRun) => {
+    readVersion.current += 1
+    setLoading(false)
     setReview(next)
     onReviewChanged?.(next)
   }
 
   const load = useCallback(async () => {
+    const requestVersion = ++readVersion.current
     setLoading(true)
     try {
       const next = await api.businessReview(code)
+      if (requestVersion !== readVersion.current) return
       setReview(next)
       notifyReview.current?.(next)
     } catch {
-      setReview(null)
+      if (requestVersion === readVersion.current) setReview(null)
     } finally {
-      setLoading(false)
+      if (requestVersion === readVersion.current) setLoading(false)
     }
   }, [code, refreshKey])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    void load()
+    return () => { readVersion.current += 1 }
+  }, [load])
 
   const runReview = async () => {
     if (acting) return

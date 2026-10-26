@@ -1,5 +1,5 @@
 import { App, ConfigProvider } from 'antd'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BusinessReviewPanel from '@/views/task-object/BusinessReviewPanel'
 import { api } from '@/api'
@@ -68,6 +68,22 @@ describe('business review panel', () => {
     expect(api.resolveBusinessReview).not.toHaveBeenCalled()
   })
 
+  it('discards an earlier task read after the panel switches tasks', async () => {
+    let finishOld!: (run: BusinessReviewRun) => void
+    vi.mocked(api.businessReview).mockImplementation(code => code === 'TASK-1'
+      ? new Promise(resolve => { finishOld = resolve })
+      : Promise.resolve({ ...base, task_code: 'TASK-2', run_id: 46, findings: [] }))
+    const changed = vi.fn()
+    const view = render(<App><BusinessReviewPanel code="TASK-1" canReview={false} onReviewChanged={changed} /></App>)
+    await waitFor(() => expect(api.businessReview).toHaveBeenCalledWith('TASK-1'))
+    view.rerender(<App><BusinessReviewPanel code="TASK-2" canReview={false} onReviewChanged={changed} /></App>)
+    await waitFor(() => expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ task_code: 'TASK-2' })))
+    await act(async () => finishOld(base))
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ task_code: 'TASK-2' }))
+    expect(screen.queryByText('买方一致且等于借款人')).toBeNull()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
   it('keeps a pass with a reminder as pass and displays its independent reason and route', async () => {
     vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [{ ...base.findings[0],
       status: 'pass', requires_resolution: false, reason: 'SDK按实际上下文判断一致',
