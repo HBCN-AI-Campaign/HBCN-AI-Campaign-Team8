@@ -146,5 +146,6 @@ describe('TaskObjectView report download', () => {
     fireEvent.click(button!)
 
     await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
   })
 })

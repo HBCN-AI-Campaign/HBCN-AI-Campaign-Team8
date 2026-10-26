@@ -122,7 +122,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       document.body.appendChild(link)
       link.click()
       link.remove()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       message.success('审核报告已下载')
     } catch {
       // The shared API interceptor displays the server error.
@@ -139,7 +139,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       document.body.appendChild(link)
       link.click()
       link.remove()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
       message.success('审核过程报告已下载；报告含未决项，不构成审批结论')
     } catch {
       // The shared API interceptor displays the server error.
