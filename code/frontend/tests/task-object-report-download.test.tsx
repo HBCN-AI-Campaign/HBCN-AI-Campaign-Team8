@@ -139,6 +139,19 @@ describe('TaskObjectView report download', () => {
     expect(URL.revokeObjectURL).not.toHaveBeenCalled()
   })
 
+  it('未核实或旧版结果不禁用含未决过程报告入口', async () => {
+    businessReview.mockResolvedValue({ is_current: false, findings: [], decision_model: { status: 'pending' } })
+    mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    fireEvent.click(tab('final'))
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.ant-tabs-tabpane-active button')]
+      .filter(button => button.textContent?.includes('审核过程报告（含未决项）'))
+    expect(buttons).toHaveLength(2)
+    expect(buttons.every(button => !button.disabled)).toBe(true)
+    fireEvent.click(buttons.find(button => button.textContent?.includes('下载'))!)
+    await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
+  })
+
   it('previews the process report in a sandboxed dialog and releases its blob on close', async () => {
     mountTask()
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())

@@ -67,7 +67,7 @@ export interface MaterialDocumentsResponse {
 }
 
 export const http = axios.create({ baseURL: '/', timeout: 20000 })
-const FIELD_RESOLUTION_TIMEOUT_MS = 360000
+const BUSINESS_PROCESSING_TIMEOUT_MS = 900000
 
 // 由 App 注入的导航回调（替代 Vue 的 router.push）——避免在非组件环境直接依赖 react-router
 let navigate: ((path: string) => void) | null = null
@@ -154,7 +154,7 @@ http.interceptors.response.use(
 
 export const api = {
   async verifyDocumentFields(code: string, docId: number, items: { field_key: string; status: 'confirmed' | 'absent_in_source' | 'masked_in_source'; basis_note: string; source_ref: string }[]): Promise<TaskDetail> {
-    const { data } = await http.post<TaskDetail>(`/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`, items)
+    const { data } = await http.post<TaskDetail>(`/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`, items, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
   async login(username: string, password: string): Promise<LoginResp> {
@@ -190,13 +190,11 @@ export const api = {
     return data
   },
 
-  async refreshParsing(code: string, options?: { resolveWithAi?: boolean; documentId?: number }): Promise<RefreshParsingResponse> {
+  async refreshParsing(code: string, options?: { documentId?: number }): Promise<RefreshParsingResponse> {
     const { data } = await http.post<RefreshParsingResponse>(
       `/api/tasks/${encodeURIComponent(code)}/refresh-parsing`,
       {},
-      options?.resolveWithAi
-        ? { params: { resolve_with_ai: true, ...(options.documentId != null ? { document_id: options.documentId } : {}) }, timeout: FIELD_RESOLUTION_TIMEOUT_MS }
-        : undefined,
+      { params: { ...(options?.documentId != null ? { document_id: options.documentId } : {}) }, timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },
@@ -210,12 +208,13 @@ export const api = {
     const { data } = await http.patch<TaskDetail>(
       `/api/tasks/${encodeURIComponent(code)}/documents/${docId}/fields`,
       { updates },
+      { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },
 
   async runChecks(code: string): Promise<RunSummary> {
-    const { data } = await http.post<RunSummary>(`/api/tasks/${encodeURIComponent(code)}/run`)
+    const { data } = await http.post<RunSummary>(`/api/tasks/${encodeURIComponent(code)}/run`, {}, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
 
@@ -293,7 +292,7 @@ export const api = {
 
   // 经办人确认无误 → 写库创建任务
   async createTask(payload: TaskCreate): Promise<TaskOut> {
-    const { data } = await http.post<TaskOut>('/api/tasks', payload)
+    const { data } = await http.post<TaskOut>('/api/tasks', payload, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
 
@@ -343,7 +342,7 @@ export const api = {
 
   async runBusinessReview(code: string): Promise<BusinessReviewRun> {
     const { data } = await http.post<BusinessReviewRun>(
-      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: 900000 },
+      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },

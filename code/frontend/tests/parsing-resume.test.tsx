@@ -96,4 +96,20 @@ describe('解析结果恢复', () => {
       documents: [expect.objectContaining({ field_confirmations: {} })],
     })))
   })
+
+  it('原件未识别出字段或文字时仍提交单据供含未决初审，不要求先人工确认', async () => {
+    vi.mocked(api.parseFiles).mockResolvedValue({ ...result, documents: [{ ...result.documents[0], fields: [],
+      page_diagnostics: [{ block_count: 0, recognized_character_count: 0, error_codes: ['OCR_UNREADABLE'] }],
+    }] })
+    vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-UNRESOLVED' } as Awaited<ReturnType<typeof api.createTask>>)
+    const { container } = render(<App><CreateTaskView /></App>)
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: {
+      files: [new File(['synthetic unreadable'], 'synthetic.pdf', { type: 'application/pdf' })],
+    } })
+    fireEvent.click(screen.getByRole('button', { name: /上传并创建任务/ }))
+    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
+      documents: [expect.objectContaining({ parse_run_id: runId, fields: {} })],
+    })))
+    expect(navigate).toHaveBeenCalledWith('/tasks/2026-UNRESOLVED')
+  })
 })

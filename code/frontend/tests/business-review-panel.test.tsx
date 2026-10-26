@@ -146,8 +146,19 @@ describe('business review panel', () => {
     await screen.findByText('此版本尚无AI审核结果')
     expect(screen.queryByRole('button', { name: /重试审核|重新运行审核/ })).toBeNull()
     expect(api.runBusinessReview).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /开始初审/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))
     await waitFor(() => expect(api.businessReview).toHaveBeenCalledTimes(2))
     expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it('历史待启动任务一次开始初审只调用统一业务处理入口', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, status: 'not_run',
+      decision_model: { ...base.decision_model, status: 'not_run' } })
+    vi.mocked(api.runBusinessReview).mockResolvedValue({ ...base, decision_model: { ...base.decision_model, status: 'completed' } })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /开始初审/ }))
+    await waitFor(() => expect(api.runBusinessReview).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
   })
 })
