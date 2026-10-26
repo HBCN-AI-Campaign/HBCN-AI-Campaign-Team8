@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
 import { finalAnswer } from './final-answer'
+import { executionWarning } from './execution-warning'
 
 // The HSBC Model Studio API (AI_BASE_URL) is a direct endpoint and must never be
 // routed through a local proxy such as CCSwitch. Clear any inherited HTTP(S)_PROXY
@@ -323,7 +324,7 @@ async function handleRun(request: Request) {
               return
             } else if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
               sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })
-              sendSse(controller, "warning", { message: "OpenCode agent run did not complete" })
+              sendSse(controller, "warning", executionWarning(event))
               sendEvidenceTrace()
               sendSse(controller, "assistant_result", { answer: null, structured: null })
               terminalEventSent = true

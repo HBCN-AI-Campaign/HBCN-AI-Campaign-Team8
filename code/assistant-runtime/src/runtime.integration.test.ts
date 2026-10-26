@@ -69,6 +69,9 @@ describe("OpenCode assistant runtime", () => {
         const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
         requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
         if (JSON.stringify(body.messages || []).includes("field_resolution")) {
+          if (JSON.stringify(body.messages).includes("FAILED_BUSINESS_MARKER")) {
+            return Response.json({ error: { message: "Maximum context length exceeded; synthetic-secret PRIVATE_DOCUMENT", type: "invalid_request_error" } }, { status: 400 })
+          }
           if (JSON.stringify(body.messages).includes("INLINE_CONTEXT_MARKER")) {
             inlineRequests += 1
             inlineContext = (body.messages || []).map(message => message.content || "").join("\n")
@@ -292,6 +295,15 @@ describe("OpenCode assistant runtime", () => {
       expect(delayedTrace.evidence_reads).toHaveLength(1)
       expect(delayedTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
       expect(delayedTrace.evidence_reads[0]).not.toHaveProperty("text")
+
+      const failedStream = await (await executeBusiness({ test_marker: "FAILED_BUSINESS_MARKER", items: [{ id: "synthetic:failed" }] })).text()
+      const failedEvents = failedStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+      expect(failedEvents.find(event => event.event === "warning")).toMatchObject({
+        message: "OpenCode agent run did not complete",
+        error: { event: "session.execution.failed", type: "provider.invalid-request", status: 400, reason: "context_limit" },
+      })
+      expect(failedEvents.find(event => event.event === "assistant_result")).toMatchObject({ answer: null, structured: null })
+      expect(failedStream).not.toMatch(/synthetic-secret|PRIVATE_DOCUMENT/)
     } finally {
       child.kill()
       model.stop(true)
