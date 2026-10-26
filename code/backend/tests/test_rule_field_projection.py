@@ -26,7 +26,7 @@ class RuleFieldProjectionTests(unittest.TestCase):
         bundle = build_bundle([document])
         self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["amount"], "100")
 
-    def test_bundle_consumes_projection_and_masks_conflict(self):
+    def test_bundle_uses_selected_working_value_and_preserves_quality_diagnostics(self):
         document = SimpleNamespace(
             type_code="DRAWDOWN_INSTRUCTION",
             fields={
@@ -40,8 +40,22 @@ class RuleFieldProjectionTests(unittest.TestCase):
             field_sources={},
         )
         bundle = build_bundle([document])
-        self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["amount"], "200")
-        self.assertIsNone(bundle.first("DRAWDOWN_INSTRUCTION")["currency"])
+        self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["amount"], "100")
+        self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["currency"], "USD")
+        self.assertEqual(bundle.first("DRAWDOWN_INSTRUCTION")["_rule_fields"]["amount"]["value"], "100")
+        self.assertEqual(document.fields["_rule_fields"]["currency"]["status"], "conflict")
+
+    def test_bundle_without_selected_working_value_uses_existing_flat_value(self):
+        document = SimpleNamespace(
+            type_code="DRAWDOWN_INSTRUCTION",
+            fields={"amount": None, "_rule_fields": {
+                "amount": {"value": None, "status": "conflict", "source_field_keys": ["amount", "amount_2"]},
+            }},
+            field_sources={},
+        )
+        bundle = build_bundle([document])
+        self.assertIsNone(bundle.first("DRAWDOWN_INSTRUCTION")["amount"])
+        self.assertIsNone(bundle.first("DRAWDOWN_INSTRUCTION")["_rule_fields"]["amount"]["value"])
 
     def test_projection_reads_source_from_machine_audit(self):
         fields = {

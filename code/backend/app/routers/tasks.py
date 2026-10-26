@@ -1,5 +1,5 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
@@ -375,8 +375,9 @@ def run_checks(
 
 @router.post("/{task_code}/refresh-parsing")
 def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
+                         resolve_with_ai: bool = Query(default=False),
                          user: User = Depends(get_current_user)):
-    """Apply server-side offline re-adjudication; no OCR or model call on refresh."""
+    """Refresh cached parsing; AI field completion is explicit and opt-in."""
     from ..business_review.parsing_refresh import refresh_task_documents
     task = _get_task(db, task_code)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
@@ -386,7 +387,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
         raise HTTPException(409, detail="已归档任务不能刷新解析字段")
     eager_load_verifications(db, task)
     try:
-        refreshed = refresh_task_documents(task, actor_id=user.id)
+        refreshed = refresh_task_documents(task, actor_id=user.id, resolve_with_ai=resolve_with_ai)
     except (FileNotFoundError, ValueError) as exc:
         db.rollback()
         raise HTTPException(409, detail=str(exc) or "原解析回执不可用") from exc
@@ -399,6 +400,13 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
         db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
             action="refresh_parsing", reason="应用原回执离线重裁决，保留人工覆盖",
             detail={"changed_documents": refreshed["changed_documents"]}))
+    if resolve_with_ai:
+        db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
+            action="resolve_fields_ai", reason="用户显式请求基于缓存解析证据补全字段",
+            detail={"task_version": refreshed["field_resolution"].get("task_version"),
+                    "changed_documents": refreshed["changed_documents"],
+                    "model_trace": refreshed["field_resolution"]["model_trace"],
+                    "errors": refreshed["field_resolution"]["errors"]}))
     task.needs_recheck = False
     db.commit()
     return {"status": "changed" if changed else "noop", "changed": changed,

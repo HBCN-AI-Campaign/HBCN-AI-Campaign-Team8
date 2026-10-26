@@ -162,7 +162,11 @@ def field_decisions(doc):
         machine = audit.get('machine') or {}
         current = fields.get(key)
         edited = any(isinstance(e, dict) and e.get('field_key') == key for e in fields.get('_field_edits') or [])
-        human = verified.get(key) == 'confirmed' or edited
+        import_confirmed = (audit.get('status') == 'confirmed' and audit.get('confirmed_by') is not None
+            and current == audit.get('final_value')
+            and (getattr(doc, 'field_sources', None) or {}).get(key) == audit.get('source'))
+        source_changed_after_receipt = 'final_value' in audit and current != audit.get('final_value')
+        human = verified.get(key) == 'confirmed' or edited or import_confirmed or source_changed_after_receipt
         # Explicit parser/AI selection wins; candidates themselves never become
         # an automatic choice here. Their selection belongs to the SDK adapter.
         chosen = machine.get('effective_value', machine.get('value'))
@@ -178,14 +182,17 @@ def field_decisions(doc):
         source = (getattr(doc, 'field_sources', None) or {}).get(key) or machine.get('source')
         decisions[key] = dict(value=current, working_value=value, effective_value=value,
             suggested_value=machine.get('suggested_value', value), value_origin=origin,
-            verification_status=verified.get(key) or machine.get('verification_status') or audit.get('status') or 'needs_review',
+            verification_status=verified.get(key) or ('confirmed' if import_confirmed else None)
+                or machine.get('verification_status') or audit.get('status') or 'needs_review',
             confidence=confidence, confidence_source=machine.get('confidence_source'), source=source,
             reason=machine.get('reason') or '', reminder=machine.get('reminder') or machine.get('issues') or [],
             evidence_refs=machine.get('evidence_refs') or [], issues=machine.get('issues') or [],
             scope=machine.get('scope'), revision=machine.get('revision', 1),
             selected_candidate_id=machine.get('selected_candidate_id'),
             auto_adopted=not human and value not in (None, '', [], {}),
-            analysis_eligible=value not in (None, '', [], {}), adoption_basis='selected_working_value',
+            analysis_eligible=(value not in (None, '', [], {}) or
+                               machine.get('suggested_value') not in (None, '', [], {})),
+            adoption_basis='selected_working_value',
             verification_issues=machine.get('verification_issues') or [])
     return decisions
 

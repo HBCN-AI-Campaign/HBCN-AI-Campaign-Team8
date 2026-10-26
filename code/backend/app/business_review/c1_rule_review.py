@@ -1,29 +1,87 @@
 """Bounded all-rule C1 review; schema/ID checks only on result application."""
 import json
+from functools import lru_cache
+from pathlib import Path
 
 from .c1 import Question, decide
 from .verifications import field_decisions
 from ..parsing.current import current_parsing
 
 
+@lru_cache(maxsize=1)
+def _checklist_rules():
+    source = Path(__file__).resolve().parents[4] / "database" / "material" / "checklist_rules.json"
+    return {rule["id"]: rule for rule in json.loads(source.read_text(encoding="utf-8"))["rules"]}
+
+
+@lru_cache(maxsize=1)
+def _finding_source_rows():
+    source = Path(__file__).resolve().parents[4] / "docs" / "integration" / "第八套规则到网站finding映射-20261026.json"
+    return json.loads(source.read_text(encoding="utf-8"))["mapping"]
+
+
+def _mapping_reference(row):
+    keys = ("source_workbook", "source_sheet", "source_row", "source_cells", "business_group_id",
+            "subrule_id", "source_seq", "must_do", "source_note", "source_logic",
+            "website_finding_id", "mapping_note")
+    return {key: row[key] for key in keys if key in row}
+
+
+def _source_rule(rid):
+    mapping_rows = [row for row in _finding_source_rows() if row.get("website_finding_id") == rid]
+    groups = {row["business_group_id"] for row in mapping_rows}
+    if len(groups) == 1:
+        source_id = next(iter(groups))
+        definition = _checklist_rules().get(source_id)
+        if definition:
+            subrule_ids = {row["subrule_id"] for row in mapping_rows}
+            filtered = {**definition, "sub_rules": [sub for sub in definition.get("sub_rules", [])
+                        if f"{source_id}__{sub['seq']}" in subrule_ids]}
+            return {"status": "mapped", "website_finding_id": rid, "business_group_id": source_id,
+                    "mapping_kind": "mapping_artifact_website_finding_id",
+                    "mapping_source": "docs/integration/第八套规则到网站finding映射-20261026.json",
+                    "mapping_rows": [_mapping_reference(row) for row in mapping_rows],
+                    "source_file": "database/material/checklist_rules.json",
+                    "source_definition": filtered}
+    definition = _checklist_rules().get(rid)
+    if definition:
+        return {"status": "mapped", "website_finding_id": rid, "business_group_id": rid,
+                "mapping_kind": "exact_rule_id_without_historical_website_row",
+                "mapping_source": "database/material/checklist_rules.json",
+                "source_file": "database/material/checklist_rules.json",
+                "mapping_rows": [], "source_definition": definition}
+    routed_elsewhere = [row for row in _finding_source_rows() if row.get("business_group_id") == rid]
+    reason = (f"Checklist source group is mapped by the baseline artifact to {sorted(groups)}; "
+              "this website finding has no direct source subrule mapping. Keep its current finding conditions for C1, without reassigning source rows.") if routed_elsewhere else (
+              "该 finding 是专项服务、解析/适用性 gate 或新增规则，原 checklist_rules.json 无同义来源组；保留现有 finding 条件供 C1 初判，不推造 checklist 条件。")
+    return {"status": "unmapped", "website_finding_id": rid, "business_group_id": None,
+            "mapping_kind": "no_direct_checklist_group",
+            "mapping_source": "docs/integration/第八套规则到网站finding映射-20261026.json",
+            "source_file": "database/material/checklist_rules.json",
+            "mapping_rows": [], "reason": reason}
+
+
 def review_rules(task, findings, client):
-    from .c1_workflow import RULE_PROPOSITIONS
-    from ..rule_engine.rule_meta import get_rule_meta
     selected = {f['rule_id']: f for f in findings if
-        f.get('tier') != 'parse_quality' and not f['rule_id'].startswith('OCR_') and
-        f['rule_id'] != 'PARSING_READY'}
+        f.get('tier') != 'parse_quality' and not f['rule_id'].startswith('OCR_')}
     if not selected:
         return None
     questions, rules = [], []
     for rid, finding in selected.items():
-        meta = get_rule_meta(rid) or {}
-        definition = RULE_PROPOSITIONS.get(rid, ({}, meta.get('rule_text') or finding.get('suggestion') or ''))[1]
-        questions.append(Question(rid, definition + f" 规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
+        source_mapping = _source_rule(rid)
+        source_definition = source_mapping.get("source_definition")
+        question_definition = ("原始业务规则完整定义：" + json.dumps(source_definition, ensure_ascii=False, sort_keys=True)
+            if source_definition else "当前 finding 无直接 checklist 来源定义；按以下现有 finding 条件独立初判：" +
+            json.dumps({key: finding.get(key) for key in ('rule_name', 'why', 'suggestion')}, ensure_ascii=False))
+        questions.append(Question(rid, question_definition + f"\n规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
             "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
             "不得编造原件、金额或外部核验结果。"))
-        rules.append({k: finding.get(k) for k in ('rule_id', 'rule_name', 'status', 'raw_status',
-            'why', 'suggestion', 'evidence', 'automation_blocked')})
+        rules.append({**{k: finding.get(k) for k in ('rule_id', 'rule_name', 'status', 'raw_status',
+            'why', 'suggestion', 'evidence', 'automation_blocked')},
+            "source_mapping": {k: v for k, v in source_mapping.items() if k not in {"source_definition", "mapping_rows"}},
+            "source_mapping_rows": source_mapping.get("mapping_rows", []),
+            "source_definition": source_definition})
     documents = []
     for doc in task.documents:
         parsing = current_parsing(doc.fields or {})

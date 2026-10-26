@@ -77,6 +77,60 @@ class TaskParsingRefreshTests(unittest.TestCase):
         report = self.client.get(f'/api/tasks/{code}/business-review/process-report', headers=self.operator)
         self.assertEqual(report.status_code, 200, report.text)
 
+    def test_opt_in_sdk_resolution_returns_diagnostics_and_keeps_item_error_unresolved(self):
+        code, doc_id, raw, dto = self.prepare()
+        field = dto['documents'][0]['fields'][0]
+        field.update(value=None, effective_value=None, status='needs_review',
+                     verification_status='needs_review', method='ocr_semantic', value_origin='unknown',
+                     issues=['LOW_OCR_SCORE'])
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), \
+             patch('app.assistant_business.run_business_analysis', return_value={
+                 'items': [{'id': 'DD-1:amount', 'error': 'adapter item failed', 'value_origin': 'ai',
+                            'value': None, 'verification_status': 'needs_review'}],
+                 'model_trace': [{'model': 'offline-fixture'}], 'error': None}) as sdk:
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true',
+                                        headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result['field_resolution']['model_trace'], [{'model': 'offline-fixture'}])
+        self.assertIn('SDK_FIELD_RESOLUTION_ITEM_ERROR', [error['code'] for error in result['field_resolution']['errors']])
+        self.assertEqual(sdk.call_args.args[0], 'field_resolution')
+        self.assertEqual(sdk.call_args.args[1]['task_id'], result['task_id'])
+        machine = result['task']['documents'][0]['fields']['_parsing_current']['fields']['amount']['machine']
+        self.assertEqual(machine['verification_status'], 'needs_review')
+        self.assertIsNone(result['task']['documents'][0]['fields']['amount'])
+        with self.sessions() as db:
+            task = db.query(models.ReviewTask).filter_by(task_code=code).one()
+            event = db.query(models.BusinessReviewEvent).filter_by(task_id=task.id,
+                action='resolve_fields_ai').one()
+            self.assertEqual(event.actor_id, db.query(models.User).filter_by(username='fv-reviewer').one().id)
+            self.assertEqual(event.detail['errors'], result['field_resolution']['errors'])
+
+    def test_opt_in_applies_valid_sdk_value_and_default_refresh_never_calls_sdk(self):
+        code, doc_id, raw, dto = self.prepare()
+        field = dto['documents'][0]['fields'][0]
+        field.update(status='needs_review', verification_status='needs_review', method='ocr_semantic')
+        decision = dict(id='DD-1:amount', value='123.45', value_origin='ai',
+            verification_status='needs_review', confidence=.1, reason='offline source interpretation',
+            reminder=['verify original'], evidence_refs=[{'doc_code':'DD-1','page':1,'text':'123.45'}])
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), \
+             patch('app.assistant_business.run_business_analysis', return_value={
+                 'items':[decision], 'model_trace':[{'model':'offline-fixture'}], 'error':None}) as sdk:
+            plain = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
+            self.assertEqual(plain.status_code, 200, plain.text)
+            sdk.assert_not_called()
+            response = self.client.post(f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true', headers=self.reviewer)
+            self.assertEqual(response.status_code, 200, response.text)
+            sdk.assert_called_once()
+        data = response.json()
+        saved = data['task']['documents'][0]
+        self.assertEqual(saved['fields']['amount'], '123.45')
+        self.assertEqual(saved['fields']['_parsing'], raw)
+        self.assertEqual(saved['fields']['_parsing_current']['fields']['amount']['machine']['value_origin'], 'ai')
+        self.assertEqual(saved['field_decisions']['amount']['verification_status'], 'needs_review')
+        self.assertEqual(data['field_resolution']['errors'], [])
+        self.assertIsNotNone(sdk.call_args.args[1]['task_version'])
+
     def test_manual_edit_confirmation_and_absent_override_machine_and_remain_current(self):
         code, doc_id, raw, dto = self.prepare()
         with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):

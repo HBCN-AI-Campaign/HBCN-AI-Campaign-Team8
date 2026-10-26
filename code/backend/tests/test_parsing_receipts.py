@@ -165,7 +165,10 @@ class ReceiptTests(unittest.TestCase):
 
     def test_edit_after_confirmation_cannot_reuse_old_quality(self):
         fields,_=jobs.verified_document(self.doc,7);fields['amount']='999'
-        self.assertEqual(run_all([SimpleNamespace(doc_code='PI',type_code='PAYMENT_INSTRUCTION',fields=fields)])[0].rule_id,'PARSING_READY')
+        results=run_all([SimpleNamespace(doc_code='PI',type_code='PAYMENT_INSTRUCTION',fields=fields)])
+        quality=next(result for result in results if result.rule_id=='PARSING_READY')
+        self.assertEqual(quality.status.value,'warn')
+        self.assertIn('PI',quality.why)
 
     def test_restarted_job_is_interrupted_not_running_forever(self):
         run=jobs.read_run(self.doc.parse_run_id,7);run.update(state='running',process='previous-process')
