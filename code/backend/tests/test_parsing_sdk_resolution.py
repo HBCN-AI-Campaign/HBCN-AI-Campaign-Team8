@@ -1,6 +1,7 @@
 """Offline SDK contract tests. No OCR, network, database or business adapter."""
 from copy import deepcopy
 from pathlib import Path
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,6 +28,30 @@ def decision(identity='PAY1:amount', **changes):
 
 
 class SdkResolutionTests(unittest.TestCase):
+    def test_payload_keeps_full_document_evidence_once_without_item_copies(self):
+        source=receipt(); captured=[]
+        source['documents'][0]['fields'][0]['candidates'][0]['evidence']=[
+            {'text':'complete source text'*100,'page':1,'bbox':[.1,.2,.3,.4]}]
+        expected=deepcopy(source)
+        def run(_,payload):
+            captured.append(payload)
+            return {'items':[],'model_trace':[]}
+        resolve_parse_fields(source,run)
+        payload=captured[0]
+        self.assertEqual(source,expected)
+        self.assertEqual(payload['documents'],expected['documents'])
+        self.assertIn('documents[].fields',payload['field_evidence_instruction'])
+        for item in payload['items']:
+            self.assertEqual(set(item),{'id','definition','current_value','gaps'})
+            field=next(f for f in payload['documents'][0]['fields'] if f['key']==item['definition']['key'])
+            self.assertEqual(item['current_value'],field['value'])
+            self.assertEqual(item['gaps'],field['issues'])
+        legacy=deepcopy(payload);legacy.pop('field_evidence_instruction')
+        for item in legacy['items']:
+            field=next(f for f in expected['documents'][0]['fields'] if f['key']==item['definition']['key'])
+            item.update(field=field,candidates=field.get('candidates',[]))
+        self.assertLess(len(json.dumps(payload)),len(json.dumps(legacy)))
+
     def test_low_ocr_conflict_no_box_and_document_error_do_not_block_sdk_value(self):
         original=receipt(); snapshot=deepcopy(original); calls=[]
         def run(operation,payload):
