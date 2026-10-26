@@ -51,6 +51,8 @@ describe("OpenCode assistant runtime", () => {
     let businessRequests = 0
     let businessEvidenceText = ""
     let businessOffsets: number[] = []
+    let businessPromptText = ""
+    const businessPrompts: string[] = []
     let inlineRequests = 0
     let inlineContext = ""
 
@@ -80,6 +82,8 @@ describe("OpenCode assistant runtime", () => {
             ]), { headers: { "Content-Type": "text/event-stream" } })
           }
           businessRequests += 1
+          if (!businessPromptText) businessPromptText = (body.messages || []).filter(message => message.role === "user").map(message => message.content || "").join("\n")
+          businessPrompts.push((body.messages || []).filter(message => message.role === "user").map(message => message.content || "").join("\n"))
           const reads = (body.messages || []).filter(message => message.role === "tool").map(message => {
             let result = JSON.parse(message.content || "{}")
             if (typeof result.content === "string") result = JSON.parse(result.content)
@@ -265,33 +269,61 @@ describe("OpenCode assistant runtime", () => {
       expect(toolEvents.at(-1).tool.evidence_read).toMatchObject({ offset: 128_000, complete: true, remaining_offsets: 0 })
       expect(toolEvents[0].tool.evidence_read).not.toHaveProperty("text")
 
-      const executeBusiness = (payload: Record<string, unknown>) => fetch(`${baseURL}/runs`, {
+      const executeBusiness = (payload: Record<string, unknown>, note = "") => fetch(`${baseURL}/runs`, {
         method: "POST", headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
-        body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item", conversation: [], evidence: [], business_payload: payload }),
+        // Notes travel through instructions: a sliced payload is deliberately absent from the
+        // prompt, so a marker inside the payload body would never reach the model.
+        body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item" + note, conversation: [], evidence: [], business_payload: payload }),
       })
+      // Inline delivery: the payload fits the 128000 budget, so it is handed over whole and the
+      // run has no usable tool — the shape recorded for the only real technical pass (0696231).
       const inlinePayload = { source_scope: { doc_code: "inline-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}` })), documents: [{ text: "INLINE_CONTEXT_MARKER" + "END_CONTEXT_MARKER" }] }
-      inlinePayload.documents[0].text += "x".repeat(450_000 - JSON.stringify(inlinePayload).length)
+      inlinePayload.documents[0].text += "x".repeat(90_000 - JSON.stringify(inlinePayload).length)
+      expect(JSON.stringify(inlinePayload).length).toBe(90_000)
       const inlineStream = await (await executeBusiness(inlinePayload)).text()
       expect(inlineContext).toContain(JSON.stringify(inlinePayload))
-      expect(JSON.stringify(inlinePayload).length).toBe(450_000)
+      expect(inlineContext).toContain("本轮没有任何可调用的工具")
       expect(inlineRequests).toBe(1)
       expect(inlineStream).not.toContain('"event":"tool"')
       expect(inlineStream).toContain('"id":"inline:14"')
       expect(inlineStream).toContain('"structured":{"items"')
       expect(inlineStream).toContain('"evidence_reads":[]')
       expect(inlineStream).toContain('"input_delivery":"inline"')
+      expect(inlineStream).toContain('"required_slices":0')
+
+      // Over the budget the payload is NOT inlined: the prompt carries only the manifest and every
+      // slice still has to arrive through the tool, so no evidence is dropped.
+      const oversizePayload = { source_scope: { doc_code: "oversize-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `oversize:${i}` })), documents: [{ text: "OVERSIZE_CONTEXT_MARKER" + "x".repeat(140_000) }] }
+      const oversizeLength = JSON.stringify(oversizePayload).length
+      const oversizeSlices = Math.ceil(oversizeLength / 16_000)
+      expect(oversizeLength).toBeGreaterThan(128_000)
+      const oversizeStream = await (await executeBusiness(oversizePayload)).text()
+      const oversizeEvents = oversizeStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+      const oversizeTrace = oversizeEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
+      // The prompt is located by the input hash: a sliced run never contains payload ids.
+      const oversizePrompt = businessPrompts.find(text => text.includes(oversizeTrace.input_sha256))
+      expect(oversizePrompt).toBeDefined()
+      expect(oversizePrompt).not.toContain("x".repeat(1_000))
+      expect(oversizePrompt).toContain("sha256=")
+      expect(oversizePrompt).toContain("必须先用证据读取工具")
+      expect(oversizeTrace.input_chars).toBe(oversizeLength)
+      expect(oversizeTrace.input_delivery).toBe("sliced")
+      expect(oversizeTrace.required_slices).toBe(oversizeSlices)
+      expect(oversizeTrace.evidence_reads).toHaveLength(oversizeSlices)
+      expect(oversizeTrace.evidence_reads.every((read: { returned_chars: number }) => read.returned_chars > 0)).toBe(true)
+      expect(oversizeStream).toContain('"structured":{"items"')
 
       const delayedPayload = { test_marker: "DELAYED_BUSINESS_MARKER", ...businessPayload }
       const delayedStarted = Date.now()
-      const delayedStream = await (await executeBusiness(delayedPayload)).text()
+      const delayedStream = await (await executeBusiness(delayedPayload, " DELAYED_BUSINESS_MARKER")).text()
       expect(Date.now() - delayedStarted).toBeGreaterThan(10_000)
       expect(delayedStream).not.toContain("OpenCode agent run timed out")
       expect(delayedStream).toContain('"structured":{"items"')
       const delayedEvents = delayedStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
       const delayedTrace = delayedEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
       expect(delayedTrace.input_chars).toBe(JSON.stringify(delayedPayload).length)
-      expect(delayedTrace.input_delivery).toBe("inline")
-      expect(delayedTrace.required_slices).toBe(0)
+      expect(delayedTrace.input_delivery).toBe("sliced")
+      expect(delayedTrace.required_slices).toBe(9)
       expect(delayedTrace.evidence_reads).toHaveLength(1)
       expect(delayedTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
       expect(delayedTrace.evidence_reads[0]).not.toHaveProperty("text")
