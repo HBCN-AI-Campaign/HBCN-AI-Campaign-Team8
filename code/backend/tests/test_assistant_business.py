@@ -140,6 +140,48 @@ class BusinessTransportTests(unittest.TestCase):
             "type": "unknown", "reason": "shutdown", "status": 200,
         })
 
+    def test_compaction_execution_errors_survive_transport_without_private_details(self):
+        for error_type in ("compaction.failed", "compaction.unavailable", "compaction.interrupted"):
+            with self.subTest(error_type=error_type):
+                compact = {"sdk_event": "session.compaction.failed", "source": "compaction", "phase": "failed"}
+                result, _ = self.execute("rule_review", {"items": [{"id": "R1"}]}, [
+                    {"event": "model_trace", "trace": compact},
+                    {"event": "warning", "error": {"event": "session.execution.failed", "type": error_type,
+                        "reason": "details_withheld", "message": "PRIVATE_INPUT", "response": "PRIVATE_KEY"}},
+                    {"event": "assistant_result", "answer": None, "structured": None},
+                ])
+                self.assertEqual(result["model_trace"], [compact, {
+                    "runtime_event": "execution_warning", "event": "session.execution.failed",
+                    "type": error_type, "reason": "details_withheld",
+                }])
+                self.assertEqual(result["error"], "OpenCode runtime returned no structured result")
+                self.assertNotIn("PRIVATE_", json.dumps(result))
+
+    def test_legacy_warning_cannot_recover_failed_or_interrupted_branch(self):
+        result, _ = self.execute("rule_review", {"items": [{"id": "R1"}]}, [
+            {"event": "warning", "message": "OpenCode agent run did not complete"},
+            {"event": "assistant_result", "answer": None, "structured": None},
+        ])
+        self.assertEqual(result["model_trace"], [])
+        self.assertEqual(result["items"], [])
+        self.assertEqual(result["error"], "OpenCode runtime returned no structured result")
+
+    def test_eight_rule_context_fixture_is_sent_verbatim(self):
+        ids = ("GOODS", "PURPOSE_COVERAGE", "FACILITY", "CURRENCY", "FOL_PURPOSE",
+               "GOODS_FOL_PURPOSE", "AMOUNT_REQUIRED", "PAYMENT_COVERAGE")
+        # Synthetic transport fixture shaped after the historical eight-row benchmark.
+        # Explicit wrapping is required: the original rules/fields/evidence file is not an items envelope.
+        context = {"rules": [{"id": key, "rule": "synthetic rule", "clarification": "retain roles"} for key in ids],
+            "fields": [{"doc_code": "DOC", "field": "amount", "value": "100.00", "status": "conflict",
+                "candidates": [{"value": "101.00"}], "evidence_ids": ["E1"]}],
+            "evidence": {"E1": {"page": 2, "bbox": [0.1, 0.2, 0.3, 0.4], "text": "x" * 20000}}}
+        payload = {"items": [{"id": key} for key in ids], "context": context}
+        result, requests = self.execute("rule_review", payload, [{"event": "assistant_result", "structured": {
+            "items": [{"id": key, "status": "needs_review", "reason": "fixture"} for key in ids]}}])
+        self.assertEqual(json.loads(requests[-1].content)["business_payload"], payload)
+        self.assertEqual([item["id"] for item in result["items"]], list(ids))
+        self.assertIsNone(result["error"])
+
 
 if __name__ == "__main__":
     unittest.main()
