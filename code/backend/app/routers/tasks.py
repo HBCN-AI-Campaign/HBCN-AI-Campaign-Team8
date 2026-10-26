@@ -278,8 +278,8 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
     db.query(models.CheckResult).filter_by(task_id=task.id).delete()
     eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
     automatic_resolution = field_resolution is None
-    if field_resolution is None and any((doc.fields or {}).get('_parsing', {}).get('run_id')
-                                        for doc in task.documents):
+    if run_models and field_resolution is None and any((doc.fields or {}).get('_parsing', {}).get('run_id')
+                                                       for doc in task.documents):
         from ..business_review.parsing_refresh import refresh_task_documents
         field_resolution = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True)['field_resolution']
     from ..business_review.service import persist_working_values
@@ -386,10 +386,9 @@ def run_checks(
 
 @router.post("/{task_code}/refresh-parsing")
 def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
-                         resolve_with_ai: bool = Query(default=False),
                          document_id: int | None = Query(default=None, gt=0),
                          user: User = Depends(get_current_user)):
-    """Refresh cached parsing; AI field completion is explicit and opt-in."""
+    """Refresh unfinished cached fields and continue the existing rule/C1 chain."""
     from ..business_review.parsing_refresh import refresh_task_documents
     task = _get_task(db, task_code)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
@@ -401,30 +400,30 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     if document_id is not None and not any(doc.id == document_id for doc in task.documents):
         raise HTTPException(404, detail="单据不属于当前任务")
     try:
-        refreshed = refresh_task_documents(task, actor_id=user.id, resolve_with_ai=resolve_with_ai,
+        refreshed = refresh_task_documents(task, actor_id=user.id, resolve_with_ai=True,
                                            document_id=document_id)
     except (FileNotFoundError, ValueError) as exc:
         db.rollback()
         raise HTTPException(409, detail=str(exc) or "原解析回执不可用") from exc
     current = latest_review_run(db, task.id)
     changed = bool(refreshed["changed_documents"])
-    if changed or current is None or not is_current(current, task):
+    if (changed or current is None or not is_current(current, task)
+            or (current.decision_model or {}).get('status') == 'pending'):
         db.flush()
         _run_and_persist(db, task, actor_id=user.id, field_resolution=refreshed['field_resolution'])
         current = latest_review_run(db, task.id)
         db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
             action="refresh_parsing", reason="应用原回执离线重裁决，保留人工覆盖",
             detail={"changed_documents": refreshed["changed_documents"], "scope": refreshed["scope"]}))
-    if resolve_with_ai:
-        db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
-            action="resolve_fields_ai", reason="用户显式请求基于缓存解析证据补全字段",
-            detail={"task_version": refreshed["field_resolution"].get("task_version"),
-                    "scope": refreshed["scope"],
-                    "attempted_ids": refreshed["field_resolution"].get("attempted_ids", []),
-                    "applied_ids": refreshed["field_resolution"].get("applied_ids", []),
-                    "changed_documents": refreshed["changed_documents"],
-                    "model_trace": refreshed["field_resolution"]["model_trace"],
-                    "errors": refreshed["field_resolution"]["errors"]}))
+    db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
+        action="resolve_fields_ai", reason="基于缓存证据完成未处理字段并继续初审",
+        detail={"task_version": refreshed["field_resolution"].get("task_version"),
+                "scope": refreshed["scope"],
+                "attempted_ids": refreshed["field_resolution"].get("attempted_ids", []),
+                "applied_ids": refreshed["field_resolution"].get("applied_ids", []),
+                "changed_documents": refreshed["changed_documents"],
+                "model_trace": refreshed["field_resolution"]["model_trace"],
+                "errors": refreshed["field_resolution"]["errors"]}))
     task.needs_recheck = False
     db.commit()
     return {"status": "changed" if changed else "noop", "changed": changed,
