@@ -60,6 +60,24 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
             source = decision.get("source")
             value_kind = "parser_suggestion"
             reasons.append("unverified_suggestion")
+        if value in (None, "", [], {}):
+            # A rejected normalized value is not a missing original. Supply the
+            # existing source excerpts for semantic reference, not that value as
+            # a fact. Keep every candidate/issue for the model to resolve.
+            excerpts, seen = [], set()
+            for candidate in candidate_details(machine):
+                for proof in candidate.get("evidence") or []:
+                    if not isinstance(proof, dict) or not proof.get("text") or not valid_location(proof):
+                        continue
+                    signature = json.dumps([proof.get("page"), proof.get("bbox"), proof["text"]], ensure_ascii=False)
+                    if signature not in seen:
+                        excerpts.append(proof)
+                        seen.add(signature)
+            if excerpts:
+                value = "\n".join(proof["text"] for proof in excerpts)
+                source = excerpts[0]
+                value_kind = "candidate_source_reference"
+                reasons.append("normalized_value_unresolved")
         if value in (None, "", [], {}) and type_code == "FACILITY_LETTER" and key == "purpose":
             matching = [s for s in scopes if s["doc_code"] == doc.doc_code and
                         s["clause_heading"].strip().casefold() == "purpose"]

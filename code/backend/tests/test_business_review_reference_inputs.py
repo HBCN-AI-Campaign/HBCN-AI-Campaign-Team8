@@ -10,12 +10,35 @@ import httpx
 from app.business_review.c1 import C1Client, Question
 from app.business_review.verifications import field_decisions
 from app.business_review.service import _candidate_comparisons
-from app.business_review.c1_workflow import run_c1
+from app.business_review.c1_workflow import run_c1, semantic_inputs
 from app.business_review.service import _has_complete_source_location
 from tests.test_candidate_comparison import doc
 
 
 class ReferenceInputsTests(unittest.TestCase):
+    def test_rejected_normalization_keeps_original_excerpts_for_semantic_reference(self):
+        d = doc('C', 'untrusted normalized text', ['RAW_VALUE_NOT_GROUNDED'])
+        machine = d.fields['_parsing']['fields']['seller']['machine']
+        proof = {'text': 'Original supplier wording', 'page': 1, 'bbox': [.1, .1, .3, .2]}
+        machine['candidates'][0].update(evidence=[proof], visual_state='clear')
+        machine['suggested_value'] = 'untrusted normalized text'
+        machine['issues'] = ['RAW_VALUE_NOT_GROUNDED']
+        original = copy.deepcopy(d.fields)
+        self.assertFalse(field_decisions(d)['seller']['analysis_eligible'])
+        evidence, gaps = semantic_inputs(SimpleNamespace(documents=[d]),
+            {'COMMERCIAL_CONTRACT': 'seller'}, _has_complete_source_location, [], {})
+        self.assertEqual(evidence[0]['value'], 'Original supplier wording')
+        self.assertEqual(evidence[0]['value_kind'], 'candidate_source_reference')
+        self.assertEqual(evidence[0]['verification_status'], 'unverified')
+        self.assertEqual(evidence[0]['candidates'][0]['visual_state'], 'clear')
+        self.assertIn('normalized_value_unresolved', gaps[0]['codes'])
+        self.assertEqual(d.fields, original)
+        machine['candidates'][0]['evidence'] = []
+        evidence, gaps = semantic_inputs(SimpleNamespace(documents=[d]),
+            {'COMMERCIAL_CONTRACT': 'seller'}, _has_complete_source_location, [], {})
+        self.assertEqual(evidence, [])
+        self.assertIn('missing_value', gaps[0]['codes'])
+
     def test_candidate_only_inputs_execute_ai_and_keep_each_product_scope(self):
         source = {'page': 1, 'bbox': [.1, .1, .3, .3]}
         docs = [SimpleNamespace(type_code=kind, doc_code=kind, pdf_file=None,
