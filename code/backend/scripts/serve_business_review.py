@@ -22,7 +22,9 @@ def main():
     cloud = _read_env_file(args.team_root / 'code/rag-service/.env')
     model = _read_env_file(args.team_root / 'code/backend/.env')
     for key, value in model.items():
-        if key.startswith('BUSINESS_REVIEW_'):
+        # MATERIALS_ROOT 不带 BUSINESS_REVIEW_ 前缀，但页面"载入真实材料套"必须靠它；
+        # 不通传时 /api/materials/sets 恒为 configured:false，页面连入口都不渲染。
+        if key.startswith('BUSINESS_REVIEW_') or key == 'BUSINESS_MATERIALS_ROOT':
             os.environ[key] = value
     args.data_dir.mkdir(parents=True, exist_ok=True)
     os.environ['DATABASE_URL'] = 'sqlite:///' + str(args.data_dir / 'acceptance.db')
