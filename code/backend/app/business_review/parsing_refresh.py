@@ -36,6 +36,15 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
         fields = bound.fields or {}
         current = current_parsing(fields).get('fields') or {}
         protected = _protected_keys(bound)
+        receipt_keys = {item['key'] for item in document.get('fields') or []}
+        # Frozen keys can have been instantiated after this original receipt.
+        # Carry their completed decisions too, before the parser adds empty tasks.
+        for key, audit in current.items():
+            completed = audit.get('machine') or {}
+            if key not in receipt_keys and (key in protected or
+                    completed.get('method') == 'code_mapping' or
+                    (completed.get('value_origin') == 'ai' and completed.get('ai_resolution_applied'))):
+                document.setdefault('fields', []).append({**deepcopy(completed), 'key': key})
         for machine in document.get("fields") or []:
             key = machine.get("key")
             completed = (current.get(key) or {}).get('machine') or {}
@@ -119,8 +128,16 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
         failure = failures.get(f"{source_code}:{key}") or failures.get(key)
         identity = f"{source_code}:{key}"
         cached_only = (resolve_with_ai and resolution is not None
-                       and identity not in resolution.get('attempted_ids', []) and not failure)
-        if resolve_with_ai and not cached_only and identity not in (resolution or {}).get('applied_ids', []) and key not in protected:
+                       and identity not in resolution.get('attempted_ids', []) and not failure
+                       and machine.get('value_origin') == 'ai' and machine.get('ai_resolution_applied'))
+        # The parser deliberately skips SDK requests for explicit code mappings.
+        # No attempted SDK ID must not turn a new code fact into the old null.
+        code_result = (resolve_with_ai and resolution is not None and not failure
+                       and identity not in resolution.get('attempted_ids', [])
+                       and machine.get('method') == 'code_mapping')
+        if code_result:
+            machine = {**machine, 'value_origin': 'code'}
+        if resolve_with_ai and not cached_only and not code_result and identity not in (resolution or {}).get('applied_ids', []) and key not in protected:
             failure = failure or {"id": f"{source_code}:{key}", "code": "AI_FIELD_NO_APPLIED_RESULT"}
         current_value = fields.get(key)
         machine_value = machine.get("effective_value", machine.get("value"))
@@ -137,7 +154,7 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
                 and sources.get(key) == imported.get("source"))
             state = "confirmed" if verified.get(key) == "confirmed" or import_confirmation_current else "needs_review"
             # Keep the user's current source and value, including intentional None.
-        elif cached_only:
+        elif cached_only and key in fields and key in (previous.get('fields') or {}):
             value = current_value
             old_audit = (previous.get('fields') or {}).get(key) or {}
             state = old_audit.get('status') or 'needs_review'
