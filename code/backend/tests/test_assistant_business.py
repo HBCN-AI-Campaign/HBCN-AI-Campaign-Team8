@@ -141,6 +141,12 @@ class BusinessTransportTests(unittest.TestCase):
             "runtime_event": "execution_warning", "event": "session.execution.interrupted",
             "type": "unknown", "reason": "shutdown", "status": 200,
         })
+        self.assertIsNone(_safe_runtime_warning({
+            "event": "warning", "error": {"event": ["session.execution.failed"], "type": {"name": "provider.invalid-request"}}
+        }))
+        self.assertEqual(_safe_runtime_warning({
+            "event": "warning", "error": {"event": "session.execution.failed", "type": "provider.invalid-request", "reason": ["context_limit"]}
+        })["reason"], "unknown")
 
 
 if __name__ == "__main__":

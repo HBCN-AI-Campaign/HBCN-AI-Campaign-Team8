@@ -68,13 +68,15 @@ def _safe_runtime_warning(event: dict[str, Any]) -> dict[str, Any] | None:
     event_type = error.get("event")
     error_type = error.get("type")
     reason = error.get("reason")
+    if not isinstance(event_type, str) or not isinstance(error_type, str):
+        return None
     if event_type not in _RUNTIME_EVENTS or error_type not in _RUNTIME_TYPES:
         return None
     trace: dict[str, Any] = {
         "runtime_event": "execution_warning",
         "event": event_type,
         "type": error_type,
-        "reason": reason if reason in _RUNTIME_REASONS else "unknown",
+        "reason": reason if isinstance(reason, str) and reason in _RUNTIME_REASONS else "unknown",
     }
     status = error.get("status")
     if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
