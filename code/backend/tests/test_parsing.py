@@ -340,6 +340,41 @@ class EvidenceTests(unittest.TestCase):
         refresh_cached_decisions(doc)
         self.assertEqual(payment['suggested_value'],'2026-11-01')
 
+    def test_cached_payment_currency_uses_labelled_own_amount_row(self):
+        import copy
+        text=('<table><tr><td>汇款币种及金额</td><td>CNY-Ren</td><td>minbi</td></tr>'
+              '<tr><td>相应币种及金额<br>Currency &amp; Amount</td><td>CNY</td><td>440,593.46</td></tr></table>')
+        field=dict(key='currency',status='needs_review',value=None,effective_value=None,
+                   suggested_value='CNY',candidates=[dict(normalized_value='CNY',raw_value='CNY-Renminbi',
+                   method='vision',issues=['RAW_VALUE_NOT_GROUNDED','LOW_OCR_SCORE'],
+                   evidence=[dict(block_id='p1b10',page=1,bbox=[.04,.1,.99,.92],text=text,score=0,method='textin_sdk')])])
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[field,
+                 dict(key='amount',status='accepted',value='440593.46',effective_value='440593.46',candidates=[])])
+        for replacement in ('USD','CNY'):
+            with self.subTest(currency=replacement):
+                clone=copy.deepcopy(doc)
+                clone['fields'][0]['candidates'][0]['normalized_value']=replacement
+                clone['fields'][0]['candidates'][0]['evidence'][0]['text']=text.replace('<td>CNY</td>',f'<td>{replacement}</td>')
+                refresh_cached_decisions(clone)
+                result=clone['fields'][0]
+                self.assertEqual(result['effective_value'],replacement)
+                self.assertEqual(result['method'],'code_mapping')
+                self.assertEqual(result['source'],{'page':1,'bbox':[.04,.1,.99,.92]})
+                self.assertEqual(result['scope'],{'pages':[1]})
+                refresh_cached_decisions(clone)
+                self.assertEqual(len(result['candidates']),2)
+        for bad in (text.replace('440,593.46','440,593.45'),
+                    text.replace('相应币种及金额<br>Currency &amp; Amount','开户行国家'),
+                    text.replace('</table>','<tr><td>Currency &amp; Amount</td><td>USD</td><td>440,593.46</td></tr></table>')):
+            clone=copy.deepcopy(doc)
+            clone['fields'][0]['candidates'][0]['evidence'][0]['text']=bad
+            refresh_cached_decisions(clone)
+            self.assertIsNone(clone['fields'][0]['effective_value'])
+        clone=copy.deepcopy(doc)
+        clone['fields'][0]['candidates'][0]['evidence'][0]['score']=.5
+        refresh_cached_decisions(clone)
+        self.assertIsNone(clone['fields'][0]['effective_value'])
+
     def test_cached_payment_date_never_uses_application_date_or_empty_debit(self):
         payment=dict(key='payment_date',status='missing',value=None,suggested_value=None,candidates=[])
         doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,
