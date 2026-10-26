@@ -230,7 +230,10 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
         from app.business_review.c1_rule_review import review_rules
         case=task([doc('COMMERCIAL_CONTRACT','1.00')])
         findings=[dict(rule_id='A',raw_status='warn',status='needs_review',why='original')]
-        def response(state,questions,client):
+        def response(state, questions, client, *, jev_state=None):
+            self.assertIsNotNone(jev_state)
+            self.assertLess(len(jev_state), len(state))
+            self.assertIn('task_version', jev_state)
             case.documents[0].fields['amount']='2.00'
             return {'items':{'A':{'status':'pass','reason':'old input','trace':[]}}}
         with patch('app.business_review.c1_rule_review.decide',side_effect=response):
