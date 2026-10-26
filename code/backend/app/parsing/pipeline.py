@@ -527,6 +527,44 @@ def _project_document_fields(document):
     document['status']='needs_review' if document['unresolved_required'] or pending or document.get('issues') else 'ready'
 
 
+def _source_evidence_boxes(document):
+    """Index only parser-owned source boxes; model-supplied boxes are not provenance."""
+    boxes=set()
+
+    def visit(value):
+        if isinstance(value,dict):
+            if (type(value.get('page')) is int and isinstance(value.get('bbox'),list) and
+                    _valid_bbox(value['bbox'])):
+                boxes.add((value['page'],tuple(value['bbox'])))
+            for key,child in value.items():
+                if key!='evidence_refs':
+                    visit(child)
+        elif isinstance(value,list):
+            for child in value:visit(child)
+
+    for field in document.get('fields') or []:
+        visit(field.get('candidates') or [])
+        visit(field.get('row_results') or [])
+        if field.get('method')=='code_mapping':
+            visit(field.get('source'))
+    return boxes
+
+
+def _bind_evidence_locations(document, evidence_refs):
+    """Keep text citations, but expose BBox only when it matches parsed evidence."""
+    source_boxes=_source_evidence_boxes(document)
+    bound=[]
+    for ref in evidence_refs:
+        item=deepcopy(ref)
+        box=item.get('bbox')
+        if box is not None and (type(item.get('page')) is not int or
+                                not isinstance(box,list) or not _valid_bbox(box) or
+                                (item['page'],tuple(box)) not in source_boxes):
+            item['bbox']=None
+        bound.append(item)
+    return bound
+
+
 def resolve_parse_fields(result, runner=None):
     """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
 
@@ -626,6 +664,7 @@ def resolve_parse_fields(result, runner=None):
             except (ValueError,TypeError,OverflowError):
                 errors.append({'id':identity,'code':'INVALID_AI_FIELD_DTO'})
                 continue
+            decision['evidence_refs']=_bind_evidence_locations(document,decision['evidence_refs'])
             field.update(value=decision['value'],effective_value=decision['value'],value_origin='ai',
                          verification_status=decision['verification_status'],confidence=decision['confidence'],
                          confidence_source='sdk_ai',reason=decision['reason'],reminder=deepcopy(decision['reminder']),
