@@ -597,6 +597,15 @@ def resolve_parse_fields(result, runner=None):
                 errors.append({'id':identity,'code':'AI_FIELD_MISSING_OR_DUPLICATE_ID'})
                 continue
             item=next(item for item in response['items'] if isinstance(item,dict) and item.get('id')==identity)
+            if item.get('error'):
+                # Adapter errors can echo the previous AI-origin working value.
+                # Such an echo is not a new successful resolution.
+                errors.append({'id':identity,'code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'})
+                field['verification_status']='needs_review'
+                issues=field.setdefault('issues',[])
+                if 'SDK_FIELD_RESOLUTION_ITEM_ERROR' not in issues:
+                    issues.append('SDK_FIELD_RESOLUTION_ITEM_ERROR')
+                continue
             try:decision=validate_field_resolution(item,definition,document['doc_code'])
             except (ValueError,TypeError,OverflowError):
                 errors.append({'id':identity,'code':'INVALID_AI_FIELD_DTO'})

@@ -81,6 +81,40 @@ class SdkResolutionTests(unittest.TestCase):
         self.assertEqual(out['field_resolution']['errors'][0]['code'],'SDK_FIELD_RESOLUTION_UNAVAILABLE')
         self.assertEqual(out['documents'][0]['rule_fields']['currency']['value'],'CNY')
 
+    def test_item_error_preserves_existing_ai_working_value_without_marking_applied(self):
+        source=receipt();field=source['documents'][0]['fields'][0]
+        field.update(value='12.34',effective_value='12.34',value_origin='ai',
+                     source={'page':1,'bbox':[.1,.2,.3,.4]},verification_status='needs_review')
+        original=deepcopy(field)
+        item=decision();item['error']='SDK_EXECUTION_FAILED'
+        with patch('app.parsing.contracts.validate_field_resolution',side_effect=AssertionError('must skip validation')):
+            out=resolve_parse_fields(source,lambda *_:{'items':[item]})
+        actual=out['documents'][0]['fields'][0]
+        for key in ('value','effective_value','source','value_origin','candidates'):
+            self.assertEqual(actual[key],original[key])
+        self.assertFalse(actual.get('ai_resolution_applied'))
+        self.assertEqual(actual['verification_status'],'needs_review')
+        self.assertIn('SDK_FIELD_RESOLUTION_ITEM_ERROR',actual['issues'])
+        self.assertEqual(out['field_resolution']['errors'],
+                         [{'id':'PAY1:amount','code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'}])
+        self.assertEqual(out['documents'][0]['rule_fields']['amount']['value'],'12.34')
+
+    def test_mixed_item_error_does_not_block_normal_resolution(self):
+        source=receipt();source['documents'][0]['fields'].append(
+            {'key':'payee','status':'missing','value':None,'value_origin':'unknown','source':None})
+        failed={'id':'PAY1:payee','error':'SDK_ITEM_FAILED','value_origin':'ai','value':'must not apply'}
+        out=resolve_parse_fields(source,lambda *_:{'items':[failed,decision()]})
+        fields=out['documents'][0]['fields']
+        self.assertEqual(fields[0]['value'],'9007199254740993.01')
+        self.assertTrue(fields[0]['ai_resolution_applied'])
+        self.assertIsNone(fields[2]['value'])
+        self.assertIsNone(fields[2]['source'])
+        self.assertEqual(fields[2]['value_origin'],'unknown')
+        self.assertEqual(fields[2]['verification_status'],'needs_review')
+        self.assertFalse(fields[2].get('ai_resolution_applied'))
+        self.assertEqual(out['field_resolution']['errors'],
+                         [{'id':'PAY1:payee','code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'}])
+
     def test_cached_refresh_is_opt_in_and_human_values_are_not_overwritten(self):
         source=receipt();source['documents'][0]['fields'][1]['value_origin']='human'
         offline=refresh_parse_result(source,runner=lambda *_:self.fail('offline refresh must not call SDK'))
