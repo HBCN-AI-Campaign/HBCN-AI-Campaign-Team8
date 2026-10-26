@@ -329,17 +329,19 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }
   }
 
-  const resolveFieldsWithAi = async () => {
+  const resolveFieldsWithAi = async (documentId?: number) => {
     if (resolvingFieldsWithAi || refreshingParsing) return
     setFieldResolutionError(null)
     setFieldResolutionNotice(null)
     setResolvingFieldsWithAi(true)
     try {
-      const response = await api.refreshParsing(code, { resolveWithAi: true })
+      const response = await api.refreshParsing(code, { resolveWithAi: true, ...(documentId != null ? { documentId } : {}) })
       setDetail(response.task)
       await refreshResults()
       setReviewRefreshKey((value) => value + 1)
-      const summary = summarizeFieldResolution(response)
+      const summary = summarizeFieldResolution(documentId == null ? response : {
+        ...response, task: { ...response.task, documents: response.task.documents.filter(doc => doc.id === documentId) },
+      })
       setFieldResolutionNotice(summary)
       if (summary.outcome === 'success') message.success(summary.message)
       else if (summary.outcome === 'partial_failure') message.warning(summary.message)
@@ -821,6 +823,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         {fieldResolutionError && <Alert type="error" showIcon closable onClose={() => setFieldResolutionError(null)} message={fieldResolutionError} />}
         {selectedDocumentId != null && <div className="selected-material-head">
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
+          <Button size="small" type="primary" loading={resolvingFieldsWithAi}
+            disabled={refreshingParsing || !selectedMaterial}
+            onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>AI补全当前材料</Button>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>
         </div>}
         <ParsingEvidencePanel key={selectedDocumentId ?? 'all'} documents={(detail?.documents ?? []).filter(
