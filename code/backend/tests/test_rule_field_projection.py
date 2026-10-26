@@ -68,6 +68,66 @@ class RuleFieldProjectionTests(unittest.TestCase):
         amount = next(item for item in rule_field_catalog("DRAWDOWN_INSTRUCTION") if item["rule_field"] == "amount")
         self.assertIn("提款金额", amount["aliases"])
 
+    def test_projection_separates_working_value_from_suggestion_and_origin(self):
+        fields = {
+            "amount": "100000",
+            "_parsing": {"fields": {
+                "amount": {"status": "accepted", "machine": {
+                    "value": "100000", "suggested_value": "100000",
+                    "value_origin": "ai", "verification_status": "needs_review",
+                    "confidence": 0.4, "reason": "SDK chose the contract total", "reminder": ["核对含税口径"],
+                    "evidence_refs": [{"page": 2, "bbox": [.1, .2, .3, .4]}],
+                }},
+            }},
+        }
+        entry = project_rule_fields("DRAWDOWN_INSTRUCTION", fields)["amount"]
+        self.assertEqual(entry["value"], "100000")
+        self.assertEqual(entry["suggested_value"], "100000")
+        self.assertEqual(entry["value_origin"], "ai")
+        self.assertEqual(entry["verification_status"], "needs_review")
+        self.assertEqual(entry["confidence"], 0.4)
+        self.assertEqual(entry["reason"], "SDK chose the contract total")
+        self.assertEqual(entry["reminder"], ["核对含税口径"])
+        self.assertEqual(entry["evidence_refs"], [{"page": 2, "bbox": [.1, .2, .3, .4]}])
+
+    def test_unresolved_field_carries_origin_and_state_without_a_value(self):
+        projection = project_rule_fields("DRAWDOWN_INSTRUCTION", {"currency": "CNY"})
+        amount = projection["amount"]
+        self.assertIsNone(amount["value"])
+        self.assertIsNone(amount["suggested_value"])
+        self.assertEqual(amount["value_origin"], "unknown")
+        self.assertEqual(amount["verification_status"], "missing")
+        self.assertIn("suggested_value", amount, "no-candidate is null, not a missing key")
+
+    def test_suggestion_alone_does_not_become_the_working_value(self):
+        fields = {"_parsing": {"fields": {
+            "amount": {"status": "needs_review", "machine": {"suggested_value": "100000"}}}}}
+        entry = project_rule_fields("DRAWDOWN_INSTRUCTION", fields)["amount"]
+        self.assertEqual(entry["suggested_value"], "100000")
+        self.assertIsNone(entry["value"])
+        self.assertEqual(entry["verification_status"], "needs_review")
+
+    def test_legacy_accepted_state_is_reported_as_verified_and_status_is_preserved(self):
+        fields = {"amount": "1", "_parsing": {"fields": {
+            "amount": {"status": "accepted", "machine": {"verification_status": "accepted"}}}}}
+        entry = project_rule_fields("DRAWDOWN_INSTRUCTION", fields)["amount"]
+        self.assertEqual(entry["verification_status"], "verified")
+        self.assertEqual(entry["status"], "accepted")
+
+    def test_conflict_on_one_field_leaves_independent_fields_readable(self):
+        fields = {
+            "amount": "100", "currency": "USD", "lender_branch": "上海分行",
+            "_parsing": {"fields": {
+                "amount": {"status": "conflict", "machine": {"raw_value": "100"}},
+                "currency": {"status": "accepted", "machine": {"raw_value": "USD"}},
+                "lender_branch": {"status": "accepted", "machine": {"raw_value": "上海分行"}},
+            }},
+        }
+        projection = project_rule_fields("DRAWDOWN_INSTRUCTION", fields)
+        self.assertEqual(projection["amount"]["verification_status"], "conflict")
+        self.assertEqual(projection["currency"]["value"], "USD")
+        self.assertEqual(projection["lender_branch"]["value"], "上海分行")
+
 
 if __name__ == "__main__":
     unittest.main()
