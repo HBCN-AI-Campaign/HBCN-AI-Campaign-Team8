@@ -254,7 +254,10 @@ def project_rule_fields(type_code: str, fields: dict) -> dict:
                 issues=list((source_audit or {}).get("issues") or []) if isinstance(source_audit, dict) else [],
             )
             if entry["value"] is None:
-                entry["status"] = "missing"
+                # An empty value must not erase *why* it is empty: "conflicting candidates" and
+                # "the original carries nothing" are different facts (consensus 2026-10-26 §二.1).
+                if entry["status"] not in {"conflict", "unreadable"}:
+                    entry["status"] = "missing"
                 entry["issues"] = list(dict.fromkeys([*entry["issues"], "RULE_FIELD_EMPTY"]))
             for key in PROJECTED_MACHINE_KEYS:
                 if isinstance(machine, dict) and key in machine:

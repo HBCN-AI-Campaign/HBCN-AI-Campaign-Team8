@@ -523,8 +523,13 @@ def _project_document_fields(document):
     raw['_parsing']={'fields':{f['key']:{'status':f.get('status'),'machine':f} for f in fields}}
     document['rule_fields']=project_rule_fields(document['type_code'],raw)
     document['unresolved_required']=[f['key'] for f in fields if f.get('required') and f.get('value') in (None,'',[])]
-    pending=any(f.get('verification_status',f.get('status')) in {'needs_review','conflict','unreadable'} for f in fields)
-    document['status']='needs_review' if document['unresolved_required'] or pending or document.get('issues') else 'ready'
+    pending=[f['key'] for f in fields if f.get('verification_status',f.get('status')) in {'needs_review','conflict','unreadable'}]
+    # Quality facts are diagnostics: they say what is not settled yet. They are not a verdict that
+    # stops other documents, other rules or the initial review (consensus 2026-10-26 §二.1), so they
+    # are reported in their own structure and ``status`` stays a display summary for legacy readers.
+    document['quality']=dict(unresolved_required=list(document['unresolved_required']),pending=pending,
+                             errors=list(document.get('issues') or []))
+    document['status']='needs_review' if document['quality']['unresolved_required'] or pending or document.get('issues') else 'ready'
 
 
 def resolve_parse_fields(result, runner=None):

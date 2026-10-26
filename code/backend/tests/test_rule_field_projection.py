@@ -129,5 +129,30 @@ class RuleFieldProjectionTests(unittest.TestCase):
         self.assertEqual(projection["lender_branch"]["value"], "上海分行")
 
 
+    def test_document_quality_is_diagnostics_not_a_blocking_verdict(self):
+        # Consensus 2026-10-26 §二.1: what is not settled yet is reported as a fact, and it never
+        # removes other fields or turns the document into a global gate.
+        from app.parsing.pipeline import _project_document_fields
+        document = {
+            "type_code": "DRAWDOWN_INSTRUCTION",
+            "issues": ["SEMANTIC_OUTPUT_TRUNCATED"],
+            "fields": [
+                {"key": "amount", "label": "金额", "value": "100", "status": "accepted",
+                 "required": True, "data_type": "money"},
+                {"key": "currency", "label": "币种", "value": None, "status": "conflict",
+                 "required": True, "data_type": "currency_code"},
+            ],
+        }
+        _project_document_fields(document)
+        self.assertEqual(document["quality"]["unresolved_required"], ["currency"])
+        self.assertEqual(document["quality"]["pending"], ["currency"])
+        self.assertEqual(document["quality"]["errors"], ["SEMANTIC_OUTPUT_TRUNCATED"])
+        self.assertEqual(document["rule_fields"]["amount"]["value"], "100")
+        self.assertIsNone(document["rule_fields"]["currency"]["value"])
+        self.assertEqual(document["rule_fields"]["currency"]["verification_status"], "conflict")
+        # The unsettled field must not take its neighbours' values away.
+        self.assertEqual(document["rule_fields"]["lender_branch"]["verification_status"], "missing")
+
+
 if __name__ == "__main__":
     unittest.main()
