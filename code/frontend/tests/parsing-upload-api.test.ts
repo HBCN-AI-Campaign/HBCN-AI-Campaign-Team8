@@ -45,10 +45,31 @@ describe('解析上传类别元数据', () => {
     for (const doc of [
       { source_filename: '合同.pdf', type_code: 'COMMERCIAL_CONTRACT' },
       { source_filename: '合同.pdf', type_code: 'UNKNOWN' },
+      { source_filename: '合同.pdf', type_code: 'COMMERCIAL_CONTRACT', classification: { method: 'automatic', type_code: 'COMMERCIAL_CONTRACT' } },
+      { source_filename: '合同.pdf', type_code: 'COMMERCIAL_CONTRACT', classification: { method: 'operator_selected', type_code: 'WAYBILL' } },
       { source_filename: 'other.pdf', type_code: 'COMMERCIAL_CONTRACT', classification: { method: 'operator_selected', type_code: 'COMMERCIAL_CONTRACT', reason: '销售合同' } },
     ]) {
       transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: [doc] } } })
       await expect(api.parseFiles([file], undefined, undefined, selection)).rejects.toThrow('服务器未按本次文件类别选择完成识别')
     }
+  })
+
+  it('拒绝遗漏的文件和同名文件中被交换的类别，不按文件名查找代替顺序', async () => {
+    const files = [new File(['first'], 'same.pdf'), new File(['second'], 'same.pdf')]
+    const choices = [{ type_code: 'COMMERCIAL_CONTRACT', reason: '第一份' }, { type_code: 'WAYBILL', reason: '第二份' }]
+    const documents = choices.map(choice => ({ source_filename: 'same.pdf', type_code: choice.type_code,
+      classification: { method: 'operator_selected', type_code: choice.type_code } }))
+    for (const returned of [[], [documents[0]], [...documents].reverse()]) {
+      transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: returned } } })
+      await expect(api.parseFiles(files, undefined, undefined, choices)).rejects.toThrow('服务器未按本次文件类别选择完成识别')
+    }
+    transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents } } })
+    await expect(api.parseFiles(files, undefined, undefined, choices)).resolves.toEqual({ documents })
+  })
+
+  it.each([undefined, [{ type_code: null, reason: '' }]])('无本次类型选择时允许自动分类：%j', async choices => {
+    const result = { documents: [{ source_filename: 'auto.pdf', type_code: 'WAYBILL' }] }
+    transport.get.mockResolvedValue({ data: { state: 'completed', result } })
+    await expect(api.parseFiles([new File(['auto'], 'auto.pdf')], undefined, undefined, choices)).resolves.toEqual(result)
   })
 })
