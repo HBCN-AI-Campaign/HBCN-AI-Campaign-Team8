@@ -108,6 +108,19 @@ class C1Tests(unittest.TestCase):
                 finally:
                     client.close()
 
+    def test_complete_fenced_json_is_a_valid_unknown_answer(self):
+        client = self.client(lambda request: httpx.Response(200, json={
+            'choices': [{'finish_reason': 'stop', 'message': {
+                'content': '```json\n{"answers":{"q":"unknown"}}\n```'}}]}))
+        try:
+            answers, trace = client.llm('deepseek-v4.1-flash', 'state', [Question('q', '核对')])
+            self.assertIsNone(answers['q'])
+            self.assertIsNone(trace['error'])
+            self.assertTrue(trace['json_fence_removed'])
+            self.assertEqual(trace['answer_states']['q'], 'unknown')
+        finally:
+            client.close()
+
     def test_glm_has_separate_read_budget_and_keeps_thinking_with_compact_structured_state(self):
         seen = []
         original = {'evidence': [{'value': '同一商品', 'issues': ['LOW_OCR_SCORE'],

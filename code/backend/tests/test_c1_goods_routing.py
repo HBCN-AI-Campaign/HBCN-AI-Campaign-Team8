@@ -299,16 +299,33 @@ class C1GoodsRoutingTests(unittest.TestCase):
         with patch('app.business_review.c1_workflow.C1Client') as client:
             out = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
             self.assertEqual({s['code'] for s in out['skipped']},
-                             {'not_semantic_node', 'raw_status_not_warn', 'completion_blocked', 'node_not_emitted'})
-            self.assertEqual(len(out['skipped']), len(findings) + 1)
+                             {'raw_status_not_warn', 'completion_blocked', 'node_not_emitted'})
+            self.assertEqual(len(out['skipped']), len(findings) + 2)
             empty = run_c1(SimpleNamespace(documents=[]), [], _has_complete_source_location)
             self.assertIn('no_findings', [s['code'] for s in empty['skipped']])
-            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 3)
+            self.assertEqual(sum(s['code'] == 'node_not_emitted' for s in empty['skipped']), 4)
             with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
                 disabled = run_c1(SimpleNamespace(documents=[]), findings, _has_complete_source_location)
                 self.assertEqual(disabled['status'], 'not_configured')
                 self.assertTrue(all(s['code'] == 'disabled' for s in disabled['skipped']))
             client.assert_not_called()
+
+    def test_semantic_fail_still_reaches_c1_but_hard_fail_does_not(self):
+        docs = documents()
+        findings = self.findings(docs)
+        goods = next(f for f in findings if f['rule_id'] == GOODS)
+        goods['raw_status'] = 'fail'
+        goods['status'] = 'fail'
+        hard = {'rule_id': 'SUPPORTING__AMOUNT', 'raw_status': 'fail', 'status': 'fail',
+                'requires_resolution': True}
+        findings.append(hard)
+        with patch('app.business_review.c1_workflow.C1Client', return_value=self.client('unknown')):
+            out = run_c1(SimpleNamespace(documents=docs), findings, _has_complete_source_location)
+        self.assertEqual(len(out['calls']), 6)
+        self.assertEqual(goods['status'], 'needs_review')
+        self.assertIn('c1', goods)
+        self.assertNotIn('c1', hard)
+        self.assertIn('completion_blocked', [s['code'] for s in out['skipped']])
 
     def test_missing_unverified_purpose_does_not_block_four_document_goods_comparison(self):
         docs = documents()

@@ -8,13 +8,31 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from dataclasses import dataclass
 
 import httpx
 
 
-VERSION = "c1-v3-20261025"
+VERSION = "c1-v4-20261026"
+
+
+def answer_json(content):
+    """Accept one complete JSON envelope, never extract JSON from prose."""
+    text = content.strip()
+    fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```", text, re.IGNORECASE)
+    if fenced:
+        text = fenced.group(1)
+    # Reject duplicate keys rather than let the last yes/no silently win.
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate answer key")
+            result[key] = value
+        return result
+    return json.loads(text, object_pairs_hook=unique), bool(fenced)
 
 
 @dataclass(frozen=True)
@@ -133,7 +151,7 @@ class C1Client:
             if not isinstance(content, str) or not content.strip():
                 raise ValueError(issue)
             issue = "invalid_answer_json"
-            raw = json.loads(content)
+            raw, trace["json_fence_removed"] = answer_json(content)
             if not isinstance(raw, dict):
                 raise ValueError(issue)
             answers = raw["answers"]

@@ -7,23 +7,27 @@ from .completion_gate import blocking_reason
 from ..rule_engine.runner import _field_state, _verification_latest
 from .verifications import effective_rule_projection
 from ..parsing.current import current_parsing
+from .c1_evidence import candidate_details, facility_scopes
 
 
 # Do not route numeric/identifier/date, external checks or disputed business policy.
 SOFT_NODES = {
     "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": (
         {"DRAWDOWN_INSTRUCTION": "facility", "FACILITY_LETTER": "facility"},
-        "提款指令拟使用的授信内容与授信函的授信内容含义一致。"),
+        "按明细规则第15行及备注核对拟用授信：不考虑中英文名称差异，先在facility_scopes按提款品种选择对应产品，不把总授信名称或其他承兑/贴现产品当作本次产品。产品、币种、额度和主体分配分别看；不能以人民币/美元额度数字直接比较，也不能仅因译名或循环贷款是多币种授信的允许子集而判不一致。明确矛盾回答no，无法唯一对应回答unknown。"),
+    "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE": (
+        {"DRAWDOWN_INSTRUCTION": "purpose", "FACILITY_LETTER": "purpose"},
+        "按明细规则第34行核对提款用途在适用FOL用途范围内。先结合scope_request中的拟用授信与facility_scopes的产品名称关联对应Purpose，不能按第一页/最后候选取值，更不能把承兑/贴现Purpose套用到循环贷款。只据原文判断，fees等费用条款不可漏读；需贷款人同意的条件不能忽略。无法确定产品或用途条件回答unknown。"),
     "SUPPORTING__GOODS_OR_SERVICE": (
         {"COMMERCIAL_CONTRACT": "goods_or_service", "COMMERCIAL_ORDER": "goods_or_service",
          "PROFORMA_INVOICE": "goods_or_service", "WAYBILL": "goods_or_service",
          "CUSTOMS_DECLARATION": "goods_or_service"},
-        "仅按明细规则第53行核对：所列贸易单据商品及关键规格相互一致，或合同涵盖订单、订单涵盖发票，发票与运单、报关单一致。中英文和详略差异本身不是不一致；不能忽略规格矛盾，不能以缺少说明推定相同。证据不足回答unknown。本项不判定提款用途是否涵盖商品。"),
+        "仅按明细规则第53行核对：所列贸易单据商品及已列关键规格相互一致，或合同涵盖订单、订单涵盖发票，发票与运单、报关单一致。结合candidates的原文evidence和visual_state图像核实记录，区分名称翻译/详略与实质规格矛盾；0.80与0.8等格式差异不是矛盾。概括品名未列详细规格本身不推定冲突，也不能声称未列规格已被逐项核验。必须指出的关键识别歧义无法消除才unknown，不仅因字段待核实或LOW_OCR_SCORE就拒绝分析已有清楚证据。本项不判定提款用途是否涵盖商品。"),
     "SUPPORTING__PURPOSE_COVERAGE": (
         {"COMMERCIAL_CONTRACT": "goods_or_service", "COMMERCIAL_ORDER": "goods_or_service",
          "PROFORMA_INVOICE": "goods_or_service", "WAYBILL": "goods_or_service",
          "CUSTOMS_DECLARATION": "goods_or_service", "DRAWDOWN_INSTRUCTION": "purpose"},
-        "仅按明细规则第57行核对：提款指令填写的概括贷款用途涵盖所列实际商品。不能以贸易单据商品相互一致代替用途覆盖核实，证据不足回答unknown。"),
+        "仅按明细规则第57行核对：提款指令填写的概括贷款用途涵盖所列实际商品，方向是用途范围包含本批商品。不能反向要求每个概括用途都有对应单据：例如用途列货款和服务费而本批是货物，只判断货款是否涵盖该货物，不以缺服务合同否定货款覆盖；这不证明服务费已经核实。本项不判商品间一致、FOL用途或最终批准。根据原文和图像核实候选分析，证据确实不足才unknown。"),
 }
 
 
@@ -31,7 +35,7 @@ def node_type(rule_id):
     return "semantic" if rule_id in SOFT_NODES else "deterministic_or_external"
 
 
-def semantic_inputs(task, keys, valid_location, findings, verification):
+def semantic_inputs(task, keys, valid_location, findings, verification, scopes=()):
     """Read facts and provisional parser suggestions without promoting either."""
     evidence, gaps = [], []
     for index, doc in enumerate(task.documents):
@@ -55,6 +59,13 @@ def semantic_inputs(task, keys, valid_location, findings, verification):
             source = machine.get("source")
             value_kind = "parser_suggestion"
             reasons.append("unverified_suggestion")
+        if value in (None, "", [], {}) and type_code == "FACILITY_LETTER" and key == "purpose":
+            matching = [s for s in scopes if s["doc_code"] == doc.doc_code and
+                        s["clause_heading"].strip().casefold() == "purpose"]
+            if matching:
+                value = [{k: s[k] for k in ("scope_id", "facility_name", "clause_text", "scope")} for s in matching]
+                source = None
+                value_kind = "product_scoped_candidates"
         if value in (None, "", [], {}):
             gaps.append({"doc_code": doc.doc_code, "field_key": key, "codes": ["missing_value"]})
             continue
@@ -73,23 +84,32 @@ def semantic_inputs(task, keys, valid_location, findings, verification):
             reasons.append("parse_quality_pending")
         if reasons:
             gaps.append({"doc_code": doc.doc_code, "field_key": key, "codes": reasons})
-        candidates, seen = [], set()
-        if reasons:
-            for candidate in machine.get("candidates") or []:
-                if candidate.get("superseded") or candidate.get("normalized_value") in (None, "", [], {}):
-                    continue
-                detail = {k: candidate.get(k) for k in ("normalized_value", "raw_value", "issues", "source", "method")}
-                signature = json.dumps(detail, sort_keys=True, ensure_ascii=False)
-                if signature not in seen:
-                    candidates.append(detail)
-                    seen.add(signature)
+        candidates = candidate_details(machine)
+        if not reasons:
+            # A current accepted/human value wins over stale machine alternatives.
+            candidates = [c for c in candidates if c["normalized_value"] == value]
         if isinstance(source, dict):
             source = {**source, "pdf_file": getattr(doc, "pdf_file", None)}
         evidence.append({"doc_code": doc.doc_code, "type_code": type_code,
                          "field_key": key, "value": value, "source": source,
                          "verification_status": "unverified" if reasons else "verified",
                          "value_kind": value_kind, "issues": machine.get("issues") or [],
-                         "selected_candidate_id": machine.get("selected_candidate_id"), "candidates": candidates})
+                         "selected_candidate_id": machine.get("selected_candidate_id"), "candidates": candidates,
+                         "evidence_refs": machine.get("evidence_refs") or [],
+                         "scope": machine.get("scope"),
+                         "candidate_scopes": machine.get("candidate_scopes") or [c["scope"] for c in candidates if c["scope"]]})
+    # Preserve all source-bound FOL clauses; the scalar purpose candidate may
+    # represent only one product and must never hide p28/p32/p34 alternatives.
+    if any(k == "purpose" and t == "FACILITY_LETTER" for t, k in keys.items()):
+        for scope in scopes:
+            evidence.append({"doc_code": scope["doc_code"], "type_code": "FACILITY_LETTER",
+                "field_key": "facility_terms", "value": scope["clause_text"],
+                "source": next(iter(scope["cells"]["clause_text"]["sources"]), None),
+                "verification_status": scope["verification_status"], "value_kind": "product_scoped_reference",
+                "issues": scope["issues"], "selected_candidate_id": None,
+                "candidates": [], "scope": scope["scope"], "candidate_scopes": [scope["scope"]],
+                "scope_id": scope["scope_id"], "facility_name": scope["facility_name"],
+                "clause_heading": scope["clause_heading"]})
     return evidence, gaps
 
 
@@ -109,6 +129,7 @@ def run_c1(task, findings, valid_location):
                 "runs": [], "skipped": skipped, "calls": []}
     client, runs, provisional_nodes = None, [], 0
     verification = _verification_latest(task.documents)
+    scopes = facility_scopes(task.documents)
     emitted = {finding["rule_id"] for finding in findings}
     for rule_id in SOFT_NODES.keys() - emitted:
         skip({"rule_id": rule_id}, "node_not_emitted", "本轮规则未产生该语义节点，未调用模型")
@@ -117,21 +138,29 @@ def run_c1(task, findings, valid_location):
             spec = SOFT_NODES.get(finding["rule_id"])
             # A hard FAIL stays fixed. Only unresolved semantic WARN can be replaced.
             if not spec:
-                skip(finding, "not_semantic_node", "不属于已授权的C1语义节点，保留原规则/专项结论")
+                if finding["raw_status"] == "fail":
+                    skip(finding, "completion_blocked", blocking_reason(finding) or "保留原硬失败结论")
+                else:
+                    skip(finding, "not_semantic_node", "不属于已授权的C1语义节点，保留原规则/专项结论")
                 continue
-            if finding["raw_status"] == "fail":
+            if finding["raw_status"] == "fail" and finding["rule_id"] not in {
+                    "SUPPORTING__GOODS_OR_SERVICE", "SUPPORTING__PURPOSE_COVERAGE"}:
                 skip(finding, "completion_blocked", blocking_reason(finding) or "保留原硬失败结论")
                 continue
-            if finding["raw_status"] not in {"warn", "skip"}:
+            allowed_statuses = {"warn", "skip"}
+            if finding["rule_id"] in {"SUPPORTING__GOODS_OR_SERVICE", "SUPPORTING__PURPOSE_COVERAGE"}:
+                allowed_statuses.add("fail")
+            if finding["raw_status"] not in allowed_statuses:
                 skip(finding, "raw_status_not_warn", "原规则为通过、不适用或硬失败，未进入C1",
                      raw_status=finding["raw_status"])
                 continue
             keys, proposition = spec
-            evidence, gaps = semantic_inputs(task, keys, valid_location, findings, verification)
+            node_scopes = scopes if finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") else []
+            evidence, gaps = semantic_inputs(task, keys, valid_location, findings, verification, node_scopes)
             blocker = blocking_reason(finding)
-            provisional = bool(gaps or blocker or finding["raw_status"] == "skip")
+            provisional = bool(gaps or blocker or finding["raw_status"] in {"skip", "fail"} or node_scopes)
             required_types = ({"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}
-                              if finding["rule_id"].endswith("__FACILITY") else
+                              if finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") else
                               {"DRAWDOWN_INSTRUCTION"} if finding["rule_id"] == "SUPPORTING__PURPOSE_COVERAGE" else set())
             if len(evidence) < 2 or not required_types.issubset({e["type_code"] for e in evidence}) or (finding["rule_id"].endswith("__FACILITY") and
                     {e["type_code"] for e in evidence} != {"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}):
@@ -148,15 +177,22 @@ def run_c1(task, findings, valid_location):
                                   glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
             if provisional:
                 proposition += (" 本次仅对未核实识别建议作初审参考分析，不是已核实事实或放行结论。"
-                                "保留冲突、识别质量及缺失证据的不确定性，不根据缺口推定一致；乱码字段不可臆测，无法判断回答unknown。")
+                                "识别状态待核实不等于业务不符；结合原文、各候选作用范围和明确的图像核实记录进行判断。"
+                                "保留真实冲突及缺失证据的不确定性，不根据缺口推定一致；乱码字段不可臆测，无法判断回答unknown。")
             question = Question(finding["rule_id"], proposition)
             state = {"evidence": evidence, "gaps": gaps, "analysis_only": True} if provisional else evidence
+            if node_scopes:
+                request, request_gaps = semantic_inputs(task, {"DRAWDOWN_INSTRUCTION": "facility"},
+                    valid_location, findings, verification)
+                state.update(facility_scopes=node_scopes, scope_request=request, scope_request_gaps=request_gaps)
             output = decide(json.dumps(state, ensure_ascii=False), [question], client)
             row = output["items"][question.id]
             finding["c1"] = output
             finding["tier"] = "semantic_c1_reference" if provisional else "semantic_c1"
             # Evidence links stay attached to the current task/run, never generated by LLM.
             finding["c1_evidence"] = evidence
+            if node_scopes:
+                finding["c1_facility_scopes"] = node_scopes
             if provisional:
                 provisional_nodes += 1
                 reference = {"status": "unverified", "value": row["value"],
