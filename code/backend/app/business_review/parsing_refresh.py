@@ -22,13 +22,13 @@ def _protected_keys(doc):
     return protected
 
 
-def _resolve_cached_result(task, result, task_version, runner=None):
+def _resolve_cached_result(task, result, task_version, runner=None, document_id=None):
     """Opt-in field resolution on cached source evidence; never reruns OCR."""
     from ..parsing.pipeline import refresh_parse_result
     output = deepcopy(result)
     output.update(task_id=task.id, task_version=task_version)
     task_docs = {(doc.fields or {}).get("_parsing", {}).get("source_doc_code") or doc.doc_code: doc
-                 for doc in task.documents}
+                 for doc in task.documents if document_id is None or doc.id == document_id}
     for document in output.get("documents") or []:
         bound = task_docs.get(document.get("doc_code"))
         if bound is None:
@@ -180,12 +180,18 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
     return changed
 
 
-def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None):
+def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None, document_id=None):
     """Refresh cached decisions; optional SDK field resolution never invokes OCR."""
     from .service import input_fingerprint
     results, changed = {}, []
+    documents = [doc for doc in task.documents if document_id is None or doc.id == document_id]
+    if document_id is not None and not documents:
+        raise ValueError('单据不属于当前任务')
+    scope = {'mode': 'document' if document_id is not None else 'task',
+             'document_ids': [doc.id for doc in documents],
+             'doc_codes': [doc.doc_code for doc in documents]}
     task_version = input_fingerprint(task)
-    for doc in task.documents:
+    for doc in documents:
         original = (doc.fields or {}).get("_parsing") or {}
         run_id = original.get("run_id")
         if not run_id:
@@ -194,7 +200,7 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
             results[run_id] = recover_run(run_id, task.submitted_by)
             if resolve_with_ai:
                 # Validate original binding before sending any cached evidence to SDK.
-                for bound in task.documents:
+                for bound in documents:
                     receipt = (bound.fields or {}).get('_parsing') or {}
                     if receipt.get('run_id') != run_id:
                         continue
@@ -206,14 +212,15 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                         matches[0].get('pdf_file') != bound.pdf_file or
                         matches[0].get('type_code') != getattr(bound.type_code, 'value', bound.type_code)):
                         raise ValueError(f'单据{bound.doc_code}的恢复结果与原件不匹配')
-                results[run_id] = _resolve_cached_result(task, results[run_id], task_version, runner)
+                results[run_id] = _resolve_cached_result(task, results[run_id], task_version, runner,
+                                                       document_id=document_id)
     if resolve_with_ai and input_fingerprint(task) != task_version:
         raise ValueError("任务输入版本已变化，字段AI补全结果未应用，请刷新后重试")
     resolutions = {key: result.get("field_resolution") or {"model_trace": [], "errors": []}
                    for key, result in results.items()}
     applied_ids = []
     partial = False
-    for doc in task.documents:
+    for doc in documents:
         original = (doc.fields or {}).get("_parsing") or {}
         run_id = original.get("run_id")
         if not run_id:
@@ -235,9 +242,9 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                                          if identity in applied_ids]
     if not results:
         raise ValueError("当前任务没有可恢复的解析回执")
-    return {"changed_documents": changed,
+    return {"changed_documents": changed, "scope": scope,
             "decision_refresh": {key: result.get("decision_refresh", {}) for key, result in results.items()},
-            "field_resolution": {"task_version": task_version, "by_run": resolutions,
+            "field_resolution": {"task_version": task_version, "by_run": resolutions, "scope": scope,
                 "status": "partial_error" if partial or any(item.get("errors") for item in resolutions.values()) else "completed",
                 "attempted_ids": [identity for item in resolutions.values() for identity in item.get('attempted_ids', [])],
                 "applied_ids": [identity for item in resolutions.values() for identity in item.get('applied_ids', [])],

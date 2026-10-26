@@ -124,6 +124,66 @@ class TaskParsingRefreshTests(unittest.TestCase):
         self.assertEqual(saved['field_decisions']['amount']['effective_value'], '75')
         self.assertEqual(saved['field_decisions']['amount']['verification_status'], 'needs_review')
 
+    def test_single_document_scope_limits_sdk_application_and_audit(self):
+        code, doc_id, raw, dto = self.prepare()
+        others = {}
+        with self.sessions() as db:
+            target = db.get(models.Document, doc_id)
+            for index in range(6):
+                other = models.Document(task_id=target.task_id, doc_code=f'OTHER-{index}',
+                    type_code=target.type_code, fields=deepcopy(target.fields),
+                    field_sources=deepcopy(target.field_sources), pdf_file=target.pdf_file)
+                db.add(other)
+                db.flush()
+                others[other.id] = (deepcopy(other.fields), deepcopy(other.field_sources))
+                receipt = deepcopy(dto['documents'][0])
+                receipt.update(doc_code=other.doc_code, source_sha256='wrong-unselected-binding')
+                dto['documents'].append(receipt)
+            db.commit()
+        dto['documents'][0]['fields'][0].update(status='needs_review', verification_status='needs_review',
+                                              method='ocr_semantic')
+        decision = dict(id='DD-1:amount', value='123.45', value_origin='ai',
+            verification_status='needs_review', confidence=.2, reason='offline selection',
+            reminder=[], evidence_refs=[{'doc_code': 'DD-1', 'page': 1, 'text': '123.45'}])
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto) as recover, patch(
+                'app.assistant_business.run_business_analysis', return_value={
+                    'items': [decision], 'model_trace': [], 'error': None}) as sdk:
+            response = self.client.post(
+                f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true&document_id={doc_id}',
+                headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        recover.assert_called_once()
+        sdk.assert_called_once()
+        self.assertEqual([d['doc_code'] for d in sdk.call_args.args[1]['documents']], ['DD-1'])
+        self.assertEqual(result['changed_documents'], ['DD-1'])
+        self.assertEqual(result['scope'], {'mode': 'document', 'document_ids': [doc_id], 'doc_codes': ['DD-1']})
+        self.assertEqual(result['field_resolution']['attempted_ids'], ['DD-1:amount'])
+        self.assertEqual(result['field_resolution']['applied_ids'], ['DD-1:amount'])
+        with self.sessions() as db:
+            self.assertEqual(db.get(models.Document, doc_id).fields['amount'], '123.45')
+            for identity, snapshot in others.items():
+                other = db.get(models.Document, identity)
+                self.assertEqual((other.fields, other.field_sources), snapshot)
+            task_id = db.get(models.Document, doc_id).task_id
+            for action in ('refresh_parsing', 'resolve_fields_ai'):
+                event = db.query(models.BusinessReviewEvent).filter_by(task_id=task_id, action=action).one()
+                self.assertEqual(event.detail['scope'], result['scope'])
+
+    def test_single_document_scope_rejects_foreign_document_before_recovery(self):
+        code, doc_id, raw, dto = self.prepare()
+        foreign_code, foreign_id = self.make_task()
+        with patch('app.business_review.parsing_refresh.recover_run') as recover, patch(
+                'app.assistant_business.run_business_analysis') as sdk:
+            response = self.client.post(
+                f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true&document_id={foreign_id}',
+                headers=self.reviewer)
+        self.assertEqual(response.status_code, 404, response.text)
+        recover.assert_not_called()
+        sdk.assert_not_called()
+        with self.sessions() as db:
+            self.assertNotIn('_parsing_current', db.get(models.Document, doc_id).fields)
+
     def prepare(self):
         code, doc_id = self.make_task()
         raw = {'run_id': RUN, 'source_sha256': 'same-source', 'schema_version': 'fixture-v1',

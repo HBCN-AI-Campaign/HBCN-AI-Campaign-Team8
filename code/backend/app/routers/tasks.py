@@ -376,6 +376,7 @@ def run_checks(
 @router.post("/{task_code}/refresh-parsing")
 def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
                          resolve_with_ai: bool = Query(default=False),
+                         document_id: int | None = Query(default=None, gt=0),
                          user: User = Depends(get_current_user)):
     """Refresh cached parsing; AI field completion is explicit and opt-in."""
     from ..business_review.parsing_refresh import refresh_task_documents
@@ -386,8 +387,11 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(409, detail="已归档任务不能刷新解析字段")
     eager_load_verifications(db, task)
+    if document_id is not None and not any(doc.id == document_id for doc in task.documents):
+        raise HTTPException(404, detail="单据不属于当前任务")
     try:
-        refreshed = refresh_task_documents(task, actor_id=user.id, resolve_with_ai=resolve_with_ai)
+        refreshed = refresh_task_documents(task, actor_id=user.id, resolve_with_ai=resolve_with_ai,
+                                           document_id=document_id)
     except (FileNotFoundError, ValueError) as exc:
         db.rollback()
         raise HTTPException(409, detail=str(exc) or "原解析回执不可用") from exc
@@ -399,11 +403,14 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
         current = latest_review_run(db, task.id)
         db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
             action="refresh_parsing", reason="应用原回执离线重裁决，保留人工覆盖",
-            detail={"changed_documents": refreshed["changed_documents"]}))
+            detail={"changed_documents": refreshed["changed_documents"], "scope": refreshed["scope"]}))
     if resolve_with_ai:
         db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
             action="resolve_fields_ai", reason="用户显式请求基于缓存解析证据补全字段",
             detail={"task_version": refreshed["field_resolution"].get("task_version"),
+                    "scope": refreshed["scope"],
+                    "attempted_ids": refreshed["field_resolution"].get("attempted_ids", []),
+                    "applied_ids": refreshed["field_resolution"].get("applied_ids", []),
                     "changed_documents": refreshed["changed_documents"],
                     "model_trace": refreshed["field_resolution"]["model_trace"],
                     "errors": refreshed["field_resolution"]["errors"]}))
