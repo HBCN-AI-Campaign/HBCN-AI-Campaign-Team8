@@ -84,6 +84,78 @@ describe('business review panel', () => {
     expect(screen.queryByText('买方一致且等于借款人')).toBeNull()
     expect(api.runBusinessReview).not.toHaveBeenCalled()
   })
+  it('separates persisted identity, status, reminder and flat evidence without inventing a location', async () => {
+    const onLocate = vi.fn()
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, run_id: 45, findings: [{ ...base.findings[0],
+      status: 'pass', requires_resolution: false, business_conflict: undefined,
+      reason: '合成初判通过', reminder: '合成提醒仍需核对', route: 'llm_fallback',
+      evidence_refs: [
+        { doc_code: 'DI', field_key: 'purpose', value: '合成货款', page: 2, bbox: [.1, .2, .4, .5] },
+        { doc_code: 'IV', field_key: 'goods', value: '合成商品' },
+      ],
+    }] })
+    render(<App><BusinessReviewPanel code="TASK-1" canReview={false} onLocate={onLocate}
+      documents={[{ doc_code: 'DI', pdf_file: 'uploads/di.pdf' }, { doc_code: 'IV', pdf_file: 'uploads/iv.pdf' }]} /></App>)
+    expect(await screen.findByText('审核批次：45 · 当前材料版本')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /买方一致且等于借款人/ }))
+    expect(screen.getByText(/规则标识：SUPPORTING__BUYER/)).toBeTruthy()
+    expect(screen.getByText('通过')).toBeTruthy()
+    expect(screen.getByText('人工提醒')).toBeTruthy()
+    expect(screen.getByText('合成提醒仍需核对')).toBeTruthy()
+    expect(screen.getByText('初判路径：llm_fallback')).toBeTruthy()
+    expect(screen.queryByText('待人工核实')).toBeNull()
+    expect(screen.getByText(/第 2 页 · BBox 0.1, 0.2, 0.4, 0.5/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '定位原文' }))
+    expect(onLocate).toHaveBeenLastCalledWith(expect.objectContaining({ pdf_file: 'uploads/di.pdf', page: 2, bbox: [.1, .2, .4, .5] }))
+    expect(screen.getByText(/IV · 无法定位/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '查看原件（无法定位）' }))
+    expect(onLocate).toHaveBeenLastCalledWith(expect.objectContaining({ pdf_file: 'uploads/iv.pdf' }))
+    expect(onLocate.mock.calls.at(-1)?.[0].bbox).toBeUndefined()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    expect(api.resolveBusinessReview).not.toHaveBeenCalled()
+  })
+  it('keeps benchmark-related run45 rule identities separate without fabricating a missing eighth finding', async () => {
+    // Synthetic statuses only; these are finding identities present in the saved run45.
+    const ids = ['SUPPORTING__GOODS_OR_SERVICE', 'SUPPORTING__PURPOSE_COVERAGE',
+      'DRAWDOWN_VS_FACILITY_LETTER__FACILITY', 'DRAWDOWN_VS_FACILITY_LETTER__CURRENCY',
+      'DRAWDOWN_VS_FACILITY_LETTER__PURPOSE', 'SUPPORTING__GOODS_FOL_PURPOSE', 'DRAWDOWN_VS_PAYMENT__AMOUNT']
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, run_id: 45, findings: ids.map((id, i) => ({
+      ...base.findings[0], finding_id: id, rule_id: id, rule_name: `合成规则 ${i + 1}`,
+      business_conflict: undefined, evidence: [],
+    })) })
+    mount(undefined, false)
+    await screen.findByText('审核批次：45 · 当前材料版本')
+    for (const id of ids) expect(screen.getByText(id)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /合成规则/ })).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: /合成规则 1/ }))
+    expect(screen.getByText('本项未提供材料证据，无法定位。')).toBeTruthy()
+    expect(screen.queryByText('AMOUNT_REQUIRED')).toBeNull()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+  it('never binds historical flat evidence to a current document with the same code', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, is_current: false, findings: [{ ...base.findings[0],
+      evidence_refs: [{ doc_code: 'DI', field_key: 'purpose', value: '旧版合成引用', page: 2, bbox: [.1, .2, .4, .5] }],
+    }] })
+    render(<App><BusinessReviewPanel code="TASK-1" canReview={false}
+      documents={[{ doc_code: 'DI', pdf_file: 'uploads/current.pdf' }]} /></App>)
+    await screen.findByText('审核批次：1 · 历史材料版本')
+    fireEvent.click(screen.getByRole('button', { name: /买方一致且等于借款人/ }))
+    expect(screen.getByText(/DI · 无法定位/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '定位原文' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '查看原件（无法定位）' })).toBeNull()
+  })
+  it('retains original evidence when the AI reference list is empty and labels its origin', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [{ ...base.findings[0], evidence_refs: [] }] })
+    const locate = vi.fn()
+    mount(locate, false)
+    fireEvent.click(await screen.findByRole('button', { name: /买方一致且等于借款人/ }))
+    expect(screen.getByText('材料证据（原规则记录，不代表 AI 已核验）')).toBeTruthy()
+    expect(screen.getByText('FOL 借款人：企业甲')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '定位原文' }))
+    expect(locate).toHaveBeenCalledWith(expect.objectContaining({ pdf_file: 'uploads/test/invoice.pdf', page: 2 }))
+    expect(screen.getByText('待人工核实')).toBeTruthy()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
   it('keeps a pass with a reminder as pass and displays its independent reason and route', async () => {
     vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [{ ...base.findings[0],
       status: 'pass', requires_resolution: false, reason: 'SDK按实际上下文判断一致',

@@ -509,6 +509,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <p className="muted review-actions-intro">规则内的 AI 参考、人工核实和补件事项都在这里汇总。处理后会与中间规则同步。</p>
           <BusinessReviewPanel
             code={code}
+            documents={detail?.documents ?? []}
             refreshKey={reviewRefreshKey}
             canReview={canReview && detail?.status !== 'completed'}
             onProcessingFinished={load}
