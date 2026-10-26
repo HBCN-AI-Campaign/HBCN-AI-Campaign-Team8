@@ -17,6 +17,44 @@ import httpx
 
 VERSION = "c1-sdk-v1-20261026"
 
+_HTTP_ERROR_TYPES = {
+    "invalid_request_error": "invalid_request",
+    "authentication_error": "authentication",
+    "permission_error": "permission",
+    "not_found_error": "not_found",
+    "rate_limit_error": "rate_limited",
+    "server_error": "upstream_error",
+}
+_HTTP_ERROR_CODES = {
+    "invalid_request": "invalid_request",
+    "invalid_parameter": "invalid_request",
+    "model_not_found": "not_found",
+    "invalid_api_key": "authentication",
+    "insufficient_permissions": "permission",
+    "insufficient_quota": "quota",
+    "rate_limit_exceeded": "rate_limited",
+    "context_length_exceeded": "input_too_large",
+}
+
+
+def _safe_http_error_category(response):
+    """Extract only allowlisted categories from an upstream error envelope."""
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/json":
+        return "unknown_http_rejection", content_type or "unknown"
+    try:
+        envelope = response.json()
+    except (ValueError, TypeError):
+        return "unknown_http_rejection", content_type
+    error = envelope.get("error") if isinstance(envelope, dict) else None
+    if not isinstance(error, dict):
+        return "unknown_http_rejection", content_type
+    error_type = error.get("type")
+    error_code = error.get("code")
+    category = (_HTTP_ERROR_TYPES.get(error_type) if isinstance(error_type, str) else None)
+    category = category or (_HTTP_ERROR_CODES.get(error_code) if isinstance(error_code, str) else None)
+    return category or "unknown_http_rejection", content_type
+
 
 def answer_json(content):
     """Accept one complete JSON envelope, never extract JSON from prose."""
@@ -61,6 +99,8 @@ class C1Client:
                  "reasoning_effort": body.get("reasoning_effort"),
                  "response_format": body.get("response_format"),
                  "request_chars": len(json.dumps(body, ensure_ascii=False, separators=(",", ":")))}
+        if isinstance(body.get("questions"), dict):
+            trace["question_count"] = len(body["questions"])
         try:
             if not key or not url.startswith("https://"):
                 trace["error"] = "not_configured"
@@ -68,6 +108,8 @@ class C1Client:
             response = self.http.post(url, headers={"Authorization": "Bearer " + key}, json=body)
             if response.status_code != 200:
                 trace["error"] = f"http_{response.status_code}"
+                trace["response_status"] = response.status_code
+                trace["response_error_category"], trace["response_content_type"] = _safe_http_error_category(response)
                 return None, trace
             data = response.json()
             if not isinstance(data, dict):
