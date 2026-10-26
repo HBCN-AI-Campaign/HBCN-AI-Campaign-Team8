@@ -379,7 +379,9 @@ def refresh_cached_decisions(document):
             pages=sorted({e.get('page') for e in evidence
                           if isinstance(e,dict) and isinstance(e.get('page'),int)})
             if pages:
-                candidate.setdefault('scope', {'pages': pages})
+                if not candidate.get('scope'):
+                    candidate['scope']={'pages': pages}
+                    changed=True
             methods={e.get("method") for e in evidence if isinstance(e,dict)}
             scores=[e.get("score") for e in evidence if isinstance(e,dict)]
             synthetic=("textin_sdk" in methods and methods <= {"textin_sdk"} and evidence and

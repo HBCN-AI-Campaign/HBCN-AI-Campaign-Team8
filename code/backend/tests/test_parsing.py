@@ -301,6 +301,20 @@ class EvidenceTests(unittest.TestCase):
         self.assertIsNone(field['effective_value'])
         self.assertIn('MEASUREMENT_UNIT_UNRESOLVED',field['issues'])
 
+    def test_cached_refresh_restores_scope_for_existing_clean_candidate(self):
+        field=dict(key='amount',label='金额',data_type='money',required=True,status='accepted',
+                   value='440593.46',suggested_value='440593.46',effective_value='440593.46',issues=[],
+                   candidates=[dict(normalized_value='440593.46',value='440593.46',raw_value='440593.46',
+                                    method='ocr_semantic',issues=[],
+                                    evidence=[dict(method='textin_sdk',score=.91,page=3,bbox=[.1,.1,.2,.2])],
+                                    source=dict(page=3,bbox=[.1,.1,.2,.2]))])
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[field])
+        refresh_cached_decisions(doc)
+        self.assertEqual(field['scope'],{'pages':[3]})
+        self.assertEqual(field['candidate_scopes'],[{'pages':[3]}])
+        self.assertEqual(field['status'],'accepted')
+        self.assertEqual(field['effective_value'],'440593.46')
+
     def test_refresh_parse_result_keeps_doc_codes_and_reports_delta(self):
         result={'documents':[{'doc_code':'PI-01','type_code':'PAYMENT_INSTRUCTION','fields':[
             dict(key='amount',label='金额',data_type='money',required=True,status='needs_review',value=None,
