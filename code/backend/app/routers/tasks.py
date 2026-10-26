@@ -276,6 +276,8 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
     db.query(models.CheckResult).filter_by(task_id=task.id).delete()
     eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
+    from ..business_review.service import persist_working_values
+    persist_working_values(task, actor_id)
     results = run_all(task.documents)
     persisted = []
     for r in results:

@@ -644,6 +644,37 @@ class R_RemitterEqualsBorrower(Rule):
 
 
 @register
+class R_PaymentCurrencyScope(Rule):
+    id = "DRAWDOWN_VS_PAYMENT__CURRENCY"
+    name = "提款与支付币种无需强制相等"
+    dimension = "B"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        dd = docs.first("DRAWDOWN_INSTRUCTION") or {}
+        payments = docs.all("PAYMENT_INSTRUCTION")
+        return RuleResult(self.id, self.name, self.dimension, Status.SKIP,
+            why="明细规则第41行：提款和支付币种可以不相等，本组不设币种相等约束；折算与金额覆盖由独立金额项核对。",
+            detail=[_field_row(docs, "DRAWDOWN_INSTRUCTION", "currency", "提款币种", dd.get("currency"))]
+                + [_field_row(docs, "PAYMENT_INSTRUCTION", "currency", f"支付币种第{i+1}笔", p.get("currency"), idx=i)
+                   for i, p in enumerate(payments)])
+
+
+@register
+class R_DrawdownCommitmentText(Rule):
+    id = "DRAWDOWN__COMMITMENT_TEXT"
+    name = "提款承诺内容与适用标准文本核对"
+    dimension = "A"
+
+    def evaluate(self, docs: DocBundle) -> RuleResult:
+        dd = docs.first("DRAWDOWN_INSTRUCTION") or {}
+        text = dd.get("commitment")
+        return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+            why="明细规则第40行要求承诺内容与标准文本一致；规则源未提供标准全文，不编造标准或自动认定一致。",
+            suggestion="将承诺原文及已有上下文交C1；未找到获准适用标准时说明标准文本缺口。",
+            detail=[_field_row(docs, "DRAWDOWN_INSTRUCTION", "commitment", "提款承诺", text)])
+
+
+@register
 class R_PaymentSumCoversDrawdown(Rule):
     id = "DRAWDOWN_VS_PAYMENT__AMOUNT"
     name = "支付指令加总 ≥ 提款金额"

@@ -30,6 +30,7 @@ DERIVED_KEYS = {
 # 已发现、**尚未修**的死键（全部经核实：全仓除 rules.py 外无任何产出方）。
 # 每条都得给出路；修好后请从本清单删除，测试会强制。
 KNOWN_PENDING_DEAD_KEYS = {
+    ("DRAWDOWN_INSTRUCTION", "commitment"),          # rule_fields目标目录已有；registry暂无原文抽取spec，标准全文亦待提供
     ("FACILITY_LETTER", "facility_currency"),        # 额度计价币种：FOL 无此键（应从授信条款/关联上下文取）
     ("FACILITY_LETTER", "disbursement_threshold"),   # 受托支付阈值：schema 缺该字段（明细 Row39 需要）
     ("FACILITY_LETTER", "interest_period"),          # 利息期：FOL 无此键（逐段条款里）

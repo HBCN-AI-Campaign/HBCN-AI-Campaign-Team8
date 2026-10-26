@@ -289,6 +289,34 @@ def _candidate_comparisons(task, findings):
             notice='代码按当前可用值/候选计算的初审参考；核实状态不变，不是正式审核或放行结论。')
 
 
+def persist_working_values(task, actor_id=None):
+    """Persist parser/SDK selections in the authorized task transaction."""
+    from .verifications import field_decisions
+    for doc in task.documents:
+        decisions = field_decisions(doc)
+        fields, sources = dict(doc.fields or {}), dict(doc.field_sources or {})
+        adoption = dict(fields.get('_auto_adoptions') or {})
+        for key, decision in decisions.items():
+            if decision.get('value_origin') == 'human':
+                continue
+            if decision['working_value'] == fields.get(key) and not decision.get('auto_adopted'):
+                continue
+            fields[key] = decision['working_value']
+            sources[key] = decision['source']
+            adoption[key] = {name: decision[name] for name in (
+                'working_value', 'confidence', 'confidence_source', 'adoption_basis',
+                'verification_issues', 'source', 'value_origin', 'verification_status', 'reason', 'reminder', 'evidence_refs')}
+            previous = (fields.get('_auto_adoptions') or {}).get(key) or {}
+            if all(previous.get(name) == value for name, value in adoption[key].items()):
+                adoption[key] = previous
+            else:
+                adoption[key].update(actor_id=actor_id, adopted_by='system',
+                    adopted_at=datetime.now(timezone.utc).isoformat())
+        if adoption:
+            fields['_auto_adoptions'] = adoption
+            doc.fields, doc.field_sources = fields, sources
+
+
 def create_review_run(
     db: Session,
     task: models.ReviewTask,
@@ -299,26 +327,8 @@ def create_review_run(
 ) -> models.BusinessReviewRun:
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
-        from .verifications import field_decisions
-        for doc in task.documents:
-            decisions = field_decisions(doc)
-            fields, sources = dict(doc.fields or {}), dict(doc.field_sources or {})
-            adoption = dict(fields.get('_auto_adoptions') or {})
-            for key, decision in decisions.items():
-                if not decision.get('auto_adopted'):
-                    continue
-                fields[key] = decision['working_value']
-                sources[key] = decision['source']
-                adoption[key] = {name: decision[name] for name in (
-                    'working_value', 'confidence', 'confidence_source', 'adoption_basis',
-                    'verification_issues', 'source', 'value_origin', 'verification_status')}
-                adoption[key].update(actor_id=actor_id, adopted_by='system',
-                    adopted_at=datetime.now(timezone.utc).isoformat())
-            if adoption:
-                fields['_auto_adoptions'] = adoption
-                doc.fields, doc.field_sources = fields, sources
+    persist_working_values(task, actor_id)
     findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
-    _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))
     from .c1_workflow import run_c1
     decision = (run_c1(task, findings, _has_complete_source_location, review_all=True) if run_models else

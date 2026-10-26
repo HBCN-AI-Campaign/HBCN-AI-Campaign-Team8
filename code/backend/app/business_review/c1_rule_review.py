@@ -1,4 +1,4 @@
-"""One shared C1 batch for business rules not already decided by specialized C1."""
+"""Bounded all-rule C1 review; schema/ID checks only on result application."""
 import json
 
 from .c1 import Question, decide
@@ -7,21 +7,23 @@ from ..parsing.current import current_parsing
 
 
 def review_rules(task, findings, client):
-    selected = {f['rule_id']: f for f in findings if not f.get('c1') and
+    from .c1_workflow import RULE_PROPOSITIONS
+    from ..rule_engine.rule_meta import get_rule_meta
+    selected = {f['rule_id']: f for f in findings if
         f.get('tier') != 'parse_quality' and not f['rule_id'].startswith('OCR_') and
-        f['rule_id'] != 'PARSING_READY' and f.get('raw_status') in {'pass', 'fail', 'warn', 'skip'}}
+        f['rule_id'] != 'PARSING_READY'}
     if not selected:
         return None
     questions, rules = [], []
     for rid, finding in selected.items():
-        settled = finding.get('status') in {'pass', 'fail', 'not_applicable'}
-        mode = 'existing_result_supported' if settled else 'business_condition_satisfied'
-        proposition = ("既有规则结论是否有给定证据支持（yes认可原结论，no表示异议）" if settled else
-                       "本项业务要求是否满足（yes满足，no不满足）")
-        questions.append(Question(rid, f"规则《{finding.get('rule_name', rid)}》：{proposition}。"
-            "对照原文、候选、作用范围、规则理由与缺口。缺证据或无法判断回答unknown；不得推定外部核验成功。"))
+        meta = get_rule_meta(rid) or {}
+        definition = RULE_PROPOSITIONS.get(rid, ({}, meta.get('rule_text') or finding.get('suggestion') or ''))[1]
+        questions.append(Question(rid, definition + f" 规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
+            "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
+            "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
+            "不得编造原件、金额或外部核验结果。"))
         rules.append({k: finding.get(k) for k in ('rule_id', 'rule_name', 'status', 'raw_status',
-            'why', 'suggestion', 'evidence', 'automation_blocked') } | {'question_mode': mode})
+            'why', 'suggestion', 'evidence', 'automation_blocked')})
     documents = []
     for doc in task.documents:
         parsing = current_parsing(doc.fields or {})
@@ -40,29 +42,41 @@ def review_rules(task, findings, client):
                     if isinstance(c, dict) and not c.get('superseded')}.values())}
                 for k, a in (parsing.get('fields') or {}).items()},
             'facility_context': parsing.get('facility_context'), 'document_errors': parsing.get('document_errors')})
-    state = json.dumps({'rules': rules, 'documents': documents}, ensure_ascii=False, default=str)
-    try:
-        output = decide(state, questions, client)
-    except Exception as exc:
-        output = {'items': {q.id: {'value': None, 'stage': 'human',
-            'reason': '批量C1复核失败：' + type(exc).__name__, 'service_error': 'batch_review_error'} for q in questions}}
-    output['request_chars'] = len(state)
+    from .service import input_fingerprint
+    base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task), 'documents': documents}
+    outputs, all_rows = [], {}
+    # Bounded transport batches, never a business-rule whitelist.
+    for offset in range(0, len(questions), 6):
+        batch_questions, batch_rules = questions[offset:offset+6], rules[offset:offset+6]
+        state = json.dumps({**base, 'rules': batch_rules}, ensure_ascii=False, default=str)
+        try:
+            output = decide(state, batch_questions, client)
+        except Exception as exc:
+            output = {'items': {q.id: {'value': None, 'status': 'needs_review', 'stage': 'sdk',
+                'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'llm_fallback'} for q in batch_questions}}
+        output['request_chars'] = len(state)
+        outputs.append(output)
+        all_rows.update(output['items'])
+    current_version = input_fingerprint(task)
     for rule in rules:
-        rid, mode = rule['rule_id'], rule['question_mode']
-        finding, row = selected[rid], output['items'][rid]
-        value = row.get('value')
+        rid = rule['rule_id']
+        finding = selected[rid]
+        row = all_rows.get(rid) or {'status': 'needs_review', 'reason': 'C1缺少该ID结果'}
+        if current_version != base['task_version']:
+            row = {'status': 'needs_review', 'reason': '输入版本已变化，旧AI结果未应用',
+                   'route': 'stale_input', 'trace': row.get('trace') or []}
+            all_rows[rid] = row
+        status = row.get('status', 'needs_review')
         finding['rule_result_before_c1'] = {k: rule[k] for k in ('raw_status', 'status', 'why', 'automation_blocked')}
-        review_status = ('unknown' if value is None else 'agrees' if value else 'disagrees') if mode == 'existing_result_supported' else (
-            'unknown' if value is None else 'satisfied' if value else 'not_satisfied')
-        finding['c1_review'] = {'status': review_status, 'question_mode': mode, 'value': value,
-            'stage': row.get('stage'), 'reason': row.get('reason'), 'trace': row.get('trace', []), 'final_approval': False}
-        finding['why'] = (rule.get('why') or '') + f"；C1复核：{review_status}；" + (row.get('reason') or '')
-        if mode == 'existing_result_supported':
-            if value is False:
-                finding['requires_resolution'] = True
-                if finding.get('status') != 'fail':
-                    finding['status'] = 'needs_review'
-        elif value is not None and not finding.get('automation_blocked'):
-            finding['status'] = 'pass' if value else 'fail'
-            finding['requires_resolution'] = not value
-    return output
+        finding['c1_review'] = {**row, 'final_approval': False}
+        finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status in {'pass', 'not_applicable'}
+        finding.update(status=status, confidence=row.get('confidence'), reason=row.get('reason'),
+            reminder=row.get('reminder') or [], evidence_refs=row.get('evidence_refs') or [],
+            route=row.get('route'), model_trace=row.get('trace') or [],
+            requires_resolution=status in {'fail', 'needs_review'}, automation_blocked=False)
+        finding['why'] = row.get('reason') or 'C1未决'
+        finding['initial_review_basis'] = {'kind': 'c1_initial_review', 'task_version': base['task_version'],
+                                          'stage': row.get('stage'), 'final_approval': False}
+        finding['c1'] = {'items': {rid: row}, 'version': outputs[0].get('version')}
+        finding['tier'] = 'c1_initial_review'
+    return {'items': all_rows, 'batches': outputs, 'request_chars': sum(o['request_chars'] for o in outputs)}

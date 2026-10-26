@@ -1,34 +1,11 @@
-"""规则执行器：对一个任务的单据集合运行全部已注册规则。
+"""Deterministic facts and calculations for C1 initial review.
 
-门禁语义（2026-10-25 调整，依架构师会话裁定 A）：
-  - **只在整批单据都没有解析回执（每份都带 `NO_SERVER_PARSING_RECEIPT`）时整体停摆**，
-    此时只给 PARSING_READY。
-    「无解析回执」按代码自己的表示判定（`app/parsing/jobs.py:91` 建单时写入
-    `document_errors=["NO_SERVER_PARSING_RECEIPT"]`）；**没有 `_parsing` 的单据视为
-    已核实的手工/历史单据**（与本仓既有用例 `test_missing_payment_document_blocks_amount_chain_at_api`
-    的构造口径一致：该用例正是靠移除 `_parsing` 来表示"已核实"）。
-  - 其余情况**照跑全部规则**；`PARSING_READY` / `FACILITY_APPLICABILITY` 都降级为
-    结果列表里的**一条 WARN**，不再作为唯一输出。
-  - **输入取自未核实字段的规则降级为 WARN（"无法比较"）**，不得 PASS、不得 FAIL。
-    依据：`AGENTS.md:25`「不得伪造框或把未核实字段当成通过」、
-    `AGENTS.md:40`「不得绕过强规则、访问控制、缺失必需证据或明确的未核验阻断」。
-  - 未核实判定是**逐单据 + 逐字段**的。对无法归因到具体字段的读取路径
-    （批量读取 `items()/values()/迭代/dict()/**`、以及页面级 `document_errors`）
-    **fail-closed**：按"整份单据已被触碰"处理，宁可降级也不能漏放一个 PASS。
-
-> 作废说明：`docs/business-review/人工核实层-接口设计-20261025.md` §九 那句「即使字段全核实完，
-> 门禁仍会整任务早退」是**旧门禁语义、写于本次改动之前**，**已按新四条要求作废**——
-> 本实现不再整体早退，`document_errors` 只导致"该单据字段不得判 PASS"并留一条 WARN。
-
-**人工核实层（已接线，2026-10-25）**：未核实字段按契约消费业务审核线的人工核实层——
-`confirmed` / `absent_in_source` / `masked_in_source` **解除阻塞**，后两者**不得升格为通过**；
-`document_errors` **不在可解除之列**。当前态取 `FieldVerification.id` 最大者。
-
-**不触发查询的契约（架构师 2026-10-25，硬要求）**：规则层**只读已随对象加载好的**
-`Document.field_verifications`——SQLAlchemy relationship 默认惰性加载，直接 `getattr`
-会发一条 SELECT，那就违背"规则层不掺 DB/HTTP"。故**先用 `inspect(obj).unloaded` 判断该属性
-是否已加载，未加载就按"无核实记录"跳过**；**由调用方负责 eager-load**
-（`selectinload` / `joinedload`）。`run_all` 路径内**查询数必须为 0**（有回归用例断言）。
+2026-10-26: working values, source, quality and human verification are separate.
+Quality warnings remain diagnostics; they neither mask actual selected values
+nor replace calculated pass/fail with an unverified WARN. All independent rules
+run even without complete receipts. Pure rule evaluation never issues SQL/HTTP;
+callers eager-load human assertions, preserve task/version boundaries, and send
+original calculations plus quality context to C1. Final approval is separate.
 """
 from __future__ import annotations
 
@@ -211,9 +188,7 @@ def build_bundle(documents: list, trackers: dict[int, _DocTracker] | None = None
             if not isinstance(entry, dict):
                 continue
             status = entry.get("status")
-            if status in {"missing", "conflict"}:
-                fields[rule_field] = None
-            elif entry.get("source_field_keys") and entry.get("value") is not None:
+            if entry.get("source_field_keys") and entry.get("value") is not None:
                 fields[rule_field] = entry.get("value")
         if trackers is not None:
             by_type[type_code].append(_TrackedFields(fields, trackers[idx]))
@@ -300,9 +275,7 @@ def run_all(documents: list) -> list[RuleResult]:
         if blocking or parsing.get("document_errors"):
             pending.append(doc_code)
 
-    # 门禁：整批单据都没拿到解析回执时，才维持整体停摆（唯一输出）
-    if documents and without_receipt == len(documents):
-        return [_parsing_ready([getattr(d, "doc_code", None) or "未命名单据" for d in documents])]
+    # Missing receipts are diagnostics; all independent rules still execute.
 
     results: list[RuleResult] = []
     if pending:
@@ -354,8 +327,8 @@ def run_all(documents: list) -> list[RuleResult]:
             unverified, terminal = tracker.hits()
             if unverified or terminal:
                 tainted.append((tracker.doc_code, unverified, terminal))
-        if tainted and result.status in (Status.PASS, Status.FAIL, Status.WARN):
-            result = _unverified_result(result, tainted)
+        # Quality and verification metadata accompany C1; preserve actual
+        # deterministic arithmetic/results rather than replacing them with WARN.
         results.append(result)
     return results
 

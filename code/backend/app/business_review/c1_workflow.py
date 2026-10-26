@@ -1,4 +1,4 @@
-"""Bounded production adapter: only explicit semantic nodes with source evidence."""
+"""All-rule C1 orchestration; optional source-specific propositions are context only."""
 import json
 
 from ..config import settings
@@ -10,8 +10,8 @@ from ..parsing.current import current_parsing
 from .c1_evidence import candidate_details, facility_scopes
 
 
-# Do not route numeric/identifier/date, external checks or disputed business policy.
-SOFT_NODES = {
+# Optional detailed source definitions; every business rule is routed regardless of this map.
+RULE_PROPOSITIONS = {
     "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": (
         {"DRAWDOWN_INSTRUCTION": "facility", "FACILITY_LETTER": "facility"},
         "按明细规则第15行及备注核对拟用授信：不考虑中英文名称差异，先在facility_scopes按提款品种选择对应产品，不把总授信名称或其他承兑/贴现产品当作本次产品。产品、币种、额度和主体分配分别看；不能以人民币/美元额度数字直接比较，也不能仅因译名或循环贷款是多币种授信的允许子集而判不一致。明确矛盾回答no，无法唯一对应回答unknown。"),
@@ -37,7 +37,7 @@ SOFT_NODES = {
 
 
 def node_type(rule_id):
-    return "semantic" if rule_id in SOFT_NODES else "deterministic_or_external"
+    return "parse_quality" if rule_id.startswith('OCR_') or rule_id == 'PARSING_READY' else "business_c1"
 
 
 def semantic_inputs(task, keys, valid_location, findings, verification, scopes=()):
@@ -139,167 +139,24 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
     return evidence, gaps
 
 
-def run_c1(task, findings, valid_location, *, review_all=False):
-    skipped = []
-
-    def skip(finding, code, reason, **details):
-        skipped.append({"finding_id": finding.get("finding_id", finding["rule_id"]),
-                        "rule_id": finding["rule_id"], "code": code, "reason": reason, **details})
-
-    if not findings:
-        skipped.append({"code": "no_findings", "reason": "本轮无规则结果，未调用C1"})
+def run_c1(task, findings, valid_location, *, review_all=True):
+    """All business findings share C1; diagnostics stay visible outside it."""
     if not settings.BUSINESS_REVIEW_C1_ENABLED:
-        for finding in findings:
-            skip(finding, "disabled", "C1开关关闭，本轮未调用模型")
-        return {"status": "not_configured", "threshold": .9, "version": VERSION,
-                "runs": [], "skipped": skipped, "calls": []}
-    client, runs, provisional_nodes = None, [], 0
-    verification = _verification_latest(task.documents)
-    scopes = facility_scopes(task.documents)
-    emitted = {finding["rule_id"] for finding in findings}
-    for rule_id in SOFT_NODES.keys() - emitted:
-        skip({"rule_id": rule_id}, "node_not_emitted", "本轮规则未产生该语义节点，未调用模型")
+        return {'status': 'not_configured', 'version': VERSION, 'runs': [], 'calls': [], 'skipped': [
+            {'rule_id': f['rule_id'], 'code': 'disabled', 'reason': 'C1未启用'} for f in findings]}
+    from .c1_rule_review import review_rules
+    client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
+        settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(), settings.BUSINESS_REVIEW_LLM_BASE_URL,
+        settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(), timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT,
+        glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
     try:
-        for finding in findings:
-            spec = SOFT_NODES.get(finding["rule_id"])
-            # A hard FAIL stays fixed. Only unresolved semantic WARN can be replaced.
-            if not spec:
-                if finding["raw_status"] == "fail":
-                    skip(finding, "completion_blocked", blocking_reason(finding) or "保留原硬失败结论")
-                else:
-                    skip(finding, "not_semantic_node", "不属于已授权的C1语义节点，保留原规则/专项结论")
-                continue
-            if finding["raw_status"] == "fail" and finding["rule_id"] not in {
-                    "SUPPORTING__GOODS_OR_SERVICE", "SUPPORTING__PURPOSE_COVERAGE"}:
-                skip(finding, "completion_blocked", blocking_reason(finding) or "保留原硬失败结论")
-                continue
-            allowed_statuses = {"warn", "skip"}
-            if finding["rule_id"] in {"SUPPORTING__GOODS_OR_SERVICE", "SUPPORTING__PURPOSE_COVERAGE"}:
-                allowed_statuses.add("fail")
-            if finding["raw_status"] not in allowed_statuses:
-                skip(finding, "raw_status_not_warn", "原规则为通过、不适用或硬失败，未进入C1",
-                     raw_status=finding["raw_status"])
-                continue
-            if finding.get("applicable") is False or finding.get("applicability") == "not_applicable":
-                skip(finding, "explicitly_not_applicable", "本项已明确不适用，不重复调用C1")
-                continue
-            keys, proposition = spec
-            fol_node = (finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") or
-                        finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE")
-            node_scopes = scopes if fol_node else []
-            evidence, gaps = semantic_inputs(task, keys, valid_location, findings, verification, node_scopes)
-            blocker = blocking_reason(finding)
-            provisional = bool(gaps or blocker or finding["raw_status"] in {"skip", "fail"} or node_scopes)
-            required_types = ({"DRAWDOWN_INSTRUCTION", "FACILITY_LETTER"}
-                              if finding["rule_id"].startswith("DRAWDOWN_VS_FACILITY_LETTER__") else
-                              {"DRAWDOWN_INSTRUCTION"} if finding["rule_id"] == "SUPPORTING__PURPOSE_COVERAGE" else set())
-            evidence_types = {e["type_code"] for e in evidence}
-            if finding["rule_id"] == "SUPPORTING__GOODS_FOL_PURPOSE":
-                required_types = {"FACILITY_LETTER"}
-                if not evidence_types & (set(keys) - {"FACILITY_LETTER"}):
-                    gaps.append({"doc_code": "TRADE_DOCUMENTS", "field_key": "goods_or_service",
-                                 "codes": ["missing_goods_context"]})
-            for missing_type in sorted(required_types - evidence_types):
-                gaps.append({"doc_code": missing_type, "field_key": keys[missing_type],
-                             "codes": ["missing_document_or_context"]})
-            if len(evidence) < 2:
-                gaps.append({"doc_code": finding["rule_id"], "field_key": "comparison_context",
-                             "codes": ["partial_comparison_context"]})
-            # Missing fields/counts are model context, not an entry gate. C1 can
-            # use the remaining originals/candidates/scopes or answer unknown.
-            provisional = provisional or bool(gaps) or not evidence
-            if client is None:
-                client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
-                                  settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(),
-                                  settings.BUSINESS_REVIEW_LLM_BASE_URL,
-                                  settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(),
-                                  timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT,
-                                  glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
-            if provisional:
-                proposition += (" 本次仅对未核实识别建议作初审参考分析，不是已核实事实或放行结论。"
-                                "识别状态待核实不等于业务不符；结合原文、各候选作用范围和明确的图像核实记录进行判断。"
-                                "保留真实冲突及缺失证据的不确定性，不根据缺口推定一致；乱码字段不可臆测，无法判断回答unknown。")
-            question = Question(finding["rule_id"], proposition)
-            state = {"evidence": evidence, "gaps": gaps, "analysis_only": True} if provisional else evidence
-            if node_scopes:
-                request, request_gaps = semantic_inputs(task, {"DRAWDOWN_INSTRUCTION": "facility"},
-                    valid_location, findings, verification)
-                state.update(facility_scopes=node_scopes, scope_request=request, scope_request_gaps=request_gaps)
-                # Clause text and full source metadata already live under scopes.
-                # Reference their IDs here; never drop a different product/scope.
-                state['evidence'] = [
-                    {k: e[k] for k in ('scope_id', 'doc_code', 'field_key', 'verification_status')}
-                    if e.get('scope_id') in {s['scope_id'] for s in node_scopes} else e
-                    for e in evidence]
-            output = decide(json.dumps(state, ensure_ascii=False), [question], client)
-            row = output["items"][question.id]
-            # `decide()` already owns the C1 route: Jev threshold, DeepSeek
-            # agreement, or GLM final review. Do not add a second probability or
-            # location gate after that route. Only concrete missing material,
-            # missing value, or an explicit conflict keeps an otherwise valid
-            # model answer provisional; parser quality labels and unresolved
-            # normalization are context for the model, not automatic vetoes.
-            substantive_gaps = any(code in {
-                "missing_document_or_context", "missing_goods_context", "missing_value",
-                "conflict", "CONFLICTING_VALUES"}
-                for gap in gaps for code in gap.get("codes", []))
-            effective_stage = row.get("stage") in {"jev", "deepseek_agreement", "glm"}
-            if provisional and effective_stage and row.get("value") is not None and not substantive_gaps:
-                provisional = False
-                finding["initial_review_basis"] = {"kind": "c1_decision_stage",
-                    "stage": row.get("stage"), "final_approval": False}
-                finding["automation_blocked"] = False
-            finding["c1"] = output
-            finding["tier"] = "semantic_c1_reference" if provisional else "semantic_c1"
-            # Evidence links stay attached to the current task/run, never generated by LLM.
-            finding["c1_evidence"] = evidence
-            if node_scopes:
-                finding["c1_facility_scopes"] = node_scopes
-            if provisional:
-                provisional_nodes += 1
-                reference = {"status": "unverified", "value": row["value"], "value_origin": "ai",
-                             "why": ("候选文字初步判断：" + ("语义一致" if row["value"] is True else
-                                     "存在差异" if row["value"] is False else "无法判断") + "；" + row["reason"]), "gaps": gaps,
-                             "notice": "基于未核实建议值的AI初审参考，不是已核实事实或放行结论。请核实冲突或缺口后重跑。",
-                             "evidence": [[e["doc_code"] + " · " + e["field_key"], e["value"],
-                                           e["verification_status"], e["source"]] for e in evidence]}
-                if gaps:
-                    reference["notice"] += " 本项缺口：" + "；".join(
-                        gap["doc_code"] + "." + gap["field_key"] + "（" + "、".join(gap["codes"]) + "）" for gap in gaps)
-                finding["candidate_reference"] = reference
-                finding["c1_analysis_only"] = True
-                finding["status"] = "needs_review"
-                finding["requires_resolution"] = True
-                finding["automation_blocked"] = True
-            else:
-                finding["why"] = row["reason"] + "；仅为本项语义判定，最终贷款结论由审核人提交。"
-            if not provisional and row["value"] is not None:
-                finding["status"] = "pass" if row["value"] else "fail"
-                finding["requires_resolution"] = not row["value"]
-            runs.append(output)
-        if review_all:
-            from .c1_rule_review import review_rules
-            if client is None:
-                client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
-                    settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(), settings.BUSINESS_REVIEW_LLM_BASE_URL,
-                    settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(), timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT,
-                    glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
-            batch = review_rules(task, findings, client)
-            if batch:
-                runs.append(batch)
-                reviewed = {f['rule_id'] for f in findings if f.get('c1_review')}
-                skipped = [s for s in skipped if s.get('rule_id') not in reviewed]
-        items = [item for run in runs for item in run["items"].values()]
-        unknown = sum(item["value"] is None for item in items)
-        decided = sum(item["value"] is not None for finding in findings
-                      if not finding.get("c1_analysis_only") for item in (finding.get("c1") or {}).get("items", {}).values())
-        decided += sum(f.get('c1_review', {}).get('value') is not None for f in findings)
-        status = ("no_eligible_nodes" if not items else "awaiting_review" if provisional_nodes == len(items) or not decided
-                  else "partial" if provisional_nodes or unknown else "completed")
-        return {"status": status, "version": VERSION, "executed_nodes": len(items),
-                "decided_nodes": decided, "unknown_nodes": unknown,
-                "provisional_nodes": provisional_nodes,
-                "threshold": .9, "runs": runs, "skipped": skipped, "calls": client.calls if client else []}
+        output = review_rules(task, findings, client)
+        rows = (output or {}).get('items', {})
+        decided = sum(r.get('status') in {'pass', 'fail', 'not_applicable'} for r in rows.values())
+        return {'status': 'completed' if decided == len(rows) else 'partial', 'version': VERSION,
+            'executed_nodes': len(rows), 'decided_nodes': decided, 'unknown_nodes': len(rows)-decided,
+            'provisional_nodes': 0, 'runs': [output] if output else [], 'calls': client.calls,
+            'skipped': [{'rule_id': f['rule_id'], 'code': 'diagnostic', 'reason': '系统解析质量提示，非业务规则'}
+                        for f in findings if f['rule_id'] not in rows]}
     finally:
-        if client:
-            client.close()
+        client.close()

@@ -5,6 +5,10 @@ EVIDENCE_RULES = {"PARSING_READY", "FACILITY_APPLICABILITY"}
 
 
 def blocking_reason(finding):
+    # Initial AI results can explain a different input/unit/scope. Final
+    # approval still requires a recorded disposition of original hard failures.
+    if finding.get('hard_rule_difference') and not finding.get('resolution'):
+        return "原确定性失败与AI改判存在差异，须核实改判依据并留下处置记录"
     # Re-evaluate on archive rather than trusting an old resolution flag.
     if finding.get("automation_blocked"):
         return "依赖字段尚未核验，须核实后重新审核"
