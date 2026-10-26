@@ -56,6 +56,18 @@ describe('business review panel', () => {
     }))
   })
 
+  it('只读刷新将同一持久快照通知父页，不重跑审核', async () => {
+    const onReviewChanged = vi.fn()
+    render(<ConfigProvider><App><BusinessReviewPanel code="TASK-1" canReview={true} onReviewChanged={onReviewChanged} /></App></ConfigProvider>)
+    await waitFor(() => expect(onReviewChanged).toHaveBeenLastCalledWith(base))
+    const next = { ...base, run_id: 46, findings: [] }
+    vi.mocked(api.businessReview).mockResolvedValue(next)
+    fireEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))
+    await waitFor(() => expect(onReviewChanged).toHaveBeenLastCalledWith(next))
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    expect(api.resolveBusinessReview).not.toHaveBeenCalled()
+  })
+
   it('keeps a pass with a reminder as pass and displays its independent reason and route', async () => {
     vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [{ ...base.findings[0],
       status: 'pass', requires_resolution: false, reason: 'SDK按实际上下文判断一致',

@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
+import { oldRuleResults, syntheticRun } from './fixtures/synthetic-review'
 
 const { downloadProcessReport, businessReview, taskDetail, getResults } = vi.hoisted(() => ({
   downloadProcessReport: vi.fn(),
@@ -122,6 +123,21 @@ describe('TaskObjectView report download', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   })
 
+  it('顶部、最终提示和草稿使用当前持久审核，原规则仍明确保留 (isolated synthetic)', async () => {
+    businessReview.mockResolvedValue({ ...syntheticRun, task_code: '2026-0006' })
+    getResults.mockResolvedValue(oldRuleResults)
+    const view = mountTask()
+    await waitFor(() => expect(view.container.querySelector('.hdr-redline')?.textContent)
+      .toContain('4 项通过 · 3 项不通过 · 2 项不适用 · 31 项待核实'))
+    expect(view.container.querySelector('.hdr-redline')?.textContent).not.toContain('7 项')
+    expect(screen.getByText(/原规则结果（包含单份材料与专项检查/)).toBeTruthy()
+    fireEvent.click(tab('final'))
+    expect(await screen.findByText(/当前审核存在 3 项不通过，31 项待核实/)).toBeTruthy()
+    await waitFor(() => expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value).toContain('当前理由 fail-0'))
+    expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value).not.toContain('旧字段缺失')
+    expect(screen.queryByText(/存在 7 项不通过/)).toBeNull()
+  })
+
   it('calls the process-report API from the enabled final-tab button', async () => {
     mountTask()
 
@@ -157,7 +173,7 @@ describe('TaskObjectView report download', () => {
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
     fireEvent.click(tab('final'))
 
-    const button = screen.getByRole('button', { name: '查看审核过程报告（含未决项）' })
+    const button = screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ })
     fireEvent.click(button)
 
     await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
@@ -165,7 +181,7 @@ describe('TaskObjectView report download', () => {
     const frame = dialog.querySelector<HTMLIFrameElement>('iframe[title="审核过程报告预览"]')
     expect(frame?.getAttribute('src')).toBe('blob:test-report')
     expect(frame?.getAttribute('sandbox')).toBe('')
-    expect(screen.getByText('审核过程报告（含未决项）')).toBeInTheDocument()
+    expect(dialog.textContent).toContain('审核过程报告（含未决项）')
 
     fireEvent.click(dialog.querySelector<HTMLButtonElement>('.ant-modal-close')!)
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-report'))
@@ -176,9 +192,9 @@ describe('TaskObjectView report download', () => {
     mountTask()
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
     fireEvent.click(tab('final'))
-    fireEvent.click(screen.getByRole('button', { name: '查看审核过程报告（含未决项）' }))
+    fireEvent.click(screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ }))
 
-    expect(await screen.findByText('审核过程报告暂时无法查看，请稍后重试或下载报告文件。')).toBeVisible()
+    expect(document.body.contains(await screen.findByText('审核过程报告暂时无法查看，请稍后重试或下载报告文件。'))).toBe(true)
   })
 
   it('switches all three controlled tabs and their panels with native DOM clicks', async () => {

@@ -35,7 +35,7 @@ describe('识别未决时的回复草稿', () => {
     }
   })
 
-  it('终审已完成但存在不通过项时生成退回补件草稿', async () => {
+  it('只有历史原规则时不生成当前结论，完成状态也不能替代当前审核版本', async () => {
     vi.mocked(api.taskDetail).mockResolvedValue({ status: 'completed', needs_recheck: false,
       borrower: '合成测试客户', drawdown_currency: 'CNY', drawdown_amount: '12000000.00', documents: [] } as unknown as TaskDetail)
     vi.mocked(api.getResults).mockResolvedValue([{ rule_id: 'FAIL', rule_name: '金额核对', status: 'fail',
@@ -44,7 +44,7 @@ describe('识别未决时的回复草稿', () => {
     await act(async () => { await hook.result.current.load() })
     act(() => hook.result.current.genMail())
     expect(hook.result.current.mail.subject).toContain('clarification requested')
-    expect(hook.result.current.mail.body).toContain('金额不一致')
-    expect(hook.result.current.mail.body).toContain('请核实原件')
+    expect(hook.result.current.mail.body).toContain('current review version is unavailable')
+    expect(hook.result.current.mail.body).not.toContain('金额不一致')
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -40,7 +40,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
-import { checkText, checkType, DIMENSION_NAME, fmt, reviewDecisionHint, statusText, statusType, typeLabel } from '@/utils'
+import { checkText, checkType, DIMENSION_NAME, fmt, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import type { BusinessReviewFinding, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
@@ -53,6 +53,7 @@ import BusinessReviewPanel from './task-object/BusinessReviewPanel'
 import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
 import FieldResolutionNotice from './task-object/FieldResolutionNotice'
+import { findingNeedsAction, reviewVersionKey, summarizeReview } from './task-object/reviewSnapshot'
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -77,7 +78,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [fieldResolutionError, setFieldResolutionError] = useState<string | null>(null)
   const [fieldResolutionNotice, setFieldResolutionNotice] = useState<FieldResolutionSummary | null>(null)
   const [reviewFieldErrors, setReviewFieldErrors] = useState<Record<string, unknown>[]>([])
-  const generatedMailFor = useRef('')
+  const [reviewVersion, setReviewVersion] = useState('')
   const [activeTab, setActiveTab] = useState('rules')
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
   const [processReportPreviewUrl, setProcessReportPreviewUrl] = useState<string | null>(null)
@@ -85,7 +86,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [processReportPreviewLoading, setProcessReportPreviewLoading] = useState(false)
   const canReview = role === 'reviewer'
 
-  const checks = useChecks(code, displayName, message, reviewPending, reviewFindings, reviewVerified)
+  const checks = useChecks(code, displayName, message, reviewPending, reviewFindings, reviewVerified, reviewVersion, reviewLoaded)
   const {
     detail,
     setDetail,
@@ -96,6 +97,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setComment,
     mail,
     setMail,
+    mailStale,
     includeAttachments,
     setIncludeAttachments,
     counts,
@@ -123,7 +125,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const graph = useObjectGraph(detail, results)
 
   const canSupplement = !canReview && detail?.status === 'need_supplement'
-  const decisionHint = reviewDecisionHint(counts, reviewPending)
+  const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
+  const decisionHint = reviewSummary.hint
 
   const downloadBusinessReport = async () => {
     try {
@@ -198,23 +201,16 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     void api.businessReview(code).then((run) => {
       if (!active) return
       setReviewLoaded(true)
-      setReviewFieldErrors(run.decision_model.field_resolution?.errors ?? [])
+      setReviewFieldErrors(run.decision_model?.field_resolution?.errors ?? [])
       setReviewFindings(run.findings)
       setReviewVerified(run.is_current)
-      setReviewPending(run.findings.filter(
-        (item) => item.requires_resolution && !item.resolution).length)
+      setReviewVersion(reviewVersionKey(run))
+      setReviewPending(run.findings.filter(findingNeedsAction).length)
     }).catch(() => {
       if (active) { setReviewLoaded(true); setReviewPending(1); setReviewFindings([]); setReviewVerified(false) }
     })
     return () => { active = false }
   }, [code, results])
-
-  // Initialise once for this task; later input and refreshed results never overwrite user edits.
-  useEffect(() => {
-    if (!reviewLoaded || !detail || detail.task_code !== code || generatedMailFor.current === code) return
-    genMail()
-    generatedMailFor.current = code
-  }, [code, detail, genMail, reviewLoaded])
 
   // ======= Tab 1：规则审核结果 =======
   // 字段编辑（经办人/审核人皆可更正抓取内容）
@@ -472,7 +468,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <Tag color="blue" className="selected-material-tag">正在审核：{typeLabel(selectedMaterial.type_code)} · {selectedMaterial.doc_code}</Tag>
         <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全案核对</Button>
       </div>}
-      <p className="muted">全案规则数量（包含单份材料与专项检查）</p>
+      <p className="muted">原规则结果（包含单份材料与专项检查，保留原始判定；当前审核结论见顶部与待处理事项）</p>
       <div className="tab-head">
         <Space size="large" wrap>
           <Statistic title="通过" value={counts.pass || 0} valueStyle={{ color: statColor.pass }} />
@@ -519,7 +515,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               setReviewLoaded(true)
               setReviewFindings(run.findings)
               setReviewVerified(run.is_current)
-              setReviewPending(run.findings.filter((item) => item.requires_resolution && !item.resolution).length)
+              setReviewVersion(reviewVersionKey(run))
+              setReviewPending(run.findings.filter(findingNeedsAction).length)
             }}
           />
         </Card>
@@ -578,7 +575,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <Col xs={24} xl={14}>
           <Card size="small" title="回复邮件草稿">
             <Alert type="info" showIcon style={{ marginBottom: 16 }} message="草稿预览 · 不自动发送"
-              description="参照汇丰 Feedback Sample：问候、逐项问题及证据、补充要求和落款。中英文框架可选，证据保持原文；收件人、适用期限和附件由审核人员确认。结果更新后请重新生成，手工修改不会被自动覆盖。" />
+              description="草稿依据当前有效审核版本生成。未修改的草稿会随版本更新；人工修改会保留，版本变化后请核对并重新生成。收件人、适用期限和附件由审核人员确认。" />
+            {mailStale && <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+              message="审核版本已变化，当前草稿未对应最新结果"
+              description="已保留人工编辑内容；请对照当前审核结果，保存需要的修改后重新生成草稿。" />}
             <Space wrap style={{ marginBottom: 16 }}>
               <span>邮件形式</span>
               <Select aria-label="邮件形式" value={mailLanguage} style={{ width: 180 }}
@@ -880,14 +880,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               返回我的待办
             </Button>
             <h2>{code}</h2>
-            {(counts.fail > 0 || counts.warn > 0) && (
-              <Tag color={counts.fail > 0 ? 'error' : 'warning'} className="hdr-redline">
-                <Badge color={counts.fail > 0 ? 'red' : 'orange'} />
-                {counts.fail > 0 && `存在 ${counts.fail} 项红线`}
-                {counts.fail > 0 && counts.warn > 0 && ' · '}
-                {counts.warn > 0 && `${counts.warn} 项待复核`}
-              </Tag>
-            )}
+            <Tag color={!reviewSummary.available ? 'default' : reviewSummary.counts.fail > 0 ? 'error' : reviewSummary.pending ? 'warning' : 'success'} className="hdr-redline">
+              <Badge color={!reviewSummary.available ? 'gray' : reviewSummary.counts.fail > 0 ? 'red' : reviewSummary.pending ? 'orange' : 'green'} />
+              {reviewSummary.label}
+            </Tag>
             {detail?.customer_name && (
               <span className="hdr-customer">客户：{detail.customer_name}</span>
             )}
