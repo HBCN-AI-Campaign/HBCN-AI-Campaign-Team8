@@ -139,6 +139,35 @@ describe('TaskObjectView report download', () => {
     expect(URL.revokeObjectURL).not.toHaveBeenCalled()
   })
 
+  it('previews the process report in a sandboxed dialog and releases its blob on close', async () => {
+    mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    fireEvent.click(tab('final'))
+
+    const button = screen.getByRole('button', { name: '查看审核过程报告（含未决项）' })
+    fireEvent.click(button)
+
+    await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
+    const dialog = await screen.findByRole('dialog')
+    const frame = dialog.querySelector<HTMLIFrameElement>('iframe[title="审核过程报告预览"]')
+    expect(frame?.getAttribute('src')).toBe('blob:test-report')
+    expect(frame?.getAttribute('sandbox')).toBe('')
+    expect(screen.getByText('审核过程报告（含未决项）')).toBeInTheDocument()
+
+    fireEvent.click(dialog.querySelector<HTMLButtonElement>('.ant-modal-close')!)
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-report'))
+  })
+
+  it('shows a visible error when process report preview fails', async () => {
+    downloadProcessReport.mockRejectedValueOnce(new Error('network'))
+    mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    fireEvent.click(tab('final'))
+    fireEvent.click(screen.getByRole('button', { name: '查看审核过程报告（含未决项）' }))
+
+    expect(await screen.findByText('审核过程报告暂时无法查看，请稍后重试或下载报告文件。')).toBeVisible()
+  })
+
   it('switches all three controlled tabs and their panels with native DOM clicks', async () => {
     mountTask()
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
