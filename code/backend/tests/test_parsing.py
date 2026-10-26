@@ -208,6 +208,25 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(result["status"],"conflict")
         self.assertIsNone(result["value"])
 
+    def test_candidates_keep_independent_page_scopes(self):
+        purpose=spec('purpose','用途')
+        revolver=dict(normalized_value='purchase of raw materials and other goods',
+                      value='purchase of raw materials and other goods',
+                      raw_value='purchase of raw materials and other goods',
+                      issues=['VISUAL_REVIEW_REQUIRED'], method='ocr_semantic',
+                      evidence=[{'page':28,'block_id':'p28b4'}])
+        discount=dict(normalized_value='discounting RMB bank acceptance drafts',
+                      value='discounting RMB bank acceptance drafts',
+                      raw_value='discounting RMB bank acceptance drafts', issues=[],
+                      method='vision', evidence=[{'page':34,'block_id':'p34b3'}])
+        result=resolve(purpose,[revolver,discount])
+        self.assertEqual(result['status'],'conflict')
+        self.assertEqual(result['scope']['pages'],[34])
+        scopes={tuple(item['pages']) for item in result['candidate_scopes']}
+        self.assertEqual(scopes,{(28,),(34,)})
+        by_page={tuple(c['scope']['pages']) for c in result['candidates'] if c.get('scope')}
+        self.assertEqual(by_page,{(28,),(34,)})
+
     def test_country_aliases_compare_as_same_value_but_keep_source_suggestion(self):
         country=spec('country_of_departure','启运国')
         c1=dict(normalized_value='Germany',value='Germany',raw_value='Germany',issues=[],method='ocr_semantic',evidence=[{'page':1}])

@@ -249,6 +249,19 @@ def resolve(spec,candidates,page_failed=False):
     def inactive(c):
         state=c.get('visual_state')
         return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
+    # Keep evidence scope on every candidate. A FACILITY_LETTER may contain
+    # independent Purpose clauses (for example revolver p28 and discount p34).
+    # The selected field value is only one decision; callers must still see
+    # the other real clauses and their page provenance.
+    scoped_candidates=[]
+    for candidate in candidates:
+        candidate=dict(candidate)
+        pages=sorted({e.get('page') for e in (candidate.get('evidence') or [])
+                      if isinstance(e,dict) and isinstance(e.get('page'),int)})
+        if pages:
+            candidate.setdefault('scope', {'pages': pages})
+        scoped_candidates.append(candidate)
+    candidates=scoped_candidates
     meaningful=[c for c in candidates if c.get("normalized_value") is not None and not inactive(c)]
     valid=[c for c in meaningful if not c["issues"]]
     # Suggestions must be stable and evidence-led.  This ranking only chooses
@@ -324,6 +337,7 @@ def resolve(spec,candidates,page_failed=False):
         source=chosen.get("source") if chosen else None,
         raw_value=chosen.get("raw_value") if chosen else None,
         candidates=candidates,
+        candidate_scopes=[c.get('scope') for c in candidates if c.get('scope')],
         issues=[] if status=="accepted" else ((["CONFLICTING_VALUES"] if conflict else list(dict.fromkeys(i for c in candidates for i in c["issues"]))) or ([] if chosen else ["NOT_FOUND"])),
         method=chosen.get("method") if chosen else None,choices=list(spec.get('choices',{})),
         absence_kind=(absence_kind(spec,candidates,page_failed) if status in {"missing","needs_review"} else None))
@@ -362,6 +376,10 @@ def refresh_cached_decisions(document):
         for candidate in candidates:
             candidate=dict(candidate)
             evidence=candidate.get("evidence") or []
+            pages=sorted({e.get('page') for e in evidence
+                          if isinstance(e,dict) and isinstance(e.get('page'),int)})
+            if pages:
+                candidate.setdefault('scope', {'pages': pages})
             methods={e.get("method") for e in evidence if isinstance(e,dict)}
             scores=[e.get("score") for e in evidence if isinstance(e,dict)]
             synthetic=("textin_sdk" in methods and methods <= {"textin_sdk"} and evidence and
@@ -377,6 +395,7 @@ def refresh_cached_decisions(document):
         active=[c for c in normalized if not c.get("superseded")]
         refreshed=resolve(spec,active)
         refreshed["candidates"]=normalized
+        refreshed["candidate_scopes"]=[c.get('scope') for c in normalized if c.get('scope')]
         refreshed["effective_value"]=refreshed.get("value")
         refreshed["verification_status"]=refreshed.get("status")
         field.update(refreshed)
