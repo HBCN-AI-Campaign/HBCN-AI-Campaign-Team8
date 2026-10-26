@@ -63,6 +63,11 @@ describe("OpenCode assistant runtime", () => {
         }
         const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
         requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
+        if (JSON.stringify(body.messages || []).includes("field_resolution")) {
+          return new Response(chunks([
+            responseChunk({ content: JSON.stringify({ items: [{ id: "invoice-1:amount", value: "12000.00", value_origin: "ai", verification_status: "needs_review", confidence: null, reason: "源文金额", reminder: "", evidence_refs: [] }] }) }, "stop"),
+          ]), { headers: { "Content-Type": "text/event-stream" } })
+        }
         if (modelRequests === 1) {
           exposedTools = toolNames
           return new Response(chunks([
@@ -192,6 +197,32 @@ describe("OpenCode assistant runtime", () => {
       expect(stream).not.toContain(evidenceMarker)
       expect(stream).not.toContain('TOOL_PREAMBLE_MUST_NOT_BE_AN_ANSWER')
       expect(stream).not.toContain("reasoning")
+
+      const businessPayload = {
+        parse_run_id: "parse-test",
+        documents: [{ source_scope: "invoice-1", text: "金额 12000.00" }],
+        items: [{ id: "invoice-1:amount", value: "12000.00", rule_result: "warn" }],
+      }
+      const businessResponse = await fetch(`${baseURL}/runs`, {
+        method: "POST",
+        headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assistant_protocol: 2,
+          mode: "business",
+          operation: "field_resolution",
+          message: JSON.stringify(businessPayload),
+          instructions: "Preserve every id and return structured JSON.",
+          conversation: [],
+          evidence: businessPayload.documents,
+          business_payload: businessPayload,
+        }),
+      })
+      expect(businessResponse.status).toBe(200)
+      const businessStream = await businessResponse.text()
+      expect(businessStream).toContain('"event":"model_trace"')
+      expect(businessStream).toContain('"structured":{"items"')
+      expect(businessStream).toContain('"id":"invoice-1:amount"')
+      expect(businessStream).toContain('"value":"12000.00"')
     } finally {
       child.kill()
       model.stop(true)

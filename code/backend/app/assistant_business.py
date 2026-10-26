@@ -1,0 +1,187 @@
+"""Structured AI business execution adapter.
+
+This module is deliberately separate from the chat assistant.  It sends an
+authorized, versioned business payload to the existing OpenCode runtime and
+returns a DTO for the owning workflow to persist in its transaction.  It never
+writes task or review tables and it never applies an acceptance threshold.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any, Literal
+from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+import httpx
+
+from .assistant_readiness import ASSISTANT_PROTOCOL, runtime_readiness
+from .assistant_execution import run_transport_timeout
+from .config import settings
+
+class _ResultItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    reason: str
+    reminder: str | list[str] = ""
+    evidence_refs: list[dict[str, Any] | str] = Field(default_factory=list)
+
+
+class _FieldItem(_ResultItem):
+    value: Any = None
+    verification_status: Literal["verified", "needs_review", "missing", "conflict", "unreadable"]
+
+
+class _RuleItem(_ResultItem):
+    status: Literal["pass", "fail", "needs_review", "not_applicable"]
+
+
+OPERATIONS = {"field_resolution", "rule_review"}
+_DEFAULT_TIMEOUT = httpx.Timeout(settings.AI_REQUEST_TIMEOUT, connect=5.0)
+
+
+def _error_result(message: str) -> dict[str, Any]:
+    return {"items": [], "model_trace": [], "error": message}
+
+
+def _item_ids(payload: dict[str, Any]) -> list[str]:
+    return [str(item.get("id")) for item in payload.get("items", [])
+            if isinstance(item, dict) and item.get("id") is not None]
+
+
+def _business_instructions(operation: str) -> str:
+    if operation == "field_resolution":
+        return (
+            "Return JSON only, with object {items:[...],model_trace:[...]}. "
+            "For every input item preserve id exactly and return value (null when not found), "
+            "value_origin='ai', verification_status in verified/needs_review/missing/conflict/unreadable, "
+            "confidence as a number or null, reason, reminder, evidence_refs. "
+            "Do not invent values or evidence. Keep decimal amounts as exact strings."
+        )
+    return (
+        "Return JSON only, with object {items:[...],model_trace:[...]}. "
+        "For every input rule preserve id exactly and return status in "
+        "pass/fail/needs_review/not_applicable, confidence as a number or null, "
+        "reason, reminder, evidence_refs. Keep the original rule result alongside the AI view; "
+        "do not hide hard contradictions or invent evidence."
+    )
+
+
+def _parse_json_answer(answer: str) -> dict[str, Any]:
+    text = answer.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else text
+        text = text.rsplit("```", 1)[0].strip()
+    value = json.loads(text)
+    if not isinstance(value, dict) or not isinstance(value.get("items"), list):
+        raise ValueError("business runtime returned an invalid structured envelope")
+    return value
+
+
+def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], trace: list[dict[str, Any]]) -> dict[str, Any]:
+    requested = {item["id"]: item for item in payload["items"]}
+    returned: dict[str, list[dict]] = {}
+    for item in result["items"]:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            returned.setdefault(item["id"], []).append(item)
+    output: list[dict[str, Any]] = []
+    failures = []
+    for item_id, original in requested.items():
+        matches = returned.get(item_id, [])
+        try:
+            if len(matches) != 1:
+                raise ValueError("missing_or_duplicate_item")
+            candidate = (_FieldItem if operation == "field_resolution" else _RuleItem).model_validate(matches[0]).model_dump()
+            candidate["id"] = item_id
+            if operation == "field_resolution":
+                candidate["value_origin"] = "ai"
+                # Never accept a float for a monetary field: precision is already lost.
+                definition = original.get("definition") or original.get("field_definition") or {}
+                monetary = original.get("data_type") in {"decimal", "amount", "money"} or (isinstance(definition, dict) and (definition.get("type") in {"decimal", "amount", "money"} or definition.get("data_type") in {"decimal", "amount", "money"}))
+                if monetary and candidate["value"] is not None:
+                    if not isinstance(candidate["value"], str) or not Decimal(candidate["value"]).is_finite():
+                        raise ValueError("decimal_string_required")
+            output.append(candidate)
+        except (ValueError, ValidationError, TypeError, ArithmeticError):
+            failures.append(item_id)
+            fallback = dict(id=item_id, confidence=None, reason="AI structured item missing or invalid", reminder="本项技术失败，已有值与证据应由调用方保留", evidence_refs=[], error="invalid_item")
+            if operation == "field_resolution":
+                fallback.update(value=original.get("value", original.get("current_value")), value_origin=original.get("value_origin", "unknown"), verification_status="needs_review")
+            else:
+                fallback.update(status="needs_review")
+            output.append(fallback)
+    # Model-written traces are untrusted; only SDK/runtime execution metadata counts.
+    return {"items": output, "model_trace": trace, "error": "invalid_items:" + ",".join(failures) if failures else None}
+
+
+
+async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if operation not in OPERATIONS:
+        return _error_result(f"unsupported business operation: {operation}")
+    if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+        return _error_result("business payload must contain an items array")
+    ids = _item_ids(payload)
+    if not ids or len(ids) != len(payload["items"]) or any(not isinstance(item.get("id"), str) or not item["id"] for item in payload["items"]) or len(set(ids)) != len(ids):
+        return _error_result("business items require unique nonempty string ids")
+    if not settings.ASSISTANT_RUNTIME_URL or not settings.ASSISTANT_RUNTIME_TOKEN:
+        return _error_result("OpenCode runtime is not configured")
+    trace: list[dict[str, Any]] = []
+    try:
+        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
+            ready = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
+            if not ready.get("ready"):
+                return _error_result(f"OpenCode runtime is not ready: {ready.get('code', 'unknown')}")
+            response = await client.post(
+                f"{settings.ASSISTANT_RUNTIME_URL.rstrip('/')}/runs",
+                headers={"Authorization": f"Bearer {settings.ASSISTANT_RUNTIME_TOKEN}"},
+                json={
+                    "assistant_protocol": ASSISTANT_PROTOCOL,
+                    "mode": "business",
+                    "operation": operation,
+                    "message": "Execute authorized business analysis",
+                    "instructions": _business_instructions(operation),
+                    "conversation": [],
+                    "evidence": [],
+                    "business_payload": payload,
+                },
+                timeout=run_transport_timeout(ready, _DEFAULT_TIMEOUT),
+            )
+            response.raise_for_status()
+            answer: str | None = None
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(line[5:].strip())
+                except json.JSONDecodeError:
+                    continue
+                if event.get("event") == "model_trace" and isinstance(event.get("trace"), dict):
+                    trace.append(event["trace"])
+                if event.get("event") == "assistant_result":
+                    structured = event.get("structured")
+                    if isinstance(structured, dict):
+                        return _normalize(operation, payload, structured, trace)
+                    answer = event.get("answer") if isinstance(event.get("answer"), str) else None
+            if not answer:
+                return dict(_error_result("OpenCode runtime returned no structured result"), model_trace=trace)
+            return _normalize(operation, payload, _parse_json_answer(answer), trace)
+    except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+        return dict(_error_result(f"business AI execution failed: {exc.__class__.__name__}"), model_trace=trace)
+    except Exception:
+        return _error_result("business AI execution failed")
+
+
+def run_business_analysis(operation: str, payload: dict) -> dict:
+    """Synchronously execute one structured business analysis through OpenCode."""
+    if operation not in OPERATIONS:
+        return _error_result(f"unsupported business operation: {operation}")
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(run_business_analysis_async(operation, payload))
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        return worker.submit(lambda: asyncio.run(run_business_analysis_async(operation, payload))).result()
+
