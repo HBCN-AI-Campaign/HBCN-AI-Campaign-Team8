@@ -205,11 +205,10 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             if confidence is not None and not math.isfinite(confidence):
                 confidence = None
             is_vision_candidate = method == "vision_ocr"
-            is_low_confidence = confidence is not None and confidence < 0.8
             is_missing_location = not _has_complete_source_location(source)
             if verified.get(field_key) == "confirmed" and not is_missing_location:
-                is_vision_candidate = is_low_confidence = False
-            if not is_missing_location and not is_vision_candidate and not is_low_confidence:
+                is_vision_candidate = False
+            if not is_missing_location and not is_vision_candidate:
                 continue
             finding_id = f"OCR_QUALITY__{doc.doc_code}__{field_key}"[:96]
             reasons = []
@@ -217,8 +216,6 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                 reasons.append("缺少可核验的页码或有效坐标框")
             elif is_vision_candidate:
                 reasons.append("来自多模态 OCR 候选识别，需要人工核验")
-            if is_low_confidence:
-                reasons.append(f"识别置信度为 {confidence:.0%}，低于人工复核阈值 80%")
             why = f"{doc.doc_code} 的“{field_key}”" + "；".join(reasons) + "。"
             findings.append({
                 "finding_id": finding_id,
@@ -235,6 +232,7 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                     ["单据", doc.doc_code, ""],
                     ["字段", field_key, ""],
                     ["页码", str(source.get("page") or "待定位"), ""],
+                    ["识别置信度", f"{confidence:.0%}" if confidence is not None else "未提供", ""],
                 ],
                 "resolution": None,
             })
