@@ -402,6 +402,30 @@ def refresh_cached_decisions(document):
         refreshed["verification_status"]=refreshed.get("status")
         field.update(refreshed)
     by_key={f.get('key'):f for f in document.get('fields') or []}
+    # The shared field mapping names Debit Date as the payment date used for
+    # comparison. Preserve the source decision (including ambiguous dates)
+    # rather than asking for a second manual entry or substituting Application Date.
+    if type_code=='PAYMENT_INSTRUCTION':
+        payment=by_key.get('payment_date')
+        debit=by_key.get('debit_date')
+        if (payment and debit and payment.get('suggested_value') in (None,'') and
+                payment.get('value') in (None,'') and payment.get('effective_value') in (None,'') and
+                debit.get('suggested_value') not in (None,'') and debit.get('status')!='conflict'):
+            origin=next((c for c in debit.get('candidates') or []
+                         if not c.get('superseded') and
+                         c.get('normalized_value')==debit['suggested_value'] and
+                         c.get('source')==debit.get('source') and c.get('evidence')),None)
+            if origin:
+                mapped=deepcopy(origin)
+                mapped.update(key='payment_date',method='code_mapping',
+                              derived_from={'field_key':'debit_date','method':origin.get('method')},
+                              reason='业务字段表将支付指令日期映射至扣款日期；保留原候选核实状态。')
+                if debit.get('status')!='accepted' and not mapped.get('issues'):
+                    mapped['issues']=['SOURCE_FIELD_UNVERIFIED']
+                candidates=[*(payment.get('candidates') or []),mapped]
+                payment.update(resolve(specs['payment_date'],[mapped]))
+                payment['candidates']=candidates
+                payment['derived_from']=mapped['derived_from']
     for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
                                ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
         value_field=by_key.get(value_key); unit_field=by_key.get(unit_key)
