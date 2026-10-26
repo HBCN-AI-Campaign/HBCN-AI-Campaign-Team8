@@ -7,6 +7,12 @@ import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/t
 import { CandidateText } from '@/parsing/CandidateText'
 
 interface FieldAudit {
+  value?: unknown
+  value_origin?: 'code' | 'ai' | 'human' | 'unknown'
+  reason?: string | null
+  reminder?: string | string[] | null
+  confidence?: number | null
+  evidence_refs?: unknown[]
   machine?: ParsedField
   final_value?: unknown
   suggested_value?: unknown
@@ -23,6 +29,7 @@ export interface FieldRow {
   status: string
   value: unknown
   effectiveValue: unknown
+  hasWorkingValue: boolean
   suggestedValue: unknown
   source: FieldSource | null
   sourceLabel: string
@@ -76,7 +83,9 @@ function documentIssues(document: DocumentOut): string[] {
 }
 
 const statusLabels: Record<string, string> = {
-  accepted: '已确认',
+  verified: '已核实',
+  unreadable: '不可读',
+  accepted: '已识别',
   confirmed: '人工确认',
   conflict: '候选冲突',
   missing: '未识别',
@@ -152,10 +161,12 @@ function CandidateCell({ row }: { row: FieldRow }) {
 
 function getRows(document: DocumentOut): FieldRow[] {
   const parsing = document.fields?._parsing_current ?? document.fields?._parsing
-  const audit = parsing?.fields
-  if (!audit || typeof audit !== 'object' || Array.isArray(audit)) return []
+  const audit = parsing?.fields ?? {}
+  if (typeof audit !== 'object' || Array.isArray(audit)) return []
 
-  return Object.entries(audit as Record<string, FieldAudit>).map(([key, fieldAudit]) => {
+  const keys = [...new Set([...Object.keys(audit), ...Object.keys(document.field_decisions ?? {})])]
+  return keys.map((key) => {
+    const fieldAudit: FieldAudit = audit[key] ?? {}
     const decision = document.field_decisions?.[key]
     const mergedAudit: FieldAudit = { ...fieldAudit, ...decision }
     const machine = {
@@ -164,9 +175,17 @@ function getRows(document: DocumentOut): FieldRow[] {
       effective_value: fieldAudit.machine?.effective_value ?? decision?.effective_value,
       verification_status: fieldAudit.machine?.verification_status ?? decision?.verification_status,
     } as ParsedField
-    const effectiveValue = mergedAudit.final_value ?? mergedAudit.effective_value ?? machine.effective_value
+    // Explicit value (including null/empty) belongs to the current version;
+    // historical suggestions must not overwrite it.
+    const hasWorkingValue = decision != null && Object.prototype.hasOwnProperty.call(decision, 'value')
+    const effectiveValue = hasWorkingValue ? decision.value
+      : mergedAudit.final_value ?? mergedAudit.effective_value ?? machine.effective_value
     const suggestedValue = mergedAudit.suggested_value ?? machine.suggested_value
-    const source: FieldSource | null = decision?.source ?? document.field_sources?.[key] ?? machine.source ?? null
+    const edited = Array.isArray(document.fields?._field_edits)
+      && document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === key)
+    const source: FieldSource | null = decision
+      ? decision.source ?? document.field_sources?.[key] ?? null
+      : document.field_sources?.[key] ?? (edited ? null : machine.source) ?? null
     const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
       candidate.raw_value?.trim() || textValue(candidate.value),
     ).filter((candidate) => candidate && candidate !== '未识别')
@@ -179,12 +198,14 @@ function getRows(document: DocumentOut): FieldRow[] {
       // New parser receipts may provide a useful suggestion before human
       // confirmation. Show it as a suggestion and keep the row unresolved.
       status: mergedAudit.verification_status || mergedAudit.status || machine.verification_status || machine.status || 'needs_review',
-      value: effectiveValue ?? suggestedValue,
+      value: hasWorkingValue ? effectiveValue : effectiveValue ?? suggestedValue ?? machine.value,
       effectiveValue,
+      hasWorkingValue,
       suggestedValue,
       source,
-      sourceLabel: sourceLabel(source),
-      confidence: typeof source?.confidence === 'number'
+      sourceLabel: ({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' } as Record<string, string>)[
+        decision?.value_origin ?? machine.value_origin ?? ''] ?? sourceLabel(source),
+      confidence: typeof decision?.confidence === 'number' ? decision.confidence : typeof source?.confidence === 'number'
         ? source.confidence
         : typeof machine.confidence === 'number' ? machine.confidence : null,
       machine,
@@ -198,8 +219,8 @@ function getRows(document: DocumentOut): FieldRow[] {
 export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onEditField, onConfirmField }: Props) {
   const documentRows = useMemo(() => documents.map((document) => ({ document, rows: getRows(document) })), [documents])
   const allRows = documentRows.flatMap(({ rows }) => rows)
-  const unresolved = allRows.filter((row) => !['accepted', 'confirmed'].includes(row.status)).length
-  const noLocator = allRows.filter((row) => !validLocator(row.machine.source)).length
+  const unresolved = allRows.filter((row) => !['accepted', 'confirmed', 'verified'].includes(row.status)).length
+  const noLocator = allRows.filter((row) => !validLocator(row.source)).length
   const withCandidates = allRows.filter((row) => row.candidates.length > 0).length
 
   const columns: ColumnsType<FieldRow> = [
@@ -208,11 +229,11 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       width: 180,
       render: (_, row) => <Space direction="vertical" size={2}>
         <Typography.Text strong>{row.label}</Typography.Text>
-        <Tag color={row.status === 'accepted' || row.status === 'confirmed' ? 'success' : row.status === 'conflict' ? 'error' : 'warning'}>
+        <Tag color={['accepted', 'confirmed', 'verified'].includes(row.status) ? 'success' : 'warning'}>
           {statusLabels[row.status] ?? row.status}
         </Tag>
-        <Tag color={row.effectiveValue != null ? 'success' : row.suggestedValue != null ? 'warning' : 'default'}>
-          {row.effectiveValue != null ? '可用值' : row.suggestedValue != null ? '建议值' : '无值'}
+        <Tag>
+          {row.hasWorkingValue || row.effectiveValue != null ? '工作值' : row.suggestedValue != null ? '建议值' : '无值'}
         </Tag>
         <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null ? ` · ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
       </Space>,
@@ -228,7 +249,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
         {row.effectiveValue != null && row.suggestedValue != null && textValue(row.effectiveValue) !== textValue(row.suggestedValue) && (
           <Typography.Text type="warning">建议：{textValue(row.suggestedValue)}</Typography.Text>
         )}
-        {row.effectiveValue == null && row.suggestedValue != null && <Tag color="warning">待核实建议</Tag>}
+        {!row.hasWorkingValue && row.effectiveValue == null && row.suggestedValue != null && <Tag color="warning">待核实建议</Tag>}
       </Space>,
     },
     {
@@ -237,9 +258,15 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       render: (_, row) => <CandidateCell row={row} />,
     },
     {
-      title: '待核实原因',
+      title: '判定原因 / 提醒',
       width: 280,
       render: (_, row) => <Space wrap size={[4, 4]}>
+        {row.audit.reason && <Typography.Text>{row.audit.reason}</Typography.Text>}
+        {row.audit.reminder && <Typography.Text type="warning">提醒：{Array.isArray(row.audit.reminder) ? row.audit.reminder.join('；') : row.audit.reminder}</Typography.Text>}
+        {!!row.audit.evidence_refs?.length && <Collapse size="small" items={[{
+          key: 'refs', label: '字段证据引用',
+          children: <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(row.audit.evidence_refs, null, 2)}</pre>,
+        }]} />}
         {row.issues.length
           ? row.issues.map((issue) => <Tooltip key={issue} title={issueLabels[issue] ?? '解析器返回的原因码'}>
               <Tag>{issueLabels[issue] ?? '此项尚未完成核实'}</Tag>
@@ -288,7 +315,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       width: 150,
       render: (_, row) => <Space size={4} wrap>
         {onEditField && <Button size="small" icon={<EditOutlined />} onClick={() => onEditField(row.document, row)}>修改</Button>}
-        {onConfirmField && !['accepted', 'confirmed'].includes(row.status) && <Button size="small" type="link" onClick={() => onConfirmField(row.document, row)}>确认</Button>}
+        {onConfirmField && !['accepted', 'confirmed', 'verified'].includes(row.status) && <Button size="small" type="link" onClick={() => onConfirmField(row.document, row)}>确认</Button>}
       </Space>,
     },
   ]
@@ -311,7 +338,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
           <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
           <Typography.Text type="secondary">{rows.length} 个字段</Typography.Text>
           <Typography.Text type="secondary">
-            {rows.filter((row) => !['accepted', 'confirmed'].includes(row.status)).length} 项待核实
+            {rows.filter((row) => !['accepted', 'confirmed', 'verified'].includes(row.status)).length} 项待核实
           </Typography.Text>
           {onBrowseDocument && document.pdf_file && (
             <Button type="link" size="small"

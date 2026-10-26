@@ -17,6 +17,7 @@ import {
   Table,
   Tag,
   Tooltip,
+  Typography,
   Upload,
   type TableColumnsType,
   type UploadFile,
@@ -167,8 +168,10 @@ async function materialErrorMessage(error: unknown): Promise<string> {
 }
 
 function fieldStatusLabel(status?: string): string {
-  if (status === 'accepted') return '已确认'
+  if (status === 'accepted') return '已识别'
   if (status === 'confirmed') return '人工确认'
+  if (status === 'verified') return '已核实'
+  if (status === 'unreadable') return '不可读'
   if (status === 'conflict') return '候选冲突'
   if (status === 'missing') return '未识别'
   return '待核实'
@@ -181,7 +184,8 @@ function fieldStatusColor(status?: string): string {
 }
 
 function fieldWasChanged(field: ParsedField): boolean {
-  return JSON.stringify(field.value) !== JSON.stringify(field.machine_value)
+  return Object.prototype.hasOwnProperty.call(field, 'machine_value')
+    && JSON.stringify(field.value) !== JSON.stringify(field.machine_value)
 }
 
 function withMachineValues(result: ParseResult): ParseResult {
@@ -206,8 +210,8 @@ function toDocumentInputs(result: ParseResult) {
       { ...(field.source ?? {}), confidence: field.confidence },
     ])),
     field_confirmations: Object.fromEntries(doc.fields.filter((field) =>
-      fieldWasChanged(field) && field.confirmation_reason?.trim(),
-    ).map((field) => [field.key, field.confirmation_reason!.trim()])),
+      fieldWasChanged(field),
+    ).map((field) => [field.key, field.confirmation_reason?.trim() ?? ''])),
   }))
 }
 
@@ -495,13 +499,6 @@ export default function CreateTaskView() {
       setStep(0)
       return
     }
-    const missingReasons = parsed.documents.flatMap((doc) => doc.fields
-      .filter((field) => fieldWasChanged(field) && !field.confirmation_reason?.trim())
-      .map((field) => `${doc.doc_code} · ${field.label}`))
-    if (missingReasons.length) {
-      message.warning(`更正字段需要填写核实说明：${missingReasons.slice(0, 3).join('、')}`)
-      return
-    }
     setCreating(true)
     try {
       const documents = toDocumentInputs(parsed)
@@ -564,11 +561,12 @@ export default function CreateTaskView() {
           ? { background: '#fff8e6', boxShadow: '0 0 0 1px var(--amber) inset' }
           : undefined
         if (row.kind === 'json') {
-          return <Input.TextArea rows={4} readOnly value={JSON.stringify(row.value, null, 2)} />
+          return <Input.TextArea aria-label={row.label} rows={4} readOnly value={JSON.stringify(row.value, null, 2)} />
         }
         if (row.kind === 'list') {
           return (
             <Select
+              aria-label={row.label}
               mode="tags"
               value={(row.value as string[]) || []}
               style={{ width: '100%', ...lowStyle }}
@@ -578,9 +576,11 @@ export default function CreateTaskView() {
         }
         if (row.kind === 'currency' || row.kind === 'number') {
           return (
-            <InputNumber
+            <InputNumber<string>
+              aria-label={row.label}
+              stringMode
               controls={false}
-              value={row.value as number}
+              value={row.value == null ? null : String(row.value)}
               style={{ width: '100%', ...lowStyle }}
               onChange={(v) => updateField(docIdx, fieldIdx, v)}
             />
@@ -588,6 +588,7 @@ export default function CreateTaskView() {
         }
         return (
           <Input
+            aria-label={row.label}
             value={row.value as string}
             style={lowStyle}
             onChange={(e) => updateField(docIdx, fieldIdx, e.target.value)}
@@ -602,7 +603,10 @@ export default function CreateTaskView() {
         const issues = row.issues ?? []
         return (
           <Space direction="vertical" size={2}>
-            <Tag color={fieldStatusColor(row.status)}>{fieldStatusLabel(row.status)}</Tag>
+            <Tag color={fieldWasChanged(row) ? 'warning' : fieldStatusColor(row.status)}>{fieldWasChanged(row) ? '已更正（说明可空，保存留痕）' : fieldStatusLabel(row.verification_status ?? row.status)}</Tag>
+            {row.value_origin && <Tag>{({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' })[row.value_origin]}</Tag>}
+            {row.reason && <span>{row.reason}</span>}
+            {row.reminder && <Typography.Text type="warning">提醒：{Array.isArray(row.reminder) ? row.reminder.join('；') : row.reminder}</Typography.Text>}
             {issues.length > 0 && (
               <Tooltip title={issues.map((code) => `${issueLabel(code)} (${code})`).join('；')}>
                 <span style={{ color: 'var(--muted)', fontSize: 12 }}>
@@ -645,9 +649,10 @@ export default function CreateTaskView() {
       width: 230,
       render: (_, row, fieldIdx) => fieldWasChanged(row) ? (
         <Input.TextArea
+          aria-label={`${row.label}核实说明`}
           rows={2}
           value={row.confirmation_reason}
-          placeholder="填写对照原件后的核实依据"
+          placeholder="核实说明可空，保存会记录修改"
           onChange={(event) => updateConfirmation(docIdx, fieldIdx, event.target.value)}
         />
       ) : <span style={{ color: 'var(--muted)' }}>—</span>,
@@ -947,6 +952,7 @@ export default function CreateTaskView() {
               </Form.Item>
               <Form.Item label="提款金额">
                 <InputNumber<string>
+                  aria-label="任务提款金额"
                   stringMode
                   min="0"
                   step={100000}
@@ -1041,7 +1047,7 @@ export default function CreateTaskView() {
                 showIcon
                 style={{ marginBottom: 16 }}
                 message="任务将以待处理状态保存"
-                description={`${quality.unresolved} 项字段待核实，${quality.noLocator} 项无法定位。规则只会依据已确认的有效字段判断；缺失和冲突项保持待核实。${taskForm.customer_no ? '' : '客户尚未匹配，任务会标记为待关联客户。'}`}
+                description={`${quality.unresolved} 项字段待核实，${quality.noLocator} 项无法定位。系统将依据当前工作值开展初判，核实状态与提醒一并保留。${taskForm.customer_no ? '' : '客户尚未匹配，任务会标记为待关联客户。'}`}
               />
             )
           })()}

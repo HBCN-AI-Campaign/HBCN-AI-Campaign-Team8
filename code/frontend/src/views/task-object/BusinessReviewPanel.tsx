@@ -39,10 +39,12 @@ function evidenceRows(value: unknown): { text: string; source?: FieldSource | nu
       return { text, source }
     }
     if (row && typeof row === 'object') {
-      const text = Object.entries(row as Record<string, unknown>)
+      const record = row as Record<string, unknown>
+      const source = record.source && typeof record.source === 'object' ? record.source as FieldSource : null
+      const text = Object.entries(record)
         .filter(([, cell]) => cell == null || typeof cell !== 'object')
         .map(([key, cell]) => `${key}：${String(cell ?? '')}`).join('；')
-      return { text }
+      return { text, source }
     }
     return { text: String(row ?? '') }
   }).filter((row) => row.text)
@@ -190,7 +192,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const statusColorName = review.status === 'not_run' ? 'default' : current ? (pending ? 'warning' : 'success') : 'error'
   const items = review.findings.map((finding) => {
     const advisory = review.advisories[finding.finding_id]
-    const evidence = evidenceRows(finding.evidence)
+    const evidence = evidenceRows(finding.evidence_refs ?? finding.evidence)
     return {
       key: finding.finding_id,
       label: <Space wrap>
@@ -201,7 +203,18 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
         {finding.resolution && <Tag>已留痕</Tag>}
       </Space>,
       children: <Space direction="vertical" size={8} style={{ width: '100%' }}>
-        <Typography.Paragraph style={{ margin: 0 }}>{finding.why}</Typography.Paragraph>
+        <Typography.Paragraph style={{ margin: 0 }}>{finding.reason ?? finding.why}</Typography.Paragraph>
+        {finding.reminder && <Alert type="warning" showIcon message="人工提醒"
+          description={Array.isArray(finding.reminder) ? finding.reminder.join('；') : finding.reminder} />}
+        {typeof finding.confidence === 'number' && <Typography.Text type="secondary">初判置信度：{(finding.confidence * 100).toFixed(0)}%</Typography.Text>}
+        {finding.route && <Typography.Text type="secondary">初判路径：{finding.route}</Typography.Text>}
+        {finding.c1_review && <Typography.Text>C1 复核：{statusLabel[finding.c1_review.status]}{(finding.c1_review.reason ?? finding.c1_review.why) && ` · ${finding.c1_review.reason ?? finding.c1_review.why}`}</Typography.Text>}
+        {!!finding.hard_rule_difference && <Alert type="warning" showIcon message="硬规则与 AI 初判存在差异"
+          description="保留本次初判状态及代码规则原始结果；终态操作仍需按权限完成留痕处置。" />}
+        {finding.rule_result_before_c1 != null && <Collapse size="small" items={[{
+          key: 'original-rule', label: '代码规则原始结果',
+          children: <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(finding.rule_result_before_c1, null, 2)}</pre>,
+        }]} />}
         {finding.suggestion && <Typography.Text type="secondary">处理建议：{finding.suggestion}</Typography.Text>}
         {finding.completion_blocked_reason && <Alert type="warning" showIcon
           message={finding.completion_blocked_reason}

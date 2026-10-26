@@ -30,7 +30,7 @@ async function chooseAndParse(container: HTMLElement) {
 }
 
 describe('补件复用解析证据与新回执', () => {
-  it('补件中已识别值更正后须填写说明，原值恢复和新回执不沿用更正状态', async () => {
+  it('补件中已识别值更正允许空说明，原值恢复和新回执不沿用更正状态', async () => {
     const accepted: ParseResult = { ...parsed, documents: [{ ...parsed.documents[0], fields: [
       { key: 'amount', label: '金额', value: '12000000.00', kind: 'currency', status: 'accepted', confidence: .99 },
     ] }] }
@@ -42,8 +42,8 @@ describe('补件复用解析证据与新回执', () => {
     fireEvent.click(await screen.findByText('补充授信函.pdf · 授信函'))
     const input = screen.getByLabelText('金额')
     fireEvent.change(input, { target: { value: '12000000.01' } })
-    await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(true))
-    expect(screen.getByText('已更正，待填写说明')).toBeTruthy()
+    await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(false))
+    expect(screen.getByText('已更正（说明可空，保存留痕）')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '恢复金额识别值' }))
     await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(false))
     expect(onChange.mock.lastCall?.[0][0].fields.amount).toBe('12000000.00')
@@ -75,7 +75,7 @@ describe('补件复用解析证据与新回执', () => {
     expect(onSource).toHaveBeenCalledWith({ page: 31, bbox: source.bbox, doc_code: 'FACILITY_LETTER-01', pdf_file: 'uploads/new/fol.pdf' })
     fireEvent.click(screen.getByText('载入候选明细，逐行核实'))
     await waitFor(() => expect(onChange.mock.lastCall?.[0][0].fields.facility_terms).toEqual([value]))
-    expect(onChange.mock.lastCall?.[0][0].field_confirmations).toEqual({})
+    expect(onChange.mock.lastCall?.[0][0].field_confirmations).toEqual({ facility_terms: '' })
     const body = screen.getByLabelText('逐授信附表条款第1行完整条款原文') as HTMLTextAreaElement
     expect(body.value).toBe(clause)
     fireEvent.change(screen.getByLabelText('逐授信附表条款核实说明'), { target: { value: '仅为隔离测试：本轮对照新原件确认条款' } })
@@ -106,7 +106,7 @@ describe('补件复用解析证据与新回执', () => {
     })
     await act(async () => finish(parsed))
     expect(onChange).toHaveBeenLastCalledWith([])
-    expect(onBusy).toHaveBeenLastCalledWith(true)
+    expect(onBusy).toHaveBeenLastCalledWith(true) // Newly selected files still need parsing.
     expect(screen.queryByText('补充授信函.pdf · 授信函')).toBeNull()
   })
 })
