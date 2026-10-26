@@ -144,7 +144,7 @@ describe('TaskObjectView report download', () => {
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
     fireEvent.click(tab('final'))
 
-    const button = screen.getByRole('button', { name: '查看审核过程报告（含未决项）' })
+    const button = screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ })
     fireEvent.click(button)
 
     await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006'))
@@ -152,7 +152,7 @@ describe('TaskObjectView report download', () => {
     const frame = dialog.querySelector<HTMLIFrameElement>('iframe[title="审核过程报告预览"]')
     expect(frame?.getAttribute('src')).toBe('blob:test-report')
     expect(frame?.getAttribute('sandbox')).toBe('')
-    expect(screen.getByText('审核过程报告（含未决项）')).toBeInTheDocument()
+    expect(dialog.contains(screen.getByText('审核过程报告（含未决项）'))).toBe(true)
 
     fireEvent.click(dialog.querySelector<HTMLButtonElement>('.ant-modal-close')!)
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-report'))
@@ -163,9 +163,10 @@ describe('TaskObjectView report download', () => {
     mountTask()
     await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
     fireEvent.click(tab('final'))
-    fireEvent.click(screen.getByRole('button', { name: '查看审核过程报告（含未决项）' }))
+    fireEvent.click(screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ }))
 
-    expect(await screen.findByText('审核过程报告暂时无法查看，请稍后重试或下载报告文件。')).toBeVisible()
+    const error = await screen.findByText('审核过程报告暂时无法查看，请稍后重试或下载报告文件。')
+    expect((await screen.findByRole('dialog')).contains(error)).toBe(true)
   })
 
   it('switches all three controlled tabs and their panels with native DOM clicks', async () => {
