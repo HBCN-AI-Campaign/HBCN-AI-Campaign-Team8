@@ -125,6 +125,7 @@ export interface RefreshParsingResponse {
   task: TaskDetail
   changed_documents?: string[]
   decision_refresh?: Record<string, unknown>
+  field_resolution?: Record<string, unknown> | null
 }
 
 export type CheckStatus = 'pass' | 'fail' | 'warn'

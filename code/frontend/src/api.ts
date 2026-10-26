@@ -189,10 +189,11 @@ export const api = {
     return data
   },
 
-  async refreshParsing(code: string): Promise<RefreshParsingResponse> {
+  async refreshParsing(code: string, options?: { resolveWithAi?: boolean }): Promise<RefreshParsingResponse> {
     const { data } = await http.post<RefreshParsingResponse>(
       `/api/tasks/${encodeURIComponent(code)}/refresh-parsing`,
       {},
+      options?.resolveWithAi ? { params: { resolve_with_ai: true } } : undefined,
     )
     return data
   },
