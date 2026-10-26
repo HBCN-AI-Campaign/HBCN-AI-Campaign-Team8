@@ -250,7 +250,21 @@ export const api = {
   ): Promise<ParseResult> {
     const started = await api.startParseRun(files, documentTypes)
     onStarted?.(started.run_id)
-    return pollParsingRun(started.run_id, onProgress)
+    const result = await pollParsingRun(started.run_id, onProgress)
+    // Match positions, not filenames: two uploads may have the same name.
+    if (documentTypes?.some(selection => !!selection.type_code) && (
+      result.documents.length !== files.length || documentTypes.some((selection, index) => {
+        if (!selection.type_code) return false // Unselected files retain automatic classification.
+        const document = result.documents[index]
+        return !document || document.source_filename !== files[index]?.name
+          || document.type_code !== selection.type_code
+          || document.classification?.method !== 'operator_selected'
+          || document.classification.type_code !== selection.type_code
+      })
+    )) {
+      throw new Error('服务器未按本次文件类别选择完成识别')
+    }
+    return result
   },
 
   // 本机真实材料套清单（未配置目录时 configured=false，绝不回退到仓库示例 PDF）
