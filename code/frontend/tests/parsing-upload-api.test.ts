@@ -22,7 +22,9 @@ describe('解析上传类别元数据', () => {
     await api.refreshParsing('TASK-1')
     expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, undefined)
     await api.refreshParsing('TASK-1', { resolveWithAi: true })
-    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, { params: { resolve_with_ai: true } })
+    expect(transport.post).toHaveBeenLastCalledWith('/api/tasks/TASK-1/refresh-parsing', {}, {
+      params: { resolve_with_ai: true }, timeout: 360000,
+    })
   })
   it('同名文件按原顺序以multipart上传，类别由单独表单字段承载', async () => {
     const files = [new File(['first'], 'same.pdf'), new File(['second'], 'same.pdf')]

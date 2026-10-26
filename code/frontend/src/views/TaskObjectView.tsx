@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import axios from 'axios'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   App as AntdApp,
@@ -335,8 +336,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       await refreshResults()
       setReviewRefreshKey((value) => value + 1)
       message.success(response.field_resolution ? 'AI 已补全字段并保存解析轨迹，审核结果已刷新' : 'AI 补全已完成，审核结果已刷新')
-    } catch {
-      setFieldResolutionError('AI 补全字段失败；当前任务和离线识别结果已保留，可稍后重试。')
+    } catch (error) {
+      if (axios.isAxiosError(error) && ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code || '')) {
+        setFieldResolutionError('AI 补全等待超时；服务可能仍在处理，请刷新任务查看结果后再决定是否重试。')
+      } else if (axios.isAxiosError(error) && error.response?.status) {
+        setFieldResolutionError(`AI 补全未完成（HTTP ${error.response.status}）；当前任务和离线识别结果已保留。`)
+      } else {
+        setFieldResolutionError('AI 补全未完成；当前任务和离线识别结果已保留，可稍后重试。')
+      }
     } finally {
       setResolvingFieldsWithAi(false)
     }
