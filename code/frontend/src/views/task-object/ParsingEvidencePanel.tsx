@@ -166,7 +166,7 @@ function getRows(document: DocumentOut): FieldRow[] {
     } as ParsedField
     const effectiveValue = mergedAudit.final_value ?? mergedAudit.effective_value ?? machine.effective_value
     const suggestedValue = mergedAudit.suggested_value ?? machine.suggested_value
-    const source = decision?.source ?? document.field_sources?.[key] ?? machine.source ?? null
+    const source: FieldSource | null = decision?.source ?? document.field_sources?.[key] ?? machine.source ?? null
     const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
       candidate.raw_value?.trim() || textValue(candidate.value),
     ).filter((candidate) => candidate && candidate !== '未识别')
