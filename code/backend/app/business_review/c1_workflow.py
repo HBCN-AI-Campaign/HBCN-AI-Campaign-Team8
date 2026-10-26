@@ -139,7 +139,7 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
     return evidence, gaps
 
 
-def run_c1(task, findings, valid_location):
+def run_c1(task, findings, valid_location, *, review_all=False):
     skipped = []
 
     def skip(finding, code, reason, **details):
@@ -277,10 +277,23 @@ def run_c1(task, findings, valid_location):
                 finding["status"] = "pass" if row["value"] else "fail"
                 finding["requires_resolution"] = not row["value"]
             runs.append(output)
+        if review_all:
+            from .c1_rule_review import review_rules
+            if client is None:
+                client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
+                    settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(), settings.BUSINESS_REVIEW_LLM_BASE_URL,
+                    settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(), timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT,
+                    glm_timeout=settings.BUSINESS_REVIEW_C1_GLM_TIMEOUT)
+            batch = review_rules(task, findings, client)
+            if batch:
+                runs.append(batch)
+                reviewed = {f['rule_id'] for f in findings if f.get('c1_review')}
+                skipped = [s for s in skipped if s.get('rule_id') not in reviewed]
         items = [item for run in runs for item in run["items"].values()]
         unknown = sum(item["value"] is None for item in items)
         decided = sum(item["value"] is not None for finding in findings
                       if not finding.get("c1_analysis_only") for item in (finding.get("c1") or {}).get("items", {}).values())
+        decided += sum(f.get('c1_review', {}).get('value') is not None for f in findings)
         status = ("no_eligible_nodes" if not items else "awaiting_review" if provisional_nodes == len(items) or not decided
                   else "partial" if provisional_nodes or unknown else "completed")
         return {"status": status, "version": VERSION, "executed_nodes": len(items),

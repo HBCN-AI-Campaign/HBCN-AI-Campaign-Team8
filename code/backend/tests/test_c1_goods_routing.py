@@ -96,7 +96,7 @@ class C1GoodsRoutingTests(unittest.TestCase):
             db.expire_all()
             saved = db.get(models.BusinessReviewRun, run.id)
             self.assertEqual(saved.decision_model['status'], 'partial')
-            self.assertEqual(len(saved.decision_model['calls']), 15)
+            self.assertEqual(len(saved.decision_model['calls']), 18)
             goods = next(f for f in saved.findings if f['rule_id'] == GOODS)
             self.assertEqual(goods['status'], 'pass')
             self.assertEqual(goods['c1']['items'][GOODS]['stage'], 'glm')

@@ -321,7 +321,7 @@ def create_review_run(
     _candidate_comparisons(task, findings)
     findings.extend(_parse_quality_findings(task))
     from .c1_workflow import run_c1
-    decision = (run_c1(task, findings, _has_complete_source_location) if run_models else
+    decision = (run_c1(task, findings, _has_complete_source_location, review_all=True) if run_models else
                 {"status": "pending", "runs": [], "calls": [], "skipped": [],
                  "reason": "当前字段已刷新；待通过现有重新审核入口执行本轮C1，未沿用旧AI结论。"})
     blocked = any(item["requires_resolution"] for item in findings)

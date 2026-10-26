@@ -82,6 +82,9 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
         f"无法比较/未核验 {counts['needs_review']} · 未执行或不适用 {counts['not_applicable']} · "
         f"需人工处置 {requires_resolution}（其中尚未处置 {pending_count}）"
     )
+    reviewed = [f['c1_review'] for f in findings if f.get('c1_review')]
+    if reviewed:
+        counts_line += f" · C1规则复核 {len(reviewed)} 项（已判断 {sum(r.get('value') is not None for r in reviewed)}，未决 {sum(r.get('value') is None for r in reviewed)}）"
     document_rows = []
     coverage_rows = []
     for document in task.documents:
@@ -158,6 +161,12 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
                 advisory_html += "<details><summary>展开AI完整原文（上方为系统摘要）</summary><pre>{}</pre></details>".format(
                     escape(advisory["full_answer"]))
         reference = finding.get('candidate_reference') or {}
+        if finding.get('c1_review'):
+            review = finding['c1_review']
+            original = finding.get('rule_result_before_c1') or {}
+            advisory_html += "<p><strong>C1规则复核：</strong>{}；{}；{}<br><strong>规则原结论：</strong>{}</p>".format(
+                escape(_display(review.get('status'))), escape(_display(review.get('stage'))),
+                escape(_display(review.get('reason'))), escape(_display(original.get('status'))))
         if reference:
             advisory_html += "<p><strong>待核实的文字比对参考：</strong>{}</p><p>{}</p><pre>{}</pre>".format(
                 escape(_display(reference.get('why'))), escape(_display(reference.get('notice'))),
