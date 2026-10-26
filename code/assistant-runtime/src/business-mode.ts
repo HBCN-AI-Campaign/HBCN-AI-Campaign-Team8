@@ -12,6 +12,16 @@ export function businessSlice(payload: Record<string, unknown>, offset?: number)
   return { ...manifest, offset, end, next_offset: end < text.length ? end : null, text: text.slice(offset, end) }
 }
 
+export function businessOffsets(payload: Record<string, unknown>) {
+  const text = JSON.stringify(payload)
+  return Array.from({ length: Math.ceil(text.length / SLICE_CHARS) }, (_, i) => i * SLICE_CHARS)
+}
+
+export function businessCursor(payload: Record<string, unknown>, previous?: number) {
+  const offsets = businessOffsets(payload)
+  return offsets.find(offset => previous === undefined || offset > previous) ?? null
+}
+
 export function businessPrompt(operation: string, payload: Record<string, unknown>, instructions: string) {
   const text = JSON.stringify(payload)
   return [
@@ -19,8 +29,8 @@ export function businessPrompt(operation: string, payload: Record<string, unknow
     `operation=${operation}`, instructions,
     text.length <= SLICE_CHARS ? `完整授权输入：\n${text}` : [
       "完整输入由read_authorized_evidence工具提供，无原文截断。清单：", JSON.stringify(businessSlice(payload)),
-      "必须用工具offset按需连续读取全部相关原文/规则/上下文，offset和sha256用于追溯；不能把未读片段声称为已读。",
-      "读取后逐个items返回结果。局部无法判断说明具体缺口，其他项继续。",
+      "调用证据工具读取业务输入。每次省略offset时工具会自动给出下一个未读分片；不要重复同一offset。收到complete=true后立即逐个items返回完整JSON。",
+      "不得等待更多工具调用才输出；局部无法判断说明具体缺口，其他项继续。",
     ].join("\n"),
   ].join("\n")
 }
