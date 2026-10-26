@@ -212,6 +212,7 @@ export interface BusinessReviewRun {
     unknown_node_ids?: string[]
     runs?: unknown[]
     calls?: unknown[]
+    field_resolution?: { errors?: Record<string, unknown>[]; [key: string]: unknown } | null
     skipped?: { rule_id?: string; code?: string; reason: string }[]
   }
   advisories: Record<string, BusinessReviewAdvisory>

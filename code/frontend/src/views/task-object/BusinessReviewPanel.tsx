@@ -169,8 +169,8 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
   const pending = review.findings.filter((finding) => finding.completion_blocked_reason || (finding.requires_resolution && !finding.resolution)).length
   const modelStatus = review.decision_model.status
   const modelStatusText: Record<string, string> = {
-    not_run: '尚未运行',
-    pending: '审核结果待同步',
+    not_run: '此版本尚无AI审核结果',
+    pending: '此版本尚无AI审核结果',
     unknown: '结果未知，待核实',
     failed: 'AI 请求失败，可重试',
     error: 'AI 请求失败，可重试',
@@ -309,8 +309,8 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       type="info"
       showIcon
       style={{ marginBottom: 12 }}
-      message="字段结果已更新，审核结果待同步"
-      description="自动处理后的结论、置信度与理由以服务端最新审核版本为准。可刷新状态查看处理结果。"
+      message="此版本尚无AI审核结果"
+      description="当前未提供正在处理的状态。刷新仅查看已有结果，不会启动审核。"
     />}
     {review.status !== 'not_run' && modelStatus === 'not_configured' && <Alert
       type="warning"
@@ -341,13 +341,13 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, o
       showIcon
       style={{ marginBottom: 12 }}
       message="本任务尚未生成业务审核版本"
-      description="尚未收到自动审核结果，可刷新状态查看；不会将缺少结果视为通过。"
+      description="此版本尚无AI审核结果，也未提供正在处理的状态；不将缺少结果视为通过。"
     />}
     {review.status !== 'not_run' && !current && <Alert
       type="error"
       showIcon
       style={{ marginBottom: 12 }}
-      message="任务材料字段已变化，当前展示为旧版结论；自动处理完成后同步最新审核状态。"
+      message="当前展示为旧版结果，此版本尚无有效审核结论。"
     />}
     {review.findings.length ? <Collapse items={items} /> : <Empty description="暂无业务审核项" />}
     {resolving && <Card size="small" title={resolving.status === 'fail' ? '登记人工例外' : '确认人工核实'} style={{ marginTop: 12 }}>
