@@ -83,7 +83,7 @@ function documentIssues(document: DocumentOut): string[] {
 }
 
 const statusLabels: Record<string, string> = {
-  verified: '已核实',
+  verified: '系统已核对',
   unreadable: '不可读',
   accepted: '已识别',
   confirmed: '人工确认',
@@ -107,7 +107,7 @@ function sourceLabel(source: FieldSource | null): string {
   const method = String(source?.method ?? '').toLowerCase().trim()
   if (!method) return '来源未知'
   if (method === 'human' || method === 'manual' || method === 'reviewer' || method === 'human_confirmed') return '人工'
-  if (new Set(['vision', 'vision_ocr', 'vision_records', 'vision_scoped_clauses', 'blind_region_pixels', 'llm']).has(method)) return 'AI核实'
+  if (new Set(['vision', 'vision_ocr', 'vision_records', 'vision_scoped_clauses', 'blind_region_pixels', 'llm']).has(method)) return 'AI'
   if (new Set(['native', 'pdfplumber_native_table', 'ocr_semantic', 'regional_ocr', 'textin_sdk', 'paddle_http']).has(method)
     || method.startsWith('registered_')) return 'OCR/代码'
   return '来源未知'
@@ -229,13 +229,22 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       width: 180,
       render: (_, row) => <Space direction="vertical" size={2}>
         <Typography.Text strong>{row.label}</Typography.Text>
-        <Tag color={['accepted', 'confirmed', 'verified'].includes(row.status) ? 'success' : 'warning'}>
-          {statusLabels[row.status] ?? row.status}
-        </Tag>
+        <Tooltip title={row.status === 'verified'
+          ? '这是系统对字段的核对结果，不代表人工确认、业务规则通过或最终批准。'
+          : undefined}>
+          <Tag color={['accepted', 'confirmed', 'verified'].includes(row.status) ? 'success' : 'warning'}>
+            {row.status === 'verified' && row.sourceLabel === 'AI' ? 'AI已核对' : statusLabels[row.status] ?? row.status}
+          </Tag>
+        </Tooltip>
         <Tag>
           {row.hasWorkingValue || row.effectiveValue != null ? '工作值' : row.suggestedValue != null ? '建议值' : '无值'}
         </Tag>
-        <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null ? ` · ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
+        <Tooltip title={row.sourceLabel === 'AI' && row.confidence != null
+          ? '模型自报置信度，不是经过统计验证的准确率，也不代表人工确认。'
+          : undefined}>
+          <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null
+            ? ` · ${row.sourceLabel === 'AI' ? '自报置信度' : '置信度'} ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
+        </Tooltip>
       </Space>,
     },
     {
@@ -328,7 +337,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       showIcon
       style={{ marginBottom: 14 }}
       message={`${allRows.length} 个字段，${unresolved} 项待核实，${withCandidates} 项有候选原文，${noLocator} 项无法定位`}
-      description="这里展示任务创建时保存的解析回执。空值、候选冲突和缺少有效页码/坐标都不会自动判为通过。"
+      description="这里展示字段工作值及核对状态。AI已核对是模型对字段的判断；人工确认以人工核实记录为准，字段核对不代表业务规则通过。空值、候选冲突和缺少有效页码/坐标都不会自动判为通过。"
     />
     <Collapse
       defaultActiveKey={documentRows[0]?.document.id ? [String(documentRows[0].document.id)] : []}
