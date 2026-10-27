@@ -54,18 +54,36 @@ function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState('processing')
   const [reviewDoc, setReviewDoc] = useState<RagDoc | null>(null)
   const [docs, setDocs] = useState<RagDoc[]>([])
+  const [listState, setListState] = useState<'loading' | 'loaded' | 'error'>('loading')
+  const listRequest = useRef(0)
   const [error, setError] = useState('')
+  const refreshDocs = async (clearError = true) => {
+    const request = ++listRequest.current
+    setListState('loading')
+    if (clearError) setError('')
+    try {
+      const items = await ragApi.documents()
+      if (request !== listRequest.current) return
+      setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))
+      setListState('loaded')
+    } catch (cause) {
+      if (request !== listRequest.current) return
+      setError(cause instanceof Error ? cause.message : '文档列表读取失败')
+      setListState('error')
+    }
+  }
   useEffect(() => {
     if (!open) return
-    void ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message))
+    void refreshDocs()
+    return () => { listRequest.current += 1 }
   }, [open])
   const addFiles = (files: File[]) => {
     setError('')
-    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message)))
+    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => refreshDocs(false))
   }
   const tabDocs = docs.filter((doc) => doc.state === tab)
   const counts = { processing: docs.filter((doc) => doc.state === 'processing').length, ready: docs.filter((doc) => doc.state === 'ready').length, review: docs.filter((doc) => doc.state === 'review').length }
-  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${counts.processing}` }, { key: 'ready', label: `可检索 ${counts.ready}` }, { key: 'review', label: `待复核 ${counts.review}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger><List dataSource={tabDocs} locale={{ emptyText: tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
+  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${listState === 'loaded' ? counts.processing : '…'}` }, { key: 'ready', label: `可检索 ${listState === 'loaded' ? counts.ready : '…'}` }, { key: 'review', label: `待复核 ${listState === 'loaded' ? counts.review : '…'}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger>{listState === 'loading' && <p role="status">正在读取文档列表…</p>}{listState === 'loaded' && <p role="status">文档列表已读取</p>}<List loading={listState === 'loading'} dataSource={listState === 'loaded' ? tabDocs : []} locale={{ emptyText: listState !== 'loaded' ? ' ' : tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
 }
 
 function AssistantReply({ message }: { message: AssistantMessage }) {
@@ -365,7 +383,7 @@ export default function AssistantView() {
     <div className="hy-service">
       <Badge status={assistant.capabilities?.configured ? 'success' : 'warning'} text={assistant.capabilities?.configured ? '模型服务就绪' : assistant.loading ? '正在检查服务' : '模型服务待检查'} />
       <small>{assistant.capabilities?.model || 'OpenCode Agent Runtime'}</small>
-      <Badge status={assistant.capabilities?.rag_available ? 'success' : 'default'} text={assistant.capabilities?.rag_available ? '知识库可用' : '知识库未就绪'} />
+      <Badge status={assistant.capabilities?.rag_available ? 'success' : 'default'} text={assistant.capabilitiesLoading ? '正在检查问答接入' : assistant.capabilities?.rag_available ? '问答知识库接入已启用' : '问答知识库接入待确认'} />
     </div>
   </>
 
@@ -437,8 +455,8 @@ export default function AssistantView() {
           {assistant.error && <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />}
           {knowledgeResult && <Alert type="info" showIcon message={`知识库返回 ${knowledgeResult.sources.length} 条原文依据`} description={<div>{knowledgeResult.sources.slice(0, 5).map((item, index) => <div key={`${String(item.document_id)}-${index}`}><strong>{String(item.document_name || item.document_id || '来源')}</strong>：{String(item.content || '')}</div>)}{knowledgeResult.warnings?.map((warning) => <div key={warning}>提示：{warning}</div>)}</div>} />}
           {assistant.notice && <Alert type="warning" showIcon message={assistant.notice} />}
-          {!assistant.loading && assistant.capabilities?.configured && !assistant.capabilities.rag_available &&
-            <Alert type="warning" showIcon message={assistant.capabilities.message} />}
+          {!assistant.capabilitiesLoading && assistant.capabilities?.configured && !assistant.capabilities.rag_available &&
+            <Alert type="info" showIcon message="问答知识库接入待确认；文档读取状态请查看工具箱。" />}
           {!assistant.loading && !assistant.capabilities?.configured && <Alert type="warning" showIcon
             message={assistant.capabilities?.message || '暂未确认模型服务状态，请检查后端与 OpenCode runtime。'}
             action={<Button size="small" icon={<ReloadOutlined />} onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}

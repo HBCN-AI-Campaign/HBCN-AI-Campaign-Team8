@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AssistantView from '@/views/AssistantView'
 import ProtectedRoute from '@/router/ProtectedRoute'
 import { assistantApi } from '@/assistant/api'
+import { ragApi } from '@/assistant/ragApi'
 import { collaborationApi, STOP_ASSISTANT_RUN } from '@/assistant/collaboration'
 import { useAuthStore } from '@/stores/auth'
 import type { AssistantMessage, AssistantSkill, AssistantStreamEvent } from '@/assistant/types'
@@ -14,6 +15,7 @@ vi.mock('@/assistant/api', () => ({ assistantApi: {
   sessions: vi.fn(), capabilities: vi.fn(), tasks: vi.fn(), skills: vi.fn(),
   createSession: vi.fn(), session: vi.fn(), deleteSession: vi.fn(), streamMessage: vi.fn(),
 } }))
+vi.mock('@/assistant/ragApi', () => ({ ragApi: { documents: vi.fn(), content: vi.fn(), quality: vi.fn(), upload: vi.fn(), retrieval: vi.fn() } }))
 vi.mock('@/assistant/collaboration', async (original) => {
   const module = await original<typeof import('@/assistant/collaboration')>()
   return { ...module, collaborationApi: {
@@ -100,8 +102,51 @@ describe('React assistant user flows with real Ant Design X components', () => {
     })
     mount()
     await screen.findByText('模型服务就绪')
-    expect(await screen.findByText(diagnosis)).toBeTruthy()
-    expect(screen.getByText('知识库未就绪')).toBeTruthy()
+    expect(await screen.findByText('问答知识库接入待确认；文档读取状态请查看工具箱。')).toBeTruthy()
+    expect(screen.getByText('问答知识库接入待确认')).toBeTruthy()
+    expect(screen.queryByText(diagnosis)).toBeNull()
+    expect(screen.queryByText('知识库未就绪')).toBeNull()
+  })
+
+  it('主站文档加载不先报0，GET成功后按原始状态计数且不沿用问答鉴权诊断', async () => {
+    let finish!: (value: Awaited<ReturnType<typeof ragApi.documents>>) => void
+    vi.mocked(ragApi.documents).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    vi.mocked(assistantApi.capabilities).mockResolvedValue({ sdk: 'opencode-sdk', configured: true, model: 'test-model', rag_available: false, supports_stream: true, message: '知识库未鉴权' })
+    mount()
+    await screen.findByText('模型服务就绪')
+    fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
+    await screen.findByText('正在读取文档列表…')
+    expect(screen.getByRole('tab', { name: '可检索 …' })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: '可检索 0' })).toBeNull()
+    await act(async () => finish([
+      { id: 'ready', name: '原件.pdf', state: 'ready' },
+      { id: 'review', name: '待核实.pdf', state: 'quality_review' },
+    ]))
+    fireEvent.click(await screen.findByRole('tab', { name: '可检索 1' }))
+    expect(await screen.findByText('原件.pdf')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: '待复核 1' })).toBeTruthy()
+    expect(screen.queryByText('知识库未鉴权')).toBeNull()
+    expect(screen.queryByText('知识库未就绪')).toBeNull()
+  })
+
+  it('主站文档请求失败保留具体错误，不将未知列表报为空', async () => {
+    vi.mocked(ragApi.documents).mockRejectedValue(new Error('文档读取失败（503）'))
+    mount()
+    await screen.findByText('模型服务就绪')
+    fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
+    await screen.findByText('文档读取失败（503）')
+    expect(screen.queryByText('暂无资料')).toBeNull()
+    expect(screen.queryByRole('tab', { name: '可检索 0' })).toBeNull()
+  })
+
+  it('问答能力独立于会话目录完成加载，不把等待状态显示为未就绪', async () => {
+    vi.mocked(assistantApi.sessions).mockReturnValue(new Promise(() => {}))
+    let finish!: (value: Awaited<ReturnType<typeof assistantApi.capabilities>>) => void
+    vi.mocked(assistantApi.capabilities).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    mount()
+    expect(screen.getByText('正在检查问答接入')).toBeTruthy()
+    await act(async () => finish({ sdk: 'opencode-sdk', configured: true, rag_available: true, supports_stream: true, model: 'test-model', message: '就绪' }))
+    expect(await screen.findByText('问答知识库接入已启用')).toBeTruthy()
   })
 
   it('sends a first message, streams visible progress, then collapses progress and retains sources', async () => {

@@ -27,6 +27,7 @@ export function useAssistant(initialTask = '') {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<AssistantMessage[]>([])
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null)
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState(true)
   const [tasks, setTasks] = useState<AssistantTaskOption[]>([])
   const [skills, setSkills] = useState<AssistantSkill[]>([])
   const [taskCode, setTaskCode] = useState(initialTask)
@@ -124,15 +125,19 @@ export function useAssistant(initialTask = '') {
 
   useEffect(() => {
     let current = true
+    setCapabilitiesLoading(true)
+    void assistantApi.capabilities().then((value) => {
+      if (current) setCapabilities(value)
+    }).catch((cause) => {
+      if (current) setNotice(`问答能力读取失败：${errorText(cause)}`)
+    }).finally(() => { if (current) setCapabilitiesLoading(false) })
     void Promise.allSettled([
-      assistantApi.sessions(), assistantApi.capabilities(),
+      assistantApi.sessions(),
       assistantApi.tasks(role === 'operator'), assistantApi.skills(),
-    ]).then(([history, capability, availableTasks, availableSkills]) => {
+    ]).then(([history, availableTasks, availableSkills]) => {
       if (!current) return
       if (history.status === 'fulfilled') setSessions(history.value)
       else setError(errorText(history.reason))
-      if (capability.status === 'fulfilled') setCapabilities(capability.value)
-      else setNotice(`服务状态读取失败：${errorText(capability.reason)}`)
       if (availableTasks.status === 'fulfilled') setTasks(availableTasks.value)
       if (availableSkills.status === 'fulfilled') setSkills(availableSkills.value)
       if (availableTasks.status === 'rejected' || availableSkills.status === 'rejected') {
@@ -149,10 +154,12 @@ export function useAssistant(initialTask = '') {
   }, [])
 
   const refreshCapabilities = useCallback(async () => {
+    setCapabilitiesLoading(true)
     try {
       setCapabilities(await assistantApi.capabilities())
       setNotice('')
     } catch (cause) { setNotice(errorText(cause)) }
+    finally { setCapabilitiesLoading(false) }
   }, [])
 
   const refreshSkills = useCallback(async () => {
@@ -311,7 +318,7 @@ export function useAssistant(initialTask = '') {
 
   return {
     sessions, activeId, messages, capabilities, tasks, skills, taskCode, skillId,
-    loading, switching, sending, error, notice, setSkillId, setError,
+    loading, capabilitiesLoading, switching, sending, error, notice, setSkillId, setError,
     refreshCapabilities, refreshSkills, newConversation, selectSession, deleteSession, send,
     shared, activeRun, refreshSession, discuss,
     stop: () => stream.current?.abort(STOP_ASSISTANT_RUN),
