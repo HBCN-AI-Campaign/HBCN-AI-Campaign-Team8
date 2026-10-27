@@ -1,0 +1,38 @@
+.create-task-upload .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.create-task-upload .ant-card-extra {
+  max-width: 100%;
+}
+
+.create-task-material-controls,
+.create-task-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.create-task-upload-actions {
+  margin-top: 18px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .create-task-upload .ant-card-head-wrapper {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .create-task-upload .ant-card-extra {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .create-task-material-controls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

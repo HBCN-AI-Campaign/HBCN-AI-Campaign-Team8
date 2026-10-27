@@ -36,6 +36,7 @@ import { api, type MaterialSetsResponse } from '@/api'
 import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
 import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
+import './CreateTaskView.css'
 
 interface TaskForm {
   customer_no: string | null
@@ -747,12 +748,13 @@ export default function CreateTaskView() {
       {/* 步骤 1：上传 */}
       {step === 0 && (
         <Card
+          className="create-task-upload"
           title="📎 上传材料"
           extra={materialSets?.configured ? (
-            <Space>
+            <div className="create-task-material-controls">
               <Select
                 aria-label="本机真实材料套"
-                style={{ width: 320 }}
+                style={{ width: 'min(320px, 100%)' }}
                 loading={loadingSets}
                 placeholder="选择本机真实材料套"
                 value={selectedCaseCode ?? undefined}
@@ -776,7 +778,7 @@ export default function CreateTaskView() {
               >
                 载入这套真实材料
               </Button>
-            </Space>
+            </div>
           ) : undefined}
         >
           {materialSets && !materialSets.configured && (
@@ -839,8 +841,7 @@ export default function CreateTaskView() {
             message="默认自动解析并进入审核工作台。缺失、低置信度或无法定位的内容会保留为待核实，不会被假设为通过。"
           />
 
-          <div style={{ marginTop: 18, textAlign: 'right' }}>
-            <Space>
+          <div className="create-task-upload-actions">
               <Button
                 icon={<ThunderboltOutlined />}
                 loading={parsing}
@@ -858,7 +859,6 @@ export default function CreateTaskView() {
               >
                 上传并自动初审（{files.length}份）
               </Button>
-            </Space>
           </div>
         </Card>
       )}
