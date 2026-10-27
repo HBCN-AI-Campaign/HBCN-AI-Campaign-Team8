@@ -218,6 +218,25 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertIn("do not hide hard contradictions or invent evidence", sent["instructions"])
         self.assertEqual([item["status"] for item in result["items"]], ["needs_review", "not_applicable"])
 
+    def test_calculation_judgment_instruction_keeps_source_subrules_and_missing_facts(self):
+        payload = {"items": [{"id": "calculated-rule"}, {"id": "missing-input"}], "rules": [
+            {"id": "calculated-rule", "source_definition": {"subrules": [
+                {"seq": 1, "must_do": True, "logic": "compare calculated amount with limit"},
+                {"seq": 2, "must_do": True, "logic": "required external verification"}]},
+             "calculation": {"amount": "120.00", "limit": "100.00"}},
+            {"id": "missing-input", "source_definition": {"logic": "compare applicable dates"},
+             "missing_facts": ["applicable start date"]}]}
+        result, requests = self.execute("rule_review", payload, [{"event": "assistant_result", "structured": {
+            "items": [{"id": "calculated-rule", "status": "fail", "reason": "synthetic calculated violation"},
+                      {"id": "missing-input", "status": "needs_review", "reason": "applicable start date missing"}]}}])
+        sent = json.loads(requests[-1].content)
+        self.assertEqual(sent["business_payload"], payload)
+        self.assertIn("Apply calculated results to the initial judgment according to the source rule", sent["instructions"])
+        self.assertIn("hypothetical exceptions without evidence cannot negate an established violation", sent["instructions"])
+        self.assertIn("identify the specific missing facts", sent["instructions"])
+        self.assertEqual([item["status"] for item in result["items"]], ["fail", "needs_review"])
+        self.assertIsNone(result["error"])
+
 
 if __name__ == "__main__":
     unittest.main()
