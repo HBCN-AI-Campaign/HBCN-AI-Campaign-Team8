@@ -9,6 +9,19 @@ from .verifications import field_decisions
 from ..parsing.current import current_parsing
 
 
+# These findings split two workbook rows out of the historical goods finding.
+# Keep the historical mapping untouched while making the source relationship
+# explicit for the new, independently reviewed IDs.
+_SOURCE_ALIASES = {
+    "SUPPORTING__PURPOSE_COVERAGE": {
+        "source_group_id": "SUPPORTING__GOODS_OR_SERVICE", "source_rows": {57},
+    },
+    "SUPPORTING__GOODS_FOL_PURPOSE": {
+        "source_group_id": "SUPPORTING__GOODS_OR_SERVICE", "source_rows": {60},
+    },
+}
+
+
 @lru_cache(maxsize=1)
 def _checklist_rules():
     source = Path(__file__).resolve().parents[4] / "database" / "material" / "checklist_rules.json"
@@ -30,6 +43,29 @@ def _mapping_reference(row):
 
 def _source_rule(rid):
     mapping_rows = [row for row in _finding_source_rows() if row.get("website_finding_id") == rid]
+    alias = _SOURCE_ALIASES.get(rid)
+    if alias:
+        source_id = alias["source_group_id"]
+        rows = [row for row in _finding_source_rows()
+                if row.get("business_group_id") == source_id
+                and row.get("source_row") in alias["source_rows"]]
+        definition = _checklist_rules().get(source_id)
+        if definition and rows:
+            subrule_ids = {row["subrule_id"] for row in rows}
+            filtered = {**definition, "id": rid,
+                        "source_business_group_id": source_id,
+                        "source_alias": rid,
+                        "sub_rules": [sub for sub in definition.get("sub_rules", [])
+                                      if f"{source_id}__{sub['seq']}" in subrule_ids]}
+            aliased_rows = [{**_mapping_reference(row), "alias_finding_id": rid}
+                            for row in rows]
+            return {"status": "mapped", "website_finding_id": rid,
+                    "business_group_id": rid, "source_business_group_id": source_id,
+                    "mapping_kind": "explicit_business_finding_alias",
+                    "mapping_source": "docs/integration/第八套规则到网站finding映射-20261026.json",
+                    "mapping_rows": aliased_rows,
+                    "source_file": "database/material/checklist_rules.json",
+                    "source_definition": filtered}
     groups = {row["business_group_id"] for row in mapping_rows}
     if len(groups) == 1:
         source_id = next(iter(groups))
@@ -158,9 +194,15 @@ def review_rules(task, findings, client):
     for rid, finding in selected.items():
         source_mapping = _source_rule(rid)
         source_definition = source_mapping.get("source_definition")
+        proposition = None
+        if rid in {"SUPPORTING__PURPOSE_COVERAGE", "SUPPORTING__GOODS_FOL_PURPOSE"}:
+            from .c1_workflow import RULE_PROPOSITIONS
+            proposition = RULE_PROPOSITIONS[rid][1]
         question_definition = ("原始业务规则完整定义：" + json.dumps(source_definition, ensure_ascii=False, sort_keys=True)
             if source_definition else "当前 finding 无直接 checklist 来源定义；按以下现有 finding 条件独立初判：" +
             json.dumps({key: finding.get(key) for key in ('rule_name', 'why', 'suggestion')}, ensure_ascii=False))
+        if proposition:
+            question_definition += "\n现行分题条件：" + proposition
         questions.append(Question(rid, question_definition + f"\n规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
             "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
