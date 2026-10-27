@@ -50,8 +50,8 @@ class AllRuleReviewTests(unittest.TestCase):
              patch('app.business_review.c1_workflow.C1Client',return_value=client):
             task = self.make_task([doc])
             result = run_c1(task, findings, _has_complete_source_location, review_all=True)
-        self.assertEqual(len(requests),1)
-        self.assertEqual(set(requests[0]['questions']), {'P','F','N','W'})
+        self.assertEqual(len(requests),2)
+        self.assertEqual(set(requests[0]['questions']) | set(requests[1]['questions']), {'P','F','N','W'})
         state = json.loads(requests[0]['state'])
         self.assertEqual(state['documents'][0]['fields']['seller']['value'],'Original Seller')
         self.assertEqual([f['status'] for f in findings[:4]], ['pass'] * 4)

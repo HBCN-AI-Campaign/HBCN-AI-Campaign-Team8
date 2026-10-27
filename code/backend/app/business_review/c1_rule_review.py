@@ -191,9 +191,11 @@ def review_rules(task, findings, client):
     from .service import input_fingerprint
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task), 'documents': documents}
     outputs, all_rows = [], {}
-    # Bounded transport batches, never a business-rule whitelist.
-    for offset in range(0, len(questions), 6):
-        batch_questions, batch_rules = questions[offset:offset+6], rules[offset:offset+6]
+    # Bounded transport batches, never a business-rule whitelist.  Keep the
+    # batch small enough for the SDK to finish a structured response before
+    # its context compactor spends the output budget; every rule still runs.
+    for offset in range(0, len(questions), 3):
+        batch_questions, batch_rules = questions[offset:offset+3], rules[offset:offset+3]
         state = json.dumps({**base, 'rules': batch_rules}, ensure_ascii=False, default=str)
         jev_state = _jev_state(base, batch_questions)
         sdk_state = _sdk_state(base, batch_questions, batch_rules)

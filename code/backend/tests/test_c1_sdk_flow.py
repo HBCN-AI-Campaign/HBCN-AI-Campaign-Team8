@@ -281,16 +281,16 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
         ids=[item['id'] for payload in payloads for item in payload['items']]
         self.assertEqual(len(ids),14)
         self.assertEqual(set(ids),{str(i) for i in range(14)})
-        self.assertEqual([len(p['items']) for p in payloads],[6,6,2])
+        self.assertEqual([len(p['items']) for p in payloads],[3,3,3,3,2])
         self.assertEqual(out['executed_nodes'],14)
-        self.assertEqual(out['decided_nodes'],8)
-        self.assertEqual(out['unknown_nodes'],6)
+        self.assertEqual(out['decided_nodes'],11)
+        self.assertEqual(out['unknown_nodes'],3)
         self.assertEqual(findings[1]['status'],'pass')
         self.assertTrue(findings[1]['hard_rule_difference'])
         self.assertIn('原确定性失败',blocking_reason(findings[1]))
         self.assertEqual(findings[0]['reminder'],['check source later'])
         self.assertFalse(findings[0]['requires_resolution'])
-        self.assertEqual(findings[6]['status'],'needs_review')
+        self.assertEqual(findings[3]['status'],'needs_review')
         self.assertEqual(findings[0]['rule_result_before_c1']['why'],'original computation')
 
     def test_source_groups_previously_missing_now_have_explicit_results(self):
