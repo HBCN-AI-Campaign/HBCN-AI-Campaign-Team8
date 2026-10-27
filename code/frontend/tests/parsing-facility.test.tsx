@@ -75,6 +75,7 @@ describe('提款与FOL关联核实', () => {
     vi.mocked(api.resumeParseRun).mockResolvedValue(result)
     vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-FOL' } as Awaited<ReturnType<typeof api.createTask>>)
     render(<App><CreateTaskView /></App>)
+    fireEvent.click(screen.getByText('恢复已有解析（次级入口）'))
     fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: 'c'.repeat(32) } })
     fireEvent.click(screen.getByRole('button', { name: '恢复解析结果' }))
     await screen.findByLabelText('授信函日期')

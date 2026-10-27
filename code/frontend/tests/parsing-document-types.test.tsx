@@ -69,7 +69,7 @@ describe('文件类别选择与未知类型回退', () => {
     const { container } = render(<App><CreateTaskView /></App>)
     const file = new File(['synthetic bytes'], '合同.pdf', { type: 'application/pdf' })
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
-    const upload = screen.getByRole('button', { name: /上传并创建任务/ }) as HTMLButtonElement
+    const upload = screen.getByRole('button', { name: /上传并自动初审/ }) as HTMLButtonElement
     await waitFor(() => expect(upload.disabled).toBe(false))
     expect(screen.queryByRole('combobox', { name: '第1份文件类别' })).toBeNull()
     fireEvent.click(upload)
