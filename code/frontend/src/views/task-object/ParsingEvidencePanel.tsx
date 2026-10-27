@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { typeLabel } from '@/utils'
-import { Alert, Button, Collapse, Empty, Space, Table, Tag, Tooltip, Typography } from 'antd'
+import { Alert, Button, Collapse, Empty, Input, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd'
 import { EditOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
@@ -217,11 +217,29 @@ function getRows(document: DocumentOut): FieldRow[] {
 }
 
 export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onEditField, onConfirmField }: Props) {
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [expandedDocuments, setExpandedDocuments] = useState<string[] | null>(null)
+  const [filteredExpansion, setFilteredExpansion] = useState<{ signature: string; keys: string[] } | null>(null)
   const documentRows = useMemo(() => documents.map((document) => ({ document, rows: getRows(document) })), [documents])
   const allRows = documentRows.flatMap(({ rows }) => rows)
-  const unresolved = allRows.filter((row) => !['accepted', 'confirmed', 'verified'].includes(row.status)).length
+  const needsReview = (row: FieldRow) => !['accepted', 'confirmed', 'verified'].includes(row.status)
+  const unresolved = allRows.filter(needsReview).length
   const noLocator = allRows.filter((row) => !validLocator(row.source)).length
   const withCandidates = allRows.filter((row) => row.candidates.length > 0).length
+  const filtering = !!query.trim() || filter !== 'all'
+  const filterSignature = JSON.stringify([query, filter])
+  const visibleDocuments = documentRows.map(({ document, rows }) => ({ document, total: rows.length,
+    rows: rows.filter(row => {
+      if (filter === 'review' && !needsReview(row)) return false
+      if (filter === 'unlocated' && validLocator(row.source)) return false
+      const term = query.trim().toLocaleLowerCase()
+      return !term || [row.label, row.key, textValue(row.value), document.doc_code, typeLabel(document.type_code)]
+        .some(value => value.toLocaleLowerCase().includes(term))
+    }),
+  })).filter(({ rows }) => rows.length > 0)
+  const visibleCount = visibleDocuments.reduce((count, { rows }) => count + rows.length, 0)
+  const resetFilters = () => { setQuery(''); setFilter('all') }
 
   const columns: ColumnsType<FieldRow> = [
     {
@@ -269,7 +287,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
     {
       title: '判定原因 / 提醒',
       width: 280,
-      render: (_, row) => <Space wrap size={[4, 4]}>
+      render: (_, row) => <Space direction="vertical" size={6} style={{ width: '100%' }}>
         {row.audit.reason && <Typography.Text>{row.audit.reason}</Typography.Text>}
         {row.audit.reminder && <Typography.Text type="warning">提醒：{Array.isArray(row.audit.reminder) ? row.audit.reminder.join('；') : row.audit.reminder}</Typography.Text>}
         {!!row.audit.evidence_refs?.length && <Collapse size="small" items={[{
@@ -282,7 +300,8 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             </Tooltip>)
           : row.audit.confirmation_reason
             ? <Typography.Text>{row.audit.confirmation_reason}</Typography.Text>
-            : <Typography.Text type="secondary">未提供原因码</Typography.Text>}
+            : !row.audit.reason && !row.audit.reminder
+              ? <Typography.Text type="secondary">未提供补充说明</Typography.Text> : null}
       </Space>,
     },
     {
@@ -331,7 +350,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
 
   if (!allRows.length) return <Empty description="该任务没有可展示的解析核验记录" />
 
-  return <div>
+  return <div className="field-evidence-panel">
     <Alert
       type={unresolved || noLocator ? 'warning' : 'success'}
       showIcon
@@ -339,13 +358,35 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
       message={`${allRows.length} 个字段，${unresolved} 项待核实，${withCandidates} 项有候选原文，${noLocator} 项无法定位`}
       description="这里展示字段工作值及核对状态。AI已核对是模型对字段的判断；人工确认以人工核实记录为准，字段核对不代表业务规则通过。空值、候选冲突和缺少有效页码/坐标都不会自动判为通过。"
     />
+    <div className="field-evidence-toolbar" role="group" aria-label="字段筛选">
+      <Input.Search aria-label="搜索字段" placeholder="搜索字段名、当前值或材料编号" allowClear
+        value={query} onChange={event => setQuery(event.target.value)} />
+      <Radio.Group aria-label="字段状态筛选" value={filter} onChange={event => setFilter(event.target.value)}
+        optionType="button" size="small" options={[
+          { value: 'all', label: `全部（${allRows.length}）` },
+          { value: 'review', label: `待核实（${unresolved}）` },
+          { value: 'unlocated', label: `无法定位（${noLocator}）` },
+        ]} />
+      <Typography.Text type="secondary" role="status">显示 {visibleCount} / {allRows.length} 个字段</Typography.Text>
+      {filtering && <Button type="link" size="small" onClick={resetFilters}>清除字段筛选</Button>}
+    </div>
+    {!visibleDocuments.length && <Empty description="没有符合条件的字段">
+      <Button onClick={resetFilters}>清除字段筛选</Button>
+    </Empty>}
     <Collapse
-      defaultActiveKey={documentRows[0]?.document.id ? [String(documentRows[0].document.id)] : []}
-      items={documentRows.filter(({ rows }) => rows.length > 0).map(({ document, rows }) => ({
+      activeKey={filtering ? filteredExpansion?.signature === filterSignature ? filteredExpansion.keys
+        : visibleDocuments.map(({ document }) => String(document.id))
+        : expandedDocuments ?? (visibleDocuments[0] ? [String(visibleDocuments[0].document.id)] : [])}
+      onChange={keys => {
+        const next = Array.isArray(keys) ? keys : [keys]
+        if (filtering) setFilteredExpansion({ signature: filterSignature, keys: next })
+        else setExpandedDocuments(next)
+      }}
+      items={visibleDocuments.map(({ document, rows, total }) => ({
         key: String(document.id),
         label: <Space wrap>
           <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
-          <Typography.Text type="secondary">{rows.length} 个字段</Typography.Text>
+          <Typography.Text type="secondary">{filtering ? `${rows.length} / ${total}` : total} 个字段</Typography.Text>
           <Typography.Text type="secondary">
             {rows.filter((row) => !['accepted', 'confirmed', 'verified'].includes(row.status)).length} 项待核实
           </Typography.Text>
@@ -368,12 +409,15 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
               fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
           </> }]} />
           <Table<FieldRow>
+          key={`${filter}-${query}`}
+          className="field-evidence-table"
           rowKey="key"
           size="small"
+          tableLayout="fixed"
           columns={columns}
           dataSource={rows}
           pagination={rows.length > 12 ? { pageSize: 12, size: 'small', showSizeChanger: false } : false}
-          scroll={{ x: 1050 }}
+          scroll={{ x: 1280 }}
           />
         </>,
       }))}

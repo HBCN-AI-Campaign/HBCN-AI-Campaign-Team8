@@ -79,6 +79,7 @@ export default function DashboardView() {
   const [appliedSearch, setAppliedSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   // 列表右上角状态 tab（经办人 / 审核人 视角不同）
   const tabs = isOperator
@@ -132,6 +133,8 @@ export default function DashboardView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tasks, tab, appliedSearch],
   )
+  const hasFilters = tab !== 'all' || !!(appliedSearch.status || appliedSearch.customerNo
+    || appliedSearch.borrower || appliedSearch.taskCode || appliedSearch.loanContract || appliedSearch.dateRange)
 
   const goTask = (code: string) => navigate(`/tasks/${encodeURIComponent(code)}`)
   const resetSearch = () => {
@@ -149,7 +152,7 @@ export default function DashboardView() {
       .catch(() => { if (active) setLoadError(true) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [isOperator])
+  }, [isOperator, refreshKey])
 
   const columns: TableColumnsType<TaskOut> = [
     { title: '任务编号', dataIndex: 'task_code', width: 130 },
@@ -223,14 +226,16 @@ export default function DashboardView() {
 
   return (
     <div>
-      {/* 经办人：仅保留发起审核入口；审核人不展示 */}
-      {isOperator && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>
-            发起审核
-          </Button>
+      <div className="dashboard-heading">
+        <div>
+          <h2>我的待办</h2>
+          <p className="muted">查看任务进度，继续处理审核与补件事项。</p>
         </div>
-      )}
+        <Space>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
+          {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
+        </Space>
+      </div>
 
       <div className="todo-overview" aria-label="流程数量总览">
         {[
@@ -247,7 +252,9 @@ export default function DashboardView() {
         ))}
       </div>
       <p className="muted">数量按当前账号可见任务的原始节点统计；退回待补件单独列示 {loading || loadError ? '—' : tabCount('need_supplement')} 件。</p>
-      {loadError && <Alert type="error" showIcon message="任务列表加载失败，请刷新页面重试" style={{ marginBottom: 12 }} />}
+      {loadError && <Alert type="error" showIcon message="任务列表加载失败"
+        description="暂时无法取得任务数据，请重试。" style={{ marginBottom: 12 }}
+        action={<Button size="small" onClick={() => setRefreshKey(value => value + 1)}>重新加载</Button>} />}
       {/* 搜索 / 筛选栏 */}
       <Card size="small" styles={{ body: { padding: '16px 16px 4px' } }}>
         <Form layout="inline" style={{ rowGap: 12 }} onFinish={() => setAppliedSearch(search)}>
@@ -316,11 +323,12 @@ export default function DashboardView() {
 
       {/* 任务列表 */}
       <Card
+        className="todo-list-card"
         style={{ marginTop: 16 }}
         title={
           <span>
             我的待办
-            <Tag style={{ marginLeft: 8 }}>共 {filteredTasks.length} 条</Tag>
+            <Tag style={{ marginLeft: 8 }}>{loading || loadError ? '—' : `共 ${filteredTasks.length} 条`}</Tag>
           </span>
         }
         extra={
@@ -332,7 +340,7 @@ export default function DashboardView() {
           >
             {tabs.map((t) => (
               <Radio.Button key={t.value} value={t.value}>
-                {t.label}（{tabCount(t.value)}）
+                {t.label}（{loading || loadError ? '—' : tabCount(t.value)}）
               </Radio.Button>
             ))}
           </Radio.Group>
@@ -344,12 +352,19 @@ export default function DashboardView() {
           rowKey="task_code"
           dataSource={filteredTasks}
           columns={columns}
-          pagination={false}
+          pagination={{ defaultPageSize: 10, hideOnSinglePage: true, showSizeChanger: true,
+            showTotal: total => `共 ${total} 条任务` }}
           onRow={(row) => ({
             onClick: () => goTask(row.task_code),
             style: { cursor: 'pointer' },
           })}
-          locale={{ emptyText: <Empty description="暂无符合条件的任务" /> }}
+          locale={{ emptyText: loading ? '正在加载任务…' : loadError ? '任务数据暂不可用' : (
+            <Empty description={hasFilters ? '没有符合筛选条件的任务' : '暂无审核任务'}>
+              {hasFilters ? <Button onClick={resetSearch}>清除全部筛选</Button>
+                : isOperator ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
+                  : <span className="muted">经办人提交材料后，任务会显示在这里。</span>}
+            </Empty>
+          ) }}
         />
       </Card>
     </div>

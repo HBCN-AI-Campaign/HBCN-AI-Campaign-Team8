@@ -561,6 +561,19 @@ tr:hover .rule-edit-btn,
 }
 
 /* 汇丰反馈：待办流程总览与三栏审核工作台。 */
+.dashboard-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.dashboard-heading h2 { margin: 0 0 4px; font-size: 22px; }
+.dashboard-heading p { margin: 0; }
+.todo-list-card .ant-card-head { flex-wrap: wrap; gap: 8px; padding-block: 12px; }
+.todo-list-card .ant-card-head-wrapper { flex-wrap: wrap; gap: 12px; width: 100%; }
+.todo-list-card .ant-radio-group { display: flex; flex-wrap: wrap; row-gap: 6px; }
+.field-evidence-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+.field-evidence-toolbar .ant-input-search { width: 300px; max-width: 100%; }
+.field-evidence-toolbar .ant-radio-group { display: flex; flex-wrap: wrap; row-gap: 6px; }
+.field-evidence-table .ant-table-cell { vertical-align: top; overflow-wrap: anywhere; }
+.field-evidence-table .ant-space-vertical { max-width: 100%; }
+.field-evidence-table .ant-tag { white-space: normal; margin-inline-end: 0; }
+.field-evidence-table pre { overflow-wrap: anywhere; max-width: 100%; }
 .todo-overview {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
