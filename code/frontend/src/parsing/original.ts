@@ -1,9 +1,8 @@
 import { useAuthStore } from '@/stores/auth'
+import { documentUrl } from '@/utils'
 
 export function originalUrl(file: string) {
-  return file.startsWith('uploads/')
-    ? '/' + file.split('/').map(encodeURIComponent).join('/')
-    : `/pdf/${encodeURIComponent(file)}`
+  return documentUrl(file)
 }
 
 export function originalHeaders(): Record<string, string> {
