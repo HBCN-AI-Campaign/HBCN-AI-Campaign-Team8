@@ -13,16 +13,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
-from app.models import User, Role,ReviewTask,Document
+from app.models import User, Role,ReviewTask,Document,BusinessReviewRun,BusinessReviewEvent
 from app.parsing import jobs
 from app.routers.parsing import router
 from app.routers.files import router as originals_router
 from app.security import create_access_token
-try:
-    from app.business_review.storage import BusinessReviewAudit
-    HAS_BUSINESS_REVIEW = True
-except ModuleNotFoundError:
-    HAS_BUSINESS_REVIEW = False
 
 
 class ParsingAPITests(unittest.TestCase):
@@ -127,7 +122,6 @@ class ParsingAPITests(unittest.TestCase):
         self.assertEqual(response.status_code,400)
         self.assertEqual(list((self.root/'uploads').iterdir()),[])
 
-    @unittest.skipUnless(HAS_BUSINESS_REVIEW, 'requires the separately integrated business-review audit module')
     def test_reviewer_can_trace_replaced_original_only_through_owner_bound_snapshot(self):
         with patch('app.parsing.jobs.submit',return_value='a'*32) as submit:
             self.client.post('/api/parsing/runs',headers=self.headers['owner'],files={'files':('old.pdf',b'old PDF bytes')})
@@ -136,10 +130,13 @@ class ParsingAPITests(unittest.TestCase):
         with self.sessions() as db:
             task=ReviewTask(task_code='HISTORY',borrower='test',drawdown_currency='CNY',drawdown_amount=1,submitted_by=self.owner_id)
             db.add(task);db.flush()
-            data={'previous_snapshot':{'documents':[{'doc_code':'PI',
-                'file_sha256':hashlib.sha256(b'old PDF bytes').hexdigest(),
-                'sources':{'amount':{'file':relative,'page':1}}}]}}
-            audit=BusinessReviewAudit(task_id=task.id,user_id=self.owner_id,kind='supplement',reason='隔离测试旧版原件追溯',data=data)
+            data={'previous_documents':[{'doc_code':'PI','pdf_file':relative,
+                'fields':{'_parsing':{'source_sha256':hashlib.sha256(b'old PDF bytes').hexdigest()}},
+                'field_sources':{'amount':{'file':relative,'page':1}}}]}
+            run=BusinessReviewRun(task_id=task.id,input_hash='a'*64,status='needs_review')
+            db.add(run);db.flush()
+            audit=BusinessReviewEvent(task_id=task.id,run_id=run.id,actor_id=self.owner_id,
+                action='supplement',reason='隔离测试旧版原件追溯',detail=data)
             db.add(audit);db.commit();audit_id=audit.id;task_id=task.id
         response=self.client.get(url,headers=self.headers['review'])
         self.assertEqual(response.status_code,200,response.text);self.assertEqual(response.content,b'old PDF bytes')
@@ -147,11 +144,11 @@ class ParsingAPITests(unittest.TestCase):
         self.assertEqual(self.client.get(url).status_code,401)
         self.assertEqual(self.client.get(url,headers=self.headers['other']).status_code,404)
         with self.sessions() as db:
-            row=db.get(BusinessReviewAudit,audit_id)
-            row.data={'note':relative,'previous_snapshot':{'documents':[]}};db.commit()
+            row=db.get(BusinessReviewEvent,audit_id)
+            row.detail={'note':relative,'previous_documents':[]};db.commit()
         self.assertEqual(self.client.get(url,headers=self.headers['review']).status_code,404)
         with self.sessions() as db:
-            row=db.get(BusinessReviewAudit,audit_id);row.data=data
+            row=db.get(BusinessReviewEvent,audit_id);row.detail=data
             task=db.get(ReviewTask,task_id);task.submitted_by=db.query(User).filter_by(username='other').one().id
             db.commit()
         self.assertEqual(self.client.get(url,headers=self.headers['review']).status_code,404)
@@ -197,9 +194,21 @@ class ParsingAPITests(unittest.TestCase):
             context=response.json();self.assertEqual(context['status'],'ready')
             self.assertEqual(context['nominal_limit']['amount'],'1000.01')
             self.assertIsNone(context['available_balance'])
-            # A client-supplied field cannot silently replace a receipted value.
+            # Editable work values remain usable without rewriting the receipt
+            # or treating an unsupported correction as a verified association.
             payload['documents'][1]['fields']['borrower']='其他主体'
-            self.assertEqual(self.client.post(url,json=payload,headers=self.headers['owner']).status_code,400)
+            corrected=self.client.post(url,json=payload,headers=self.headers['owner'])
+            self.assertEqual(corrected.status_code,200,corrected.text)
+            self.assertIsNone(corrected.json()['request']['borrower']['value'])
+            self.assertEqual(corrected.json()['status'],'needs_review')
+            self.assertIn('DRAWDOWN_BORROWER_UNRESOLVED',[i['code'] for i in corrected.json()['issues']])
+            from app.schemas import DocumentIn
+            working,_=jobs.verified_document(DocumentIn.model_validate(payload['documents'][1]),self.owner_id)
+            self.assertEqual(working['borrower'],'其他主体')
+            self.assertEqual(working['_parsing']['fields']['borrower']['status'],'needs_review')
+            receipt=jobs.read_run(payload['documents'][1]['parse_run_id'],self.owner_id)
+            original=next(d for d in receipt['result']['documents'] if d['doc_code']==payload['documents'][1]['doc_code'])
+            self.assertEqual(next(f['value'] for f in original['fields'] if f['key']=='borrower'),'甲公司')
 
     def test_facility_selection_persists_actor_evidence_and_rechecks_at_task_creation(self):
         from app.routers.tasks import router as tasks_router
