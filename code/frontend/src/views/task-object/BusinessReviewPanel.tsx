@@ -174,7 +174,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
-    partial: '部分 AI 节点已完成',
+    partial: 'AI 已执行，部分结果待核实',
     awaiting_review: 'AI 已执行，等待人工复核',
     no_eligible_nodes: '本轮没有适用 AI 节点',
   }
@@ -299,7 +299,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
     <Space wrap style={{ marginBottom: 12 }}>
       <Tag color={statusColorName}>{statusLabelText}</Tag>
       <Typography.Text type="secondary">
-        检查项 {review.findings.length} · 待处置 {pending} · AI 已执行 {review.decision_model.executed_nodes ?? 0} · 正式判定 {review.decision_model.decided_nodes ?? 0} · 未核实参考 {review.decision_model.provisional_nodes ?? 0}
+        检查项 {review.findings.length} · 待处置 {pending} · AI 已执行 {review.decision_model.executed_nodes ?? 0} · 明确结论 {review.decision_model.decided_nodes ?? 0} · 未核实参考 {review.decision_model.provisional_nodes ?? 0}
       </Typography.Text>
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
