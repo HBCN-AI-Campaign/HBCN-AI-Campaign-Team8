@@ -109,7 +109,10 @@ def _business_instructions(operation: str) -> str:
         "hypothetical exceptions without evidence cannot negate an established violation. "
         "If applicability or calculation inputs are genuinely missing, identify the specific missing facts. "
         "Use not_applicable only with an explicit rule-and-fact basis for inapplicability; "
-        "pending required external verification or genuinely insufficient evidence is needs_review, not not_applicable. "
+        "For a rule requiring all mandatory conditions, an established violation of an applicable mandatory condition "
+        "makes the rule fail; other pending checks belong in reminder and cannot erase that violation. "
+        "When no violation is established and missing evidence or required external verification prevents a conclusion, "
+        "use needs_review, not not_applicable, and identify the specific unresolved condition. "
         "do not hide hard contradictions or invent evidence."
     )
 

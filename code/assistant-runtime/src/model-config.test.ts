@@ -36,7 +36,8 @@ test("actual getHost passes model limits to SDK creation and caches the host", a
   const system = config.agents["loan-business-analysis"].system
   expect(system).toContain("质量/冲突/关联标签是核查线索")
   expect(system).toContain("语言或详略差异不等于矛盾")
-  expect(system).toContain("真正缺证据或待必需外部核验保留needs_review")
+  expect(system).toContain("源规则要求全部必做条件满足时，已证实违反适用必做条件则整项fail")
+  expect(system).toContain("尚未证实违反且确因缺证据或待必需外部核验无法结论时保留needs_review")
   expect(system).toContain("旧skip不是依据")
   expect(system).toContain("不编造原件、页码、BBox或外部核验")
   expect(config).not.toHaveProperty("compaction")
