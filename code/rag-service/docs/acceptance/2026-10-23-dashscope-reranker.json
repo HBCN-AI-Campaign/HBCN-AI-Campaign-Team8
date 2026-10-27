@@ -1,0 +1,123 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "shared_services_restarted": false,
+  "implementation": {
+    "protocols": [
+      "cohere_compatible",
+      "dashscope"
+    ],
+    "default": "disabled",
+    "dashscope": "explicit native nested input/parameters and output.results; original evidence preserved; no automatic URL/token/model fallback",
+    "request_ascii_json_upper_bound_bytes": 2097152,
+    "response_bytes_limit": 1048576,
+    "candidate_limit": 20,
+    "graph_failure": "configured reranker failure stops before assessment/rewrite/draft/verification; rerank_unavailable with explicit missing condition",
+    "capability": "static configuration only, not access or quality attestation",
+    "verifier": "configuration-only default; --live one synthetic request; reserve exclusive report before request"
+  },
+  "real_probe": {
+    "model": "qwen3.7-text-rerank",
+    "provider": "dashscope",
+    "http_status": 403,
+    "requests_attempted": 1,
+    "seconds": 3.063,
+    "availability_verified": false,
+    "protocol_acceptance_verified": false,
+    "root_cause": "not attributed: HTTP403 alone does not identify model/workspace/key/network policy cause",
+    "synthetic_only": true,
+    "bank_documents_sent": false,
+    "automatic_retry_or_model_fallback": false,
+    "fixture_sha256": "17c83c77eb7049b7b887170b91d296b9d8d1c87503ae332074fdd127399218e0",
+    "fixture_documents": 6,
+    "designed_questions": 4,
+    "author_labels_only": true,
+    "no_db_embedding_ocr_answer_model_calls": true
+  },
+  "quality_experiment": {
+    "state": "not_run",
+    "reason": "first real reranker probe HTTP403; no repeated probe or substitute model",
+    "paired_metrics": null,
+    "real_ingestion_hybrid_rerank_withdraw_flow": "not_run",
+    "independent_business_labels": "not received in this turn; not claimed absent elsewhere"
+  },
+  "verification": {
+    "reranker_contract_tests": {
+      "passed": 12,
+      "seconds": 0.859,
+      "scope": "native protocol/index mapping/data boundaries; static capability and actual graph with locally replayed 403, no assessment calls; not live provider success"
+    },
+    "cli_first": {
+      "tests": 4,
+      "passed": 3,
+      "failed_test_with_subtest_errors": 1,
+      "subtest_errors": 2,
+      "cause": "test read_text default Windows GBK tried to read UTF8 report; no paid calls"
+    },
+    "cli_fix": "explicit UTF8 report reads and ASCII JSON stdout; full suite passed",
+    "python_first_full": {
+      "total": 278,
+      "passed": 262,
+      "skipped": 16,
+      "seconds": 13.669
+    },
+    "python_final_full": {
+      "total": 280,
+      "passed": 264,
+      "skipped": 16,
+      "seconds": 13.849
+    },
+    "cancellation": "9 tests passed with added DashScope silent-response cancellation subcase; import-only cleanup followed by targeted rerun",
+    "openapi_snapshot": "passed",
+    "isolated_uvicorn_health_docs_auth": "passed",
+    "ui": "unchanged this turn; suite not rerun or relabelled as new evidence",
+    "default_after": {
+      "provider": "disabled",
+      "url_configured": false,
+      "model_configured": false,
+      "token_configured": false,
+      "external_enabled": false
+    }
+  },
+  "source_sha256": {
+    "app/rerank.py": "1a2c0491f33e023f4cdb133ebf5c29ab28468a168aa09eb60a6c85c511c006ff",
+    "app/config.py": "1d698d9e30908d6f278230c5931891568e646df1aac08ce68b876d21aacf261b",
+    "app/main.py": "8e1135eaa6ff942a153dda2db86e11246068e9369bdff0acf528e7d943dbe5ed",
+    "app/answer_graph.py": "c60d70352fe100dba87330c876e6c93b9c6f53be1e69966276e12ac27ea25615",
+    "scripts/verify-reranker.py": "4ab5a25c5106021b9561b35f29fb6b82f8735cde35aebb9f0f0e98553f97eb95",
+    "tests/test_rerank.py": "b3abbeb982e6e91be7b7f90cc53ea0a78d85613e074429f27ebacde684b6e502",
+    "tests/test_reranker_cli.py": "b4321f7dc4b6c8e5837eb7544b05e27bec39cca02bb74b6f5a638af2fdf0d2a0",
+    "tests/test_request_cancellation.py": "29ae2fece8dfb30a7c119ab287e443e6dd601a2ca2c01eeadbe84bf9816db317"
+  },
+  "private_proof_sha256": {
+    "data/dashscope-rerank-acceptance-20261023/probe-report.json": "0f67eb35094dbf88d6ce8410fbea9598d340b3122fe208b47206b40a1bb2f38e",
+    "data/dashscope-rerank-acceptance-20261023/frozen-fixture.json": "17c83c77eb7049b7b887170b91d296b9d8d1c87503ae332074fdd127399218e0",
+    "data/dashscope-rerank-acceptance-20261023/default-after.json": "c82daebcf89b66326e5d4488ba3492ff320a2696eeb69a84e19824cee711b3e3",
+    "data/dashscope-rerank-acceptance-20261023/default-configuration-check.json": "f3a40247ccd74cb9c6df7b380402d8652eaf40f03b780e66816ec29fcfee11f4",
+    "data/dashscope-rerank-contract.log": "15eab37f3029c6b898f9a6f3d43a11f97b54fe74199f27d6b7be4651e562b588",
+    "data/dashscope-rerank-contract-final.log": "3d74184be9b11b5049fdc19eb734ce8441fede76898e7e842349e4f442d00803",
+    "data/dashscope-cli-tests.log": "7785af15aa0678cf6802cfb2695f8084fcdbc0dd91ad3e81b229029b47d624a0",
+    "data/dashscope-suite.log": "a51b891a85542a5386b3ede5dc2db1414c45f36bf7f15da7547b7efdf880f3bc",
+    "data/dashscope-suite-final.log": "6ad1f6296d9ad81f18974649c3224e7941e77ed43ef0eb8905a6df43f0600047",
+    "data/dashscope-cancellation-final.log": "53333e1c9ca619acb853950d76ce4c95b625961be88c64f76464ee8b91713f8a",
+    "data/probe-dashscope-rerank.py": "cf81039bc763f08d8b7940b51e6c054f7f6923d01dab30b7ff9526e8db0b5f2f"
+  },
+  "official_sources": [
+    "https://help.aliyun.com/zh/model-studio/text-rerank-api",
+    "https://help.aliyun.com/zh/model-studio/rerank",
+    "https://docs.cohere.com/reference/rerank",
+    "https://huggingface.co/Qwen/Qwen3-Reranker-8B",
+    "https://huggingface.co/BAAI/bge-reranker-v2-m3"
+  ],
+  "remaining_resources": [
+    "Authorized region/workspace complete reranker URL, explicit token, enabled model and verified revision or private compatible service",
+    "Independent reviewed development/holdout banking labels and source snapshots",
+    "After service access: frozen paired ranking evaluation and joint hybrid/multi-source/withdraw acceptance"
+  ],
+  "boundary": "No source approval, service switch, branch switch/commit/push/main operations; no live reranking gain or production-ready claim; raw fixture content and authorized endpoint remain in ignored local data"
+}

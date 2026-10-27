@@ -1,0 +1,199 @@
+{
+  "service_version": "0.5.3",
+  "api_contract_version": "1.3.2",
+  "quality_policy": "document-quality-v2",
+  "kind": "office_coverage_revision_and_workflow_acceptance",
+  "working_tree_only": true,
+  "baseline_version": "0.5.2 / document-quality-v1",
+  "baseline_cases": [
+    {
+      "case": "docx_header_table",
+      "native_text_preserved": false,
+      "status": "mechanically_checked",
+      "expected_result": "native text must be extracted or missing region reported",
+      "result": "failed"
+    },
+    {
+      "case": "docx_nested_table",
+      "native_text_preserved": false,
+      "status": "mechanically_checked",
+      "expected_result": "native text must be extracted or missing region reported",
+      "result": "failed"
+    },
+    {
+      "case": "docx_footer_image",
+      "risk_reported": false,
+      "status": "mechanically_checked",
+      "result": "failed"
+    },
+    {
+      "case": "xlsx_image",
+      "risk_reported": false,
+      "status": "mechanically_checked",
+      "result": "failed"
+    },
+    {
+      "case": "xlsx_formula_no_cache",
+      "risk_reported": true,
+      "status": "quality_review",
+      "result": "passed"
+    }
+  ],
+  "after_revision_cases": [
+    {
+      "case": "docx_header_table",
+      "native_text_preserved": true,
+      "status": "mechanically_checked"
+    },
+    {
+      "case": "docx_nested_table",
+      "native_text_preserved": true,
+      "status": "mechanically_checked"
+    },
+    {
+      "case": "docx_footer_image",
+      "status": "quality_review",
+      "reason": "embedded_images_not_transcribed"
+    },
+    {
+      "case": "xlsx_image",
+      "status": "quality_review",
+      "reason": "spreadsheet_objects_not_transcribed"
+    },
+    {
+      "case": "xlsx_formula_no_cache",
+      "status": "quality_review",
+      "reason": "formula_values_missing"
+    }
+  ],
+  "tests": {
+    "default_backend": {
+      "total": 227,
+      "passed": 212,
+      "skipped": 15,
+      "seconds": 8.602,
+      "first_run_seconds": 11.446,
+      "repeat_reason": "Final production change rejects previous-policy approval snapshot reuse; added one opt-in PG test. Earlier 226-test runs remain historical, not additive.",
+      "previous_run_seconds": 14.671
+    },
+    "ui": {
+      "files": 3,
+      "passed": 25,
+      "seconds": 97.28,
+      "first_run": {
+        "passed": 24,
+        "seconds": 99.69,
+        "scope": "Before legacy-report warning test; final 25 separately reported"
+      }
+    },
+    "typescript": "passed",
+    "vite": {
+      "result": "passed",
+      "seconds": 17.13,
+      "main_bundle_kb": 697.66,
+      "large_chunk_warning": true
+    },
+    "openapi": "passed; only info.version changed this iteration",
+    "isolated_http": "passed; no database/model calls",
+    "real_postgres_quality": {
+      "state": "passed",
+      "passed": 6,
+      "seconds": 388.611,
+      "scope": "Real isolated PostgreSQL and synthetic extraction/vector fixtures, no real embedding calls in this suite",
+      "random_schemas_finally_cleaned": true,
+      "revision_scope": "Before final approved-snapshot reuse guard; relevant final-code cases rerun separately below"
+    },
+    "browser": {
+      "result": "passed",
+      "scope": "Built React and actual FastAPI cookie/SSE/quality lifecycle with synthetic dependencies; no real model/PG/MCP calls"
+    },
+    "real_postgres_retry_regression": {
+      "state": "passed",
+      "passed": 3,
+      "seconds": 198.368,
+      "scope": "Actual isolated PG; previous-policy retry reparses and does not replay approval, valid current approval avoids repeated OCR, changed parsed text invalidates approval. Synthetic extraction/vectors.",
+      "overlap_with_previous_suite": 2,
+      "random_schemas_finally_cleaned": true
+    }
+  },
+  "live": {
+    "kind": "actual_http_real_embedding_postgres_hybrid_complex_native_docx",
+    "schema": "rag_cn_test_f32fc1d7494f4117a445550c3aa97df6",
+    "cases": [
+      {
+        "format": "docx_complex",
+        "document_sha256": "f117ff166b1fe9ae9789bbf8570b64e77398ded0c882d2de8bd4b1339c38359d",
+        "initial_state": "ready",
+        "initial_chunk_count": 3,
+        "initial_seconds": 48.265,
+        "units": 3,
+        "extraction_methods": [
+          "docx_native",
+          "docx_native",
+          "docx_native"
+        ],
+        "unit_text_exact_ignoring_whitespace": true,
+        "critical_facts_preserved": true,
+        "original_hash_matches": true,
+        "ready_seconds": 52.39,
+        "ready_chunks": 3,
+        "query_count": 3,
+        "all_required_retrieved_facts": true,
+        "hybrid_scores_unmixed": true,
+        "lexical_channel_seen": true,
+        "reader_status": 200,
+        "withdrawn_state": "withdrawn",
+        "withdrawn_source_status": 404,
+        "withdrawn_content_status": 404,
+        "after_withdraw_zero_results": true,
+        "result": "passed",
+        "total_seconds": 98.968,
+        "unit_locators_preserved": true
+      }
+    ],
+    "cleanup": {
+      "own_server_stopped": true,
+      "own_schema_absent": true,
+      "temporary_principal_removed": true,
+      "existing_8012_listener_pid_unchanged": 10000
+    },
+    "limitations": [
+      "One clear native DOCX only, not full visual layout/OCR or business benchmark",
+      "No Agentic answer, PKULaw, dedicated rerank or server deployment call",
+      "Reader 200 plus exact original and parsed text checks; not exhaustive citation alignment",
+      "Temporary test schema deleted; existing libraries and model/provider unchanged"
+    ],
+    "health": {
+      "status": "ok",
+      "service": "hbcn-rag-service",
+      "service_version": "0.5.3",
+      "api_contract_version": "1.3.2"
+    },
+    "startup_seconds": 64.719,
+    "state": "passed",
+    "duration_seconds": 178.687,
+    "quality_policy": "document-quality-v2",
+    "embedding_model": "qwen3.7-text-embedding-flash",
+    "embedding_dimensions": 1024,
+    "scope": "project_design generated synthetic document only",
+    "expected_units_sha256": "025cd31226472de9714f9a0d433f092e750bee602585621310e06676cb536a49",
+    "revision_scope": "Actual native DOCX workflow before final approved-snapshot reuse guard. No approval on this native path. Related approval paths tested against final source with isolated PG regression; native real embedding not repeated."
+  },
+  "source_sha256": {
+    "app/parsing.py": "c6baa5d2164618905b63c0cce9163571891378a6d75002f0cf2dcdb1ab3af5be",
+    "app/document_quality.py": "92092e2ca92acb093c0080b6fff0de2508d706c638a8230ff581c7b9ba4febc6",
+    "app/document_store.py": "55816f065567d051cd61c3866606713f3042029487ee338901f677e9bc6ab1a4",
+    "tests/test_document_quality.py": "75c67c205b0270f78b853c9500168a4636e95a1c256f5497822f01796dac12d0",
+    "tests/test_quality_review.py": "3a3eb80aab69ce86b00f425531907b30bbeb52202a3e3a6326d2149274b22d08",
+    "ui/src/QualityReview.tsx": "0cbbf327567f5182b75b260354457dca1c124572b58f88be86186df42fb03f2d",
+    "app/postgres_engine.py": "67be576b2c190a4a5d4eecf1d12bb773dc88c9e9d22c27ab937003a7e4817852"
+  },
+  "outstanding": [
+    "Long scan, handwriting, complex merged/cross-page layout and real business gold labels not accepted",
+    "v1 existing corpus requires isolated reprocessing before v2 release; no shared migration performed",
+    "Model structured reliability, Agentic+hybrid/rerank, external AI/PKULaw and server deployment remain separate acceptance items"
+  ],
+  "review_findings": [
+    "Previous-policy approval must not reuse old parsed pages on processing retry; only a currently matching approved report can select the stored snapshot. Final PG regression passed."
+  ]
+}

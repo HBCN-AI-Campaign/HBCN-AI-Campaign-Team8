@@ -1,0 +1,35 @@
+[Unit]
+Description=HBCN RAG structured model runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hbcn-rag
+Group=hbcn-rag
+WorkingDirectory=/opt/hbcn-rag/machine-runtime
+EnvironmentFile=/etc/hbcn-rag/machine.env
+Environment=RAG_MACHINE_RUNTIME_HOST=127.0.0.1
+Environment=RAG_MACHINE_RUNTIME_PORT=8094
+Environment=TMPDIR=/run/hbcn-rag-machine
+Environment=HOME=/run/hbcn-rag-machine
+Environment=XDG_CONFIG_HOME=/run/hbcn-rag-machine/config
+Environment=XDG_DATA_HOME=/run/hbcn-rag-machine/data
+Environment=XDG_STATE_HOME=/run/hbcn-rag-machine/state
+Environment=XDG_CACHE_HOME=/run/hbcn-rag-machine/cache
+Environment=BUN_RUNTIME_TRANSPILER_CACHE_PATH=/run/hbcn-rag-machine/bun-cache
+ExecStart=/opt/hbcn-rag/tooling/bun run --no-install --no-env-file /opt/hbcn-rag/machine-runtime/dist/server.js
+RuntimeDirectory=hbcn-rag-machine
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

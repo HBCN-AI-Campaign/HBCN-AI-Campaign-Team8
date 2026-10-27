@@ -1,0 +1,135 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "scope": "metadata-only local business material inventory and unreviewed curation preparation",
+  "inventory": {
+    "artifact_type": "metadata_only_business_preparation",
+    "date": "2026-10-23",
+    "state": "awaiting_independent_business_curation",
+    "approved_for_evaluation": false,
+    "files": 42,
+    "unique_file_hashes": 40,
+    "total_bytes": 51886091,
+    "groups": {
+      "case08": {
+        "files": 7,
+        "formats": {
+          ".pdf": 7
+        },
+        "kind": "case"
+      },
+      "case09": {
+        "files": 7,
+        "formats": {
+          ".pdf": 7
+        },
+        "kind": "case"
+      },
+      "case10": {
+        "files": 7,
+        "formats": {
+          ".pdf": 7
+        },
+        "kind": "case"
+      },
+      "fixed_loan_manual": {
+        "files": 7,
+        "formats": {
+          ".doc": 2,
+          ".pdf": 3,
+          ".docx": 2
+        },
+        "kind": "reference_candidate"
+      },
+      "working_loan_manual": {
+        "files": 10,
+        "formats": {
+          ".pdf": 8,
+          ".docx": 2
+        },
+        "kind": "reference_candidate"
+      },
+      "vehicle_loan_manual": {
+        "files": 4,
+        "formats": {
+          ".pdf": 3,
+          ".docx": 1
+        },
+        "kind": "reference_candidate"
+      }
+    },
+    "cross_case_overlap": [
+      {
+        "groups": [
+          "case08",
+          "case09"
+        ],
+        "shared_exact_file_hashes": 1
+      },
+      {
+        "groups": [
+          "case08",
+          "case10"
+        ],
+        "shared_exact_file_hashes": 1
+      },
+      {
+        "groups": [
+          "case09",
+          "case10"
+        ],
+        "shared_exact_file_hashes": 1
+      }
+    ],
+    "label_filename_candidates": 0,
+    "skipped": 0,
+    "limitations": [
+      "filenames and hashes only; no file body or annotations inspected",
+      "zero filename matches does not prove labels absent in content or elsewhere",
+      "directory error descriptions are not independently reviewed expected outcomes",
+      "no field value comparison, relevance label, business score or law validity attestation"
+    ],
+    "side_effects": {
+      "source_writes": false,
+      "database_writes": false,
+      "uploads": false,
+      "embedding_calls": 0,
+      "model_calls": 0,
+      "mcp_calls": 0
+    }
+  },
+  "verification": {
+    "checks": {
+      "all_source_sha256_and_sizes_unchanged": true,
+      "three_drafts_refer_only_to_recorded_case_files": true,
+      "no_fabricated_approvals_or_answers": true,
+      "evaluation_loader_rejects_unreviewed_worklist": true,
+      "no_sources_skipped": true
+    },
+    "artifacts_sha256": {
+      "inventory-private.json": "a87e2c63291c9d238c12e3e27168ab7cb2536d90b24f7e7ab79d5ea326963a34",
+      "review-worklist-private.json": "1f62f7582688610f9609df043f3d7638384b3d7555720cb668e9735feb4e66bc",
+      "summary.json": "b6186b492c4e647f830721c7deb991d5bca3bdabf39bac4bf5442dc68d787db4"
+    },
+    "source_files_reverified": 42,
+    "paid_calls": 0,
+    "database_calls": 0
+  },
+  "private_helper_sha256": "6d87f9b9442517496298b1b95190247263358e19441853de252867287b1df296",
+  "private_verification_sha256": "3d8304c628ab797c146e94267fd3fbf2b188ce6a9962fcfb52974eda1b618037",
+  "format_gap": {
+    "legacy_doc": 2,
+    "requires_reviewed_conversion_before_upload": true,
+    "converted_in_this_turn": false
+  },
+  "label_status": "directory-level intended changes found; no independently reviewed field values, evidence pages, answers or relevance labels asserted",
+  "split_status": "unassigned; three variants require curator family confirmation and must not be automatically split across dev/holdout",
+  "shared_knowledge_status": "references are candidates only, not approved/current/effective or already embedded; case files not imported",
+  "artifact_privacy": "public counts/proof digests only; paths, filenames, file digests and draft mappings remain gitignored; raw bytes read only for hashing, no body text/annotations inspected",
+  "tests": "five preparation checks, not module regression or business correctness tests; no paid/provider/database calls",
+  "git": "no branch switch, commit, push or main mutation"
+}

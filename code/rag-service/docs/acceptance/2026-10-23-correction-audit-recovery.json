@@ -1,0 +1,89 @@
+{
+  "date": "2026-10-23",
+  "state": "passed_with_open_release_gates",
+  "service_version": "0.5.6",
+  "http_contract_version": "1.4.0",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "acceptance_scope": "synthetic_audit_table_actual_pg_cold_same_database_same_schema_restore",
+  "source_database_server": "16.15",
+  "client_versions": {
+    "pg_dump": "pg_dump (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "pg_restore": "pg_restore (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)"
+  },
+  "client_package_manifest": [
+    {
+      "name": "postgresql-client-16",
+      "version": "16.15-0ubuntu0.24.04.1",
+      "sha256": "4796f72e1a7270ad8c17b1ecb025cd453f692b42c10aaf89f6b476da61761eac"
+    },
+    {
+      "name": "libpq5",
+      "version": "16.15-0ubuntu0.24.04.1",
+      "sha256": "3f96dd36bcd7841172c1ead4965da20a193bb9ccf9a93a3f5a3ac7f56369dbb1"
+    },
+    {
+      "name": "libldap2",
+      "version": "2.6.10+dfsg-0ubuntu0.24.04.1",
+      "sha256": "7f3f8e565401256f21d5aa562c9f92dbb63537b73aaea6283e4db5264f1598f4"
+    },
+    {
+      "name": "libsasl2-2",
+      "version": "2.1.28+dfsg1-5ubuntu3.1",
+      "sha256": "eda097f98dcb3a08b9ce157d6191d140e4885c1cba47b683c94b8ca45e88f458"
+    }
+  ],
+  "database_client_platform": "Linux",
+  "module_fixture_driver_platform": "Windows",
+  "fixed_checks": 25,
+  "all_fixed_checks_passed": true,
+  "synthetic_documents": 3,
+  "source_states": {
+    "failed": 1,
+    "quality_review": 1,
+    "withdrawn": 1
+  },
+  "restored_originals": 3,
+  "module_tables_with_definitions": 4,
+  "initial_correction_records": 4,
+  "correction_records_after_explicit_post_restore_edit": 5,
+  "vector_and_lexical_rows_in_this_fixture": 0,
+  "readonly_comparison_before_application_initialization": true,
+  "audit_actor_same_count_tampering_detected": true,
+  "restored_history_fields_exact": true,
+  "restored_states_not_automatically_approved": true,
+  "stale_revision_and_withdrawn_edits_rejected": true,
+  "provider_method_attempts": 0,
+  "ocr_calls": 0,
+  "embedding_calls": 0,
+  "llm_calls": 0,
+  "mcp_calls": 0,
+  "rerank_calls": 0,
+  "duration_seconds_including_preparation_and_cleanup_not_RTO": 494.172,
+  "cleanup_verified": {
+    "schema_removed": true,
+    "temporary_remote_directory_removed": true
+  },
+  "independent_business_gold": false,
+  "real_reference_changes": 0,
+  "shared_service_changes": false,
+  "git_mutations": false,
+  "prior_text_correction_release_gate_superseded": "new_audit_table_backup_restore_for_this_isolated_cold_restore_scope_only",
+  "limits": [
+    "synthetic_transcription_and_states_seeded_not_OCR_accuracy",
+    "same_database_same_schema_only_not_cross_database_or_PITR",
+    "vector_tables_empty_in_this_fixture_no_new_vector_quality_claim",
+    "direct_storage_contract_after_restore_not_new_HTTP_UI_or_production_identity_acceptance",
+    "no_automated_reconciliation_of_post_snapshot_revocations_or_external_authority",
+    "not_permanent_HSBC_deployment_backup_policy_RPO_RTO_or_owner_signoff"
+  ],
+  "open_gates": [
+    "target_backup_retention_encryption_cross_host_recovery_and_owner_signoff",
+    "post_snapshot_authority_and_revocation_reconciliation",
+    "actual_reference_text_table_quality_and_authorization",
+    "independent_OCR_and_business_gold",
+    "authorized_reranker_and_paired_quality",
+    "external_AI_MCP_identity_and_HSBC_permanent_deployment",
+    "durable_queue_and_multi_instance_recovery"
+  ]
+}

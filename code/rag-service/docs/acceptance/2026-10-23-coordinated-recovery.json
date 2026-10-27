@@ -1,0 +1,384 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "permanent_units_installed": false,
+  "shared_service_changed": false,
+  "acceptance_scope": "isolated_linux_cold_coordinated_same_database_same_schema_restore",
+  "platform": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.3",
+    "pip": "26.2.2",
+    "postgresql_server": "16.15",
+    "postgresql_clients": {
+      "packages": [
+        {
+          "name": "postgresql-client-16",
+          "version": "16.15-0ubuntu0.24.04.1",
+          "sha256": "4796f72e1a7270ad8c17b1ecb025cd453f692b42c10aaf89f6b476da61761eac"
+        },
+        {
+          "name": "libpq5",
+          "version": "16.15-0ubuntu0.24.04.1",
+          "sha256": "3f96dd36bcd7841172c1ead4965da20a193bb9ccf9a93a3f5a3ac7f56369dbb1"
+        },
+        {
+          "name": "libldap2",
+          "version": "2.6.10+dfsg-0ubuntu0.24.04.1",
+          "sha256": "7f3f8e565401256f21d5aa562c9f92dbb63537b73aaea6283e4db5264f1598f4"
+        },
+        {
+          "name": "libsasl2-2",
+          "version": "2.1.28+dfsg1-5ubuntu3.1",
+          "sha256": "eda097f98dcb3a08b9ce157d6191d140e4885c1cba47b683c94b8ca45e88f458"
+        }
+      ],
+      "dump_version": "pg_dump (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+      "restore_version": "pg_restore (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)"
+    }
+  },
+  "service_identity": "transient systemd DynamicUser; not permanent named-user template deployment",
+  "source": {
+    "path": "app/storage_audit.py",
+    "sha256": "6b6f85057b932782a0112d5a9a2a3de4ecd2de5a822dc885454cd50e36d38553",
+    "matches_cloud_test_package": true
+  },
+  "fixture": {
+    "kind": "synthetic_two_txt_one_xlsx_not_business_gold",
+    "document_count": 3,
+    "state_counts": {
+      "quality_review": 1,
+      "ready": 1,
+      "withdrawn": 1
+    },
+    "original_count": 3,
+    "tables": {
+      "chunks_v1": {
+        "definition_sha256": "e9b8af2de105459509e9b612f01ae312efe88acadf20cc4b7d5ec228e88bc773",
+        "rows": 2,
+        "rows_sha256": "d6c5b8c746606faac6a857cc11d27eb2be96b67d8d416a0aa945a3a84d223f12"
+      },
+      "chunks_v1_lexical": {
+        "definition_sha256": "2468ce70600581c66a75f203a8d95aa4ba0a83ad42f719164ef6a756d05b3b95",
+        "rows": 2,
+        "rows_sha256": "ed4a8db9a17265e7a4fe2d0ef3bd312a495d2b3b317ede282933a24897a31231"
+      },
+      "documents": {
+        "definition_sha256": "d89c5ee0b8428c02198824d3f6eb560218114f6210e57f8b8274d92d75dd68a6",
+        "rows": 3,
+        "rows_sha256": "4804877a3e2da60877342f1a5e7353f642e0866d1bac1a3e9f0982508cc22a50"
+      }
+    },
+    "withdrawn_vectors_retained_but_not_searchable": true
+  },
+  "checks": {
+    "matching_pg_16_client_available": true,
+    "target_schema_absent_and_pg16": true,
+    "lexical_ready": true,
+    "rag_non_root": true,
+    "upload_recovery-ready.txt": true,
+    "upload_recovery-withdrawn.txt": true,
+    "upload_recovery-pending.xlsx": true,
+    "ready_and_withdrawable_embedded": true,
+    "pending_not_published": true,
+    "withdrawn_before_snapshot": true,
+    "writer_process_stopped": true,
+    "before-backup": true,
+    "snapshot_has_three_states": true,
+    "after-restore": true,
+    "full_inventory_identical": true,
+    "reject-tampered-original": true,
+    "reject-missing-original": true,
+    "reject-symlink-original": true,
+    "repaired-inventory-identical": true,
+    "restored_hybrid_ready": true,
+    "restored_auth_401": true,
+    "restored_ready_state": true,
+    "restored_ready_source_hash": true,
+    "restored_pending_state": true,
+    "restored_pending_source_hash": true,
+    "restored_hybrid_visible_only_ready": true,
+    "restored_exact_window_0": true,
+    "restored_withdrawn_source_404": true,
+    "restored_withdrawn_content_404": true,
+    "after-restart-storage-unchanged": true
+  },
+  "checks_passed": 30,
+  "audits": {
+    "before-backup": {
+      "status": "passed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 3,
+      "problems": {},
+      "expected_inventory_matches": null,
+      "inventory_sha256": "ad5f8d734221afba2a6f1d318f2aeb790cedb6fc6b42a0130e2a8187aaf1d43a",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    },
+    "after-restore": {
+      "status": "passed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 3,
+      "problems": {},
+      "expected_inventory_matches": true,
+      "inventory_sha256": "ad5f8d734221afba2a6f1d318f2aeb790cedb6fc6b42a0130e2a8187aaf1d43a",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    },
+    "reject-tampered-original": {
+      "status": "failed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 3,
+      "problems": {
+        "original_sha256_mismatch": 1
+      },
+      "expected_inventory_matches": false,
+      "inventory_sha256": "bc14e4f5046dedf0e698c05d96cdf369af7d2b29723ce470bef0b503862945f3",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    },
+    "reject-missing-original": {
+      "status": "failed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 2,
+      "problems": {
+        "missing_original": 1
+      },
+      "expected_inventory_matches": false,
+      "inventory_sha256": "9dc0ef9a65ca94e79de1881e194e79e8fc8f32d3618dde6a6c745a315129fdb3",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    },
+    "reject-symlink-original": {
+      "status": "failed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 2,
+      "problems": {
+        "unsafe_original": 1
+      },
+      "expected_inventory_matches": false,
+      "inventory_sha256": "9dc0ef9a65ca94e79de1881e194e79e8fc8f32d3618dde6a6c745a315129fdb3",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    },
+    "repaired-inventory-identical": {
+      "status": "passed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 3,
+      "problems": {},
+      "expected_inventory_matches": true,
+      "inventory_sha256": "ad5f8d734221afba2a6f1d318f2aeb790cedb6fc6b42a0130e2a8187aaf1d43a",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    },
+    "after-restart-storage-unchanged": {
+      "status": "passed",
+      "format": "hbcn-rag-storage-inventory-v1",
+      "document_count": 3,
+      "state_counts": {
+        "quality_review": 1,
+        "ready": 1,
+        "withdrawn": 1
+      },
+      "table_count": 3,
+      "original_count": 3,
+      "problems": {},
+      "expected_inventory_matches": true,
+      "inventory_sha256": "ad5f8d734221afba2a6f1d318f2aeb790cedb6fc6b42a0130e2a8187aaf1d43a",
+      "scope": "observed_storage_integrity_only_not_writer_fencing_or_publication_approval"
+    }
+  },
+  "backup_sha256": {
+    "rag.dump": "c8cb2547efd03f6d0360b714ccf4e7319f8c1cf29e103797e3cfc6a2a463c854",
+    "originals.tar": "fd3b6aec86be5d00dc9c000d309c28dd74a85d14b176b0c8e3660ff5be940b1c",
+    "storage-inventory.json": "f758a5fb4406c68dc306347a028df0f90c3518865b4aadf93915bd55bbdca1e5"
+  },
+  "cloud_candidate_archive_sha256": "5a56e473c168ff2c704cd935adbd77141b83245ddfffbbc429fcbec8733b4ee4",
+  "raw_private_report_sha256": "16d5be3ba2104d305b2e011601c3a8d908e7094e391a87ae39fcbe8a30fbb3d9",
+  "package_manifest_sha256": "0ab5b4f3cb2fd87012b14c4b6e1933a869347a45337e0e509a8d3fd7f7ae48b4",
+  "commands": {
+    "create-venv": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "bootstrap-private-pip": {
+      "exit_code": 0,
+      "seconds": 2.002,
+      "log_sha256": "e129363b73b88a99a82025fa448b879b11b01b31ce5de200e8fd3a245ccd9467"
+    },
+    "install-requirements": {
+      "exit_code": 0,
+      "seconds": 27.026,
+      "log_sha256": "9d58375e167eb65b3406812bc672dbccc6e977b753b5cdcb8929004fd2683aea"
+    },
+    "pip-check": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "9261363b733079a641c2e4cc9bc46ffa1d8336945a87f807b6cf68847dbc9b09"
+    },
+    "extract-postgresql-client-16": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "extract-libpq5": {
+      "exit_code": 0,
+      "seconds": 1.002,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "extract-libldap2": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "extract-libsasl2-2": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pg-dump-version": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "b0ac8fa17c6c776f3583219abcc6ca65b921a02f9fab1b80b7c6de8712034f70"
+    },
+    "pg-restore-version": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "b38688efda3f0d9b627ce7de851bb11e9228ada4bf33edd8ca13834d4eb7d26b"
+    },
+    "schema-preflight": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "7e2f0d3a9a1e0fe50581447e49418b01d2ba220e6b2b2ba4dfdc047390faff23"
+    },
+    "stop-vector-bootstrap": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lexical-apply": {
+      "exit_code": 0,
+      "seconds": 1.002,
+      "log_sha256": "6c30825cc1077dea6570a464e6cc14845df975b2be3f196789db442ffa2056ba"
+    },
+    "stop-all-own-writers": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pg-dump": {
+      "exit_code": 0,
+      "seconds": 1.002,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pg-dump-toc": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "46e811fcc836d0e9796b587102a19ec80c88f780c628478924e01f6563eca80e"
+    },
+    "simulate-loss-own-schema": {
+      "exit_code": 0,
+      "seconds": 1.003,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pg-restore": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stop-restored-writer": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cleanup-schema": {
+      "exit_code": 0,
+      "seconds": 1.001,
+      "log_sha256": "75c06f2b9b389d2296c3660ea095e70b808d683393f7d2009a4ae954005e99c4"
+    }
+  },
+  "local_validation": {
+    "new_storage_audit_tests": {
+      "tests": 6,
+      "passed": 6,
+      "seconds": 0.122
+    },
+    "full_python_suite": {
+      "tests": 253,
+      "passed": 238,
+      "skipped": 15,
+      "seconds": 15.068,
+      "log_sha256": "a66b20d53311ad7e54f7bbd01d950ebdd6292f164da29b649b63067fc60647ae"
+    },
+    "openapi_check": "passed",
+    "isolated_uvicorn_smoke": "passed: startup, health/docs/OpenAPI, source/rerank contracts and authentication; no shared DB or model calls",
+    "ui_and_machine_suites": "unchanged in this round, not rerun"
+  },
+  "model_use": {
+    "llm_stages": 0,
+    "real_embedding_for_synthetic_fixture": true,
+    "prior_agentic_answer_not_replayed": true
+  },
+  "cleanup": {
+    "temporary_rag_unit_stopped": true,
+    "own_schema_removed": true,
+    "original_and_restored_state_directories_removed": true,
+    "candidate_directory_removed": true,
+    "shared_source_pid_unchanged": true,
+    "shared_source_bundle_unchanged": true
+  },
+  "remote_success_round_seconds": 68.534,
+  "duration_scope": "includes isolated installation, validation, service/schema cleanup; excludes local packaging, downloads and outer candidate directory deletion; not RPO/RTO or throughput",
+  "limits": [
+    "Cold backup only after all writers for this isolated dataset stopped; audit CLI does not provide writer fencing.",
+    "Same database and same schema name after guarded removal of self-owned test schema; not cross-database, cross-machine or PITR.",
+    "Target PostgreSQL/pgvector dependencies pre-existed; external roles, ACLs, identities and reference registries are not included in a schema dump.",
+    "All retained document originals and module table rows/columns/constraints/indexes checked; not a complete arbitrary PostgreSQL object audit.",
+    "Snapshot includes withdrawal before backup; withdrawals, approvals and identity changes after backup require authoritative reconciliation before reopening. This is a runbook gate, not implemented automatic reconciliation.",
+    "Synthetic fixture only; no independent business gold, OCR accuracy or real-law quality approval.",
+    "No permanent HSBC deployment, main-site JWT/task ACL/browser acceptance, Docker build, online backup, enterprise encryption/retention/capacity or RPO/RTO sign-off.",
+    "No commits, pushes, branch switches or main operations in this round."
+  ]
+}

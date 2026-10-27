@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { authStorageKey } from '@/deployment'
 import type { Role } from '@/types'
 
 interface AuthState {
@@ -15,24 +16,24 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
-  token: localStorage.getItem('token') || '',
-  role: (localStorage.getItem('role') as Role) || '',
-  displayName: localStorage.getItem('displayName') || '',
+  token: localStorage.getItem(authStorageKey('token')) || '',
+  role: (localStorage.getItem(authStorageKey('role')) as Role) || '',
+  displayName: localStorage.getItem(authStorageKey('displayName')) || '',
 
   isAuthenticated: () => !!get().token,
   canReview: () => get().role === 'reviewer',
   canCreate: () => get().role === 'operator',
 
   setAuth: (token, role, displayName) => {
-    localStorage.setItem('token', token)
-    localStorage.setItem('role', role)
-    localStorage.setItem('displayName', displayName)
+    localStorage.setItem(authStorageKey('token'), token)
+    localStorage.setItem(authStorageKey('role'), role)
+    localStorage.setItem(authStorageKey('displayName'), displayName)
     set({ token, role, displayName })
   },
   logout: () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('role')
-    localStorage.removeItem('displayName')
+    localStorage.removeItem(authStorageKey('token'))
+    localStorage.removeItem(authStorageKey('role'))
+    localStorage.removeItem(authStorageKey('displayName'))
     set({ token: '', role: '', displayName: '' })
   },
 }))

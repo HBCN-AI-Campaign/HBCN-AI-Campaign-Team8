@@ -1,0 +1,28 @@
+{
+  "date": "2026-10-23",
+  "scope": "vllm_adapter_contract_only",
+  "vllm_protocol_reference": "0.32.0",
+  "live_vllm_deployed": false,
+  "real_rerank_requests": 0,
+  "ranking_quality_evaluated": false,
+  "no_truncation_requested": true,
+  "server_truncation_behavior_verified": false,
+  "targeted_tests": 28,
+  "default_tests": {
+    "total": 291,
+    "passed": 268,
+    "skipped": 23,
+    "test_seconds": 13.512
+  },
+  "openapi_unchanged": true,
+  "isolated_http_passed": true,
+  "shared_service_changed": false,
+  "embedding_rebuilt": false,
+  "git_mutation": false,
+  "remaining": [
+    "model_resources_and_deployment",
+    "actual_server_long_input_and_limits",
+    "independent_same_pool_ranking_evaluation",
+    "target_deployment_acceptance"
+  ]
+}

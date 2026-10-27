@@ -1,0 +1,52 @@
+{
+  "date": "2026-10-23",
+  "state": "visual_defects_found_review_pending_ui_page_links_verified",
+  "source_documents": 4,
+  "observed_pages": 26,
+  "observation_method": "agent visual inspection; not independent OCR gold",
+  "defect_pages_recorded": 3,
+  "confirmed_phrase_error_pages": 1,
+  "table_structure_loss_pages": 2,
+  "sharing_scope_note_pages": 1,
+  "new_ready_documents": 0,
+  "approvals": 0,
+  "new_ocr_requests": 0,
+  "new_model_requests": 0,
+  "new_embedding_calls": 0,
+  "database_calls": 0,
+  "independent_accuracy_measured": false,
+  "original_or_ocr_corrected": false,
+  "browser": {
+    "state": "passed",
+    "checks": 22,
+    "real_original_pdf_and_frozen_ocr_text": true,
+    "synthetic_engine_and_actor": true,
+    "optional_visual_metadata_omitted_for_legacy_compatibility": true,
+    "page_fragment_popup_verified": true,
+    "pdf_viewer_page_pixels_verified": false,
+    "first_fixture_startup_failure_preserved": true,
+    "cleanup": {
+      "browser_closed": true,
+      "fixture_stopped": true
+    },
+    "windows_connection_reset_after_popup_close_logged": true
+  },
+  "focused_ui_test": {
+    "passed": 1,
+    "skipped": 18,
+    "skipped_are_not_passed": true
+  },
+  "ui_static_build_refreshed": true,
+  "shared_service_restarted": false,
+  "source_hashes_unchanged": true,
+  "prior_ocr_evidence_unchanged": true,
+  "checks": {
+    "four_sources_and_parsed_artifacts_unchanged": true,
+    "all_26_rendered_pages_and_texts_and_14_contact_images_match_manifest": true,
+    "observations_cover_all_26_manifest_pages_without_certifying_accuracy": true,
+    "four_findings_bound_to_source_and_ocr_version": true,
+    "readonly_browser_22_checks_and_cleanup": true,
+    "first_failed_fixture_record_preserved": true,
+    "focused_approval_workflow_regression_passed": true
+  }
+}

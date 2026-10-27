@@ -1,0 +1,4 @@
+# Main backend requirements plus PDF rendering. Paddle stays in its own service.
+-r requirements.txt
+pdfplumber==0.11.9
+pypdfium2==5.0.0

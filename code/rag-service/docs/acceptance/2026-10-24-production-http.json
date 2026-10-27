@@ -1,0 +1,56 @@
+{
+  "result": "PASS",
+  "transport": "real loopback HTTP, uvicorn subprocess",
+  "retrieval": "production PostgresEngine / PGVectorStore / HSBC RDS",
+  "dependencies": "exact prior OCR/Embedding caches; misses fail closed",
+  "schema": "rag_acceptance_20261024_http_v1",
+  "documents": [
+    {
+      "id": "d4d17199-498d-42e4-a46e-be8e5f2e5e19",
+      "sha256": "c4a12418c4c15953a30049a8e68715dfcdbbe56ae64284b32ba80e251f535924",
+      "state": "ready",
+      "chunks": 5,
+      "quality": "pending"
+    },
+    {
+      "id": "1cb875d8-2b43-464d-9b71-81f0a1a87a23",
+      "sha256": "3b6aad78fd4f5adfa804ba423ce697026dab36c370789794c510ef2f6809ef2d",
+      "state": "ready",
+      "chunks": 13,
+      "quality": "pending"
+    }
+  ],
+  "citations": [
+    {
+      "query": "企业可以提前偿还已结汇使用的国内外汇贷款吗？哪些情况下可以购汇偿还？",
+      "document_name": "《国家外汇管理局关于进一步推进外汇管理改革完善真实合规性审核的通知》（汇发〔2017〕3号）政策问答（第二期）.pdf",
+      "document_id": "1cb875d8-2b43-464d-9b71-81f0a1a87a23",
+      "page": 2,
+      "score": 0.8667,
+      "chunk_id": "481b60cc-4e52-4001-82a7-0c2b99c6844c",
+      "reader_url": "/api/v1/documents/1cb875d8-2b43-464d-9b71-81f0a1a87a23/content?chunk_id=481b60cc-4e52-4001-82a7-0c2b99c6844c",
+      "quality_warning": true
+    },
+    {
+      "query": "收款银行审核后认为不合规无法入账或发生交易撤销引起退汇时，NRA账户资金如何原路退回？",
+      "document_name": "《国家外汇管理局关于进一步推进外汇管理改革完善真实合规性审核的通知》（汇发〔2017〕3号）政策问答（第一期）.pdf",
+      "document_id": "d4d17199-498d-42e4-a46e-be8e5f2e5e19",
+      "page": 3,
+      "score": 0.7754,
+      "chunk_id": "6ea13218-3e96-4f18-bb3f-3d7eaf97c25a",
+      "reader_url": "/api/v1/documents/d4d17199-498d-42e4-a46e-be8e5f2e5e19/content?chunk_id=6ea13218-3e96-4f18-bb3f-3d7eaf97c25a",
+      "quality_warning": true
+    }
+  ],
+  "unauthorized_http": 401,
+  "ui_http": 200,
+  "ocr_calls": 0,
+  "embedding_api_calls": 0,
+  "browser_workflow_verified": false,
+  "agentic_runtime_verified": false,
+  "service_url": "http://127.0.0.1:8127",
+  "service_pid": null,
+  "warning": "isolated cache-only acceptance service, not a general production deployment",
+  "recorded_at": "2026-10-24 Asia/Shanghai",
+  "source_revision": "lfc-rag working tree after 53a4d50; final commit recorded in handoff"
+}

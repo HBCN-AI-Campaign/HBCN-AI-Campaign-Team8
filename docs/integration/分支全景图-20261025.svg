@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="720" viewBox="0 0 1060 720" font-family="Microsoft YaHei, Arial, sans-serif">
+  <rect width="1060" height="720" fill="#f7f9fb"/>
+
+  <text x="34" y="46" font-size="24" font-weight="700" fill="#1f2937">分支全景图 · 2026-10-25</text>
+  <text x="34" y="72" font-size="14" fill="#64748b">★ = 我负责 ｜ 云端只有 lfc 归我 ｜ 本地 11 条全归我管</text>
+
+  <!-- 云端 -->
+  <rect x="34" y="96" width="560" height="104" rx="12" fill="#eef4ff" stroke="#93b4f0" stroke-width="1.5"/>
+  <text x="54" y="122" font-size="15" font-weight="700" fill="#1e40af">☁️ 云端 GitHub</text>
+  <rect x="54" y="134" width="240" height="50" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="70" y="156" font-size="13" font-weight="700" fill="#334155">origin/lfc</text>
+  <text x="70" y="174" font-size="12" fill="#64748b">80dde95 ★ 我的云端主线</text>
+  <rect x="310" y="134" width="264" height="50" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="326" y="156" font-size="13" font-weight="700" fill="#334155">origin/main</text>
+  <text x="326" y="174" font-size="12" fill="#64748b">eeb3fd7 别人的主线（罗姐 PR 已合）</text>
+
+  <!-- eric -->
+  <rect x="636" y="96" width="390" height="104" rx="12" fill="#fff7e6" stroke="#e0b96a" stroke-width="1.5"/>
+  <text x="656" y="122" font-size="15" font-weight="700" fill="#8a5a00">eric 的分支（今天 10:00 还在动）</text>
+  <text x="656" y="148" font-size="13" fill="#6b4a00">基于我的 lfc，只多 1 个提交</text>
+  <text x="656" y="170" font-size="13" fill="#6b4a00">「规则优先级 = 1」= 你表里「一定要做的」那列</text>
+  <text x="656" y="190" font-size="12" fill="#8a5a00">另外加了语义检查器 + 1068 行规划</text>
+
+  <!-- 箭头 云端 -> 本地主线 -->
+  <path d="M 314 200 L 314 250" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+  <text x="326" y="230" font-size="12" fill="#475569">我本地有 31 个提交要推（等你点头）</text>
+  <path d="M 700 200 L 700 250" stroke="#e0b96a" stroke-width="2" fill="none" marker-end="url(#ar2)"/>
+  <text x="712" y="230" font-size="12" fill="#8a5a00">eric 从我这条线开工</text>
+
+  <!-- 我的本地主线 -->
+  <rect x="150" y="256" width="330" height="78" rx="12" fill="#e8f6ec" stroke="#7cbf94" stroke-width="2"/>
+  <text x="172" y="284" font-size="16" font-weight="700" fill="#126b56">★ 我的本地主线  lfc</text>
+  <text x="172" y="308" font-size="13" fill="#2f6b52">汇总所有模块 · 管全部本地分支 · +31 待推</text>
+
+  <path d="M 315 334 L 315 372" stroke="#94a3b8" stroke-width="2" fill="none" marker-end="url(#ar)"/>
+  <text x="326" y="358" font-size="12" fill="#475569">模块线各自开发 → 汇总到这条主线 → 预览线拿去试</text>
+
+  <!-- 模块线 -->
+  <text x="34" y="400" font-size="15" font-weight="700" fill="#1f2937">模块线（5 条）</text>
+  <g font-size="12.5">
+    <rect x="34"  y="414" width="150" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="48" y="438" font-weight="700" fill="#334155">lfc-parser</text>
+    <text x="48" y="458" fill="#64748b">解析 / OCR</text>
+    <text x="48" y="476" fill="#64748b">多模态兜底</text>
+    <text x="48" y="496" fill="#94a3b8">「解析模块」会话</text>
+
+    <rect x="196" y="414" width="150" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="210" y="438" font-weight="700" fill="#334155">lfc-business-review</text>
+    <text x="210" y="458" fill="#64748b">业务审核</text>
+    <text x="210" y="476" fill="#64748b">第 8 套闭环</text>
+    <text x="210" y="496" fill="#94a3b8">「业务审核模块」会话</text>
+
+    <rect x="358" y="414" width="150" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="372" y="438" font-weight="700" fill="#334155">lfc-rag</text>
+    <text x="372" y="458" fill="#64748b">法规检索与引用</text>
+    <text x="372" y="496" fill="#94a3b8">（暂无会话）</text>
+
+    <rect x="520" y="414" width="150" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="534" y="438" font-weight="700" fill="#334155">lfc-assistant</text>
+    <text x="534" y="458" fill="#64748b">慧眼助手</text>
+    <text x="534" y="476" fill="#64748b">runtime 与入口</text>
+    <text x="534" y="496" fill="#94a3b8">（暂无会话）</text>
+
+    <rect x="682" y="414" width="150" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="696" y="438" font-weight="700" fill="#334155">lfc-test</text>
+    <text x="696" y="458" fill="#64748b">字段与规则验收</text>
+    <text x="696" y="496" fill="#94a3b8">「验收模块」会话</text>
+  </g>
+
+  <!-- 预览线 -->
+  <text x="34" y="552" font-size="15" font-weight="700" fill="#1f2937">预览线（2 条）—— 拿去试的</text>
+  <g font-size="12.5">
+    <rect x="34" y="566" width="330" height="86" rx="10" fill="#fdf2f8" stroke="#e0a3c8" stroke-width="1.5"/>
+    <text x="50" y="590" font-weight="700" fill="#9d2963">lfc-preview ★ 你现在试的就是它</text>
+    <text x="50" y="612" fill="#7a2a52">演示站 · 浏览器 127.0.0.1:8005</text>
+    <text x="50" y="632" fill="#94a3b8">原名 cloud/business-review，按你的要求改名</text>
+
+    <rect x="380" y="566" width="300" height="86" rx="10" fill="#fdf2f8" stroke="#e0a3c8" stroke-width="1.5"/>
+    <text x="396" y="590" font-weight="700" fill="#9d2963">lfc-ui</text>
+    <text x="396" y="612" fill="#7a2a52">只改文案 / 布局 / 字段顺序</text>
+    <text x="396" y="632" fill="#94a3b8">原名 lfc-ui-align · 「前端UI模块」会话</text>
+  </g>
+
+  <!-- 权限 -->
+  <rect x="700" y="552" width="326" height="140" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="718" y="576" font-size="15" font-weight="700" fill="#1f2937">我的权限</text>
+  <text x="718" y="602" font-size="13" fill="#126b56">✅ 云端 origin/lfc（我是负责人）</text>
+  <text x="718" y="624" font-size="13" fill="#126b56">✅ 本地全部 11 条分支</text>
+  <text x="718" y="646" font-size="13" fill="#126b56">✅ 各模块代码（少改、优先加接口）</text>
+  <text x="718" y="670" font-size="13" fill="#a11">❌ 云端 main / luojian / eric（只读）</text>
+  <text x="718" y="690" font-size="12" fill="#a11">❌ 合入 main（AGENTS.md 明令禁止）</text>
+
+  <defs>
+    <marker id="ar" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="ar2" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#e0b96a"/>
+    </marker>
+  </defs>
+</svg>

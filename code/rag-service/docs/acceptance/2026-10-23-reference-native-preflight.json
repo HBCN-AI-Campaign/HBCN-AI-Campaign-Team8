@@ -1,0 +1,113 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "preflight": {
+    "date": "2026-10-23",
+    "scope": "21 frozen normative reference candidates, native-only local preflight",
+    "reference_files": 21,
+    "states": {
+      "legacy_conversion_required": 2,
+      "quality_review": 12,
+      "ocr_required_not_run": 4,
+      "mechanically_checked": 3
+    },
+    "groups": {
+      "fixed_loan_manual": {
+        "legacy_conversion_required": 2,
+        "quality_review": 5
+      },
+      "vehicle_loan_manual": {
+        "quality_review": 2,
+        "mechanically_checked": 1,
+        "ocr_required_not_run": 1
+      },
+      "working_loan_manual": {
+        "ocr_required_not_run": 3,
+        "quality_review": 5,
+        "mechanically_checked": 2
+      }
+    },
+    "pdf_pages_total": 111,
+    "pdf_pages_without_native_text": 26,
+    "parsed_units": 100,
+    "review_reasons_by_file": {
+      "pdf_images_or_ocr_layer_unverified": 6,
+      "drawing_objects_not_transcribed": 5,
+      "textboxes_not_transcribed": 5,
+      "embedded_images_not_transcribed": 2,
+      "embedded_objects_not_transcribed": 2,
+      "unmapped_glyphs": 4
+    },
+    "blockers_by_file": {},
+    "seconds": 44.453,
+    "source_hashes_unchanged": true,
+    "external_call_guards_triggered": {
+      "ocr": 0,
+      "network": 0
+    },
+    "not_done": [
+      "OCR",
+      "visual source comparison",
+      "authorization/effective-date review",
+      "embedding/index publication",
+      "answer quality evaluation"
+    ],
+    "side_effects": {
+      "source_writes": false,
+      "database_calls": 0,
+      "uploads": 0,
+      "ocr_calls": 0,
+      "embedding_calls": 0,
+      "model_calls": 0,
+      "mcp_calls": 0
+    },
+    "policy_version": "document-quality-v2",
+    "quality_policy_changed": false,
+    "interpretation": "mechanically_checked is local extraction status, not ready/approved/effective or a layout completeness assertion"
+  },
+  "verification": {
+    "checks": {
+      "all_21_frozen_reference_candidates_once": true,
+      "all_source_hashes_and_sizes_unchanged": true,
+      "state_counts_match": true,
+      "ocr_candidates_have_26_empty_native_pages_not_fabricated_ocr": true,
+      "parsed_reports_recompute_exactly": true,
+      "all_parsed_methods_native_only": true,
+      "legacy_docs_not_misrepresented_as_parsed": true,
+      "no_preflight_failures_or_external_guard_triggers": true
+    },
+    "parsed_files": 15,
+    "parsed_units": 100,
+    "visual_layout_verified": false,
+    "business_correctness_verified": false
+  },
+  "evidence_sha256": {
+    "results-private.json": "f96789316bdb861e1ff1e2883634875d46d748fc9600983a057424d4129af102",
+    "summary.json": "bc305c526dccab7edb988e29808e285f50669938d232c0651c6856c50381f719",
+    "verification.json": "ac80c8b20019efee62f5fcc6e3b8596fb5c14fe785a7e53590f887df38c4a1f4"
+  },
+  "helper_sha256": "eb0c92bb7da016be8030c75c40b3d21d68e9b1c495712ab8f2b122c311d5c677",
+  "privacy": "actual paths, filenames, per-source hashes, parsed text and per-unit quality reports remain gitignored; public counts are not publication approval",
+  "quality_interpretation": "3 mechanically checked are local extraction results, not database ready, source completeness, current law validity or authorized shared use",
+  "ocr_interpretation": "4 files have no native text on all their 26 pages; not visually established as scanned text versus blank/graphic pages; OCR not called",
+  "conversion_probe": {
+    "command_soffice_found": false,
+    "standard_windows_libreoffice_locations_found": false,
+    "global_installation_absence_not_proven": true,
+    "converted": false
+  },
+  "not_changed": [
+    "product code",
+    "dependencies",
+    "shared config",
+    "source originals",
+    "database",
+    "quality gate",
+    "source approval",
+    "git branches/remotes"
+  ]
+}

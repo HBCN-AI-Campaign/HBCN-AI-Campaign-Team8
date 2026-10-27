@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "provenance": "Independent visual reading of original PDF pages rendered with Poppler; engineering annotation, not business sign-off or model output. Kept separate from the historical 27-fact score.",
+  "contracts": {
+    "8": {"sha256": "66df6ee635cdc1bd39f8d8b5626de2639e5cdce11b25f6cd04c8fbc8c6f49332", "page_count": 1},
+    "9": {"sha256": "0ee2323cf52281e4e5372da9058efcbf9e82c2278142ce28c38fd760ef01c6d7", "page_count": 1},
+    "10": {"sha256": "1985c2a01710dd28d20d574d45cd6a08a6281d26f5c0fb3226a0afa17db86b17", "page_count": 1}
+  },
+  "contract_payment_clause": {
+    "page": 1,
+    "field": "payment_terms",
+    "expected_value": "O/A 90 days from B/L date",
+    "quote": "Payment: O/A 90 days from B/L date",
+    "bbox": [0.57, 0.30, 0.91, 0.32],
+    "scope": "Visible payment line only; not a finding that all incorporated contractual terms are present or effective."
+  },
+  "contract_missing_reverse": {
+    "page": 1,
+    "quote": "Refer to general terms and conditions on the reverse side hereof which are incorporated herein and made a part of this contract.",
+    "observation": "All three supplied contract PDFs contain only the face page. The incorporated reverse terms are not supplied.",
+    "required_action": "Request the incorporated reverse/general terms or documented applicable terms before deciding conditions that depend on them. Do not declare no floating-price clause, tax basis or other conditions solely from the face."
+  },
+  "shared_drawdown": {
+    "sha256": "92b7f929523a2dbe9b100b4546db450cc8b8c398ba5d0d0d9c09c7c50044d1ab",
+    "page_count": 4,
+    "reviewed_pages": [1, 2, 3, 4],
+    "must_remain_unresolved_fields": ["borrower"],
+    "observation": "The body refers to our company without a named legal borrower. The page-4 authorized signatory/company seal area is blank. Do not infer a borrower from another document or the task header.",
+    "required_action": "Request an identified borrower and appropriate execution/identity evidence; reviewer verification must have independent original evidence."
+  },
+  "payment_date_note": "12/10/2026 is present in the remittance form, but day/month convention and debit/application date applicability are not resolved by this annotation. Keep payment_date unresolved until the original convention is evidenced."
+}

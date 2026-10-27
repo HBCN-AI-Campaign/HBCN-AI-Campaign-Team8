@@ -67,6 +67,9 @@ curl -X POST "http://127.0.0.1:8000/api/tasks/2026-0001/run" \
 ```
 backend/
   app/
+    main.py              FastAPI 入口 + CORS + 建表
+    config.py            配置（DB 路径绝对化，默认 SQLite）
+    rag_service.py       RAG 服务适配层（调用独立 hbcn-rag-service）
     main.py              FastAPI 入口（lifespan 建表+种子、CORS、静态托管 /pdf 与 /uploads）
     config.py            配置（DB / OCR_BASE_URL / RULE_CHECK_* / JWT）
     database.py          SQLAlchemy engine / session
@@ -94,6 +97,22 @@ backend/
 
 ---
 
+## 接入 RAG 知识库服务（可选）
+
+助手默认使用任务本地证据（规则结果 + 单据字段）。配置独立 RAG 服务后，
+`app/rag_service.py` 适配层会把 `business_rules` / `project_design` 的检索证据
+追加为「知识库」引用，供证据溯源使用，不会改写规则引擎结论。
+
+1. 先启动独立服务 `../rag-service`（端口 8010，见其 `README.md`）。
+2. 在本目录 `.env` 配置（模板见 `.env.example`）：
+
+   ```
+   RAG_BASE_URL=http://127.0.0.1:8010
+   RAG_SERVICE_TOKEN=<与 rag-service/.env 的 SERVICE_TOKEN 一致>
+   ```
+
+3. 重启后端。`GET /api/assistant/capabilities` 的 `rag_available` 变为 `true`；
+   未配置或服务不可用时，助手自动回退本地证据，不阻断对话。
 ## 主要接口（`/api/tasks` 前缀）
 
 | 方法 | 路径 | 说明 |

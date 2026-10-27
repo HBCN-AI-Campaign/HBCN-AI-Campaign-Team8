@@ -1,0 +1,268 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "permanent_units_installed": false,
+  "shared_service_changed": false,
+  "acceptance_scope": "isolated_native_linux_synthetic_flow",
+  "platform": {
+    "system": "Linux",
+    "architecture": "x86_64",
+    "python": "3.12.3",
+    "systemd": "255",
+    "bun": "1.4.3",
+    "pip": "26.2.2",
+    "sdk": "2.0.32",
+    "model": "qwen3.8-flash"
+  },
+  "service_identity": {
+    "acceptance": "transient systemd DynamicUser",
+    "production_template": "named hbcn-rag user; template not installed verbatim"
+  },
+  "machine_bundle_sha256": "a03dfb72a171e4fb2a2c5453657f36b160d27a9126a7e1b561cb93dc054d5280",
+  "js_lockfile_sha256": "70743756fbcba2b8e4f0f04cd2fb15da17e8e043866f5bf81fae5a1010584b6d",
+  "native_dependency": {
+    "name": "@opencode-ai/pty-linux-x64-gnu",
+    "version": "0.2.0",
+    "license": "MIT"
+  },
+  "fixture": {
+    "kind": "synthetic_bilingual_txt_not_bank_policy",
+    "sha256": "d03e75c9e951f41282c67882cffd268f88f6bd12e42016fa054c400ac1d05c95",
+    "ready_chunks": 1,
+    "hybrid_evidence_count": 1
+  },
+  "readiness": {
+    "status": "ready",
+    "engine": "postgres",
+    "database": "ok",
+    "pgvector": "0.8.0.2",
+    "embedding_column": "vector(1024)",
+    "search_mode": "hybrid",
+    "quality_policy_version": "document-quality-v2",
+    "unverified_ready_documents": 0,
+    "lexical_tokenizer": "jieba-0.42.1-search-hmm0-nfkc-casefold-v1",
+    "sdk_runtime": "ready"
+  },
+  "checks": {
+    "pinned_bun_1_4_3": true,
+    "js_lockfile_unchanged": true,
+    "linux_native_dependency_locked": true,
+    "target_schema_did_not_exist": true,
+    "machine_schema_and_native_mode": true,
+    "machine_unauthorized_401": true,
+    "lexical_derivative_ready": true,
+    "rag_ready_hybrid_structured": true,
+    "non_root_machine": true,
+    "non_root_rag": true,
+    "rag_unauthorized_401": true,
+    "docs_http_200": true,
+    "ui_html_http_200": true,
+    "upload_accepted_202": true,
+    "txt_parsed_embedded_published": true,
+    "source_hash_preserved": true,
+    "real_hybrid_retrieval": true,
+    "answer_sse_has_one_result_no_error": true,
+    "answer_has_supported_citations": true,
+    "exact_source_window_0": true,
+    "synthetic_amount_currency_preserved": true,
+    "restart_changed_process": true,
+    "document_persists_after_restart": true,
+    "original_persists_after_restart": true,
+    "index_persists_after_restart": true,
+    "withdrawal_http_200": true,
+    "withdrawn_source_404": true,
+    "withdrawn_content_404": true,
+    "withdrawn_excluded_from_query": true
+  },
+  "answer": {
+    "grounding": "cited",
+    "stop_reason": "sufficient",
+    "retrieval_rounds": 1,
+    "seconds": 34.609,
+    "source_count": 1,
+    "context_coverage": {
+      "candidate_windows": 1,
+      "presented_windows": 1,
+      "batch_count": 1,
+      "input_complete": true,
+      "selection_checked": true
+    },
+    "verification_status": "supported_by_model",
+    "verified_segments": 1,
+    "exact_quote_count": 1,
+    "amount_5000_and_currency_usd_checked": true
+  },
+  "model_stages": [
+    {
+      "event": "rag_machine_diagnostic",
+      "stage": "plan",
+      "outcome": "accepted",
+      "phase": "validation",
+      "contexts": 1,
+      "modelRequests": 1,
+      "providerStatus": 200,
+      "toolAttempts": 0,
+      "rawInputs": 1,
+      "candidates": 0,
+      "toolCompleted": false,
+      "toolFailed": false,
+      "retryAttempted": false,
+      "controlledStop": false,
+      "terminal": "session.execution.succeeded"
+    },
+    {
+      "event": "rag_machine_diagnostic",
+      "stage": "assessment",
+      "outcome": "accepted",
+      "phase": "validation",
+      "contexts": 1,
+      "modelRequests": 1,
+      "providerStatus": 200,
+      "toolAttempts": 0,
+      "rawInputs": 1,
+      "candidates": 0,
+      "toolCompleted": false,
+      "toolFailed": false,
+      "retryAttempted": false,
+      "controlledStop": false,
+      "terminal": "session.execution.succeeded"
+    },
+    {
+      "event": "rag_machine_diagnostic",
+      "stage": "draft",
+      "outcome": "accepted",
+      "phase": "validation",
+      "contexts": 1,
+      "modelRequests": 1,
+      "providerStatus": 200,
+      "toolAttempts": 0,
+      "rawInputs": 1,
+      "candidates": 0,
+      "toolCompleted": false,
+      "toolFailed": false,
+      "retryAttempted": false,
+      "controlledStop": false,
+      "terminal": "session.execution.succeeded"
+    },
+    {
+      "event": "rag_machine_diagnostic",
+      "stage": "verification",
+      "outcome": "accepted",
+      "phase": "validation",
+      "contexts": 1,
+      "modelRequests": 1,
+      "providerStatus": 200,
+      "toolAttempts": 0,
+      "rawInputs": 1,
+      "candidates": 0,
+      "toolCompleted": false,
+      "toolFailed": false,
+      "retryAttempted": false,
+      "controlledStop": false,
+      "terminal": "session.execution.succeeded"
+    }
+  ],
+  "remote_seconds_including_install_and_service_schema_cleanup": 116.919,
+  "cleanup": {
+    "rag-a-6a305c1b79-r.service": true,
+    "rag-a-6a305c1b79-m.service": true,
+    "schema_removed": true,
+    "temporary_state_removed": true,
+    "source_pid_unchanged": true,
+    "source_bundle_unchanged": true,
+    "candidate_directory_removed": true
+  },
+  "earlier_attempts": [
+    {
+      "state": "failed",
+      "reason": "distribution_python_missing_ensurepip",
+      "model_stages": 0,
+      "seconds": 25.176,
+      "cleanup": {
+        "source_pid_unchanged": true,
+        "source_bundle_unchanged": true,
+        "candidate_directory_removed": true
+      },
+      "private_report_sha256": "31bcbc3aece5dec8a8583aa9fafd6a6e2bba99f7eb4ad57ab59868913d003755"
+    },
+    {
+      "state": "failed",
+      "reason": "harness_existing_tooling_directory",
+      "model_stages": 0,
+      "seconds": 31.95,
+      "cleanup": {
+        "source_pid_unchanged": true,
+        "source_bundle_unchanged": true,
+        "candidate_directory_removed": true
+      },
+      "private_report_sha256": "3a01ae7a143b729df26b50fd29d7fc3b3281b0b8ec5dd6a8e8f726e91065a361"
+    },
+    {
+      "state": "failed",
+      "reason": "bun_start_read_only_write_erofs",
+      "model_stages": 0,
+      "seconds": 68.231,
+      "cleanup": {
+        "rag-a-fc546484fa-m.service": true,
+        "schema_removed": true,
+        "temporary_state_removed": true,
+        "source_pid_unchanged": true,
+        "source_bundle_unchanged": true,
+        "candidate_directory_removed": true
+      },
+      "private_report_sha256": "e042e6e6680249a4df2afb0a06f1cffa59e07011ad75c116aa19985516df8954"
+    },
+    {
+      "state": "failed",
+      "reason": "missing_locked_linux_native_pty_dependency",
+      "model_stages": 0,
+      "seconds": 47.919,
+      "cleanup": {
+        "rag-a-64de8b5818-m.service": true,
+        "schema_removed": true,
+        "temporary_state_removed": true,
+        "source_pid_unchanged": true,
+        "source_bundle_unchanged": true,
+        "candidate_directory_removed": true
+      },
+      "private_report_sha256": "cd8d9ada8b5f8cbd46d6cebc06c5a36903cda7b5278cb0ba1b88d9076ee1a0ba"
+    },
+    {
+      "state": "controller_connection_failed",
+      "reason": "ssh_connection_before_remote_candidate",
+      "model_stages": 0,
+      "seconds": null,
+      "cleanup": null,
+      "private_report_sha256": "31f6bcc7906b73308604f294d78f8079271c207850ffb5da36011ece9a2b5ac6"
+    }
+  ],
+  "local_validation": {
+    "machine_build": true,
+    "schema_export_check": true,
+    "openapi_export_check": true,
+    "ui_typescript": true,
+    "ui_vite_build": true,
+    "ui_build_seconds": 15.15,
+    "ui_bundle_size_kb": 697.78,
+    "ui_bundle_warning": "greater_than_500kb",
+    "python_full_suite_rerun": false,
+    "ui_interaction_suite_rerun": false,
+    "documentation_links_fences_and_shared_diagram": true
+  },
+  "limits": [
+    "Synthetic single-document case; no independent business gold accuracy or latency benchmark.",
+    "No OCR or real-law quality approval in this run.",
+    "Normal service restart persistence only; not interrupted-ingestion crash recovery or coordinated database/original backup restore.",
+    "Transient service properties tested; named-user production templates not installed, no permanent deployment.",
+    "No main-site JWT, task ACL or browser interaction acceptance in this run; UI HTTP 200 only.",
+    "No PKULaw or dedicated reranker integration acceptance.",
+    "No Docker engine/image build or multi-user capacity acceptance.",
+    "Python direct requirements fixed; transitive package inventory retained privately, not fully locked."
+  ],
+  "private_report_sha256": "af55a95d8fd67c4439761036158455ff46b24adec546e87eb5f8f83e88cf691e"
+}

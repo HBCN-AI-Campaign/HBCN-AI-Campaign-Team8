@@ -1,0 +1,265 @@
+{
+  "legacy": {
+    "n": 102,
+    "auto": 100,
+    "correct": 98,
+    "human": 2,
+    "accuracy_auto": 0.98,
+    "stages": {
+      "rule": 43,
+      "deepseek_agreement": 18,
+      "jev": 33,
+      "glm": 6,
+      "human": 2
+    },
+    "routing_model_items": {
+      "jev": 59,
+      "deepseek": 26,
+      "glm": 8
+    },
+    "errors": [
+      "SM-R86-2",
+      "SM-DOC-1"
+    ]
+  },
+  "live": {
+    "n": 102,
+    "auto": 94,
+    "correct": 94,
+    "accuracy_auto": 1.0,
+    "human": 8,
+    "stages": {
+      "rule": 43,
+      "deepseek_agreement": 12,
+      "jev": 33,
+      "human": 8,
+      "glm": 6
+    },
+    "calls": {
+      "jev-latest": 56,
+      "deepseek-v4.1-flash": 26,
+      "glm-5.3": 28
+    },
+    "errors": [],
+    "request_seconds_sum": 336.143
+  },
+  "dataset_hashes": [
+    {
+      "name": "真实材料判定测试集-第8-10套.json",
+      "sha256": "c6b25374c87b7dad0e756ef30d0f5f781ea39af9dd79100797d59ae817d664fb"
+    },
+    {
+      "name": "真实材料语义判定测试集-第8-10套.json",
+      "sha256": "e5518ca38825baf460fcea10299001ab781c8624e1d9588b6e483263b8139bb7"
+    }
+  ],
+  "changes": [
+    {
+      "uid": "d1-r002",
+      "id": "SM-R12-3",
+      "old_stage": "glm",
+      "old_value": true,
+      "new_stage": "deepseek_agreement",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r014",
+      "id": "SM-R33-3",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r015",
+      "id": "SM-R34-1",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r016",
+      "id": "SM-R34-2",
+      "old_stage": "glm",
+      "old_value": true,
+      "new_stage": "deepseek_agreement",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r018",
+      "id": "SM-R34-4",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r019",
+      "id": "SM-R52-1",
+      "old_stage": "glm",
+      "old_value": true,
+      "new_stage": "deepseek_agreement",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r026",
+      "id": "SM-R55-1",
+      "old_stage": "human",
+      "old_value": null,
+      "new_stage": "glm",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r028",
+      "id": "SM-R59-1",
+      "old_stage": "deepseek_agreement",
+      "old_value": true,
+      "new_stage": "glm",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r032",
+      "id": "SM-R38-3",
+      "old_stage": "glm",
+      "old_value": true,
+      "new_stage": "deepseek_agreement",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r033",
+      "id": "SM-R86-1",
+      "old_stage": "deepseek_agreement",
+      "old_value": true,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r034",
+      "id": "SM-R86-2",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r035",
+      "id": "SM-R86-3",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r037",
+      "id": "SM-R62-2",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "human",
+      "new_value": null
+    },
+    {
+      "uid": "d1-r046",
+      "id": "SM-DOC-1",
+      "old_stage": "glm",
+      "old_value": false,
+      "new_stage": "glm",
+      "new_value": true
+    },
+    {
+      "uid": "d1-r047",
+      "id": "SM-DOC-2",
+      "old_stage": "deepseek_agreement",
+      "old_value": false,
+      "new_stage": "glm",
+      "new_value": false
+    },
+    {
+      "uid": "d1-r048",
+      "id": "SM-DOC-3",
+      "old_stage": "deepseek_agreement",
+      "old_value": true,
+      "new_stage": "glm",
+      "new_value": true
+    }
+  ],
+  "human": [
+    {
+      "id": "SM-R33-3",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": null
+    },
+    {
+      "id": "SM-R34-1",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": null
+    },
+    {
+      "id": "SM-R34-4",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": null
+    },
+    {
+      "id": "SM-R56-1",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": "timeout"
+    },
+    {
+      "id": "SM-R86-1",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": null
+    },
+    {
+      "id": "SM-R86-2",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": null
+    },
+    {
+      "id": "SM-R86-3",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": null
+    },
+    {
+      "id": "SM-R62-2",
+      "reason": "GLM仍无有效答案，待人工",
+      "transport_error": "timeout"
+    }
+  ],
+  "tokens": {
+    "jev-latest": {
+      "input_tokens": 23647,
+      "output_tokens": 1463
+    },
+    "deepseek-v4.1-flash": {
+      "prompt_tokens": 4965,
+      "total_tokens": 5251,
+      "completion_tokens": 286,
+      "cached_input_tokens": 0
+    },
+    "glm-5.3": {
+      "prompt_tokens": 1537,
+      "total_tokens": 9911,
+      "completion_tokens": 8374,
+      "cached_input_tokens": 0
+    }
+  },
+  "timing": {
+    "initial_wall_seconds": 166.383,
+    "glm_repair_wall_seconds": 146.859,
+    "note": "Two executions with a configuration repair between them; not uninterrupted case latency"
+  },
+  "limits": [
+    "102 derived propositions, not 102 independent business cases",
+    "53 semantic questions: S8=52, S9=1, S10=0",
+    "No new OCR or browser full-flow acceptance",
+    "Production soft-node adapter currently covers facility wording and goods/purpose wording; other unresolved checks retain existing route"
+  ],
+  "cost": {
+    "currency": "CNY",
+    "source": "Public reference prices; actual tenant bill unknown",
+    "deepseek_estimate": 0.012218,
+    "glm_estimate": 0.246768,
+    "jev": "No verified unit rate in this round; total unknown",
+    "timeouts": "No usage returned; unreported charges unknown"
+  }
+}
