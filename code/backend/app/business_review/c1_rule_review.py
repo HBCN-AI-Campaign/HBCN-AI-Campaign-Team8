@@ -112,6 +112,11 @@ def _jev_state(base, batch_questions):
                 "issues": decision.get("issues") or [],
                 "source": (document.get("sources") or {}).get(key),
             }
+            # Compare JSON values, including nested types (True is not 1).
+            # The current value already carries an identical working value.
+            if json.dumps(fields[key]["working_value"], sort_keys=True, default=str) == json.dumps(
+                    value, sort_keys=True, default=str):
+                del fields[key]["working_value"]
         machine_fields = {}
         for key, machine in (document.get("machine_fields") or {}).items():
             if not isinstance(machine, dict):

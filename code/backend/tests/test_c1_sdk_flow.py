@@ -139,6 +139,45 @@ class SDKRouteTests(unittest.TestCase):
         self.assertEqual(context['documents'], base['documents'])
         self.assertEqual(context['rules'], rules)
 
+    def test_jev_omits_only_identical_working_values_without_mutating_sdk_input(self):
+        proof = {'page': 2, 'bbox': [.1, .2, .3, .4]}
+        candidate = {'raw_value': 'alternate', 'issues': ['CONFLICTING_VALUES']}
+        values = {'nested': [{'clause': 'original', 'amount': None}],
+                  'null': None, 'missing_working': 'current', 'changed': 'old',
+                  'cleared': 'old', 'typed': {'flag': True}, 'ordered': [1, 2]}
+        base = {'task_id': 7, 'task_version': 'v1', 'documents': [{
+            'doc_code': 'DOC-1', 'type_code': 'FACILITY_LETTER', 'fields': values,
+            'field_decisions': {key: {'working_value': value, 'verification_status': 'conflict',
+                                     'issues': ['CONFLICTING_VALUES']}
+                                for key, value in values.items() if key != 'missing_working'},
+            'sources': {'nested': proof}, 'machine_fields': {
+                'nested': {'evidence': [proof], 'candidates': [candidate]}},
+            'document_errors': ['PAGE_FAILED']}]}
+        decisions = base['documents'][0]['field_decisions']
+        decisions['changed']['working_value'] = 'new'
+        decisions['cleared']['working_value'] = None
+        decisions['typed']['working_value'] = {'flag': 1}
+        decisions['ordered']['working_value'] = [2, 1]
+        before = copy.deepcopy(base)
+        questions = [Question('first', 'condition'), Question('second', 'condition')]
+        sdk_before = _sdk_state(base, questions, [{'rule_id': 'UNKNOWN'}])
+        compact = json.loads(_jev_state(base, questions))
+        fields = compact['documents'][0]['fields']
+        for key in ('nested', 'null', 'missing_working'):
+            self.assertNotIn('working_value', fields[key])
+            self.assertEqual(fields[key]['value'], values[key])
+        for key in ('changed', 'cleared', 'typed', 'ordered'):
+            self.assertIn('working_value', fields[key])
+            self.assertEqual(fields[key]['working_value'], decisions[key]['working_value'])
+        self.assertEqual(fields['nested']['source'], proof)
+        self.assertEqual(fields['nested']['issues'], ['CONFLICTING_VALUES'])
+        self.assertEqual(fields['nested']['verification_status'], 'conflict')
+        self.assertEqual(compact['documents'][0]['machine_fields']['nested']['candidates'], [candidate])
+        self.assertEqual(compact['documents'][0]['document_errors'], ['PAGE_FAILED'])
+        self.assertEqual(compact['rule_ids'], ['first', 'second'])
+        self.assertEqual(base, before)
+        self.assertEqual(_sdk_state(base, questions, [{'rule_id': 'UNKNOWN'}]), sdk_before)
+
     def test_review_context_compaction_reduces_full_document_payload(self):
         large = {'raw_value': '100', 'normalized_value': '100', 'scope': 'document',
                  'evidence': {'quote': 'x' * 2000, 'page': 2}, 'issues': []}
