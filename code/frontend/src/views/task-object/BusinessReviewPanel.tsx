@@ -224,7 +224,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
           description="请在材料中核实、更正或补充证据，然后重新运行审核。此项不能通过登记已处理解除。" />}
         {evidence.length === 0 && <Typography.Text type="secondary">本项未提供材料证据，无法定位。</Typography.Text>}
         {evidence.length > 0 && <div>
-          <Typography.Text strong>{hasReviewRefs ? "材料证据（本轮初判引用）" : "材料证据（原规则记录，不代表 AI 已核验）"}</Typography.Text>
+          <Typography.Text strong>{hasReviewRefs ? "AI 引用与证据说明" : "材料证据（原规则记录，不代表 AI 已核验）"}</Typography.Text>
           {evidence.map((line, index) => <Space key={index} wrap>
             <span>{line.text}</span>
             <Typography.Text type="secondary">{line.source?.doc_code ?? "来源未提供"} · {validReviewLocation(line.source) ? `第 ${line.source!.page} 页 · BBox ${line.source!.bbox!.join(", ")}` : "无法定位：缺少原件或有效页码/BBox"}</Typography.Text>

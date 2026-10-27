@@ -103,6 +103,8 @@ describe('business review panel', () => {
     expect(screen.getByText('人工提醒')).toBeTruthy()
     expect(screen.getByText('合成提醒仍需核对')).toBeTruthy()
     expect(screen.getByText('初判路径：llm_fallback')).toBeTruthy()
+    expect(screen.getByText('AI 引用与证据说明')).toBeTruthy()
+    expect(screen.queryByText('材料证据（本轮初判引用）')).toBeNull()
     expect(screen.queryByText('待人工核实')).toBeNull()
     expect(screen.getByText(/第 2 页 · BBox 0.1, 0.2, 0.4, 0.5/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '定位原文' }))
