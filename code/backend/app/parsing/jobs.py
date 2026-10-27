@@ -119,7 +119,7 @@ def _execute(run,uploads):
         pipeline=ParsingPipeline(progress=progress)
         result=pipeline.parse(uploads,run_id=run["id"])
         result["parse_run_id"]=run["id"]
-        run.update(state="completed",result=result,updated_at=now())
+        run.update(state="completed", result=result, error=None, error_detail=None, updated_at=now())
     except Exception as exc:
         # Keep the stable public error code while exposing a short, non-secret
         # diagnostic category so clients do not blame every failure on OCR.
