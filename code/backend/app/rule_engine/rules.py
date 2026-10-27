@@ -108,23 +108,25 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         context=fol.get('_facility_context') or {}
         application=context.get('term_application')
         scoped=application is not None or 'facility_terms' in fol
+        context_note = ""
+        if context.get('status') not in (None, 'ready'):
+            context_note = context.get('reminder') or "授信关联尚未就绪，相关条款尚未完整核实。"
         if scoped:
             permitted=(application or {}).get('facts',{}).get('permitted_currencies',{})
             allowed=(permitted.get('value') or {}).get('currencies')
-            context_note = ""
             if context.get('status') != 'ready' or (application or {}).get('status') != 'accepted' or permitted.get('status') != 'accepted':
-                context_note = context.get('reminder') or "授信关联尚未就绪，相关条款尚未完整核实。"
-            if context_note:
-                context_note = f"（{context_note}本判定按现有值照常计算，未就绪仅作提示，不阻断。）"
-        elif fol.get("utilization_currency") == "any currency agreed by lender":
+                context_note = context_note or context.get('reminder') or "授信关联尚未就绪，相关条款尚未完整核实。"
+        if context_note:
+            context_note = f"（{context_note}本判定按现有值照常计算，未就绪仅作提示，不阻断。）"
+        if not scoped and fol.get("utilization_currency") == "any currency agreed by lender":
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why="FOL要求贷款人同意提款币种，尚须核实本次币种的同意依据。")
+                              why="FOL要求贷款人同意提款币种，尚须核实本次币种的同意依据。" + context_note)
         dd_ccy = _norm(dd.get("currency"))
         tranche = _norm(dd.get("tranche"))
         if not scoped:allowed = fol.get("allowed_currencies") or []
         if not dd_ccy or not isinstance(allowed,list) or not allowed:
             return RuleResult(self.id,self.name,self.dimension,Status.WARN,
-                why="提款币种或FOL允许币种范围尚未核实，无法判定是否超出范围。")
+                why="提款币种或FOL允许币种范围尚未核实，无法判定是否超出范围。" + context_note)
         # 定位信息：提款币种来自提款指令、授信段/币种范围来自 FOL
         loc_ccy = docs.locate("DRAWDOWN_INSTRUCTION", "currency")
         loc_tranche = docs.locate("DRAWDOWN_INSTRUCTION", "tranche")
