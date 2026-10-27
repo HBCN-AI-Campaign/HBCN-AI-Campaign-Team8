@@ -458,6 +458,7 @@ export default function CreateTaskView() {
       const res = await api.parseFiles(files, setParseProgress, setParseRunId)
       setParsing(false)
       if (!res.parse_run_id) throw new Error('解析结果缺少服务端凭据，请重新提交材料')
+      setParseRunId(res.parse_run_id)
       // Ordinary field/locator defects become review findings, not a workflow pause.
       ensureParsedDocuments(res)
       const documents = toDocumentInputs(res)
@@ -707,6 +708,16 @@ export default function CreateTaskView() {
         />
       )}
 
+      {creating && !parsing && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="正在保存任务并执行首次AI初审，期间请勿重复提交；解析编号已保留"
+          description={`解析任务编号：${parseRunId || parsed?.parse_run_id || ''}`}
+        />
+      )}
+
       <Collapse
         style={{ marginBottom: 14 }}
         items={[{
@@ -801,6 +812,7 @@ export default function CreateTaskView() {
             multiple
             fileList={fileList}
             accept=".pdf,.png,.jpg,.jpeg,.webp"
+            beforeUpload={() => false}
             onChange={onUploadChange}
           >
             <p className="ant-upload-drag-icon">
