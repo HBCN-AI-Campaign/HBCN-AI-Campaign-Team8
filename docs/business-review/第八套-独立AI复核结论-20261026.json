@@ -1,0 +1,69 @@
+{
+  "task_code": "2026-0006",
+  "parse_run": "9df591f97552481fac2142e3a412d09d",
+  "scope": "8项核心业务规则",
+  "direct_initial_conclusion_count": 5,
+  "manual_review_count": 3,
+  "manual_review_rules": [
+    {
+      "rule_id": "E15",
+      "name": "授信对应关系",
+      "reason": "需确认提款授信与FOL循环贷款章节、额度及主体对应关系"
+    },
+    {
+      "rule_id": "E34",
+      "name": "FOL用途",
+      "reason": "需确认货款、技术服务费与适用FOL用途及费用条件"
+    },
+    {
+      "rule_id": "E42",
+      "name": "完整支付覆盖范围",
+      "reason": "当前单笔支付不足，但尚未证明支付指令集合完整"
+    }
+  ],
+  "direct_rules": [
+    {
+      "rule_id": "E53",
+      "conclusion": "yes_reference",
+      "condition": "报关单中文品名对应钢材；运单未列完整规格"
+    },
+    {
+      "rule_id": "E57",
+      "conclusion": "yes_reference",
+      "condition": "货款覆盖实际钢材；不替代技术服务费核实"
+    },
+    {
+      "rule_id": "E17",
+      "conclusion": "yes_conditional",
+      "condition": "前提是适用FOL为第28页循环贷款章节"
+    },
+    {
+      "rule_id": "E19",
+      "conclusion": "yes",
+      "condition": "提款金额12,000,000.00已存在"
+    },
+    {
+      "rule_id": "E42",
+      "conclusion": "visible_batch_shortfall",
+      "condition": "CNY440,593.46低于CNY12,000,000.00，缺口11,559,406.54；完整批次仍需确认"
+    }
+  ],
+  "model_calls": {
+    "deepseek": 1,
+    "qwen_visual": 1,
+    "ocr": 0,
+    "retries": 0
+  },
+  "source_directory": "C:/Users/28462/AppData/Local/Temp/hbcn-set8-direct-benchmark-20261026",
+  "_artifact_provenance": {
+    "status": "historical_partial_non_normative",
+    "original_bytes_sha256": "6e8611353ba9af4664c25ec5de1be870be579513d0969542709f28b96b2cfba7",
+    "original_results_preserved": true,
+    "limitation": "本产物是历史局部AI分析/证据参考，不是完整独立核完原件、实际规则引擎执行或网站全流程验收。8项选样、14/54页读取、33组/86子规则及38 findings口径不可混用。旧route=rule/AI回答不证明实际引擎调用；提醒不等于needs_review。原始结论和计数保留供追溯，不作为最终审核真值。",
+    "current_normative_reference": "../integration/全链路AI自主初判共识-20261026.md",
+    "benchmark_use_reference": "../integration/第八套全流程基准使用与重建-20261026.md",
+    "new_ocr_calls": 0,
+    "new_model_calls": 0,
+    "site_verification": false
+  }
+}

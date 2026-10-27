@@ -1,0 +1,33 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.7",
+  "api_contract_version": "1.5.0",
+  "released": false,
+  "stale_evidence_rejection_preserves_source_withdrawn": true,
+  "partial_support_and_previous_gaps_discarded": true,
+  "no_automatic_model_retry_after_source_change": true,
+  "topic_tests": {"passed": 4, "test_body_seconds": 0.235, "dependencies": "controlled substitutes; actual ASGI JSON/SSE"},
+  "postgres_tests": {"passed": 1, "test_body_seconds": 63.059, "synthetic_random_schema": true, "embedding_and_runtime_are_substitutes": true},
+  "default_tests": {"total": 311, "passed": 284, "skipped": 27, "test_body_seconds": 8.822},
+  "openapi_unchanged": true,
+  "isolated_uvicorn_docs_auth_passed": true,
+  "initial_regression": {"tests": 4, "failed_subcases": 8},
+  "initial_harness_entered_lifespan": true,
+  "initial_lifespan_follow_up": {
+    "read_only_event_check_completed": true,
+    "interrupted_events_in_window": 0,
+    "documents_updated_in_window": 0,
+    "no_initial_schema_access_or_ddl_is_unproven": true
+  },
+  "final_gap_clear_change_after_pg": "Covered by final controlled batch/joint tests and default regression; PG not repeated",
+  "real_model_embedding_ocr_mcp_rerank_calls": 0,
+  "browser_tested": false,
+  "shared_service_restarted": false,
+  "committed_or_pushed": false,
+  "main_modified": false,
+  "limitations": [
+    "No real business gold or OCR correctness validation",
+    "Main AI source registry, validity calls and authorization integration remain open",
+    "Dedicated reranker resource, external PKULaw integration and permanent HSBC deployment remain open"
+  ]
+}

@@ -1,0 +1,27 @@
+%% 现行目标时序，非已实现声明
+sequenceDiagram
+    actor U as 经办人
+    participant P as 解析与固定字段表
+    participant SDK as AI模块SDK执行内核
+    participant D as 工作值与结果表
+    participant R as 确定性计算
+    participant C as C1全量编排
+    participant J as Jev
+    participant L as SDK内LLM分析
+    actor H as 审核人
+    U->>P: 原件与任务身份
+    P->>D: 能直接映射的值及来源
+    P->>SDK: 需补识别/消歧的固定字段与原文工具
+    SDK-->>D: 工作值/null、理由、置信度、提醒
+    D->>R: 当前工作值（核实状态独立）
+    R->>C: 全量规则、原始计算、候选与缺口
+    C->>J: 有限批次第一判断
+    alt 有效p小于等于0.1或大于等于0.9
+        J-->>C: 采用Jev判断
+    else 中间概率或错误/无有效概率
+        C->>L: llm_middle / llm_fallback
+        L-->>C: 初判、置信度、理由、提醒、引用
+    end
+    C->>D: 技术校验后逐条持久化；局部失败不挡其它项
+    D-->>H: 含未决初审报告和具体提醒
+    H->>D: 查改/例外/外部核验/终审并留痕

@@ -1,0 +1,1396 @@
+{
+  "standard_version": "set8-full-flow-standard-v1-2026-10-26",
+  "task_code": "2026-0006",
+  "source_parse_run": "9df591f97552481fac2142e3a412d09d",
+  "stages": {
+    "original_pdf": {
+      "file_count": 7,
+      "rendered_page_count": 14,
+      "files": [
+        {
+          "file": "FOL-编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\FOL-编造完.pdf",
+          "pages": 45,
+          "sha256": "68eb01adf085e0e713f883728d7117706f11a8004a41ee26d9371a21809aaad7",
+          "embedded_text_chars": 70204
+        },
+        {
+          "file": "商业合同 - 编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\商业合同 - 编造完.pdf",
+          "pages": 1,
+          "sha256": "66df6ee635cdc1bd39f8d8b5626de2639e5cdce11b25f6cd04c8fbc8c6f49332",
+          "embedded_text_chars": 0
+        },
+        {
+          "file": "形式发票 - 编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\形式发票 - 编造完.pdf",
+          "pages": 1,
+          "sha256": "3dd03a1a30f5fd9750732f012343c6ebdfcf78e8b8bd202d00f0a9ff9c163998",
+          "embedded_text_chars": 0
+        },
+        {
+          "file": "报关单 - 编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\报关单 - 编造完.pdf",
+          "pages": 1,
+          "sha256": "cd3f5981320b060d2aaf6a38d7f215152d171f26e4a21a563f1ed914121db3fc",
+          "embedded_text_chars": 0
+        },
+        {
+          "file": "提款指令 - 编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\提款指令 - 编造完.pdf",
+          "pages": 4,
+          "sha256": "92b7f929523a2dbe9b100b4546db450cc8b8c398ba5d0d0d9c09c7c50044d1ab",
+          "embedded_text_chars": 0
+        },
+        {
+          "file": "支付指令 - 编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\支付指令 - 编造完.pdf",
+          "pages": 1,
+          "sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+          "embedded_text_chars": 0
+        },
+        {
+          "file": "运单 - 编造完.pdf",
+          "absolute_path": "E:\\2026_AgentStudy\\Python_code\\HBCN_AI_Campaign_Team8_Clever\\汇丰竞赛8组共享文件夹\\01_汇丰业务文件\\第八套材料（编造完）（客户&供应商名称更改）\\运单 - 编造完.pdf",
+          "pages": 1,
+          "sha256": "9a3dbdb951de13dc4763728828c57a02de961ff6afdbd6edf2ecf10787974943",
+          "embedded_text_chars": 0
+        }
+      ]
+    },
+    "visual_field_extraction": {
+      "http_status": 200,
+      "seconds": 59.816,
+      "model": "qwen3.8-flash",
+      "image_count": 14,
+      "ocr_calls": 0,
+      "source": "original_pdf_render"
+    },
+    "rule_catalog": {
+      "detail_rows": 87,
+      "rule_content_rows": 86,
+      "rule_groups": 33,
+      "sub_rules": 86
+    },
+    "independent_rule_and_ai": {
+      "http_status": 200,
+      "seconds": 28.835,
+      "model": "deepseek-v4.1-flash",
+      "rule_groups": 33,
+      "sub_rules": 86,
+      "source": "original_pdf_visual_fields",
+      "website_requests": 0,
+      "ocr_calls": 0
+    },
+    "website_comparison": {
+      "run_id": 34,
+      "findings": 37,
+      "status_counts": {
+        "needs_review": 25,
+        "not_applicable": 10,
+        "pass": 2
+      },
+      "decision_model": {
+        "status": "awaiting_review",
+        "version": "c1-v4-20261026",
+        "executed_nodes": 4,
+        "decided_nodes": 0,
+        "unknown_nodes": 3,
+        "provisional_nodes": 4,
+        "threshold": 0.9,
+        "runs": [
+          {
+            "version": "c1-v4-20261026",
+            "input_sha256": "9c87d9ff39cc46c95a429922a2cd2e8eb9855bd92b8729735f2afdd31dc52dcd",
+            "thresholds": {
+              "low": 0.1,
+              "high": 0.9
+            },
+            "items": {
+              "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE": {
+                "value": null,
+                "stage": "human",
+                "p_jev": 0.32,
+                "reason": "模型明确回答unknown，现有证据不足以判断",
+                "trace": [
+                  {
+                    "model_requested": "jev-latest",
+                    "seconds": 1.417388,
+                    "usage": {
+                      "input_tokens": 9808,
+                      "output_tokens": 35
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": null,
+                    "max_output_tokens": null,
+                    "reasoning_effort": null,
+                    "response_format": null,
+                    "request_chars": 24318,
+                    "model_returned": "jev-1.14.0"
+                  },
+                  {
+                    "model_requested": "deepseek-v4.1-flash",
+                    "seconds": 1.509471,
+                    "usage": {
+                      "prompt_tokens": 6861,
+                      "total_tokens": 6883,
+                      "completion_tokens": 22,
+                      "cached_input_tokens": 0
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": false,
+                    "max_output_tokens": 2048,
+                    "reasoning_effort": null,
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 23643,
+                    "model_returned": "deepseek-v4.1-flash",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 62,
+                    "reasoning_chars": 0,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE": "unknown"
+                    }
+                  },
+                  {
+                    "model_requested": "glm-5.3",
+                    "seconds": 9.465148,
+                    "usage": {
+                      "prompt_tokens": 7129,
+                      "total_tokens": 7548,
+                      "completion_tokens": 419,
+                      "cached_input_tokens": 0
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 120.0,
+                    "thinking_enabled": true,
+                    "max_output_tokens": 8192,
+                    "reasoning_effort": "low",
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 23655,
+                    "model_returned": "glm-5.3",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 62,
+                    "reasoning_chars": 1703,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE": "unknown"
+                    }
+                  }
+                ],
+                "deepseek": null,
+                "glm": null
+              }
+            }
+          },
+          {
+            "version": "c1-v4-20261026",
+            "input_sha256": "1e620ee7a833e2c35ff7be5d6ab1d19f004229f02d71812c0c75bd3de6a80204",
+            "thresholds": {
+              "low": 0.1,
+              "high": 0.9
+            },
+            "items": {
+              "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": {
+                "value": null,
+                "stage": "human",
+                "p_jev": 0.43,
+                "reason": "模型明确回答unknown，现有证据不足以判断",
+                "trace": [
+                  {
+                    "model_requested": "jev-latest",
+                    "seconds": 1.425145,
+                    "usage": {
+                      "input_tokens": 9756,
+                      "output_tokens": 36
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": null,
+                    "max_output_tokens": null,
+                    "reasoning_effort": null,
+                    "response_format": null,
+                    "request_chars": 23612,
+                    "model_returned": "jev-1.14.0"
+                  },
+                  {
+                    "model_requested": "deepseek-v4.1-flash",
+                    "seconds": 1.33653,
+                    "usage": {
+                      "prompt_tokens": 6822,
+                      "total_tokens": 6844,
+                      "completion_tokens": 22,
+                      "cached_input_tokens": 0
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": false,
+                    "max_output_tokens": 2048,
+                    "reasoning_effort": null,
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 22876,
+                    "model_returned": "deepseek-v4.1-flash",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 63,
+                    "reasoning_chars": 0,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": "unknown"
+                    }
+                  },
+                  {
+                    "model_requested": "glm-5.3",
+                    "seconds": 2.212803,
+                    "usage": {
+                      "prompt_tokens": 6996,
+                      "total_tokens": 7076,
+                      "completion_tokens": 80,
+                      "cached_input_tokens": 0
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 120.0,
+                    "thinking_enabled": true,
+                    "max_output_tokens": 8192,
+                    "reasoning_effort": "low",
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 22888,
+                    "model_returned": "glm-5.3",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 63,
+                    "reasoning_chars": 277,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": "unknown"
+                    }
+                  }
+                ],
+                "deepseek": null,
+                "glm": null
+              }
+            }
+          },
+          {
+            "version": "c1-v4-20261026",
+            "input_sha256": "6f990600e201746074216d76fff9a9d2f16a49da32ef6085d1eafdd0889ca538",
+            "thresholds": {
+              "low": 0.1,
+              "high": 0.9
+            },
+            "items": {
+              "SUPPORTING__GOODS_OR_SERVICE": {
+                "value": null,
+                "stage": "human",
+                "p_jev": 0.71,
+                "reason": "模型明确回答unknown，现有证据不足以判断",
+                "trace": [
+                  {
+                    "model_requested": "jev-latest",
+                    "seconds": 0.677045,
+                    "usage": {
+                      "input_tokens": 6134,
+                      "output_tokens": 27
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": null,
+                    "max_output_tokens": null,
+                    "reasoning_effort": null,
+                    "response_format": null,
+                    "request_chars": 14243,
+                    "model_returned": "jev-1.14.0"
+                  },
+                  {
+                    "model_requested": "deepseek-v4.1-flash",
+                    "seconds": 1.915339,
+                    "usage": {
+                      "prompt_tokens": 5218,
+                      "total_tokens": 5236,
+                      "completion_tokens": 18,
+                      "cached_input_tokens": 0
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": false,
+                    "max_output_tokens": 2048,
+                    "reasoning_effort": null,
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 14336,
+                    "model_returned": "deepseek-v4.1-flash",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 54,
+                    "reasoning_chars": 0,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "SUPPORTING__GOODS_OR_SERVICE": "unknown"
+                    }
+                  },
+                  {
+                    "model_requested": "glm-5.3",
+                    "seconds": 3.978153,
+                    "usage": {
+                      "prompt_tokens": 5136,
+                      "total_tokens": 5285,
+                      "completion_tokens": 149,
+                      "cached_input_tokens": 0
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 120.0,
+                    "thinking_enabled": true,
+                    "max_output_tokens": 8192,
+                    "reasoning_effort": "low",
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 14348,
+                    "model_returned": "glm-5.3",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 54,
+                    "reasoning_chars": 549,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "SUPPORTING__GOODS_OR_SERVICE": "unknown"
+                    }
+                  }
+                ],
+                "deepseek": null,
+                "glm": null
+              }
+            }
+          },
+          {
+            "version": "c1-v4-20261026",
+            "input_sha256": "ce6da3362ffe0a9600c0ad3857b9f8ec38b92e5c9ea21cc31658ccbcd792d257",
+            "thresholds": {
+              "low": 0.1,
+              "high": 0.9
+            },
+            "items": {
+              "SUPPORTING__PURPOSE_COVERAGE": {
+                "value": true,
+                "stage": "deepseek_agreement",
+                "p_jev": 0.8,
+                "reason": "DeepSeek与Jev同向",
+                "trace": [
+                  {
+                    "model_requested": "jev-latest",
+                    "seconds": 1.114575,
+                    "usage": {
+                      "input_tokens": 6986,
+                      "output_tokens": 28
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": null,
+                    "max_output_tokens": null,
+                    "reasoning_effort": null,
+                    "response_format": null,
+                    "request_chars": 15973,
+                    "model_returned": "jev-1.14.0"
+                  },
+                  {
+                    "model_requested": "deepseek-v4.1-flash",
+                    "seconds": 1.679193,
+                    "usage": {
+                      "prompt_tokens": 5766,
+                      "total_tokens": 5783,
+                      "completion_tokens": 17,
+                      "cached_input_tokens": 2048
+                    },
+                    "error": null,
+                    "read_timeout_seconds": 60.0,
+                    "thinking_enabled": false,
+                    "max_output_tokens": 2048,
+                    "reasoning_effort": null,
+                    "response_format": {
+                      "type": "json_object"
+                    },
+                    "request_chars": 15937,
+                    "model_returned": "deepseek-v4.1-flash",
+                    "output_budget_reached": false,
+                    "finish_reason": "stop",
+                    "content_chars": 50,
+                    "reasoning_chars": 0,
+                    "json_fence_removed": false,
+                    "answer_states": {
+                      "SUPPORTING__PURPOSE_COVERAGE": "yes"
+                    }
+                  }
+                ],
+                "deepseek": true
+              }
+            }
+          }
+        ],
+        "skipped": [
+          {
+            "finding_id": "PARSING_READY",
+            "rule_id": "PARSING_READY",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "FACILITY_APPLICABILITY",
+            "rule_id": "FACILITY_APPLICABILITY",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__DISBURSEMENT",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__DISBURSEMENT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__TENOR",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__TENOR",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN__DRAWDOWN_DATE",
+            "rule_id": "DRAWDOWN__DRAWDOWN_DATE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN__DATE",
+            "rule_id": "DRAWDOWN__DATE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE",
+            "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "FACILITY_LETTER_VS_PAYMENT__REMITTER",
+            "rule_id": "FACILITY_LETTER_VS_PAYMENT__REMITTER",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+            "rule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+            "rule_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__CONTRACT_NO",
+            "rule_id": "SUPPORTING__CONTRACT_NO",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__BILL_OF_LADING_NO",
+            "rule_id": "SUPPORTING__BILL_OF_LADING_NO",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__AMOUNT",
+            "rule_id": "SUPPORTING__AMOUNT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__QUANTITY",
+            "rule_id": "SUPPORTING__QUANTITY",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__UNIT_PRICE",
+            "rule_id": "SUPPORTING__UNIT_PRICE",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__DATE_AND_TERM",
+            "rule_id": "SUPPORTING__DATE_AND_TERM",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__SELLER",
+            "rule_id": "SUPPORTING__SELLER",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__BUYER",
+            "rule_id": "SUPPORTING__BUYER",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__PAYEE_ACCOUNT",
+            "rule_id": "SUPPORTING__PAYEE_ACCOUNT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__PAYMENT_METHOD",
+            "rule_id": "SUPPORTING__PAYMENT_METHOD",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__FUND_FLOW",
+            "rule_id": "SUPPORTING__FUND_FLOW",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "COMPLIANCE__SANCTION_SCREENING",
+            "rule_id": "COMPLIANCE__SANCTION_SCREENING",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "COMPLIANCE__REGULATION",
+            "rule_id": "COMPLIANCE__REGULATION",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "PAYMENT__AMOUNT_IN_WORDS",
+            "rule_id": "PAYMENT__AMOUNT_IN_WORDS",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+            "rule_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          },
+          {
+            "finding_id": "SUPPORTING__VALIDITY",
+            "rule_id": "SUPPORTING__VALIDITY",
+            "code": "not_semantic_node",
+            "reason": "不属于已授权的C1语义节点，保留原规则/专项结论"
+          }
+        ],
+        "calls": [
+          {
+            "model_requested": "jev-latest",
+            "seconds": 1.417388,
+            "usage": {
+              "input_tokens": 9808,
+              "output_tokens": 35
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": null,
+            "max_output_tokens": null,
+            "reasoning_effort": null,
+            "response_format": null,
+            "request_chars": 24318,
+            "model_returned": "jev-1.14.0"
+          },
+          {
+            "model_requested": "deepseek-v4.1-flash",
+            "seconds": 1.509471,
+            "usage": {
+              "prompt_tokens": 6861,
+              "total_tokens": 6883,
+              "completion_tokens": 22,
+              "cached_input_tokens": 0
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": false,
+            "max_output_tokens": 2048,
+            "reasoning_effort": null,
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 23643,
+            "model_returned": "deepseek-v4.1-flash",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 62,
+            "reasoning_chars": 0,
+            "json_fence_removed": false,
+            "answer_states": {
+              "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE": "unknown"
+            }
+          },
+          {
+            "model_requested": "glm-5.3",
+            "seconds": 9.465148,
+            "usage": {
+              "prompt_tokens": 7129,
+              "total_tokens": 7548,
+              "completion_tokens": 419,
+              "cached_input_tokens": 0
+            },
+            "error": null,
+            "read_timeout_seconds": 120.0,
+            "thinking_enabled": true,
+            "max_output_tokens": 8192,
+            "reasoning_effort": "low",
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 23655,
+            "model_returned": "glm-5.3",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 62,
+            "reasoning_chars": 1703,
+            "json_fence_removed": false,
+            "answer_states": {
+              "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE": "unknown"
+            }
+          },
+          {
+            "model_requested": "jev-latest",
+            "seconds": 1.425145,
+            "usage": {
+              "input_tokens": 9756,
+              "output_tokens": 36
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": null,
+            "max_output_tokens": null,
+            "reasoning_effort": null,
+            "response_format": null,
+            "request_chars": 23612,
+            "model_returned": "jev-1.14.0"
+          },
+          {
+            "model_requested": "deepseek-v4.1-flash",
+            "seconds": 1.33653,
+            "usage": {
+              "prompt_tokens": 6822,
+              "total_tokens": 6844,
+              "completion_tokens": 22,
+              "cached_input_tokens": 0
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": false,
+            "max_output_tokens": 2048,
+            "reasoning_effort": null,
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 22876,
+            "model_returned": "deepseek-v4.1-flash",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 63,
+            "reasoning_chars": 0,
+            "json_fence_removed": false,
+            "answer_states": {
+              "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": "unknown"
+            }
+          },
+          {
+            "model_requested": "glm-5.3",
+            "seconds": 2.212803,
+            "usage": {
+              "prompt_tokens": 6996,
+              "total_tokens": 7076,
+              "completion_tokens": 80,
+              "cached_input_tokens": 0
+            },
+            "error": null,
+            "read_timeout_seconds": 120.0,
+            "thinking_enabled": true,
+            "max_output_tokens": 8192,
+            "reasoning_effort": "low",
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 22888,
+            "model_returned": "glm-5.3",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 63,
+            "reasoning_chars": 277,
+            "json_fence_removed": false,
+            "answer_states": {
+              "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": "unknown"
+            }
+          },
+          {
+            "model_requested": "jev-latest",
+            "seconds": 0.677045,
+            "usage": {
+              "input_tokens": 6134,
+              "output_tokens": 27
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": null,
+            "max_output_tokens": null,
+            "reasoning_effort": null,
+            "response_format": null,
+            "request_chars": 14243,
+            "model_returned": "jev-1.14.0"
+          },
+          {
+            "model_requested": "deepseek-v4.1-flash",
+            "seconds": 1.915339,
+            "usage": {
+              "prompt_tokens": 5218,
+              "total_tokens": 5236,
+              "completion_tokens": 18,
+              "cached_input_tokens": 0
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": false,
+            "max_output_tokens": 2048,
+            "reasoning_effort": null,
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 14336,
+            "model_returned": "deepseek-v4.1-flash",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 54,
+            "reasoning_chars": 0,
+            "json_fence_removed": false,
+            "answer_states": {
+              "SUPPORTING__GOODS_OR_SERVICE": "unknown"
+            }
+          },
+          {
+            "model_requested": "glm-5.3",
+            "seconds": 3.978153,
+            "usage": {
+              "prompt_tokens": 5136,
+              "total_tokens": 5285,
+              "completion_tokens": 149,
+              "cached_input_tokens": 0
+            },
+            "error": null,
+            "read_timeout_seconds": 120.0,
+            "thinking_enabled": true,
+            "max_output_tokens": 8192,
+            "reasoning_effort": "low",
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 14348,
+            "model_returned": "glm-5.3",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 54,
+            "reasoning_chars": 549,
+            "json_fence_removed": false,
+            "answer_states": {
+              "SUPPORTING__GOODS_OR_SERVICE": "unknown"
+            }
+          },
+          {
+            "model_requested": "jev-latest",
+            "seconds": 1.114575,
+            "usage": {
+              "input_tokens": 6986,
+              "output_tokens": 28
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": null,
+            "max_output_tokens": null,
+            "reasoning_effort": null,
+            "response_format": null,
+            "request_chars": 15973,
+            "model_returned": "jev-1.14.0"
+          },
+          {
+            "model_requested": "deepseek-v4.1-flash",
+            "seconds": 1.679193,
+            "usage": {
+              "prompt_tokens": 5766,
+              "total_tokens": 5783,
+              "completion_tokens": 17,
+              "cached_input_tokens": 2048
+            },
+            "error": null,
+            "read_timeout_seconds": 60.0,
+            "thinking_enabled": false,
+            "max_output_tokens": 2048,
+            "reasoning_effort": null,
+            "response_format": {
+              "type": "json_object"
+            },
+            "request_chars": 15937,
+            "model_returned": "deepseek-v4.1-flash",
+            "output_budget_reached": false,
+            "finish_reason": "stop",
+            "content_chars": 50,
+            "reasoning_chars": 0,
+            "json_fence_removed": false,
+            "answer_states": {
+              "SUPPORTING__PURPOSE_COVERAGE": "yes"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "standard_result": {
+    "rule_groups": 33,
+    "route_counts": {
+      "rule": 17,
+      "manual": 16
+    },
+    "status_counts": {
+      "direct": 16,
+      "manual": 16,
+      "not_applicable": 1
+    },
+    "direct_pass": 16,
+    "direct_fail": 0,
+    "not_applicable": 1,
+    "manual_or_unresolved": 16,
+    "rule_ids": [
+      "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
+      "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
+      "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+      "DRAWDOWN_VS_FACILITY_LETTER__DISBURSEMENT",
+      "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+      "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+      "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD",
+      "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+      "DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE",
+      "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+      "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
+      "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+      "DRAWDOWN_VS_PAYMENT__AMOUNT",
+      "DRAWDOWN_VS_PAYMENT__CURRENCY",
+      "DRAWDOWN__COMMITMENT_TEXT",
+      "DRAWDOWN__DATE",
+      "DRAWDOWN__DRAWDOWN_DATE",
+      "DRAWDOWN__PAYMENT_ACCOUNT",
+      "FACILITY_LETTER_VS_PAYMENT__REMITTER",
+      "PAYMENT__AMOUNT_IN_WORDS",
+      "SUPPORTING__AMOUNT",
+      "SUPPORTING__BILL_OF_LADING_NO",
+      "SUPPORTING__BUYER",
+      "SUPPORTING__CONTRACT_NO",
+      "SUPPORTING__DATE_AND_TERM",
+      "SUPPORTING__FUND_FLOW",
+      "SUPPORTING__GOODS_OR_SERVICE",
+      "SUPPORTING__PAYEE_ACCOUNT",
+      "SUPPORTING__PAYMENT_METHOD",
+      "SUPPORTING__QUANTITY",
+      "SUPPORTING__SELLER",
+      "SUPPORTING__UNIT_PRICE",
+      "SUPPORTING__VALIDITY"
+    ]
+  },
+  "website_gap": {
+    "same_rule_ids": 31,
+    "standard_missing_in_website": [
+      "DRAWDOWN_VS_PAYMENT__CURRENCY",
+      "DRAWDOWN__COMMITMENT_TEXT"
+    ],
+    "website_extra_or_non_catalog": [
+      "COMPLIANCE__REGULATION",
+      "COMPLIANCE__SANCTION_SCREENING",
+      "DRAWDOWN_VS_FACILITY_LETTER__TENOR",
+      "FACILITY_APPLICABILITY",
+      "PARSING_READY",
+      "SUPPORTING__PURPOSE_COVERAGE"
+    ]
+  },
+  "results": [
+    {
+      "rule_id": "DRAWDOWN__DATE",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "提款指令日期2026/10/12不早于FOL订立日期12 Oct 2026，且不早于拟授信使用日2026年10月12日，均满足。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:日期",
+        "FOL-编造完-02.png:日期",
+        "提款指令_-_编造完-1.png:授信使用日"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__BRANCH",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令分支行为“上海”，但FOL中未提供明确的具体分支行字段，无法自动比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:分支行"
+      ],
+      "missing_or_manual_reason": "FOL中缺少lender_branch字段，需人工检查分支行一致性。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令中未提供referenced_facility_letter_date字段，无法与FOL日期比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png",
+        "FOL-编造完-02.png:日期"
+      ],
+      "missing_or_manual_reason": "提款指令中缺少授信函日期字段，需人工核对。"
+    },
+    {
+      "rule_id": "DRAWDOWN__DRAWDOWN_DATE",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "拟授信使用日2026年10月12日已填写，且不早于当前日期（假设当前日期为2026年10月12日或之前），非节假日信息未提供但无法验证，视为通过。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:授信使用日"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令中未提供授信段字段，无法与FOL比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png"
+      ],
+      "missing_or_manual_reason": "提款指令中缺少授信段字段，需人工检查。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令中授信名称为“最高不超过人民币100000000的人民币循环贷款授信”，FOL中授信名称为“Multiple Currency Revolving Loan Facility”等，语义是否一致需人工判断。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:授信名称",
+        "FOL-page28-29-28.png:授信名称"
+      ],
+      "missing_or_manual_reason": "语义匹配需人工确认。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "提款指令币种为CNY，FOL允许币种为RMB或USD，CNY与RMB等同，符合要求。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:币种",
+        "FOL-page28-29-28.png:币种"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令金额为12,000,000.00 CNY，FOL中授信额度为USD60,000,000，币种不同且未提供可用金额，无法直接比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:金额",
+        "FOL-page7-07.png:授信额度"
+      ],
+      "missing_or_manual_reason": "FOL中未提供对应授信的可用金额，需人工核对。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "提款指令利息期为1个月，FOL期限为1,3或6个月，1个月在允许范围内。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:利息期",
+        "FOL-page28-29-28.png:期限"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令利率为LPR 1Y - 3%，FOL中未提供利率字段，无法比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-2.png:利率"
+      ],
+      "missing_or_manual_reason": "FOL中缺少利率信息，需人工核对。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令到期日为2026年11月11日，FOL中未提供特别授信条款或期限基准，无法自动校验。",
+      "evidence_ids": [
+        "提款指令_-_编造完-2.png:到期日"
+      ],
+      "missing_or_manual_reason": "FOL中缺少特别授信条款或期限基准，需人工核对。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "提款指令用途为“货款，技术服务费”，FOL用途为“finance the Borrower's working capital requirement”，用途在范围内且不涉及禁止用途。",
+      "evidence_ids": [
+        "提款指令_-_编造完-2.png:用途",
+        "FOL-page28-29-28.png:用途"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN__PAYMENT_ACCOUNT",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "支付账号为012-345678-901，符合格式xxx-xxxxxx-xxx。",
+      "evidence_ids": [
+        "提款指令_-_编造完-2.png:支付账户"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_FACILITY_LETTER__DISBURSEMENT",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令中未提供支付方式字段，FOL中未提供受托支付限额，无法比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png",
+        "FOL-page28-29-29.png:支付账户"
+      ],
+      "missing_or_manual_reason": "缺少支付方式及受托支付限额信息，需人工核对。"
+    },
+    {
+      "rule_id": "DRAWDOWN__COMMITMENT_TEXT",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "提款指令中未提供承诺内容字段，无法与标准文本比对。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png"
+      ],
+      "missing_or_manual_reason": "缺少承诺内容字段，需人工核对。"
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_PAYMENT__CURRENCY",
+      "route": "rule",
+      "status": "not_applicable",
+      "conclusion": "not_applicable",
+      "reason": "规则明确无约束，币种可以不相等。",
+      "evidence_ids": [],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_PAYMENT__AMOUNT",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "提款指令币种CNY，支付指令币种CNY，币种相同，支付指令金额440,593.46小于提款金额12,000,000.00，不满足大于等于条件，但规则要求支付加总金额应大于等于提款金额，此处支付金额小于提款金额，故不通过。",
+      "evidence_ids": [
+        "提款指令_-_编造完-1.png:币种",
+        "提款指令_-_编造完-1.png:金额",
+        "支付指令_-_编造完-1.png:币种",
+        "支付指令_-_编造完-1.png:金额"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "PAYMENT__AMOUNT_IN_WORDS",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "支付指令大写金额“Four Hundred Forty Thousand Five Hundred Ninety-three Renminbi Yuans AND Forty-six Tens Sent in Renminbi Yuan”与金额440,593.46一致。",
+      "evidence_ids": [
+        "支付指令_-_编造完-1.png:大写金额",
+        "支付指令_-_编造完-1.png:金额"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "DRAWDOWN_VS_PAYMENT__ACCOUNT",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "提款指令支付账户012-345678-901与支付指令付款账户012-345678-901一致。",
+      "evidence_ids": [
+        "提款指令_-_编造完-2.png:支付账户",
+        "支付指令_-_编造完-1.png:付款账户"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "FACILITY_LETTER_VS_PAYMENT__REMITTER",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "FOL中借款人名称为“ABCD-CHINA HOLDING CORP., QINGDAO ABCD STAINLESS STEEL CO, LTD. etc.”，支付指令汇款人为“ABCD有限公司”，是否一致需人工判断。",
+      "evidence_ids": [
+        "FOL-page28-29-29.png:借款人",
+        "支付指令_-_编造完-1.png:汇款人"
+      ],
+      "missing_or_manual_reason": "借款人名称与汇款人名称不完全一致，需人工核对。"
+    },
+    {
+      "rule_id": "SUPPORTING__CONTRACT_NO",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "商业合同合同号AB-CDEF2025-OCT 28，形式发票合同号AB CDEF2025-OCT 28（空格差异视为一致），报关单合同协议号AB-CDEF2025-OCT 28，均一致。商业订单和运单未提供合同号字段，但规则要求商业订单、运单、形式发票涉及的合同号需与商业合同相符，此处商业订单和运单缺失，无法完全验证，但已有文件一致。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png:合同号",
+        "形式发票_-_编造完-1.png:合同号",
+        "报关单_-_编造完-1.png:合同协议号"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__BILL_OF_LADING_NO",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "运单提单号HIJKLMN2512301与报关单提运单号HIJKLMN2512301一致。",
+      "evidence_ids": [
+        "运单_-_编造完-1.png:提单号",
+        "报关单_-_编造完-1.png:提运单号"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__GOODS_OR_SERVICE",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "各文件商品描述存在差异（如商业合同为“CR POSMAC 1.5 COIL GS93032 CR210BH-ZM35/35-U”，报关单为“非合金钢镀锌镁铝卷板”），需人工判断是否一致或包含关系。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png:商品",
+        "形式发票_-_编造完-1.png:商品",
+        "报关单_-_编造完-1.png:商品名称",
+        "运单_-_编造完-1.png:商品"
+      ],
+      "missing_or_manual_reason": "商品描述不完全一致，需人工核对。"
+    },
+    {
+      "rule_id": "SUPPORTING__DATE_AND_TERM",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "商业合同日期2025-10-28，形式发票日期OCT.29,2025，运单签发日期OCT. 29,2025，报关单申报日期20251102，提款指令日期2026/10/12，支付指令申请日期12/10/2026，合同日期早于其他文件日期，但支付条款未提供，无法验证日期逻辑合理性。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png:日期",
+        "形式发票_-_编造完-1.png:日期",
+        "运单_-_编造完-1.png:签发日期",
+        "报关单_-_编造完-1.png:申报日期",
+        "提款指令_-_编造完-1.png:日期",
+        "支付指令_-_编造完-1.png:申请日期"
+      ],
+      "missing_or_manual_reason": "缺少支付条款信息，需人工核对日期逻辑。"
+    },
+    {
+      "rule_id": "SUPPORTING__SELLER",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "商业合同卖方EFG有限公司，形式发票出口商EFG有限公司，运单托运人EFG有限公司，支付指令收款人EFG有限公司，均一致。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png:卖方",
+        "形式发票_-_编造完-1.png:出口商",
+        "运单_-_编造完-1.png:托运人",
+        "支付指令_-_编造完-1.png:收款人"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__BUYER",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "商业合同买方ABCD有限公司，形式发票收货人ABCD有限公司，运单收货人ABCD有限公司，FOL借款人包含多个实体，是否与借款人一致需人工判断。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png:买方",
+        "形式发票_-_编造完-1.png:收货人",
+        "运单_-_编造完-1.png:收货人",
+        "FOL-page28-29-29.png:借款人"
+      ],
+      "missing_or_manual_reason": "借款人名称与买方名称不完全一致，需人工核对。"
+    },
+    {
+      "rule_id": "SUPPORTING__FUND_FLOW",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "支付指令收款银行国家KOREA, REPUBLIC OF，运单装货港KWANGYANG, KOREA，报关单未提供启运国字段，但运单与支付指令一致。",
+      "evidence_ids": [
+        "支付指令_-_编造完-1.png:收款银行国家",
+        "运单_-_编造完-1.png:装货港"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__AMOUNT",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "支付指令金额440,593.46 CNY，形式发票金额440,593.46 CNY，报关单总价440593.46 CNY，商业合同金额440,593.46 CNY，均一致且支付金额等于发票金额，满足小于等于条件。",
+      "evidence_ids": [
+        "支付指令_-_编造完-1.png:金额",
+        "形式发票_-_编造完-1.png:金额",
+        "报关单_-_编造完-1.png:总价",
+        "商业合同_-_编造完-1.png:金额"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__QUANTITY",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "形式发票数量89.860 MT，报关单数量89860千克（即89.86 MT），运单毛重90.832 MT，商业合同数量89.86 MT，形式发票数量小于等于其他文件数量。",
+      "evidence_ids": [
+        "形式发票_-_编造完-1.png:数量",
+        "报关单_-_编造完-1.png:数量",
+        "运单_-_编造完-1.png:毛重",
+        "商业合同_-_编造完-1.png:数量"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__UNIT_PRICE",
+      "route": "rule",
+      "status": "direct",
+      "conclusion": "pass",
+      "reason": "形式发票单价4,903.11，报关单单价4.9031（单位不同，换算后一致），商业合同单价4,903.11 CNY/MT，一致。",
+      "evidence_ids": [
+        "形式发票_-_编造完-1.png:单价",
+        "报关单_-_编造完-1.png:单价",
+        "商业合同_-_编造完-1.png:单价"
+      ],
+      "missing_or_manual_reason": null
+    },
+    {
+      "rule_id": "SUPPORTING__VALIDITY",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "文件中未提供盖章/签字信息，无法自动校验。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png",
+        "形式发票_-_编造完-1.png"
+      ],
+      "missing_or_manual_reason": "缺少盖章/签字信息，需人工核对。"
+    },
+    {
+      "rule_id": "SUPPORTING__PAYEE_ACCOUNT",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "商业合同和订单中未提供收款账号信息，无法与支付指令比对。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png",
+        "支付指令_-_编造完-1.png:收款账户"
+      ],
+      "missing_or_manual_reason": "缺少商业合同/订单中的收款账号信息，需人工核对。"
+    },
+    {
+      "rule_id": "SUPPORTING__PAYMENT_METHOD",
+      "route": "manual",
+      "status": "manual",
+      "conclusion": "unknown",
+      "reason": "商业合同和订单中未提供支付方式字段，无法校验。",
+      "evidence_ids": [
+        "商业合同_-_编造完-1.png"
+      ],
+      "missing_or_manual_reason": "缺少支付方式信息，需人工核对。"
+    }
+  ],
+  "limitations": [
+    "原件字段标准来自原件页面视觉读取；没有可靠读出的字段保持未决。",
+    "直接通过表示本次初审规则结论，不等于最终审批。",
+    "网站finding包含流程门禁和专项节点，不能直接与33个业务规则组按总数比较。",
+    "原件标准、规则结论和人工终审必须保留来源与审计记录。"
+  ],
+  "_artifact_provenance": {
+    "status": "historical_partial_non_normative",
+    "original_bytes_sha256": "d1541d6fd742b38a2001c976a10ed94ac6b52210f81f6cb1813922b850bcc2f8",
+    "original_results_preserved": true,
+    "limitation": "本产物是历史局部AI分析/证据参考，不是完整独立核完原件、实际规则引擎执行或网站全流程验收。8项选样、14/54页读取、33组/86子规则及38 findings口径不可混用。旧route=rule/AI回答不证明实际引擎调用；提醒不等于needs_review。原始结论和计数保留供追溯，不作为最终审核真值。",
+    "current_normative_reference": "../integration/全链路AI自主初判共识-20261026.md",
+    "benchmark_use_reference": "../integration/第八套全流程基准使用与重建-20261026.md",
+    "new_ocr_calls": 0,
+    "new_model_calls": 0,
+    "site_verification": false
+  }
+}

@@ -1,5 +1,17 @@
-export function fmt(n: number): string {
-  return Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+import { appPath } from '@/deployment'
+
+export function fmt(n: string | number | null | undefined): string {
+  if (typeof n === 'number') {
+    return Number.isFinite(n)
+      ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : '待核实'
+  }
+  // Server decimal strings must not pass through binary floating point.
+  const decimal = n?.trim().match(/^([+-]?)(\d+)(?:\.(\d+))?$/)
+  if (!decimal) return '待核实'
+  const [, sign, digits, fraction = ''] = decimal
+  const integer = digits.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign === '-' ? '-' : ''}${integer}.${fraction.padEnd(2, '0')}`
 }
 
 // 任务状态文案（按角色区分视角）
@@ -70,64 +82,30 @@ export function typeLabel(code: string): string {
   return TYPE_LABEL[code] || code
 }
 
-// 字段键 → 中文标签（与 checklist_rules.json 的字段集合对齐）。
-// 用于「单据字段复核」按文件逐项展示字段中文名。
-export const FIELD_LABEL: Record<string, string> = {
-  // 通用
-  date: '日期',
-  currency: '币种',
-  amount: '金额',
-  quantity: '数量',
-  unit_price: '单价',
-  seller: '卖方',
-  buyer: '买方',
-  purpose: '用途',
-  contract_no: '合同号',
-  order_no: '订单号',
-  goods_or_service: '货物/服务',
-  // 授信函 / 贷款合同
-  lender_branch: '贷款人分支行',
-  tranche: '授信段',
-  facility: '授信品种',
-  facility_amount: '授信金额',
-  allowed_currencies: '允许币种',
-  utilization_currency: '使用币种条款',
-  interest_period: '计息周期',
-  interest_rate: '利率',
-  term: '期限',
-  repayment_schedule: '还款计划',
-  disbursement_threshold: '受托支付阈值',
-  borrower: '借款人',
-  // 提款指令
-  branch: '分支行',
-  referenced_facility_letter_date: '引用授信函日期',
-  drawdown_date: '拟提款日',
-  maturity_date: '到期日',
-  payment_account: '放款账号',
-  disbursement_method: '支付方式',
-  commitment_text: '承诺内容',
-  // 支付指令
-  amount_in_words: '金额大写',
-  payee: '收款人',
-  payee_account: '收款账号',
-  remitter_name: '汇款人名称',
-  payee_bank_country: '收款行国别',
-  payment_date: '付款日',
-  remittance_remark: '汇款附言',
-  // 商业合同 / 订单
-  validity_seal_signature: '签章有效性',
-  payment_method: '支付方式',
-  payment_terms: '支付条款',
-  effective_terms: '生效条款',
-  // 运单 / 报关单 / 发票
-  bill_of_lading_no: '提单号',
-  shipment_date: '装运日',
-  country_of_departure: '启运国',
-  proforma_invoice_no: '形式发票号',
-  transport_party: '运输方',
-  invoice_no: '发票号',
+/** Build the API path used to load an uploaded or bundled PDF. */
+export function documentUrl(pdfFile: string): string {
+  if (pdfFile.startsWith('uploads/')) {
+    return appPath('/' + pdfFile.split('/').map(encodeURIComponent).join('/'))
+  }
+  return appPath(`/pdf/${encodeURIComponent(pdfFile)}`)
 }
 
-export function fieldLabel(key: string): string {
-  return FIELD_LABEL[key] || key
+/**
+ * 审核决定提示。业务审核的未决项与强规则不通过项都必须阻断放行提示，
+ * 只按强规则结果判断会让含未决项的初审显示为“可审核通过”。
+ */
+export function reviewDecisionHint(
+  ruleCounts: Record<string, number>,
+  reviewPending: number,
+): { type: 'success' | 'error'; message: string } {
+  if (ruleCounts.fail) {
+    return { type: 'error', message: `存在 ${ruleCounts.fail} 项不通过，建议退回要求补件` }
+  }
+  if (reviewPending > 0) {
+    return {
+      type: 'error',
+      message: `仍有 ${reviewPending} 项未决（解析质量、必填字段与专项检查），未核验前不能归档`,
+    }
+  }
+  return { type: 'success', message: '未发现不通过项，可审核通过' }
 }

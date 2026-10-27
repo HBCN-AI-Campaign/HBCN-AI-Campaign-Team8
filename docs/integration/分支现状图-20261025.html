@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>分支现状图 · 2026-10-25</title>
+<style>
+ body{font:14px/1.7 "Microsoft YaHei",Arial,sans-serif;color:#1f2937;margin:0;padding:28px 32px;background:#f7f9fb}
+ h1{font-size:21px;margin:0 0 4px}
+ .sub{color:#64748b;margin:0 0 22px;font-size:13px}
+ h2{font-size:16px;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid #dbe2e8}
+ .box{background:#fff;border:1px solid #dbe2e8;border-radius:10px;padding:16px 18px;margin:12px 0}
+ .row{display:flex;gap:14px;flex-wrap:wrap}
+ .card{flex:1 1 300px;background:#fff;border:1px solid #dbe2e8;border-radius:10px;padding:14px 16px}
+ .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;margin-left:6px;vertical-align:1px}
+ .ok{background:#e7f6ec;color:#126b56;border:1px solid #b7e0c6}
+ .warn{background:#fff7e6;color:#8a5a00;border:1px solid #f0d69a}
+ .bad{background:#fdeaea;color:#a11;border:1px solid #f2b8b8}
+ .dead{background:#eef1f4;color:#5b6673;border:1px solid #d5dbe2}
+ code{background:#eef2f6;padding:1px 5px;border-radius:4px;font-size:12.5px}
+ table{width:100%;border-collapse:collapse;margin-top:8px}
+ th,td{border:1px solid #dbe2e8;padding:6px 9px;text-align:left;font-size:13px}
+ th{background:#f1f5f9}
+ .lane{position:relative;height:46px;margin:6px 0}
+ .line{position:absolute;top:22px;left:0;right:0;height:3px;background:#cbd5e1;border-radius:2px}
+ .dot{position:absolute;top:14px;width:16px;height:16px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px #94a3b8}
+ .lbl{position:absolute;top:0;font-size:12px;color:#475569;transform:translateX(-50%);white-space:nowrap}
+ .lbl2{position:absolute;top:30px;font-size:12px;color:#64748b;transform:translateX(-50%);white-space:nowrap}
+ .note{background:#fff7e6;border-left:4px solid #d18a16;padding:10px 14px;border-radius:6px;margin:10px 0}
+</style>
+</head>
+<body>
+<h1>分支现状图 · 2026-10-25</h1>
+<p class="sub">数据来自 <code>git fetch --all</code> 实测；时间均为北京时间。未推送的内容只在本机。</p>
+
+<h2>一、云端四条分支</h2>
+<div class="box">
+  <div class="lane">
+    <div class="line"></div>
+    <div class="dot" style="left:14%;background:#2563eb"></div>
+    <div class="lbl" style="left:14%">origin/lfc</div>
+    <div class="lbl2" style="left:14%">80dde95 · 10-24 23:18</div>
+
+    <div class="dot" style="left:44%;background:#16a34a"></div>
+    <div class="lbl" style="left:44%">origin/main</div>
+    <div class="lbl2" style="left:44%">eeb3fd7 · 10-25 01:18</div>
+
+    <div class="dot" style="left:70%;background:#16a34a"></div>
+    <div class="lbl" style="left:70%">origin/luojian</div>
+    <div class="lbl2" style="left:70%">fe50a2c · 01:18</div>
+
+    <div class="dot" style="left:92%;background:#d97706"></div>
+    <div class="lbl" style="left:92%">eric_rule</div>
+    <div class="lbl2" style="left:92%">0780ee3 · 今天 10:00</div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="card">
+    <strong>main</strong><span class="tag ok">已合入 luojian</span>
+    <div style="color:#64748b;font-size:13px;margin-top:6px">
+      PR #14 已合；罗姐那条已<b>完全在 main 里</b>。main 上有 <b>33 条规则</b>（含后端表结构重构）。
+    </div>
+  </div>
+  <div class="card">
+    <strong>lfc</strong><span class="tag ok">我是负责人</span>
+    <div style="color:#64748b;font-size:13px;margin-top:6px">
+      我推的 <code>80dde95</code>；本机还有 <b>30 个提交未推</b>。这里只有 <b>28 条规则</b>。
+    </div>
+  </div>
+  <div class="card">
+    <strong>eric_add_rule_base_on_lfc</strong><span class="tag warn">今天还在动</span>
+    <div style="color:#64748b;font-size:13px;margin-top:6px">
+      <b>父提交就是 lfc</b>，只多 1 个提交：<b>「rule priority = 1」</b>——对应你表里「一定要做的」那一列。
+      另加语义检查器 + 1068 行规划。
+    </div>
+  </div>
+</div>
+
+<div class="note">
+  <b>最关键的一条：lfc 与 main 已经分叉。</b>
+  lfc 有 <b>96 个提交 main 没有</b>；main 有 <b>5 个提交 lfc 没有</b>。
+  所以「28 条规则 vs 33 条规则」不是谁漏了，是<b>两条线各走各的</b>。
+</div>
+
+<h2>二、本地 15 条分支</h2>
+<table>
+  <tr><th>分支</th><th>提交</th><th>相对云端</th><th>状态与建议</th></tr>
+  <tr><td><b>lfc</b></td><td>e191e59</td><td>比 origin/lfc <b>+30</b></td><td><span class="tag ok">主线</span>我负责；30 个提交待你点头才推</td></tr>
+  <tr><td>lfc-parser</td><td>c0662e7</td><td>—</td><td><span class="tag ok">模块线</span>解析/OCR，借款人问题的权威代码在这</td></tr>
+  <tr><td>lfc-business-review</td><td>2b541c7</td><td>—</td><td><span class="tag ok">模块线</span>业务审核</td></tr>
+  <tr><td>lfc-rag</td><td>67494db</td><td>—</td><td><span class="tag ok">模块线</span>法规检索</td></tr>
+  <tr><td>lfc-assistant</td><td>2cd5fa9</td><td>—</td><td><span class="tag ok">模块线</span>慧眼助手</td></tr>
+  <tr><td>lfc-test</td><td>ac1a622</td><td>—</td><td><span class="tag ok">模块线</span>字段与规则验收</td></tr>
+  <tr><td>cloud/business-review</td><td>1a40763</td><td>—</td><td><span class="tag warn">演示线</span><b>你现在测的网站就是它</b>（8005）</td></tr>
+  <tr><td>lfc-ui-align</td><td>7243688</td><td>—</td><td><span class="tag warn">UI 试改</span>前端对齐的改动停在这，未提交</td></tr>
+  <tr><td>luojian</td><td>fe50a2c</td><td>与云端一致</td><td><span class="tag ok">已同步</span>罗姐的线</td></tr>
+  <tr><td>main</td><td>200ac4e</td><td><b>落后云端 73</b></td><td><span class="tag warn">本地陈旧</span>要用 main 先拉取</td></tr>
+  <tr><td>integrate/lfc-origin</td><td>8937155</td><td>+2（净为空）</td><td><span class="tag dead">可删</span>改过去又改回来，等于没改</td></tr>
+  <tr><td>integrate/lfc-merge</td><td>0af3cfb</td><td>—</td><td><span class="tag dead">可删</span>基线选错那次合并</td></tr>
+  <tr><td>codex/merge-main-into-lfc</td><td>4760737</td><td>—</td><td><span class="tag dead">可删</span>内容已进 lfc</td></tr>
+  <tr><td>backup/lfc-local-20261024</td><td>243594f</td><td>—</td><td><span class="tag dead">备份</span>留档即可</td></tr>
+  <tr><td>backup/pre-assistant-rollback-20261020<br>backup/pre-main-into-lfc-20261022-b36fec1</td><td>—</td><td>—</td><td><span class="tag dead">备份</span>留档即可</td></tr>
+</table>
+
+<h2>三、我建议的处理</h2>
+<div class="box">
+  <b>保留（7 条）</b>：lfc（主线）、5 条 lfc-* 模块线、cloud/business-review（你正在测的演示线）<br>
+  <b>可删（3 条）</b>：integrate/lfc-origin、integrate/lfc-merge、codex/merge-main-into-lfc —— 内容都已在 lfc 里<br>
+  <b>留档不动（3 条）</b>：backup/*<br>
+  <b>需要你定的一件事</b>：lfc 与 main 已分叉（96 / 5）。要把 main 的东西并进 lfc，还是让 lfc 保持独立？这决定后面所有人的合流方向。
+</div>
+
+</body>
+</html>

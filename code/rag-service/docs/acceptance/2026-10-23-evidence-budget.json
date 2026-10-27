@@ -1,0 +1,339 @@
+{
+  "date": "2026-10-23",
+  "scope": "RAG candidate 0.5.2 / contract 1.3.2; real loopback HTTP, model, Embedding and PG; no document writes",
+  "question": "流动资金贷款和固定资产贷款的用途限制分别是什么？",
+  "git_actions": "No branch switch, commit or push in this iteration",
+  "boundaries": [
+    "Not a gold-labelled business answer or cloud RAG deployment acceptance",
+    "Current vector index; dedicated reranking and PKULaw not enabled",
+    "Startup lifespan recovery disabled for read-only diagnostics",
+    "Model plans and candidates not frozen between runs; not a latency benchmark",
+    "First run format failure retained; diagnostic run valid output does not identify the first error cause",
+    "Second run returned 12 sources with remaining gaps; only first and last reader anchors checked",
+    "No provider billing or final-answer generation validation"
+  ],
+  "runs": [
+    {
+      "id": "expanded-budget-http",
+      "initialization_seconds": 43.468,
+      "request_seconds": 106.781,
+      "http_status": 200,
+      "contract_header": "1.3.2",
+      "service_identity": {
+        "status": "ok",
+        "service": "hbcn-rag-service",
+        "service_version": "0.5.2",
+        "api_contract_version": "1.3.2"
+      },
+      "advertised_limit": 20,
+      "configuration": {
+        "search_mode": "vector",
+        "concurrency": 3,
+        "total_budget": 420,
+        "call_budget": 150,
+        "top_k": 20
+      },
+      "runtime": {
+        "runtime_sha256": "3b5d1df8e4a7fdd15c5064d8d6ab9229a84b981c35c89b73ba369549aee5d3e2",
+        "timeout_ms": 120000,
+        "source_timeout_ms": 45000,
+        "model": "qwen3.8-flash",
+        "concurrency": 1
+      },
+      "operations": [
+        {
+          "operation": "sdk_call",
+          "offset_seconds": 0.203,
+          "outcome": "completed",
+          "seconds": 27.078
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 39.265,
+          "outcome": "completed",
+          "seconds": 2.407
+        },
+        {
+          "operation": "retrieval_total",
+          "offset_seconds": 27.297,
+          "outcome": "completed",
+          "seconds": 14.375
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 41.687,
+          "outcome": "completed",
+          "seconds": 2.391
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 44.078,
+          "outcome": "completed",
+          "seconds": 2.406
+        },
+        {
+          "operation": "sdk_call",
+          "offset_seconds": 46.484,
+          "outcome": "completed",
+          "seconds": 60.281
+        }
+      ],
+      "runtime_events": [
+        {
+          "event": "assistant_result",
+          "offset_seconds": 27.281,
+          "has_answer": true
+        },
+        {
+          "event": "assistant_result",
+          "offset_seconds": 106.765,
+          "has_answer": true
+        }
+      ],
+      "structured_outputs": [],
+      "result": {
+        "stop_reason": "invalid_assessment",
+        "evidence_status": "insufficient",
+        "context_coverage": {
+          "input_complete": false,
+          "selection_checked": false
+        },
+        "retrieval_rounds": 1,
+        "source_status": {
+          "knowledge_base": "ok"
+        },
+        "rerank_status": "disabled",
+        "source_count": 0,
+        "distinct_citations": 0,
+        "final_answer_absent": true
+      },
+      "warning_count": 3,
+      "missing_count": 0,
+      "reader_checks": [],
+      "local_http_stopped": true,
+      "cleanup": {
+        "state": "cleaned",
+        "temporary_process_stopped": true,
+        "temporary_directory_removed": true,
+        "source_pid_unchanged": true
+      }
+    },
+    {
+      "id": "structured-http-diagnostic",
+      "initialization_seconds": 46.0,
+      "request_seconds": 143.907,
+      "http_status": 200,
+      "contract_header": "1.3.2",
+      "service_identity": {
+        "status": "ok",
+        "service": "hbcn-rag-service",
+        "service_version": "0.5.2",
+        "api_contract_version": "1.3.2"
+      },
+      "advertised_limit": 20,
+      "configuration": {
+        "search_mode": "vector",
+        "concurrency": 3,
+        "total_budget": 420,
+        "call_budget": 150,
+        "top_k": 20
+      },
+      "runtime": {
+        "runtime_sha256": "3b5d1df8e4a7fdd15c5064d8d6ab9229a84b981c35c89b73ba369549aee5d3e2",
+        "timeout_ms": 120000,
+        "source_timeout_ms": 45000,
+        "model": "qwen3.8-flash",
+        "concurrency": 1
+      },
+      "operations": [
+        {
+          "operation": "sdk_call",
+          "offset_seconds": 0.282,
+          "outcome": "completed",
+          "seconds": 31.421
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 44.578,
+          "outcome": "completed",
+          "seconds": 2.907
+        },
+        {
+          "operation": "retrieval_total",
+          "offset_seconds": 31.719,
+          "outcome": "completed",
+          "seconds": 15.766
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 44.875,
+          "outcome": "completed",
+          "seconds": 3.813
+        },
+        {
+          "operation": "retrieval_total",
+          "offset_seconds": 31.719,
+          "outcome": "completed",
+          "seconds": 16.969
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 45.063,
+          "outcome": "completed",
+          "seconds": 3.828
+        },
+        {
+          "operation": "retrieval_total",
+          "offset_seconds": 31.719,
+          "outcome": "completed",
+          "seconds": 17.172
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 55.188,
+          "outcome": "completed",
+          "seconds": 2.422
+        },
+        {
+          "operation": "retrieval_total",
+          "offset_seconds": 47.485,
+          "outcome": "completed",
+          "seconds": 10.125
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 57.61,
+          "outcome": "completed",
+          "seconds": 2.422
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 60.032,
+          "outcome": "completed",
+          "seconds": 2.531
+        },
+        {
+          "operation": "sdk_call",
+          "offset_seconds": 62.563,
+          "outcome": "completed",
+          "seconds": 65.015
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 133.922,
+          "outcome": "completed",
+          "seconds": 2.5
+        },
+        {
+          "operation": "retrieval_total",
+          "offset_seconds": 127.594,
+          "outcome": "completed",
+          "seconds": 8.828
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 136.422,
+          "outcome": "completed",
+          "seconds": 2.453
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 138.891,
+          "outcome": "completed",
+          "seconds": 2.469
+        },
+        {
+          "operation": "lifecycle_sql",
+          "offset_seconds": 141.36,
+          "outcome": "completed",
+          "seconds": 2.515
+        }
+      ],
+      "runtime_events": [
+        {
+          "event": "assistant_result",
+          "offset_seconds": 31.703,
+          "has_answer": true
+        },
+        {
+          "event": "assistant_result",
+          "offset_seconds": 127.578,
+          "has_answer": true
+        }
+      ],
+      "structured_outputs": [
+        {
+          "phase": "plan",
+          "evidence_count": 0,
+          "response_chars": 853,
+          "starts_with_fence": false,
+          "known_fields": {
+            "intent": "str",
+            "queries": "list",
+            "user_statements": "list",
+            "unknown_slots": "list",
+            "needs_clarification": "bool",
+            "clarification_question": "str"
+          },
+          "unknown_field_count": 0,
+          "schema_valid": true
+        },
+        {
+          "phase": "assessment",
+          "evidence_count": 20,
+          "response_chars": 657,
+          "starts_with_fence": false,
+          "known_fields": {
+            "relevant": "bool",
+            "sufficient": "bool",
+            "selected": "list",
+            "rewrite": "str",
+            "missing": "list"
+          },
+          "unknown_field_count": 0,
+          "schema_valid": true,
+          "selected_count": 12,
+          "invalid_indexes": 0
+        }
+      ],
+      "result": {
+        "stop_reason": "no_new_evidence",
+        "evidence_status": "insufficient",
+        "context_coverage": {
+          "candidate_windows": 20,
+          "presented_windows": 20,
+          "batch_count": 1,
+          "input_complete": true,
+          "selection_checked": true
+        },
+        "retrieval_rounds": 2,
+        "source_status": {
+          "knowledge_base": "ok"
+        },
+        "rerank_status": "disabled",
+        "source_count": 12,
+        "distinct_citations": 12,
+        "final_answer_absent": true
+      },
+      "warning_count": 1,
+      "missing_count": 4,
+      "reader_checks": [
+        {
+          "http_status": 200,
+          "original_window_in_parent": true
+        },
+        {
+          "http_status": 200,
+          "original_window_in_parent": true
+        }
+      ],
+      "local_http_stopped": true,
+      "cleanup": {
+        "state": "cleaned",
+        "temporary_process_stopped": true,
+        "temporary_directory_removed": true,
+        "source_pid_unchanged": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,336 @@
+import { describe, expect, test } from "bun:test"
+import { cp, mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const toolName = "read_authorized_evidence"
+const evidenceMarker = "AUTHORIZED_EVIDENCE_MARKER"
+
+function chunks(payloads: unknown[]) {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder()
+      for (const payload of payloads) controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"))
+      controller.close()
+    },
+  })
+}
+
+function responseChunk(delta: Record<string, unknown>, finishReason: string | null = null) {
+  return {
+    id: "chatcmpl-test",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "test-model",
+    choices: [{ index: 0, delta, finish_reason: finishReason }],
+  }
+}
+
+describe("OpenCode assistant runtime", () => {
+  for (const packaged of [false, true]) {
+  test(`${packaged ? 'isolated release bundle' : 'source'} runs the authorized evidence tool and rejects unauthenticated calls`, async () => {
+    const root = import.meta.dir.replace(/[\\/]src$/, "")
+    const release = packaged ? await mkdtemp(join(tmpdir(), 'hbcn-runtime-release-')) : undefined
+    if (release) {
+      try {
+        const build = await Bun.build({ entrypoints: [join(root, 'src/index.ts')], outdir: join(release, 'dist'), target: 'bun' })
+        if (!build.success) throw new Error(build.logs.map(String).join('\n'))
+        await cp(join(root, '.opencode'), join(release, '.opencode'), { recursive: true })
+      } catch (error) {
+        await rm(release, { recursive: true, force: true })
+        throw error
+      }
+    }
+    let modelRequests = 0
+    let modelAuthorizationSeen = false
+    let exposedTools: string[] = []
+    const requestMetadata: Array<{ keys: string[]; roles: string[]; tools: string[] }> = []
+    let evidenceReachedModel = false
+    let referenceReachedModel = false
+    let businessRequests = 0
+    let businessEvidenceText = ""
+    let businessOffsets: number[] = []
+    let inlineRequests = 0
+    let inlineContext = ""
+
+    const model = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (new URL(request.url).pathname !== "/v1/chat/completions") return new Response(null, { status: 404 })
+        modelRequests += 1
+        modelAuthorizationSeen ||= request.headers.get("authorization") === "Bearer test-hsbc-key"
+        const body = await request.json() as {
+          tools?: Array<{ function?: { name?: string } }>
+          functions?: Array<{ name?: string }>
+          messages?: Array<{ role?: string; content?: string }>
+        }
+        const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
+        requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
+        if (JSON.stringify(body.messages || []).includes("field_resolution")) {
+          if (JSON.stringify(body.messages).includes("FAILED_BUSINESS_MARKER")) {
+            return Response.json({ error: { message: "Maximum context length exceeded; synthetic-secret PRIVATE_DOCUMENT", type: "invalid_request_error" } }, { status: 400 })
+          }
+          if (JSON.stringify(body.messages).includes("INLINE_CONTEXT_MARKER")) {
+            inlineRequests += 1
+            inlineContext = (body.messages || []).map(message => message.content || "").join("\n")
+            return new Response(chunks([
+              responseChunk({ content: JSON.stringify({ items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}`, value: `value:${i}`, verification_status: "needs_review", evidence_refs: [] })) }) }, "stop"),
+            ]), { headers: { "Content-Type": "text/event-stream" } })
+          }
+          businessRequests += 1
+          const reads = (body.messages || []).filter(message => message.role === "tool").map(message => {
+            let result = JSON.parse(message.content || "{}")
+            if (typeof result.content === "string") result = JSON.parse(result.content)
+            return result
+          })
+          const latest = reads.at(-1)
+          const delayedBusiness = JSON.stringify(body.messages).includes("DELAYED_BUSINESS_MARKER")
+          if (delayedBusiness) await Bun.sleep(5_500)
+          if (!latest?.complete && !(delayedBusiness && latest)) {
+            return new Response(chunks([
+              responseChunk({ tool_calls: [{ index: 0, id: `call-business-${businessRequests}`, type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "next business evidence" }) } }] }, "tool_calls"),
+            ]), { headers: { "Content-Type": "text/event-stream" } })
+          }
+          businessEvidenceText = reads.map(read => read.text || "").join("")
+          businessOffsets = reads.map(read => read.offset)
+          return new Response(chunks([
+            responseChunk({ content: JSON.stringify({ items: ["amount", "buyer", "seller"].map(field => ({ id: `invoice-1:${field}`, value: field === "amount" ? "12000.00" : field, value_origin: "ai", verification_status: "needs_review", confidence: null, reason: "离线合成证据", reminder: "", evidence_refs: [] })) }) }, "stop"),
+          ]), { headers: { "Content-Type": "text/event-stream" } })
+        }
+        if (modelRequests === 1) {
+          exposedTools = toolNames
+          return new Response(chunks([
+            responseChunk({ content: 'TOOL_PREAMBLE_MUST_NOT_BE_AN_ANSWER' }),
+            responseChunk({
+              tool_calls: [{
+                index: 0,
+                id: "call-evidence",
+                type: "function",
+                function: { name: toolName, arguments: JSON.stringify({ query: "business evidence" }) },
+              }],
+            }, "tool_calls"),
+          ]), { headers: { "Content-Type": "text/event-stream" } })
+        }
+        evidenceReachedModel ||= JSON.stringify(body.messages || []).includes(evidenceMarker)
+        referenceReachedModel ||= (body.messages || []).some((message) =>
+          typeof message.content === 'string' && message.content.includes('"reference_id":"E1"'),
+        )
+        return new Response(chunks([
+          responseChunk({ content: "This is a safe mock answer." }, "stop"),
+        ]), { headers: { "Content-Type": "text/event-stream" } })
+      },
+    })
+
+    const child = Bun.spawn([process.execPath, "run", packaged ? "dist/index.js" : "src/index.ts"], {
+      cwd: release || root,
+      env: {
+        ...Bun.env,
+        AI_API_KEY: "test-hsbc-key",
+        AI_BASE_URL: `http://127.0.0.1:${model.port}/v1`,
+        // The runtime only serves approved models; the local fake provider ignores
+        // the name, so the harness must use the real one to boot at all.
+        AI_MODEL: "deepseek-v4.1-flash",
+        ASSISTANT_RUNTIME_TOKEN: "runtime-test-token",
+        ASSISTANT_RUNTIME_PORT: "0",
+        AI_REQUEST_TIMEOUT_MS: "10000",
+        ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS: "1",
+        NODE_PATH: "",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+
+    let stdout = ""
+    let stderr = ""
+    const runtimeOutput = (async () => {
+      const decoder = new TextDecoder()
+      const reader = child.stdout.getReader()
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          stdout += decoder.decode(value, { stream: true })
+        }
+      } finally {
+        reader.releaseLock()
+      }
+    })()
+    const runtimeErrors = (async () => {
+      const decoder = new TextDecoder()
+      const reader = child.stderr.getReader()
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          stderr += decoder.decode(value, { stream: true })
+        }
+      } finally {
+        reader.releaseLock()
+      }
+    })()
+
+    try {
+      const started = Date.now()
+      let runtimePort: number | undefined
+      while (Date.now() - started < 20_000 && runtimePort === undefined) {
+        runtimePort = Number(stdout.match(/listening on [^:]+:(\d+)/)?.[1]) || undefined
+        if (!runtimePort) await Bun.sleep(100)
+      }
+      expect(runtimePort, `runtime did not start: ${stdout}\n${stderr}`).toBeDefined()
+
+      const baseURL = `http://127.0.0.1:${runtimePort}`
+      const health = await fetch(`${baseURL}/healthz`)
+      expect(await health.json()).toMatchObject({ status: "ok", configured: true })
+      expect((await fetch(`${baseURL}/readyz`)).status).toBe(401)
+      expect((await fetch(`${baseURL}/readyz`, { headers: { Authorization: 'Bearer wrong-token' } })).status).toBe(401)
+      const ready = await fetch(`${baseURL}/readyz`, { headers: { Authorization: 'Bearer runtime-test-token' } })
+      expect(ready.status).toBe(200)
+      expect(await ready.json()).toMatchObject({ status: 'ready', configured: true, assistant_protocol: 2 })
+      expect(modelRequests).toBe(0)
+
+      const unauthorized = await fetch(`${baseURL}/runs`, { method: "POST", body: "{}" })
+      expect(unauthorized.status).toBe(401)
+
+      for (const protocol of [undefined, 1, 3]) {
+        const stale = await fetch(`${baseURL}/runs`, {
+          method: "POST",
+          headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+          body: JSON.stringify({ assistant_protocol: protocol, message: 'old client', instructions: '', conversation: [], evidence: [] }),
+        })
+        expect(stale.status).toBe(422)
+      }
+      expect(modelRequests).toBe(0)
+
+      const response = await fetch(`${baseURL}/runs`, {
+        method: "POST",
+        headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assistant_protocol: 2,
+          message: "Summarize the reviewed evidence",
+          instructions: "Return a concise evidence-based answer.",
+          conversation: [],
+          evidence: [{ type: "rule", id: "rule-1", reference_id: 'E1', text: evidenceMarker, source: "approved rule" }],
+        }),
+      })
+      expect(response.status).toBe(200)
+      const stream = await response.text()
+
+      expect(modelRequests, JSON.stringify({ stream, stdout, stderr, requestMetadata })).toBe(2)
+      expect(modelAuthorizationSeen).toBe(true)
+      expect(exposedTools, JSON.stringify(requestMetadata)).toEqual([toolName])
+      expect(evidenceReachedModel).toBe(true)
+      expect(referenceReachedModel).toBe(true)
+      expect(stream).toContain('"status":"running"')
+      expect(stream).toContain('"status":"completed"')
+      expect(stream, JSON.stringify({ stdout, stderr })).toContain("This is a safe mock answer.")
+      expect(stream).not.toContain(evidenceMarker)
+      expect(stream).not.toContain('TOOL_PREAMBLE_MUST_NOT_BE_AN_ANSWER')
+      expect(stream).not.toContain("reasoning")
+
+      const businessPayload = {
+        parse_run_id: "parse-test",
+        documents: [{ source_scope: "invoice-1", text: "金额 12000.00" + "x".repeat(140_000) }],
+        items: ["amount", "buyer", "seller"].map(field => ({ id: `invoice-1:${field}` })),
+      }
+      const businessResponse = await fetch(`${baseURL}/runs`, {
+        method: "POST",
+        headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assistant_protocol: 2,
+          mode: "business",
+          operation: "field_resolution",
+          message: "Execute authorized business analysis",
+          instructions: "Preserve every id and return structured JSON.",
+          conversation: [],
+          evidence: businessPayload.documents,
+          business_payload: businessPayload,
+        }),
+      })
+      expect(businessResponse.status).toBe(200)
+      const businessStream = await businessResponse.text()
+      expect(businessStream).toContain('"event":"model_trace"')
+      expect(businessStream).toContain('"structured":{"items"')
+      expect(businessStream).toContain('"id":"invoice-1:amount"')
+      expect(businessStream).toContain('"value":"12000.00"')
+      expect(businessStream).toContain('"id":"invoice-1:buyer"')
+      expect(businessStream).toContain('"id":"invoice-1:seller"')
+      expect(businessEvidenceText).toBe(JSON.stringify(businessPayload))
+      expect(businessOffsets).toEqual(Array.from({ length: 9 }, (_, i) => i * 16_000))
+      expect(businessRequests).toBe(10)
+      const toolEvents = businessStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5))).filter(event => event.event === "tool" && event.tool.status === "completed")
+      expect(toolEvents).toHaveLength(9)
+      expect(toolEvents[0].tool.evidence_read).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
+      expect(toolEvents.at(-1).tool.evidence_read).toMatchObject({ offset: 128_000, complete: true, remaining_offsets: 0 })
+      expect(toolEvents[0].tool.evidence_read).not.toHaveProperty("text")
+
+      const executeBusiness = (payload: Record<string, unknown>) => fetch(`${baseURL}/runs`, {
+        method: "POST", headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item", conversation: [], evidence: [], business_payload: payload }),
+      })
+      const inlinePayload = { source_scope: { doc_code: "inline-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}` })), documents: [{ text: "INLINE_CONTEXT_MARKER" + "END_CONTEXT_MARKER" }] }
+      inlinePayload.documents[0].text += "x".repeat(450_000 - JSON.stringify(inlinePayload).length)
+      const inlineStream = await (await executeBusiness(inlinePayload)).text()
+      expect(inlineContext).toContain(JSON.stringify(inlinePayload))
+      expect(JSON.stringify(inlinePayload).length).toBe(450_000)
+      expect(inlineRequests).toBe(1)
+      expect(inlineStream).not.toContain('"event":"tool"')
+      expect(inlineStream).toContain('"id":"inline:14"')
+      expect(inlineStream).toContain('"structured":{"items"')
+      expect(inlineStream).toContain('"evidence_reads":[]')
+      expect(inlineStream).toContain('"input_delivery":"inline"')
+
+      const delayedPayload = { test_marker: "DELAYED_BUSINESS_MARKER", ...businessPayload }
+      const delayedStarted = Date.now()
+      const delayedStream = await (await executeBusiness(delayedPayload)).text()
+      expect(Date.now() - delayedStarted).toBeGreaterThan(10_000)
+      expect(delayedStream).not.toContain("OpenCode agent run timed out")
+      expect(delayedStream).toContain('"structured":{"items"')
+      const delayedEvents = delayedStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+      const delayedTrace = delayedEvents.find(event => Array.isArray(event.trace?.evidence_reads))?.trace
+      expect(delayedTrace.input_chars).toBe(JSON.stringify(delayedPayload).length)
+      expect(delayedTrace.input_delivery).toBe("inline")
+      expect(delayedTrace.required_slices).toBe(0)
+      expect(delayedTrace.evidence_reads).toHaveLength(1)
+      expect(delayedTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
+      expect(delayedTrace.evidence_reads[0]).not.toHaveProperty("text")
+
+      const failedStream = await (await executeBusiness({ test_marker: "FAILED_BUSINESS_MARKER", items: [{ id: "synthetic:failed" }] })).text()
+      const failedEvents = failedStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+      expect(failedEvents.find(event => event.event === "warning")).toMatchObject({
+        message: "OpenCode agent run did not complete",
+        error: { event: "session.execution.failed", type: "provider.invalid-request", status: 400, reason: "context_limit" },
+      })
+      expect(failedEvents.find(event => event.event === "assistant_result")).toMatchObject({ answer: null, structured: null })
+      expect(failedStream).not.toMatch(/synthetic-secret|PRIVATE_DOCUMENT/)
+    } finally {
+      child.kill()
+      model.stop(true)
+      await Promise.race([child.exited, Bun.sleep(3_000)])
+      await Promise.allSettled([runtimeOutput, runtimeErrors])
+      if (release) await rm(release, { recursive: true, force: true, maxRetries: 4 })
+    }
+  }, 45_000)
+  }
+
+  test("refuses to serve a model outside the approved release list", async () => {
+    const child = Bun.spawn([process.execPath, "run", "src/index.ts"], {
+      cwd: import.meta.dir.replace(/[\\/]src$/, ""),
+      env: {
+        ...Bun.env,
+        AI_API_KEY: "test-hsbc-key",
+        AI_BASE_URL: "http://127.0.0.1:1/v1",
+        AI_MODEL: "qwen3.8-flash",
+        ASSISTANT_RUNTIME_TOKEN: "runtime-test-token",
+        ASSISTANT_RUNTIME_PORT: "0",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const errors = await new Response(child.stderr).text()
+    expect(await child.exited).toBe(1)
+    expect(errors).toContain("not an approved model")
+    expect(errors).toContain("deepseek-v4.1-flash")
+  }, 20_000)
+})

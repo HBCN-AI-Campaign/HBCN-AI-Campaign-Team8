@@ -1,0 +1,1073 @@
+"""OCR -> field semantics -> targeted pixel verification -> validated evidence DTO."""
+from collections import defaultdict
+from copy import deepcopy
+from pathlib import Path
+from html.parser import HTMLParser
+import hashlib
+import math
+import time
+import uuid
+
+from .config import ParserSettings, get_settings
+from .cache import ResultCache, file_digest, context_version
+from .contracts import ParseError
+from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
+from .preprocess import prepare
+from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
+from .registry import FIELDS, SCHEMA_VERSION, TYPE_LABELS, guess_type
+from .regional import crop_page,remap_blocks,upscale_page
+from .visual_correction import correction_crop,validate_transcription
+from .structured import extract_structures
+from .terms import extract_terms
+
+
+def _chunks(items,size):
+    return [items[i:i+size] for i in range(0,len(items),size)]
+
+
+def _valid_bbox(box):
+    return (isinstance(box,list) and len(box)==4 and
+        all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in box) and
+        0<=box[0]<box[2]<=1 and 0<=box[1]<box[3]<=1)
+
+
+def page_quality(page):
+    bins={'lt_085':0,'085_to_095':0,'ge_095':0}
+    valid_boxes=0
+    for block in page.blocks:
+        valid_boxes+=_valid_bbox(block.bbox)
+        if isinstance(block.score,(int,float)) and block.score<.85:bins['lt_085']+=1
+        elif isinstance(block.score,(int,float)) and block.score<.95:bins['085_to_095']+=1
+        elif isinstance(block.score,(int,float)):bins['ge_095']+=1
+    if not page.needs_ocr:status='not_requested'
+    elif page.errors:status='failed'
+    elif page.blocks:status='completed'
+    else:status='empty'
+    checkbox_objects=[item for item in page.inline_objects if item.type=='checkbox']
+    missing_boxes=sum(b.bbox_issue=='EVIDENCE_BBOX_MISSING' or (b.bbox is None and not b.bbox_issue) for b in page.blocks)
+    invalid_boxes=sum(b.bbox_issue=='INVALID_EVIDENCE_COORDINATES' or
+        (b.bbox is not None and not _valid_bbox(b.bbox)) for b in page.blocks)
+    return dict(page=page.number,width=page.width,height=page.height,ocr_required=page.needs_ocr,
+        ocr_status=status,block_count=len(page.blocks),recognized_character_count=sum(len(b.text.strip()) for b in page.blocks),
+        valid_box_count=valid_boxes,invalid_box_count=len(page.blocks)-valid_boxes,
+        missing_box_count=missing_boxes,invalid_geometry_count=invalid_boxes,score_bins=bins,
+        checkbox_object_count=len(checkbox_objects),
+        checkbox_object_valid_box_count=sum(_valid_bbox(item.bbox) for item in checkbox_objects),
+        inline_object_warning_codes=list(page.inline_object_warnings),
+        error_codes=list(page.errors),ocr_provider_attempts=list(page.ocr_provider_attempts))
+
+
+def field_quality(field,regional_attempts=()):
+    candidates=field.get('candidates') or []
+    issue_counts=defaultdict(int)
+    method_counts=defaultdict(int)
+    attempt_status_counts=defaultdict(int)
+    attempt_failure_counts=defaultdict(int)
+    active_count=0
+    key=field.get('key')
+    attempts=[a for a in regional_attempts if isinstance(a,dict) and key in (a.get('keys') or [])]
+    for candidate in candidates:
+        if not isinstance(candidate,dict):continue
+        active_count+=not candidate.get('superseded',False)
+        method=candidate.get('method')
+        if method in {'ocr_semantic','vision','regional_ocr','blind_region_pixels'}:
+            method_counts[method]+=1
+        for code in set(candidate.get('issues') or []):
+            if isinstance(code,str) and code and code==code.upper() and code.replace('_','').isalnum():
+                issue_counts[code]+=1
+    for attempt in attempts:
+        status=attempt.get('status')
+        if status in {'started','completed','accepted','needs_review','failed'}:
+            attempt_status_counts[status]+=1
+        code=attempt.get('code')
+        if isinstance(code,str) and code and code==code.upper() and code.replace('_','').isalnum():
+            attempt_failure_counts[code]+=1
+    source=field.get('source') if isinstance(field.get('source'),dict) else {}
+    page=source.get('page')
+    return dict(key=key,data_type=field.get('data_type'),status=field.get('status'),
+        required=bool(field.get('required')),value_present=field.get('value') not in (None,'',[]),
+        candidate_count=len(candidates),active_candidate_count=active_count,
+        candidate_method_counts=dict(sorted(method_counts.items())),
+        candidate_issue_counts=dict(sorted(issue_counts.items())),
+        regional_attempt_count=len(attempts),regional_attempt_status_counts=dict(sorted(attempt_status_counts.items())),
+        regional_attempt_failure_counts=dict(sorted(attempt_failure_counts.items())),
+        field_issue_codes=sorted(code for code in (field.get('issues') or [])
+            if isinstance(code,str) and code and code==code.upper() and code.replace('_','').isalnum()),
+        source_page_present=type(page) is int and page>0,source_box_valid=_valid_bbox(source.get('bbox')))
+
+
+def validate_candidate(candidate,spec,pages,method):
+    """Provider output never supplies source coordinates or a trusted quality score."""
+    by_id={b.id:(p,b) for p in pages for b in p.blocks}
+    result=dict(candidate)
+    result["method"]=method
+    result["issues"]=[]
+    result.pop('identifier_boundary', None)
+    ids=result.get("block_ids",[])
+    if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i in by_id for i in ids):
+        result["issues"].append("EVIDENCE_MISSING_OR_UNKNOWN")
+        ids=[]
+    result["block_ids"]=ids
+    source_pages={by_id[i][0].number for i in ids}
+    coordinate_issues={by_id[i][1].bbox_issue for i in ids if by_id[i][1].bbox_issue}
+    if any(by_id[i][1].bbox_issue=='EVIDENCE_BBOX_MISSING' or
+        (by_id[i][1].bbox is None and not by_id[i][1].bbox_issue) for i in ids):
+        result["issues"].append("EVIDENCE_BBOX_MISSING")
+    if any(by_id[i][1].bbox is not None and not _valid_bbox(by_id[i][1].bbox) for i in ids) or "INVALID_EVIDENCE_COORDINATES" in coordinate_issues:
+        result["issues"].append("INVALID_EVIDENCE_COORDINATES")
+    invalid_coordinates=any(not _valid_bbox(by_id[i][1].bbox) for i in ids)
+    if spec["data_type"]!="rows" and len(source_pages)>1:
+        result["issues"].append("EVIDENCE_SPANS_MULTIPLE_PAGES")
+    state=result.get("visual_state","not_checked")
+    if not isinstance(state,str): state="ambiguous"
+    if state not in {"clear","selected","unselected","deleted","ambiguous","not_checked"}:
+        state="ambiguous"
+    result["visual_state"]=state
+    if state in {"ambiguous","unselected","deleted"}:
+        result["issues"].append("VISUAL_"+state.upper())
+    if spec["visual"] and (method!="vision" or state=="not_checked"):
+        result["issues"].append("VISUAL_REVIEW_REQUIRED")
+    if spec.get('choices') and state!='selected':
+        result['issues'].append('SELECTION_NOT_CONFIRMED')
+    try:
+        value=normalize(result.get("value"),spec["data_type"])
+        if value is not None and spec.get('choices'):value=normalize_choice(value,spec)
+    except (ValueError,TypeError,OverflowError):
+        value=None
+        result["issues"].append("INVALID_FIELD_TYPE")
+    if value is None:
+        result["issues"].append("NO_VALUE")
+    result["normalized_value"]=value
+    raw=result.get("raw_value")
+    if not isinstance(raw,str): result["raw_value"]=None
+    evidence=" ".join(by_id[i][1].text for i in ids)
+    grounded=isinstance(raw,str) and bool(raw.strip()) and compact(raw) in compact(evidence)
+    if not grounded and isinstance(raw,str) and method=='vision' and state=='selected' and spec.get('choices'):
+        # The OCR proves the option label; only pixels prove its effective mark.
+        label=selection_label(raw)
+        grounded=bool(label.strip()) and compact(label) in compact(evidence)
+    if not grounded:
+        result["issues"].append("RAW_VALUE_NOT_GROUNDED")
+    else:
+        identifier_check = identifier_source_check(raw, spec, [by_id[i][1].text for i in ids])
+        if not identifier_check['complete']:
+            result['issues'].append('IDENTIFIER_SOURCE_INCOMPLETE')
+            if identifier_check.get('boundary'):
+                result['identifier_boundary'] = identifier_check['boundary']
+    # This gate checks OCR grounding. A separate, auditable blind pixel pass can
+    # support a correction; this function never silently rewrites OCR tokens.
+    if grounded and spec["data_type"] in {"money","decimal","date","account","currency_code","unit"}:
+        try:
+            if not field_equivalent(normalize_source(raw,spec),value,spec):
+                result["issues"].append("VALUE_SOURCE_MISMATCH")
+        except (ValueError,TypeError):
+            result["issues"].append("VALUE_SOURCE_MISMATCH")
+    if grounded and spec["data_type"]=="text":
+        try:
+            if compact(value)!=compact(normalize_source(raw,spec)):
+                result["issues"].append("VALUE_SOURCE_MISMATCH")
+        except (ValueError,TypeError):
+            result["issues"].append("VALUE_SOURCE_MISMATCH")
+    if value and spec["data_type"]=="list":
+        for item in value:
+            # Currency aliases may normalize, but every member needs its own token.
+            tokens=compact(evidence)
+            aliases={"CNY":["CNY","RMB","人民币"],"USD":["USD","美元"]}.get(item,[item])
+            if not any(compact(a) in tokens for a in aliases):
+                result["issues"].append("LIST_ITEM_NOT_GROUNDED")
+    if value and spec["data_type"]=="rows":
+        numeric={"amount":"money","quantity":"decimal","unit_price":"decimal","facility_amount":"money","currency":"currency_code"}
+        for row in value:
+            row_ids=row.get("block_ids",[])
+            if not isinstance(row_ids,list) or not row_ids or not all(isinstance(i,str) and i in ids for i in row_ids):
+                result["issues"].append("ROW_EVIDENCE_MISSING")
+                continue
+            row_text=" ".join(by_id[i][1].text for i in row_ids)
+            raw_values=row.get("raw_values",{})
+            for key,cell in row.items():
+                if key in {"block_ids","raw_values"} or cell is None or cell=="": continue
+                cell_raw=raw_values.get(key,cell) if isinstance(raw_values,dict) else cell
+                if not isinstance(cell_raw,str) or compact(cell_raw) not in compact(row_text):
+                    result["issues"].append("ROW_CELL_NOT_GROUNDED")
+                    continue
+                try:
+                    if not equivalent(normalize(cell_raw,numeric.get(key,"text")),normalize(cell,numeric.get(key,"text"))):
+                        result["issues"].append("ROW_VALUE_SOURCE_MISMATCH")
+                except (ValueError,TypeError): result["issues"].append("ROW_VALUE_SOURCE_MISMATCH")
+    scores=[by_id[i][1].score for i in ids if isinstance(by_id[i][1].score,(int,float))]
+    if scores and min(scores)<0.85:
+        result["issues"].append("LOW_OCR_SCORE")
+    result["evidence"]=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,
+        text=by_id[i][1].text,score=by_id[i][1].score,method=by_id[i][1].method) for i in ids]
+    result["source"]=None
+    if ids and not invalid_coordinates and len(source_pages)==1:
+        page=by_id[ids[0]][0].number
+        boxes=[by_id[i][1].bbox for i in ids if by_id[i][0].number==page]
+        result["source"]=dict(page=page,bbox=[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)])
+    return result
+
+
+# Why a field ended without an accepted value. Kept apart from the field status
+# so "the original does not carry it" is never reported as "we could not read it".
+ABSENCE_NOT_PRESENT = "not_present"
+ABSENCE_LOW_SCORE = "low_ocr_score"
+ABSENCE_OBSCURED = "obscured"
+ABSENCE_UNVERIFIED = "visual_unverified"
+ABSENCE_UNREADABLE = "ocr_unreadable"
+ABSENCE_UNKNOWN = "unknown"
+
+# A page/chunk failure means nothing can be concluded about the original text.
+_READ_FAILURE_CODES = {
+    "OCR_NOT_CONFIGURED","OCR_REQUEST_FAILED","OCR_NO_TEXT","OCR_INVALID_RESPONSE","OCR_INVALID_BLOCK",
+    "TEXTIN_NOT_CONFIGURED","TEXTIN_SDK_UNAVAILABLE","TEXTIN_UPLOAD_NOT_AUTHORIZED","TEXTIN_REQUEST_FAILED",
+    "TEXTIN_INVALID_RESPONSE","TEXTIN_INVALID_BLOCK","TEXTIN_INVALID_PAGE",
+    "IFC_OCR_HAS_NO_TEXT","VISION_IMAGE_NOT_AUTHORIZED","SEMANTIC_MODEL_NOT_CONFIGURED",
+}
+
+
+def absence_kind(spec,candidates,page_failed=False):
+    """Evidence-based reason a field has no accepted value.
+
+    Missing candidates or located evidence do not establish absence in the
+    original. A read failure is reported separately; other gaps stay unknown.
+    """
+    codes={code for candidate in candidates for code in (candidate.get("issues") or [])}
+    located=any(candidate.get("evidence") for candidate in candidates)
+    if codes & _READ_FAILURE_CODES or (page_failed and not located):
+        return ABSENCE_UNREADABLE
+    if "LOW_OCR_SCORE" in codes:
+        return ABSENCE_LOW_SCORE
+    if "VISUAL_AMBIGUOUS" in codes or any(candidate.get("visual_state")=="ambiguous" for candidate in candidates):
+        return ABSENCE_OBSCURED
+    return ABSENCE_UNKNOWN
+
+
+def resolve(spec,candidates,page_failed=False):
+    def inactive(c):
+        state=c.get('visual_state')
+        return bool(spec.get('choices')) and c.get('method')=='vision' and state in {'deleted','unselected'} and set(c['issues']).issubset({'VISUAL_'+state.upper(),'SELECTION_NOT_CONFIRMED'})
+    # Keep evidence scope on every candidate. A FACILITY_LETTER may contain
+    # independent Purpose clauses (for example revolver p28 and discount p34).
+    # The selected field value is only one decision; callers must still see
+    # the other real clauses and their page provenance.
+    scoped_candidates=[]
+    for candidate in candidates:
+        candidate=dict(candidate)
+        pages=sorted({e.get('page') for e in (candidate.get('evidence') or [])
+                      if isinstance(e,dict) and isinstance(e.get('page'),int)})
+        if pages:
+            candidate.setdefault('scope', {'pages': pages})
+        scoped_candidates.append(candidate)
+    candidates=scoped_candidates
+    meaningful=[c for c in candidates if c.get("normalized_value") is not None and not inactive(c)]
+    valid=[c for c in meaningful if not c["issues"]]
+    # Suggestions must be stable and evidence-led.  This ranking only chooses
+    # which candidate to display as a suggestion; it never clears a conflict.
+    method_rank={'blind_region_pixels':4,'vision':3,'regional_ocr':2,'ocr_semantic':1}
+    def evidence_score(candidate):
+        scores=[]
+        for evidence in candidate.get('evidence') or []:
+            if not isinstance(evidence,dict):
+                continue
+            try:
+                score=float(evidence.get('score'))
+            except (TypeError,ValueError):
+                continue
+            if math.isfinite(score):
+                scores.append(score)
+        return min(scores,default=0.0)
+    def rank(candidate):
+        return (int(not candidate.get('issues')), len(candidate.get('evidence') or []),
+                method_rank.get(candidate.get('method'),0),
+                evidence_score(candidate))
+    chosen=max(valid or meaningful, key=rank) if (valid or meaningful) else None
+
+    country_aliases={
+        '中国':'china','中华人民共和国':'china','prc':'china','p.r.c.':'china',
+        '德国':'germany','deutschland':'germany','联邦德国':'germany',
+        '美国':'unitedstates','usa':'unitedstates','u.s.a.':'unitedstates','unitedstates':'unitedstates',
+        '英国':'unitedkingdom','uk':'unitedkingdom','u.k.':'unitedkingdom','greatbritain':'unitedkingdom',
+        '香港':'hongkong','hongkong':'hongkong',
+        'republicofkorea':'republicofkorea','korea,republicof':'republicofkorea',
+        'korearepublicof':'republicofkorea',
+    }
+    def comparable(value):
+        if spec.get('key') not in {'country_of_departure','payee_bank_country'}:
+            return value
+        key=compact(value)
+        return country_aliases.get(key,key)
+    values=[]
+    for c in meaningful:
+        value=c["normalized_value"]
+        if not any(field_equivalent(comparable(value),comparable(v),spec) for v in values): values.append(value)
+    conflict=len(values)>1
+    # A deleted option is evidence of a possible old value, never an automatic fact.
+    if conflict:
+        status="conflict"
+    elif chosen is None:
+        status="missing"
+    elif chosen["issues"]:
+        status="needs_review"
+    else:
+        status="accepted"
+    # Keep a usable suggestion separate from the effective rule value.  A field
+    # with evidence but unresolved issues must remain prefillable without becoming
+    # an accepted fact.
+    suggested_value=chosen["normalized_value"] if chosen else None
+    value=suggested_value if chosen and status=="accepted" else None
+    selected_candidate_id=(chosen.get("candidate_id") if chosen else None)
+    if selected_candidate_id is None and chosen:
+        selected_candidate_id="|".join([
+            str(chosen.get("method") or "unknown"),
+            ",".join(str(x) for x in (chosen.get("block_ids") or [])),
+            str((chosen.get("source") or {}).get("page") or ""),
+        ])
+    pages=sorted({e.get("page") for e in (chosen.get("evidence") or []) if isinstance(e,dict) and isinstance(e.get("page"),int)}) if chosen else []
+    kind={"money":"currency","decimal":"number","list":"list","rows":"json"}.get(spec["data_type"],"text")
+    return dict(key=spec["key"],label=spec["label"],value=value,
+        suggested_value=suggested_value,effective_value=value,
+        verification_status=status,value_origin='code' if chosen and chosen.get('method')=='code_mapping' else 'unknown',
+        verification_issues=chosen.get('verification_issues',[]) if chosen else [],
+        adoption_basis=chosen.get('adoption_basis') if chosen else None,
+        confidence_source=chosen.get('confidence_source') if chosen else None,
+        adoption_threshold=chosen.get('adoption_threshold') if chosen else None,
+        location_status=chosen.get('location_status') if chosen else None,
+        selected_candidate_id=selected_candidate_id,
+        evidence_refs=chosen.get("evidence",[]) if chosen else [],
+        scope={"pages":pages} if pages else None,revision=1,kind=kind,
+        data_type=spec["data_type"],status=status,required=spec["required"],
+        confidence=chosen.get('confidence') if chosen else None,
+        source=chosen.get("source") if chosen else None,
+        raw_value=chosen.get("raw_value") if chosen else None,
+        candidates=candidates,
+        candidate_scopes=[c.get('scope') for c in candidates if c.get('scope')],
+        issues=[] if status=="accepted" else ((["CONFLICTING_VALUES"] if conflict else list(dict.fromkeys(i for c in candidates for i in c["issues"]))) or ([] if chosen else ["NOT_FOUND"])),
+        method=chosen.get("method") if chosen else None,choices=list(spec.get('choices',{})),
+        absence_kind=(absence_kind(spec,candidates,page_failed) if status in {"missing","needs_review"} else None))
+
+
+def apply_facility_applicability(fields):
+    """Keep independently evidenced facility facts usable while borrower linkage is pending."""
+    borrower=next((f for f in fields if f.get("key")=="borrower"), None)
+    if not borrower or borrower.get("status")=="accepted":
+        return fields
+    for field in fields:
+        if field.get("key") in {"facility_amount","allowed_currencies","utilization_currency"} and field.get("status")=="accepted":
+            issues=field.setdefault("issues",[])
+            if "BORROWER_FACILITY_APPLICABILITY_UNRESOLVED" not in issues:
+                issues.append("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED")
+    return fields
+
+
+class _PaymentCurrencyRows(HTMLParser):
+    """Read existing OCR table cells without concatenating neighbouring values."""
+    def __init__(self):
+        super().__init__()
+        self.rows=[]
+        self.row=None
+        self.cell=None
+
+    def handle_starttag(self,tag,attrs):
+        if tag=='tr':self.row=[]
+        elif tag in {'td','th'} and self.row is not None:self.cell=[]
+        elif tag=='br' and self.cell is not None:self.cell.append(' ')
+
+    def handle_data(self,data):
+        if self.cell is not None:self.cell.append(data)
+
+    def handle_endtag(self,tag):
+        if tag in {'td','th'} and self.cell is not None:
+            if self.row is not None:self.row.append(''.join(self.cell).strip())
+            self.cell=None
+        elif tag=='tr' and self.row is not None:
+            self.rows.append(self.row)
+            self.row=None
+
+
+def _payment_currency_candidate(currency,amount):
+    """Bind currency to the payment's labelled currency/amount row, not the loan."""
+    expected=amount.get('effective_value') or amount.get('value')
+    if expected in (None,''):return None
+    matches=[]
+    for candidate in currency.get('candidates') or []:
+        if candidate.get('superseded'):continue
+        if set(candidate.get('issues') or [])-{'RAW_VALUE_NOT_GROUNDED','LOW_OCR_SCORE'}:continue
+        for evidence in candidate.get('evidence') or []:
+            if not isinstance(evidence,dict) or not _valid_bbox(evidence.get('bbox')):continue
+            reader=_PaymentCurrencyRows()
+            reader.feed(evidence.get('text') or '')
+            for row in reader.rows:
+                for i,label in enumerate(row):
+                    if compact(label) not in {'相应币种及金额currency&amount','相应币种及金额','currency&amount'}:
+                        continue
+                    if len(row)<=i+2:continue
+                    try:
+                        code=normalize(row[i+1],'currency_code')
+                        matched=normalize(row[i+2],'money')==normalize(expected,'money')
+                    except (ValueError,TypeError):continue
+                    if not code or not matched:continue
+                    source={'page':evidence.get('page'),'bbox':deepcopy(evidence['bbox'])}
+                    if type(source['page']) is not int or source['page']<1:continue
+                    score=evidence.get('score')
+                    issues=['LOW_OCR_SCORE'] if isinstance(score,(int,float)) and 0<score<.85 else []
+                    matches.append(dict(key='currency',value=code,normalized_value=code,raw_value=row[i+1],
+                                method='code_mapping',issues=issues,source=source,
+                                block_ids=[evidence.get('block_id')],evidence=[deepcopy(evidence)],
+                                scope={'pages':[source['page']]},
+                                derived_from={'field_key':'currency','method':evidence.get('method')},
+                                reason='支付指令相应币种及金额行的币种和金额明确匹配；未使用提款币种。'))
+    if len({match['normalized_value'] for match in matches})!=1:return None
+    return matches[0]
+
+
+def refresh_cached_decisions(document):
+    """Re-evaluate legacy cached candidates after confidence handling changes.
+
+    Older receipts encoded missing TextIn confidence as zero and attached only
+    ``LOW_OCR_SCORE``.  Remove that synthetic issue only when every cited block
+    is TextIn with an unknown/zero score; real OCR scores and all other issues
+    remain untouched.
+    """
+    type_code=document.get("type_code")
+    specs={s["key"]:s for s in FIELDS.get(type_code, [])}
+    for field in document.get("fields") or []:
+        if field.get('value_origin') in {'ai','human'}:
+            continue
+        spec=specs.get(field.get("key"))
+        candidates=field.get("candidates") or []
+        if not spec or not candidates:
+            continue
+        changed=False
+        normalized=[]
+        for candidate in candidates:
+            candidate=dict(candidate)
+            evidence=candidate.get("evidence") or []
+            pages=sorted({e.get('page') for e in evidence
+                          if isinstance(e,dict) and isinstance(e.get('page'),int)})
+            if pages:
+                if not candidate.get('scope'):
+                    candidate['scope']={'pages': pages}
+                    changed=True
+            methods={e.get("method") for e in evidence if isinstance(e,dict)}
+            scores=[e.get("score") for e in evidence if isinstance(e,dict)]
+            synthetic=("textin_sdk" in methods and methods <= {"textin_sdk"} and evidence and
+                       all(score in (None,0,0.0) for score in scores) and
+                       set(candidate.get("issues") or []) <= {"LOW_OCR_SCORE"})
+            if synthetic and candidate.get("issues"):
+                candidate["issues"]=[]
+                changed=True
+            normalized.append(candidate)
+        applicability_pending=("BORROWER_FACILITY_APPLICABILITY_UNRESOLVED" in (field.get("issues") or []))
+        if not changed and not applicability_pending:
+            continue
+        active=[c for c in normalized if not c.get("superseded")]
+        refreshed=resolve(spec,active)
+        refreshed["candidates"]=normalized
+        refreshed["candidate_scopes"]=[c.get('scope') for c in normalized if c.get('scope')]
+        refreshed["effective_value"]=refreshed.get("value")
+        field.update(refreshed)
+    by_key={f.get('key'):f for f in document.get('fields') or []}
+    # The shared field mapping names Debit Date as the payment date used for
+    # comparison. Preserve the source decision (including ambiguous dates)
+    # rather than asking for a second manual entry or substituting Application Date.
+    if type_code=='PAYMENT_INSTRUCTION':
+        currency=by_key.get('currency')
+        amount=by_key.get('amount')
+        if currency and amount and currency.get('effective_value') in (None,'') and currency.get('value') in (None,''):
+            mapped=_payment_currency_candidate(currency,amount)
+            if mapped and not any(c.get('method')=='code_mapping' and
+                                  c.get('normalized_value')==mapped['normalized_value'] and
+                                  c.get('evidence')==mapped['evidence'] and not c.get('superseded')
+                                  for c in currency.get('candidates') or []):
+                candidates=[*(currency.get('candidates') or []),mapped]
+                currency.update(resolve(specs['currency'],[c for c in candidates if not c.get('superseded')]))
+                currency['derived_from']=mapped['derived_from']
+        payment=by_key.get('payment_date')
+        debit=by_key.get('debit_date')
+        if (payment and debit and payment.get('suggested_value') in (None,'') and
+                payment.get('value') in (None,'') and payment.get('effective_value') in (None,'') and
+                debit.get('suggested_value') not in (None,'') and debit.get('status')!='conflict'):
+            origin=next((c for c in debit.get('candidates') or []
+                         if not c.get('superseded') and
+                         c.get('normalized_value')==debit['suggested_value'] and
+                         c.get('source')==debit.get('source') and c.get('evidence')),None)
+            if origin:
+                mapped=deepcopy(origin)
+                mapped.update(key='payment_date',method='code_mapping',
+                              derived_from={'field_key':'debit_date','method':origin.get('method')},
+                              reason='业务字段表将支付指令日期映射至扣款日期；保留原候选核实状态。')
+                if debit.get('status')!='accepted' and not mapped.get('issues'):
+                    mapped['issues']=['SOURCE_FIELD_UNVERIFIED']
+                candidates=[*(payment.get('candidates') or []),mapped]
+                payment.update(resolve(specs['payment_date'],[mapped]))
+                payment['candidates']=candidates
+                payment['derived_from']=mapped['derived_from']
+    for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
+                               ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
+        value_field=by_key.get(value_key); unit_field=by_key.get(unit_key)
+        if value_field and value_field.get('value_origin') in {'ai','human'}:
+            continue
+        if value_field and unit_field and value_field.get('status')=='accepted' and unit_field.get('status')!='accepted':
+            value_field.update(verification_status='needs_review')
+            issues=value_field.setdefault('issues',[])
+            if 'MEASUREMENT_UNIT_UNRESOLVED' not in issues:
+                issues.append('MEASUREMENT_UNIT_UNRESOLVED')
+    apply_facility_applicability(document.get("fields") or [])
+    return document
+
+
+def _project_document_fields(document):
+    from .rule_fields import project_rule_fields
+    fields=document.get('fields') or []
+    raw={f['key']:f.get('value') for f in fields}
+    raw['_parsing']={'fields':{f['key']:{'status':f.get('status'),'machine':f} for f in fields}}
+    document['rule_fields']=project_rule_fields(document['type_code'],raw)
+    document['unresolved_required']=[f['key'] for f in fields if f.get('required') and f.get('value') in (None,'',[])]
+    pending=any(f.get('verification_status',f.get('status')) in {'needs_review','conflict','unreadable'} for f in fields)
+    document['status']='needs_review' if document['unresolved_required'] or pending or document.get('issues') else 'ready'
+
+
+def _source_evidence_boxes(document):
+    """Index only parser-owned source boxes; model-supplied boxes are not provenance."""
+    boxes=set()
+
+    def visit(value):
+        if isinstance(value,dict):
+            if (type(value.get('page')) is int and isinstance(value.get('bbox'),list) and
+                    _valid_bbox(value['bbox'])):
+                boxes.add((value['page'],tuple(value['bbox'])))
+            for key,child in value.items():
+                if key!='evidence_refs':
+                    visit(child)
+        elif isinstance(value,list):
+            for child in value:visit(child)
+
+    for field in document.get('fields') or []:
+        visit(field.get('candidates') or [])
+        visit(field.get('row_results') or [])
+        if field.get('method')=='code_mapping':
+            visit(field.get('source'))
+    return boxes
+
+
+def _bind_evidence_locations(document, evidence_refs):
+    """Keep text citations, but expose BBox only when it matches parsed evidence."""
+    source_boxes=_source_evidence_boxes(document)
+    bound=[]
+    for ref in evidence_refs:
+        item=deepcopy(ref)
+        box=item.get('bbox')
+        if box is not None and (type(item.get('page')) is not int or
+                                not isinstance(box,list) or not _valid_bbox(box) or
+                                (item['page'],tuple(box)) not in source_boxes):
+            item['bbox']=None
+        bound.append(item)
+    return bound
+
+
+def resolve_parse_fields(result, runner=None):
+    """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
+
+    Inject runner for offline contract tests. The default lazily uses the shared
+    assistant_business adapter; never falls back to direct model HTTP. Errors are
+    isolated per document/item and preserve previous values/candidates.
+    """
+    from .contracts import validate_field_resolution
+    from .rule_fields import rule_field_catalog
+    output=deepcopy(result or {})
+    traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[]
+    for document in output.get('documents') or []:
+        catalog=rule_field_catalog(document['type_code'])
+        definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
+        definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(document['type_code'],[])})
+        if document.get('fields') is None:
+            document['fields']=[]
+        existing_keys={field['key'] for field in document['fields']}
+        for entry in catalog:
+            key=entry['rule_field']
+            if key in existing_keys:
+                continue
+            definition=definitions[key]
+            # Only instantiate already-frozen keys. An empty extraction task
+            # says nothing about whether the original document has the value.
+            document['fields'].append(dict(
+                key=key,label=definition.get('label',key),data_type=definition['data_type'],
+                required=definition['required'],value=None,effective_value=None,suggested_value=None,
+                value_origin='unknown',status='needs_review',verification_status='needs_review',
+                absence_kind=ABSENCE_UNKNOWN,confidence=None,source=None,raw_value=None,
+                candidates=[],evidence_refs=[],method=None,
+                kind={'money':'currency','decimal':'number','list':'list','rows':'json'}.get(definition['data_type'],'text'),
+                issues=['RULE_FIELD_NOT_INSTANTIATED']))
+            existing_keys.add(key)
+        if document['type_code']=='FACILITY_LETTER':
+            from .structured import STRUCTURED_FIELDS
+            definitions.update({d['key']:{**d,'data_type':'rows'} for d in STRUCTURED_FIELDS})
+            definitions['facility_terms']={'key':'facility_terms','data_type':'rows','label':'授信条款'}
+        pending={}
+        for field in document.get('fields') or []:
+            key=field['key']
+            if field.get('value_origin')=='human':continue
+            if field.get('value_origin')=='ai' and field.get('ai_resolution_applied'):continue
+            if (field.get('value') is not None and field.get('status')=='accepted' and
+                    field.get('method')=='code_mapping' and field.get('adoption_basis')!='high_score_literal'):
+                field.setdefault('value_origin','code' if field.get('method')=='code_mapping' else 'unknown')
+                continue
+            if key in definitions:pending[f"{document['doc_code']}:{key}"]=(field,definitions[key])
+        if not pending:
+            _project_document_fields(document)
+            continue
+        payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
+                 'parse_run_id':output.get('parse_run_id'),
+                 'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
+                 'field_evidence_instruction':'Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document.',
+                 'items':[{'id':identity,'definition':deepcopy(definition),'current_value':field.get('value'),
+                           'gaps':deepcopy(field.get('issues') or [])}
+                          for identity,(field,definition) in pending.items()],
+                 'documents':[deepcopy(document)]}
+        try:
+            execute=runner
+            if execute is None:
+                from ..assistant_business import run_business_analysis
+                execute=run_business_analysis
+            response=execute('field_resolution',payload)
+            if not isinstance(response,dict) or not isinstance(response.get('items'),list):
+                raise ValueError('INVALID_FIELD_RESOLUTION_RESPONSE')
+            if not isinstance(response.get('model_trace') or [], list):
+                raise ValueError('INVALID_MODEL_TRACE')
+            traces.extend(response.get('model_trace') or [])
+            if response.get('error'):errors.append({'doc_code':document['doc_code'],'code':'SDK_FIELD_RESOLUTION_PARTIAL_ERROR'})
+        except Exception as exc:
+            errors.append({'doc_code':document['doc_code'],'code':'SDK_FIELD_RESOLUTION_UNAVAILABLE',
+                           'failure_kind':'dependency_missing' if isinstance(exc,ImportError) else 'execution_failed',
+                           'exception_type':type(exc).__name__})
+            _project_document_fields(document)
+            continue
+        ids=[item.get('id') for item in response['items'] if isinstance(item,dict)]
+        if any(not isinstance(item,dict) or not isinstance(item.get('id'),str) or
+               item['id'] not in pending for item in response['items']):
+            errors.append({'doc_code':document['doc_code'],'code':'AI_FIELD_UNREQUESTED_ID'})
+        for identity,(field,definition) in pending.items():
+            if ids.count(identity)!=1:
+                errors.append({'id':identity,'code':'AI_FIELD_MISSING_OR_DUPLICATE_ID'})
+                continue
+            item=next(item for item in response['items'] if isinstance(item,dict) and item.get('id')==identity)
+            if item.get('error'):
+                # Adapter errors can echo the previous AI-origin working value.
+                # Such an echo is not a new successful resolution.
+                errors.append({'id':identity,'code':'SDK_FIELD_RESOLUTION_ITEM_ERROR'})
+                field['verification_status']='needs_review'
+                issues=field.setdefault('issues',[])
+                if 'SDK_FIELD_RESOLUTION_ITEM_ERROR' not in issues:
+                    issues.append('SDK_FIELD_RESOLUTION_ITEM_ERROR')
+                continue
+            try:decision=validate_field_resolution(item,definition,document['doc_code'])
+            except (ValueError,TypeError,OverflowError):
+                errors.append({'id':identity,'code':'INVALID_AI_FIELD_DTO'})
+                continue
+            decision['evidence_refs']=_bind_evidence_locations(document,decision['evidence_refs'])
+            field.update(value=decision['value'],effective_value=decision['value'],value_origin='ai',
+                         verification_status=decision['verification_status'],confidence=decision['confidence'],
+                         confidence_source='sdk_ai',reason=decision['reason'],reminder=deepcopy(decision['reminder']),
+                         evidence_refs=deepcopy(decision['evidence_refs']),ai_resolution_applied=True,
+                         selected_candidate_id=None,raw_value=None,
+                         method='sdk_field_resolution',status='accepted' if decision['value'] is not None else 'needs_review')
+            if decision['value'] is not None:
+                field['absence_kind']=None
+            # Evidence can lack BBox; retain real page/text and never fabricate a box.
+            located=next((ref for ref in decision['evidence_refs'] if _valid_bbox(ref.get('bbox')) and
+                          type(ref.get('page')) is int and ref['page']>=1 and
+                          (not document.get('page_count') or ref['page']<=document['page_count'])),None)
+            field['source']={k:deepcopy(located[k]) for k in ('page','bbox')} if located else None
+            field['location_status']='available' if located else 'unavailable'
+            field['scope']={'pages':sorted({ref['page'] for ref in decision['evidence_refs']
+                                           if type(ref.get('page')) is int and ref['page']>=1})}
+        _project_document_fields(document)
+    output['field_resolution']={'model_trace':traces,'errors':errors}
+    return output
+
+
+def refresh_parse_result(result, *, resolve_with_ai=False, runner=None):
+    """Return an offline decision-refresh DTO for an existing parse receipt.
+
+    The input receipt is never mutated or persisted.  Callers can apply the
+    returned ``documents`` to an existing task after their normal ownership and
+    audit checks, without uploading or invoking OCR again. Model resolution is
+    explicitly opt-in via resolve_with_ai; its diagnostics are separate from
+    the offline decision_refresh counts.
+    """
+    refreshed=deepcopy(result or {})
+    before=[]
+    after=[]
+    for document in refreshed.get("documents") or []:
+        before.extend((document.get("doc_code"),deepcopy(field)) for field in document.get("fields") or [])
+        refresh_cached_decisions(document)
+        after.extend((document.get("doc_code"),deepcopy(field)) for field in document.get("fields") or [])
+    def counts(fields):
+        return dict(total=len(fields),effective=sum(f.get("effective_value") not in (None,"",[]) for _,f in fields),
+                    suggested=sum(f.get("suggested_value") not in (None,"",[]) for _,f in fields),
+                    accepted=sum(f.get("status")=="accepted" for _,f in fields),
+                    needs_review=sum(f.get("status")=="needs_review" for _,f in fields),
+                    conflict=sum(f.get("status")=="conflict" for _,f in fields),
+                    missing=sum(f.get("status")=="missing" for _,f in fields))
+    adopted=[]; categories={"prefill_pending":[],"true_missing":[],"conflict":[],"uncertain_without_value":[]}
+    for (old_doc,old),(new_doc,new) in zip(before,after):
+        identity=dict(key=new.get("key"),doc_code=new_doc)
+        if old.get("effective_value") in (None,"",[]) and new.get("effective_value") not in (None,"",[]):
+            adopted.append({**identity,"value":new.get("effective_value"),"status":new.get("status"),
+                            "source":new.get("source"),"verification_status":new.get("verification_status")})
+        if new.get("status")=="conflict": categories["conflict"].append({**identity,"suggested_value":new.get("suggested_value"),"issues":new.get("issues")})
+        elif new.get("status")=="missing": categories["true_missing"].append({**identity,"issues":new.get("issues")})
+        elif new.get("effective_value") in (None,"",[]) and new.get("suggested_value") not in (None,"",[]):
+            categories["prefill_pending"].append({**identity,"suggested_value":new.get("suggested_value"),"issues":new.get("issues")})
+        elif new.get("status")=="needs_review":
+            categories["uncertain_without_value"].append({**identity,"issues":new.get("issues")})
+    refreshed["decision_refresh"]={"before":counts(before),"after":counts(after),"adopted":adopted,"pending":categories}
+    if resolve_with_ai:
+        refreshed=resolve_parse_fields(refreshed,runner=runner)
+    return refreshed
+
+
+class ParsingPipeline:
+    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None):
+        self.cfg=cfg or get_settings()
+        self.ocr=ocr or RoutedOcrProvider(self.cfg)
+        self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
+        self.progress=progress or (lambda **kwargs:None)
+        self.business_runner=business_runner
+
+    def close(self):
+        for provider in (self.ocr,self.semantic):
+            close=getattr(provider,"close",None)
+            if close: close()
+
+    def _retry_regions(self,pages,tcode,specs,candidates):
+        regions={};attempts=[]
+        for spec in specs:
+            choices=bool(spec.get('choices'))
+            if spec['data_type'] not in {'money','decimal','unit','date','account'} and not choices:continue
+            active=[c for c in candidates[spec['key']] if not c.get('superseded')]
+            if resolve(spec,active)['status']=='accepted':continue
+            for c in reversed(active):
+                if choices and not (c.get('method')=='vision' and c.get('visual_state')=='selected'
+                    and set(c['issues'])=={'LOW_OCR_SCORE'}):continue
+                if c.get('source') and set(c['issues']) & {'VALUE_SOURCE_MISMATCH','RAW_VALUE_NOT_GROUNDED','LOW_OCR_SCORE'}:
+                    source=c['source'];region=regions.setdefault(source['page'],{'boxes':[],'specs':[]})
+                    if choices:region['full_page_choices']=True
+                    region['boxes'].append(source['bbox'])
+                    if spec not in region['specs']:region['specs'].append(spec)
+                    break
+        for number,region in list(regions.items())[:self.cfg.regional_retry_pages]:
+            page=next(p for p in pages if p.number==number)
+            boxes=region['boxes']
+            bbox=[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)]
+            prepared=upscale_page(page,self.cfg.max_pixels) if region.get('full_page_choices') else crop_page(page,bbox,self.cfg.max_pixels)
+            if prepared is None:continue
+            crop,box=prepared
+            attempt=dict(page=number,bbox=[box[0]/page.width,box[1]/page.height,box[2]/page.width,box[3]/page.height],
+                         keys=[s['key'] for s in region['specs']],status='started')
+            if region.get('full_page_choices'):attempt['context']='full_page_choices'
+            attempts.append(attempt)
+            try:
+                self.progress(stage='ocr_region',page=number,total_pages=len(pages))
+                new_blocks=remap_blocks(self.ocr.analyze(crop),page,box,len(attempts))
+                page.blocks.extend(new_blocks)
+                self.progress(stage='vision_region',page=number,total_pages=len(pages))
+                raw=self.semantic.extract([page],tcode,region['specs'],visual=True)
+                for candidate in raw:
+                    if not isinstance(candidate,dict):continue
+                    spec=next((s for s in region['specs'] if s['key']==candidate.get('key')),None)
+                    if spec is None:continue
+                    c=validate_candidate(candidate,spec,[page],'vision')
+                    c['verification']='regional_ocr_and_pixels'
+                    # A successful retry must actually cite the new regional OCR.
+                    if not any(i in {b.id for b in new_blocks} for i in c['block_ids']):
+                        c['issues'].append('REGIONAL_EVIDENCE_NOT_USED')
+                    # Revalidation adds evidence; it does not discard an
+                    # existing same-value candidate with a possibly better scope.
+                    candidates[spec['key']].append(c)
+                attempt.update(status='completed',blocks=len(new_blocks))
+            except ParseError as exc:
+                # An optional rescue failure cannot invalidate unrelated, verified fields.
+                attempt.update(status='failed',code=str(exc))
+        return attempts
+
+    def _correct_from_pixels(self,pages,specs,candidates):
+        attempts=[]
+        transcribe=getattr(self.semantic,'transcribe_region',None)
+        if not callable(transcribe):return attempts
+        for spec in specs:
+            if len(attempts)>=self.cfg.visual_correction_fields:break
+            active=[c for c in candidates[spec['key']] if not c.get('superseded')]
+            if spec['data_type'] not in {'money','decimal','unit'} and not any(
+                c.get('identifier_boundary', {}).get('kind') == 'possible_following_field_merge' for c in active):continue
+            if resolve(spec,active)['status'] in {'accepted','conflict'}:continue
+            for original in reversed(active):
+                prepared=correction_crop(original,spec,pages,self.cfg.max_pixels)
+                if prepared is None:continue
+                crop,source=prepared
+                attempt=dict(source,keys=[spec['key']],stage='blind_pixel_transcription',status='started')
+                attempts.append(attempt)
+                try:
+                    self.progress(stage='vision_correction',page=crop.number,total_pages=len(pages))
+                    transcription=transcribe(crop,spec)
+                    c=validate_transcription(original,spec,transcription,source)
+                    # Keep the original candidate and append the independent
+                    # pixel reading for an auditable comparison.
+                    candidates[spec['key']].append(c)
+                    attempt.update(status='accepted' if not c['issues'] else 'needs_review',issues=c['issues'])
+                except ParseError as exc:attempt.update(status='failed',code=str(exc))
+                break
+        return attempts
+
+    def parse_document(self,path:Path,filename:str,pdf_url:str|None=None,*,type_code=None):
+        start=time.monotonic()
+        pages=prepare(path,self.cfg)
+        tcode=type_code or guess_type(filename)
+        if tcode not in FIELDS:
+            # Filename is a routing hint, never a default legal classification.
+            return dict(doc_code="",type_code="UNKNOWN",type_label="未识别类型，请核实文件类别",source_filename=filename,
+                pdf_file=pdf_url,fields=[],status="needs_review",issues=["UNKNOWN_DOCUMENT_TYPE"],page_count=len(pages),
+                source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION)
+        numbered_invoice = tcode=='PROFORMA_INVOICE' and len(pages)>1
+        candidates=defaultdict(list)
+        errors=[]
+        for page in pages:
+            if page.needs_ocr:
+                self.progress(stage="ocr",filename=filename,page=page.number,total_pages=len(pages))
+        if hasattr(self.ocr,"analyze_pages"):
+            outcomes=self.ocr.analyze_pages(path,pages)
+            for page in pages:
+                if not page.needs_ocr:continue
+                outcome=outcomes.get(page.number,ParseError("OCR_RESULT_MISSING"))
+                if isinstance(outcome,ParseError):
+                    page.errors.append(str(outcome));errors.append(dict(page=page.number,code=str(outcome)))
+                else:
+                    page.blocks=outcome
+        else:
+            for page in pages:
+                if page.needs_ocr:
+                    try: page.blocks=self.ocr.analyze(page)
+                    except ParseError as exc:
+                        page.errors.append(str(exc)); errors.append(dict(page=page.number,code=str(exc)))
+        goods_scope=None
+        if tcode in {'COMMERCIAL_CONTRACT','COMMERCIAL_ORDER'} and len(pages)>1:
+            from .goods_tables import native_goods_scope
+            goods_scope=native_goods_scope(path,pages)
+        numbered_goods=bool(goods_scope and goods_scope['status']=='detected')
+        specs=[s for s in FIELDS[tcode] if not ((numbered_invoice or numbered_goods) and s['key']=='line_items')]
+        if numbered_goods:
+            specs=[dict(s,note=s.get('note','')+' 提取本文件完整合同编号（包括所有后缀），不要截短编号，也不要用正文引用的发票号替代合同号。')
+                   if s['key']=='contract_no' else s for s in specs]
+        visual_pages=set()
+        pending=list(_chunks(pages,self.cfg.max_vision_pages_per_call))
+        while pending:
+            chunk=pending.pop(0)
+            self.progress(stage="mapping",filename=filename,page=chunk[0].number,total_pages=len(pages))
+            try:
+                raw=self.semantic.extract(chunk,tcode,specs,visual=False)
+                for candidate in raw:
+                    if not isinstance(candidate,dict):
+                        errors.append(dict(page=chunk[0].number,code='SEMANTIC_INVALID_FIELD'))
+                        continue
+                    spec=next((s for s in specs if s["key"]==candidate.get("key")),None)
+                    if spec is None:
+                        errors.append(dict(page=chunk[0].number,code='SEMANTIC_UNKNOWN_FIELD_KEY'))
+                        continue
+                    c=validate_candidate(candidate,spec,chunk,"ocr_semantic")
+                    candidates[spec["key"]].append(c)
+                    # Pixel verification of every page supporting a business field. This catches
+                    # high-score OCR beneath a strike-through, even on text-layer PDFs.
+                    visual_pages.update(e["page"] for e in c["evidence"])
+            except ParseError as exc:
+                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
+                    # Hitting the output token budget loses every field on those pages, so split the
+                    # chunk and retry; a single page that still truncates stays an explicit error.
+                    middle=len(chunk)//2
+                    pending[0:0]=[chunk[:middle],chunk[middle:]]
+                    continue
+                errors.append(dict(page=chunk[0].number,code=str(exc)))
+            visual_pages.update(p.number for p in chunk if p.needs_ocr or p.errors)
+        pending=list(_chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call))
+        while pending:
+            chunk=pending.pop(0)
+            self.progress(stage="vision",filename=filename,page=chunk[0].number,total_pages=len(pages))
+            try:
+                raw=self.semantic.extract(chunk,tcode,specs,visual=True)
+                visual_by_key=defaultdict(list)
+                for candidate in raw:
+                    if not isinstance(candidate,dict):
+                        errors.append(dict(page=chunk[0].number,code='SEMANTIC_INVALID_FIELD'))
+                        continue
+                    spec=next((s for s in specs if s["key"]==candidate.get("key")),None)
+                    if spec is None:
+                        errors.append(dict(page=chunk[0].number,code='SEMANTIC_UNKNOWN_FIELD_KEY'))
+                        continue
+                    visual_by_key[spec["key"]].append(validate_candidate(candidate,spec,chunk,"vision"))
+                for key,items in visual_by_key.items():
+                    key_spec=next(s for s in specs if s['key']==key)
+                    # Keep same-value hypotheses from both channels. A later visual
+                    # response must not erase an earlier, better-grounded candidate;
+                    # resolve() can choose the clean candidate while retaining both
+                    # evidence trails for review.
+                    candidates[key].extend(items)
+            except ParseError as exc:
+                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
+                    middle=len(chunk)//2
+                    pending[0:0]=[chunk[:middle],chunk[middle:]]
+                    continue
+                errors.append(dict(page=chunk[0].number,code=str(exc)))
+        regional_attempts=self._retry_regions(pages,tcode,specs,candidates)
+        regional_attempts.extend(self._correct_from_pixels(pages,specs,candidates))
+        fields=[]
+        error_pages={e.get('page') for e in errors if isinstance(e,dict) and isinstance(e.get('page'),int)}
+        nonfatal_error_codes={'VISION_IMAGE_NOT_AUTHORIZED'}
+        for spec in specs:
+            all_candidates=candidates[spec["key"]]
+            active=[c for c in all_candidates if not c.get("superseded")]
+            f=resolve(spec,active,page_failed=bool(errors))
+            f["candidates"]=all_candidates
+            # Pixel verification is a separate quality state, not a value gate.
+            if f["status"]=="accepted" and not any(c["method"]=="vision" and not c["issues"] for c in active):
+                f.update(verification_status="needs_review",absence_kind=ABSENCE_UNVERIFIED)
+                f["issues"].append("PIXEL_VERIFICATION_REQUIRED")
+            affected_by_error=(not error_pages or any(
+                e.get('page') in error_pages
+                for c in active for e in (c.get('evidence') or [])
+                if isinstance(e,dict)
+            ))
+            blocking_errors=[e for e in errors if e.get('code') not in nonfatal_error_codes]
+            if blocking_errors and f["status"]=="accepted" and affected_by_error:
+                # Missing pages/chunks may contain a conflicting or limiting clause;
+                # do not spread a page-local failure to unrelated evidence.
+                f.update(verification_status="needs_review",absence_kind=ABSENCE_UNREADABLE)
+                f["issues"].append("DOCUMENT_INCOMPLETE")
+            fields.append(f)
+        for f in fields:
+            # Every unresolved field states why, so a reader never sees a bare empty value.
+            if f["status"] in {"missing","needs_review"} and f.get("absence_kind") is None:
+                f["absence_kind"]=ABSENCE_UNKNOWN
+        by_key={f['key']:f for f in fields}
+        for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
+                                   ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
+            value_field=by_key.get(value_key);unit_field=by_key.get(unit_key)
+            if value_field and unit_field and value_field['status']=='accepted' and unit_field['status']!='accepted':
+                value_field.update(verification_status='needs_review')
+                value_field['issues'].append('MEASUREMENT_UNIT_UNRESOLVED')
+        if tcode=="FACILITY_LETTER":
+            apply_facility_applicability(fields)
+        structure_attempts=[]
+        if numbered_invoice:
+            from .invoice_items import extract_invoice_items
+            items,structure_attempts=extract_invoice_items(pages,self.semantic,self.cfg,self.progress,document_errors=errors)
+            fields.insert(next(i for i,s in enumerate(FIELDS[tcode]) if s['key']=='line_items'),items)
+        if numbered_goods:
+            from .goods_tables import scope_pages
+            from .invoice_items import extract_invoice_items
+            items,structure_attempts=extract_invoice_items(scope_pages(pages,goods_scope),self.semantic,self.cfg,self.progress,
+                document_errors=errors,expected_rows=goods_scope['rows'],scope_issues=goods_scope['issues'],
+                expected_description_sources=goods_scope['description_sources'],document_total_pages=len(pages),
+                context_note='当前文件为商业合同或订单，仅抽取已提供块范围的编号商品表，不将正文条款编号作为商品行。图像中范围之外的正文不进入记录。必须完整引用描述列的全部文字；下一页表头下、首个行号上方的无编号描述可能续接本页末行，应回看并保留，不能只读本页已有的描述开头。')
+            items['table_scope']=goods_scope
+            fields.insert(next(i for i,s in enumerate(FIELDS[tcode]) if s['key']=='line_items'),items)
+        if tcode=='FACILITY_LETTER':
+            structured,structure_attempts=extract_structures(pages,self.semantic,self.cfg,self.progress)
+            terms,terms_attempts=extract_terms(pages,self.semantic,self.cfg,self.progress)
+            structured.append(terms)
+            structure_attempts.extend(terms_attempts)
+            if errors:
+                for f in structured:
+                    if f['status']=='accepted':
+                        f.update(verification_status='needs_review')
+                        f['issues'].append('DOCUMENT_INCOMPLETE')
+            from .term_facts import derive_term_facts
+            terms['term_facts']=derive_term_facts(terms['row_results'],terms['status'],errors)
+            fields.extend(structured)
+        # Keep the compatibility `value` as the effective value, while ensuring
+        # the explicit decision fields reflect every later gate (pixel review,
+        # document completeness, unit coupling and facility applicability).
+        for f in fields:
+            f["effective_value"] = f.get("value")
+            f.setdefault("verification_status", f.get('status'))
+            f.setdefault("suggested_value", None)
+        unresolved=[f["key"] for f in fields if f["required"] and f["status"]!="accepted"]
+        pending=[f["key"] for f in fields if f["status"] in {"conflict","needs_review"}]
+        # Keep non-fatal capability diagnostics in the receipt for the UI; field
+        # scoping above prevents them from erasing unrelated candidates.
+        report_errors=errors
+        return dict(doc_code="",type_code=tcode,type_label=TYPE_LABELS[tcode],source_filename=filename,
+            pdf_file=pdf_url,fields=fields,status="needs_review" if unresolved or pending or report_errors else "ready",
+            issues=report_errors,unresolved_required=unresolved,page_count=len(pages),
+            source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION,
+            regional_attempts=regional_attempts,
+            structure_attempts=structure_attempts,
+            page_diagnostics=[page_quality(page) for page in pages],
+            field_diagnostics=[field_quality(field,regional_attempts) for field in fields],
+            **({'goods_table_scope':goods_scope} if goods_scope is not None else {}),
+            seconds=round(time.monotonic()-start,3))
+
+    def parse(self,uploads:list[dict],run_id=None):
+        documents=[];type_seq=defaultdict(int)
+        cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
+        for item in uploads:
+            path=Path(item["path"])
+            try: digest=file_digest(path)
+            except OSError: digest=None
+            # A file already parsed by the same OCR provider and vision model is reused as-is;
+            # never re-upload it just to obtain the same result again.
+            from .rule_fields import RULE_FIELD_SCHEMA_VERSION
+            cache_version=context_version(self.cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
+                item.get("type_code") or guess_type(item["filename"]))
+            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
+            if record is not None:
+                doc=cache.reused(record,item["filename"],item.get("pdf_url"))
+                refresh_cached_decisions(doc)
+            else:
+                try:
+                    doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
+                except ParseError as exc:
+                    doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
+                        type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
+                    fields=[],status="needs_review",issues=[str(exc)],
+                    source_sha256=hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest(),
+                    schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[])
+                else:
+                    # A receipt that recorded a parse-level error is never cached: re-uploading the
+                    # file must actually retry it, otherwise the error could never be cleared.
+                    if not doc.get("issues"):
+                        try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
+                        except OSError: pass
+            type_seq[doc["type_code"]]+=1
+            doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
+            if item.get('classification'):
+                doc['classification']=dict(item['classification'])
+            documents.append(doc)
+        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner)
+        documents=resolved['documents']
+        def find(tcode,key):
+            docs=[d for d in documents if d["type_code"]==tcode]
+            if len(docs)!=1: return None
+            return next((f["value"] for f in docs[0]["fields"] if f["key"]==key),None)
+        from .facility import analyze_facility
+        context=analyze_facility(documents)
+        association_pending=any(d['type_code']=='FACILITY_LETTER' for d in documents) and context['status']!='ready'
+        def suggested_borrower():
+            # (value, source). This is a prefill suggestion only, never a judgement. The payment
+            # remitter fallback is a business assumption — the rule table still asks where the
+            # borrower comes from — so it is labelled as such and decides nothing.
+            for tcode in ("DRAWDOWN_INSTRUCTION","FACILITY_LETTER"):
+                name=find(tcode,"borrower")
+                if name:return name,"document_field:"+tcode
+            selected=next((row for row in context["borrowers"] if row["id"]==context["selected_borrower_id"]),None)
+            row_value=(selected or {}).get("value") or {}
+            if row_value.get("name_local") or row_value.get("name"):
+                return (row_value.get("name_local") or row_value["name"]),"fol_borrower_registry"
+            remitter=find("PAYMENT_INSTRUCTION","remitter_name")
+            return (remitter,"payment_remitter_assumption") if remitter else ("","none")
+        borrower_value,borrower_source=suggested_borrower()
+        return dict(suggested_task_code="OCR-"+uuid.uuid4().hex[:12].upper(),
+            suggested_borrower=borrower_value,suggested_borrower_source=borrower_source,
+            suggested_currency=find("DRAWDOWN_INSTRUCTION","currency") or "",
+            suggested_amount=find("DRAWDOWN_INSTRUCTION","amount"),documents=documents,
+            facility_context=context,
+            field_resolution=resolved['field_resolution'],
+            schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d.get("status")!="ready" for d in documents) else "ready")

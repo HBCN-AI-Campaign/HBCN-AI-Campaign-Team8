@@ -1,0 +1,145 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "shared_services_restarted": false,
+  "implementation": "Explicit workbench retry for failed documents with stored originals; interrupted and retry-requested audit events; existing single-instance startup recovery and transaction publication retained",
+  "scope": "Real Windows TerminateProcess at hidden vectors written / before lexical-publication transaction, and a second job queued; synthetic documents only",
+  "flow": {
+    "state": "passed",
+    "checks": {
+      "docs_available": true,
+      "pending.pdf_accepted": true,
+      "control_pending": true,
+      "withdrawn.pdf_accepted": true,
+      "control_withdrawn": true,
+      "interrupted.txt_accepted": true,
+      "publication_pause_reached": true,
+      "correct_document_paused": true,
+      "real_vectors_hidden": true,
+      "queued.txt_accepted": true,
+      "second_document_queued": true,
+      "one_embedding_before_crash": true,
+      "own_fault_process_stopped": true,
+      "processing_failed_interrupted": true,
+      "processing_source_and_snapshot_unchanged": true,
+      "processing_interruption_audited": true,
+      "processing_original_sha_unchanged": true,
+      "queued_failed_interrupted": true,
+      "queued_source_and_snapshot_unchanged": true,
+      "queued_interruption_audited": true,
+      "queued_original_sha_unchanged": true,
+      "controls_unchanged": true,
+      "partial_vectors_still_hidden": true,
+      "no_automatic_embedding_replay": true,
+      "actual_browser_passed": true,
+      "partial_vector_ids_replaced": true,
+      "one_chunk_each_index": true,
+      "retry_audited": true,
+      "other_queued_job_not_replayed": true,
+      "controls_still_unchanged": true
+    },
+    "browser_checks": {
+      "retry_button_visible": true,
+      "interrupted_query_zero": true,
+      "confirmation_required": true,
+      "cost_notice_visible": true,
+      "not_retried_before_confirmation": true,
+      "retry_accepted_202": true,
+      "duplicate_retry_rejected": true,
+      "poll_reaches_real_ready": true,
+      "hybrid_hit_after_retry": true,
+      "retried_document_withdrawn": true,
+      "withdrawn_source_404": true,
+      "withdrawn_query_zero": true,
+      "withdrawn_retry_rejected": true,
+      "no_browser_errors": true
+    },
+    "duration_seconds": 330.265,
+    "cleanup": {
+      "own_service_stopped": true,
+      "own_schema_absent": true
+    },
+    "actual_process_verification": {
+      "ActualFaultProcessAbsent": true,
+      "ActualRestartedProcessAbsent": true,
+      "OwnedLaunchersAndServicesAbsent": true
+    },
+    "embedding_method_invocations": 5,
+    "invocation_meaning": "Two document embedding invocations including explicit retry and three query embeddings; method instrumentation, not provider HTTP/fee/token accounting",
+    "fault": "Test wrapper pauses after actual vector writes at indexing stage; production code has no fault switch",
+    "control_sources": [
+      "pending quality review",
+      "withdrawn"
+    ],
+    "temporary_reviewer_created": false,
+    "model_ocr_mcp_rerank_calls": false,
+    "boundary": "Local Windows only; not host power loss, Linux abrupt kill, approved OCR snapshot resume, transaction-during-commit, persistent queue or multi-instance ownership proof"
+  },
+  "verification": {
+    "postgres_recovery_test": {
+      "passed": 1,
+      "seconds": 84.947,
+      "scope": "six document states, source/provenance preservation, recovery event and idempotency; no providers"
+    },
+    "python_default": {
+      "total": 270,
+      "passed": 254,
+      "skipped": 16,
+      "seconds": 10.68,
+      "note": "new PG recovery opt-in test is included in skips here and executed separately above; not 270 passed"
+    },
+    "ui": {
+      "total": 32,
+      "passed": 32,
+      "seconds": 109.56,
+      "serial_files": true,
+      "new_tests": 2,
+      "timeouts_relaxed": false
+    },
+    "typescript": "passed",
+    "vite": {
+      "passed": true,
+      "seconds": 17.45,
+      "js_kb": 702.76,
+      "existing_chunk_warning": true
+    },
+    "openapi_snapshot": "passed",
+    "http_uvicorn_docs": "passed in actual flow",
+    "main_diagrams_links_fences": "passed"
+  },
+  "source_sha256": {
+    "app/document_store.py": "8e25e4dd8dea5cc648f22b2769ca8d4e4de9fe9151679903ac718eb268c7abab",
+    "app/postgres_engine.py": "d9bd288212e122a48e486ff28f27dd4ac9c087d5fbd2cfaca45931105c9ed308",
+    "ui/src/App.tsx": "4765f9d1be8ff5ad36214df9a3039a2eb34c1d487e062c6d1b4b5bbb5e39815f",
+    "ui/src/api.ts": "7d383717d757f14cacba512493bd5c5df6e776c9c6164c99bf4af68a04de5bc2",
+    "ui/tests/App.test.tsx": "444d04c9b76d4e8bf72f94e333d4a5796c24679691c1e330076728ff75221981",
+    "tests/test_ingestion_recovery.py": "9d59315f7f6053e5724a6e5413df35d3d7d76d47b7394f3138788456ed66d7c3"
+  },
+  "private_proof_sha256": {
+    "data/ingestion-interruption-acceptance-20261023/flow-report.json": "35f2e2d26f70d6054685f19938f3893f1b2f6102c865a7362fffc6d7133a1578",
+    "data/ingestion-interruption-acceptance-20261023/browser-report.json": "38d04739ef789ccc04d355386d0716580a5238a50981e24eef7853f7001d88d7",
+    "data/ingestion-interruption-acceptance-20261023/actual-browser-interruption-confirmation.png": "f863fbe5b2d1f594ac5ccf31ed7818f48fa14ed09f0de7e21690d36f853f1178",
+    "data/ingestion-interruption-acceptance-20261023/actual-process-verification.json": "cf88f4c64db8f81c6397312f7039d4b71e98fe9213fd065bf0548db30cca0bef",
+    "data/ingestion-interruption-acceptance-20261023/actual-process-verification-final.json": "b8d35e9a7238a385a20ec36cbc5737f35748403bc80e320ab78b4405655c796f",
+    "data/ingestion-interruption-acceptance-20261023/checkpoint-observer-private.json": "0a7c136d34942a721f2e4fab9b497aa701baa2228aad6abbc6a490a4a68264db",
+    "data/ingestion-interruption-acceptance-20261023/embedding-events.jsonl": "916af15b77eb8f476ad41f80902abf4928d7769aa3a58f85cfc9366af7f55d4f",
+    "data/interruption-suite.log": "208b167ad2edc06f8e411ad6297beee62b6707fb263447efb8dbd463f0993f74",
+    "data/interruption-recovery-pg.log": "6b58dd5c5851e820ab5e6a6ecca2de056b7a4313cba1a5a8b2921a946ac071ec",
+    "data/interruption-ui-tests.log": "2c627184c6e4ee2ae97f855f71478fc0947441c0c41590c60996b56abd406c28",
+    "data/interruption-ui-build.log": "a7485a7c133a0932e1c3d02dca298728a79bcdff978a85983b2c7c2783f13f60",
+    "data/accept-ingestion-interruption.py": "b53defe685bcaae64a3321c11e912c8975bfa34f858a52d0b03d38055a11d1f3",
+    "data/accept-ingestion-interruption.cjs": "5286918cf1d257688ce99b1b4d1e0df80c432d12499249eeb18357571e400c41"
+  },
+  "remaining": [
+    "Persistent mature queue/broker choice and explicit paid-call idempotency/replay policy",
+    "Multi-instance recovery ownership and overlapping deployment fencing",
+    "Linux abrupt termination and approved OCR snapshot interrupted after approval",
+    "Independent banking gold labels, real source approvals and HSBC deployment/identity/UI joint acceptance"
+  ],
+  "boundary": "No branch switch/commit/push/main operations, no real source approval or shared-service restart; raw process/schema/document IDs remain ignored private artifacts"
+}

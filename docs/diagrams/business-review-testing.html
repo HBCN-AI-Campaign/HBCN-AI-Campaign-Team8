@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>业务审核模块 · 测试是怎么跑的</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --ink:#1a1d21; --muted:#5f6672;
+    --line:#dfe3e9; --l1:#2563eb; --l2:#b45309; --l3:#047857; --warn:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:32px 28px 48px; background:var(--bg); color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1000px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 4px;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:13.5px;margin-bottom:26px}
+  .layer{
+    background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px;margin-bottom:14px;position:relative;overflow:hidden;
+  }
+  .layer::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--l1)}
+  .layer.l2::before{background:var(--l2)}
+  .layer.l3::before{background:var(--l3)}
+  .layer.same::before{background:var(--muted)}
+  .head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .tag{
+    font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:20px;
+    background:#eef2ff;color:var(--l1);letter-spacing:.3px
+  }
+  .l2 .tag{background:#fef3c7;color:var(--l2)}
+  .l3 .tag{background:#d1fae5;color:var(--l3)}
+  .same .tag{background:#eceef2;color:var(--muted)}
+  .head h2{font-size:16.5px;margin:0}
+  .head .n{color:var(--muted);font-size:13px}
+  .chain{
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    margin:12px 0 12px;padding:12px;background:#fafbfc;border:1px dashed var(--line);border-radius:9px
+  }
+  .box{
+    background:#fff;border:1px solid var(--line);border-radius:7px;
+    padding:7px 11px;font-size:13.5px;white-space:nowrap
+  }
+  .box code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+  .box.key{border-color:#c7d2fe;background:#f5f7ff}
+  .arw{color:#9aa2ae;font-size:15px;user-select:none}
+  ul{margin:8px 0 0;padding-left:20px}
+  li{margin:3px 0}
+  li code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#f2f4f7;padding:1px 5px;border-radius:4px}
+  .files{color:var(--muted);font-size:12.5px;margin-top:8px}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+  @media(max-width:720px){.split{grid-template-columns:1fr}}
+  .note{
+    background:#fff5f5;border:1px solid #fecaca;border-left:4px solid var(--warn);
+    border-radius:11px;padding:16px 20px;margin-top:20px
+  }
+  .note h3{margin:0 0 8px;font-size:15.5px;color:var(--warn)}
+  .note li{margin:5px 0}
+  .fix{background:#f0fdf4;border-color:#bbf7d0;border-left-color:var(--l3)}
+  .fix h3{color:var(--l3)}
+  .foot{color:var(--muted);font-size:12px;margin-top:22px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>业务审核模块 · 测试是怎么跑的</h1>
+  <div class="sub">依据实际读到的测试代码与「审核-业务审核」会话的运行记录整理 · 2026-10-24</div>
+
+  <div class="layer">
+    <div class="head"><span class="tag">第 1 层</span><h2>单元测试（主力）</h2><span class="n">17 个文件 · 进程内 · 秒级 · 不碰真库</span></div>
+    <div class="chain">
+      <span class="box">启动 <code>app</code></span><span class="arw">→</span>
+      <span class="box"><code>TestClient(app)</code></span><span class="arw">→</span>
+      <span class="box key">劫持 <code>get_db</code></span><span class="arw">→</span>
+      <span class="box key">内存 SQLite <code>sqlite://</code></span><span class="arw">→</span>
+      <span class="box">跑接口断言</span>
+    </div>
+    <ul>
+      <li>每个测试类自建一个内存库，<b>互相隔离、跑完即消</b>，所以并发跑也基本不打架。</li>
+      <li>覆盖日期、决策服务、设施、货物、付款方、付款方式、来源观测、条款、金额/货物/对手方/价格等业务维度，另有独立的 API 层测试。</li>
+    </ul>
+    <div class="files">code/backend/tests/test_business_review*.py</div>
+  </div>
+
+  <div class="split">
+    <div class="layer l2" style="margin:0">
+      <div class="head"><span class="tag">第 2 层</span><h2>崩溃注入</h2></div>
+      <div class="chain" style="flex-direction:column;align-items:stretch">
+        <span class="box">起<b>子进程</b> + 文件库<br><code>root/business.sqlite</code></span>
+        <span class="arw" style="text-align:center">↓</span>
+        <span class="box key">判定时直接 <code>os._exit(73)</code><br>（不给任何清理机会）</span>
+        <span class="arw" style="text-align:center">↓</span>
+        <span class="box">重启后校验<b>能否恢复</b>、有无丢数据</span>
+      </div>
+      <ul><li>专门验「进程被杀」这种最坏情况下的持久化正确性。</li></ul>
+      <div class="files">business_review_crash_worker.py<br>文件头写明：绝不连部署库</div>
+    </div>
+
+    <div class="layer l3" style="margin:0">
+      <div class="head"><span class="tag">第 3 层</span><h2>真实链路验收</h2></div>
+      <div class="chain" style="flex-direction:column;align-items:stretch">
+        <span class="box">手动开启（opt-in）<br>用临时目录另建库</span>
+        <span class="arw" style="text-align:center">↓</span>
+        <span class="box key">真实调模型 / 真实 PG</span>
+        <span class="arw" style="text-align:center">↓</span>
+        <span class="box">端到端结论</span>
+      </div>
+      <ul><li><b>不在 CI 里</b>，只能人工跑；其中一个脚本还会把模型 mock 掉。</li></ul>
+      <div class="files">live_assistant_acceptance.py<br>postgres_assistant_acceptance.py</div>
+    </div>
+  </div>
+
+  <div class="layer same">
+    <div class="head"><span class="tag">前端</span><h2>vitest run</h2><span class="n">本机很慢</span></div>
+    <ul>
+      <li>改一次代码跑一遍，实际记录：<b>3 项在 60 秒超时，整轮总耗时 308 秒</b>。</li>
+      <li>它遇到超时的处理方式是：先单独重跑失败项，判断是环境抖动还是改动真的弄坏了。</li>
+    </ul>
+    <div class="files">code/frontend · package.json: "test": "vitest run"（vitest ~3.2.4）</div>
+  </div>
+
+  <div class="note">
+    <h3>四个要注意的地方</h3>
+    <ul>
+      <li><b>CI 覆盖不到。</b>工作流只跑 9 个 assistant 后端测试模块，业务审核这 17 个<b>一个都不在 CI 里</b>——改了业务审核的代码，CI 照样绿。</li>
+      <li><b>本机慢拖累判断。</b>前端一轮 308 秒、3 项超时，容易把「机器卡」误判成「代码坏了」，所以它才要单独重跑。</li>
+      <li><b>第 3 层是人工的。</b>真实链路验收不在 CI、需要手动开，所以「业务审核全流程通过」这种结论目前没有自动背书。</li>
+      <li><b>我先前的警告要更正。</b>我说过并发跑测试会抢 <code>loan_review.db</code>——对第 1 层不成立，它用的是内存库。真正会碰磁盘的是第 2 层（临时目录文件库）和第 3 层（临时库/真 PG）。</li>
+    </ul>
+  </div>
+
+  <div class="note fix">
+    <h3>顺带说一句</h3>
+    <ul>
+      <li>这套测试本身是真测：断言充实、内存库隔离、还专门做崩溃注入，不是空跑。</li>
+      <li>真正的问题不在「测得假」，而在「<b>好测试没被接进流水线</b>」——没人自动卡，改了代码也没人拦。</li>
+    </ul>
+  </div>
+
+  <div class="foot">仅供理解现状 · 细节以 code/backend/tests 与 .github/workflows 的当前内容为准</div>
+</div>
+</body>
+</html>

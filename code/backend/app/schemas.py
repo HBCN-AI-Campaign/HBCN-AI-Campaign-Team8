@@ -1,7 +1,11 @@
 """Pydantic DTO。"""
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .parsing.facility import FacilitySelection
+from .money import TaskMoney
 
 
 # --- auth ---
@@ -22,18 +26,45 @@ class CustomerOut(BaseModel):
 
 
 # --- documents ---
+class FieldVerificationIn(BaseModel):
+    """人工核实层的一条写入请求（建单时与建单后共用同一形状）。"""
+    field_key: str
+    # 只允许三个值；absent_in_source / masked_in_source 只解除"阻断比对"，不得作为通过依据
+    status: Literal["confirmed", "absent_in_source", "masked_in_source"]
+    basis_note: str = ""          # 理由可空，但必须留痕
+    source_ref: str = ""          # absent_in_source / masked_in_source 必填（规格出处 / 组织方补足来源）
+
+
+class FieldVerificationOut(FieldVerificationIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    doc_id: int
+    actor_id: int
+    actor_name: str | None = None
+    created_at: datetime
+    is_current: bool = True
+
+
 class DocumentIn(BaseModel):
     doc_code: str
     type_code: str
     fields: dict = {}
     pdf_file: str | None = None       # 原件 PDF 文件名（/pdf/<file> 可预览）
-    field_sources: dict = {}          # {field_key: {page, bbox}} 字段定位
+    field_sources: dict = {}          # {field_key: {page, bbox, method, confidence}}
     field_confidences: dict = {}      # {field_key: confidence(0~1)} 识别置信度
+    parse_run_id: str | None = None
+    field_confirmations: dict[str, str] = {}
+    # Human selection must match server-owned candidate value/source and PDF SHA.
+    field_evidence: dict[str, dict] = {}
+    # 人工核实层的终态（absent/masked 只能人工设，模型不得设）
+    field_verifications: list[FieldVerificationIn] = []
 
 
 class DocumentOut(DocumentIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    verification_statuses: dict[str, str] = {}
+    field_decisions: dict[str, dict] = {}
 
 
 # --- tasks ---
@@ -42,8 +73,18 @@ class TaskCreate(BaseModel):
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
     borrower: str
     drawdown_currency: str
-    drawdown_amount: float
+    # 金额未识别到时可留空；留空后由规则判"无法比较"，不得当成 0
+    drawdown_amount: TaskMoney | None = None
     documents: list[DocumentIn] = []
+    facility_selection: FacilitySelection | None = None
+
+
+class FacilityContextIn(BaseModel):
+    documents: list[DocumentIn]
+    facility_selection: FacilitySelection | None = None
+    borrower: str | None = None
+    drawdown_currency: str | None = None
+    drawdown_amount: TaskMoney | None = None
 
 
 class TaskOut(BaseModel):
@@ -52,9 +93,11 @@ class TaskOut(BaseModel):
     task_code: str
     customer_no: str | None = None         # 客户号
     customer_name: str | None = None       # 客户名称
+    loan_contract_numbers: list[str] = Field(default_factory=list)
     borrower: str
     drawdown_currency: str
-    drawdown_amount: float
+    # 金额未提取到时必须能落空：否则一条 NULL 任务会让列表/详情接口整体 500
+    drawdown_amount: TaskMoney | None = None
     status: str
     needs_recheck: bool = False            # 字段被编辑后待重新核对
     created_at: datetime | None = None
@@ -101,16 +144,24 @@ class SupplementFieldUpdate(BaseModel):
     value: object = None    # 新值（字符串 / 数字 / 列表等）
 
 
+class SupplementDocument(DocumentIn):
+    replaces_doc_code: str | None = None
+
+
 class SupplementIn(BaseModel):
     note: str = ""                                   # 补件说明
     field_updates: list[SupplementFieldUpdate] = []  # 字段级补充 / 更正
     added_files: list[str] = []                      # 新补充的文件名（仅登记，便于展示）
+    documents: list[SupplementDocument] = []
+    input_digest: str | None = None
 
 
 # --- 字段级编辑（经办人/审核人更正抓取内容）---
 class DocFieldUpdate(BaseModel):
     field_key: str          # 字段键
     value: object = None    # 新值（字符串 / 数字 / 列表等）
+    source: dict | None = None
+    source_sha256: str | None = None
 
 
 class DocFieldsUpdateIn(BaseModel):
@@ -134,11 +185,13 @@ class TaskDetail(TaskOut):
     result_counts: dict = {}
 
 
-# --- 文件解析 Agent（mock）返回 ---
+# --- 文件解析 Agent 返回 ---
 class FieldSource(BaseModel):
-    """字段在原件 PDF 中的位置（归一化 bbox，左上角原点）。"""
-    page: int = 1
-    bbox: list[float]              # [x0, y0, x1, y1]，各值 0~1
+    """字段来源、解析质量及原件 PDF 位置（归一化 bbox，左上角原点）。"""
+    page: int | None = None
+    bbox: list[float] | None = None  # [x0, y0, x1, y1]，各值 0~1
+    method: str | None = None
+    confidence: float | None = None
 
 
 class ParsedField(BaseModel):
@@ -149,6 +202,15 @@ class ParsedField(BaseModel):
     kind: str = "text"             # text / number / currency / list —— 前端控件类型
     confidence: float = 1.0        # 识别置信度（<0.8 前端高亮提醒复核）
     source: FieldSource | None = None   # 定位信息（可空）
+    data_type: str = "text"
+    status: str = "needs_review"
+    required: bool = False
+    raw_value: str | None = None
+    candidates: list[dict] = []
+    issues: list[str] = []
+    method: str | None = None
+    choices: list[str] = []
+    row_results: list[dict] = []
 
 
 class ParsedDocument(BaseModel):
@@ -159,6 +221,16 @@ class ParsedDocument(BaseModel):
     source_filename: str           # 上传的原始文件名
     pdf_file: str | None = None    # 原件 PDF 文件名（/pdf/<file> 预览）
     fields: list[ParsedField]
+    status: str = "needs_review"
+    issues: list = []
+    page_count: int = 0
+    source_sha256: str | None = None
+    schema_version: str | None = None
+    unresolved_required: list[str] = []
+    regional_attempts: list[dict] = []
+    structure_attempts: list[dict] = []
+    page_diagnostics: list[dict] = Field(default_factory=list)
+    field_diagnostics: list[dict] = Field(default_factory=list)
 
 
 class ParseResult(BaseModel):
@@ -166,11 +238,15 @@ class ParseResult(BaseModel):
     suggested_task_code: str
     suggested_borrower: str
     suggested_currency: str
-    suggested_amount: float
+    suggested_amount: str | float | None = None
     # 按借款人名称匹配到的客户（可空；经办人可在前端重新搜索选定）
     suggested_customer_no: str | None = None
     suggested_customer_name: str | None = None
+    status: str = "needs_review"
+    schema_version: str | None = None
+    parse_run_id: str | None = None
     documents: list[ParsedDocument]
+    facility_context: dict | None = None
 
 
 # --- 智能审核 Agent（mock）---
@@ -219,4 +295,15 @@ class AIResolveOut(BaseModel):
     kind: str
     new_status: str                 # 处置后该项状态：pass/fail/warn
     counts: dict                    # 最新计数
+
+
+class BusinessReviewResolutionIn(BaseModel):
+    finding_id: str = Field(min_length=1, max_length=96)
+    action: Literal["acknowledge", "approve_exception"]
+    reason: str = Field(default="", max_length=2000)
+
+
+class BusinessReviewAdviceIn(BaseModel):
+    finding_id: str = Field(min_length=1, max_length=96)
+    question: str = Field(min_length=2, max_length=2000)
 

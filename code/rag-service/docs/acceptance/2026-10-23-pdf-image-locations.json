@@ -1,0 +1,361 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.5",
+  "http_contract_version": "1.3.2",
+  "quality_policy_version": "document-quality-v2",
+  "goal_status": "active",
+  "branch": "lfc",
+  "published": false,
+  "shared_services_restarted": false,
+  "implementation": "optional per-page PDF image occurrence location hints; no auto approval or image-semantic classification",
+  "dependencies": {
+    "new_dependencies": false,
+    "pypdf": "6.21.1",
+    "pypdfium2": "5.14.0",
+    "pdfium": "156.0.8076.0",
+    "locking": "one process lock shared by location and existing OCR rendering; OCR HTTP outside lock"
+  },
+  "source_sha256": {
+    "app/pdf_layout.py": "d8ecc1187d7eb398bd327d686a88315ff1bbe57ecbc708d57937a76fdac38708",
+    "app/parsing.py": "6d90329bd35a6614319922e787db2059616865135dbebe5a67841d8ea8ad5c66",
+    "app/document_quality.py": "2be398b95d6c2820d91084bebf5890caed7505ebfea04e9491e50cbf12195eee",
+    "ui/src/api.ts": "bde4034f14e4f797de830e0565904a9367c9a396c4e33177e368b6e0827955fa",
+    "ui/src/QualityReview.tsx": "0c49893019606d1fe759858e2e1cf799860343a42d64fc82998c51cd4d2f3139",
+    "tests/pdf_fixtures.py": "1dad1d8cd3fce65a713531272a44bda45ce945ceb6454ce4e809a8991673730d",
+    "tests/test_pdf_layout.py": "bc03f43e1ec70e92cce677b8ab957614ae0a97e106b1ce7b66c004ca3cc9def8",
+    "ui/tests/App.test.tsx": "513601e234ee072d16dcb1d0e6f2f5c6fbc24db6105789fe3bf3c1c882b43f9f"
+  },
+  "fixture_cases": [
+    {
+      "kind": "body_image",
+      "sha256": "a89f23e79aaab890cf06ebce11cf8e6688a48f8d0d7a881fb08f5ac72c27e27d",
+      "locations": [
+        {
+          "method": "pdfium_page_objects_v1",
+          "status": "located",
+          "display_size": [
+            600,
+            800
+          ],
+          "images": [
+            {
+              "index": 1,
+              "display_bbox": [
+                50,
+                230,
+                550,
+                350
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "hidden_layer",
+      "sha256": "f1d6dad9da46dfccc5c06c89ef7da3f0b456315d0df36ceb82f9fe8d70fc3eac",
+      "locations": [
+        {
+          "method": "pdfium_page_objects_v1",
+          "status": "located",
+          "display_size": [
+            600,
+            800
+          ],
+          "images": [
+            {
+              "index": 1,
+              "display_bbox": [
+                0,
+                0,
+                600,
+                800
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "mixed",
+      "sha256": "b27c6d98306b109025abd3e676f9d322cc47dd4766370d86410ede41f4801868",
+      "locations": [
+        {
+          "method": "pdfium_page_objects_v1",
+          "status": "located",
+          "display_size": [
+            600,
+            800
+          ],
+          "images": [
+            {
+              "index": 1,
+              "display_bbox": [
+                50,
+                50,
+                250,
+                80
+              ]
+            },
+            {
+              "index": 2,
+              "display_bbox": [
+                480,
+                700,
+                540,
+                760
+              ]
+            }
+          ]
+        },
+        {
+          "method": "pdfium_page_objects_v1",
+          "status": "located",
+          "display_size": [
+            600,
+            800
+          ],
+          "images": []
+        },
+        {
+          "method": "pdfium_page_objects_v1",
+          "status": "located",
+          "display_size": [
+            600,
+            800
+          ],
+          "images": [
+            {
+              "index": 1,
+              "display_bbox": [
+                90,
+                280,
+                130,
+                300
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "transforms",
+      "sha256": "3f3e432cfdb60faa128dc56f5a6d0ce141d349242ceb5925307d8e26882c409d",
+      "locations": [
+        {
+          "method": "pdfium_page_objects_v1",
+          "status": "located",
+          "display_size": [
+            730,
+            540
+          ],
+          "images": [
+            {
+              "index": 1,
+              "display_bbox": [
+                570,
+                80,
+                610,
+                130
+              ]
+            },
+            {
+              "index": 2,
+              "display_bbox": [
+                210,
+                175,
+                220,
+                195
+              ]
+            },
+            {
+              "index": 3,
+              "display_bbox": [
+                410,
+                375,
+                420,
+                395
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "render_review": {
+    "synthetic_pdfs": 4,
+    "rendered_pages": 6,
+    "agent_viewed_contact_sheet": true,
+    "files_sha256": {
+      "body_image-1.png": "9af36bae087aa257d747cc8ac617f4b88aebc5e41f97d4da673ffca4673223e2",
+      "contact-sheet.png": "01613164ecc3dafcd7ab341f9c88ddda31d52c815bf8847699e5f77a54dd4f04",
+      "hidden_layer-1.png": "0c52ca632994b313c263a5ad11991131bb18ce4a4414ed6053287ca5499ae9e0",
+      "mixed-1.png": "c9f4f90d03dbb8d243096ceeb561c89cca9b48a93ffd871b4452a10fda19d4dc",
+      "mixed-2.png": "584f06ca4449b619433b47af09e49d60d216f79a028ef918050d310d92e5fc29",
+      "mixed-3.png": "24320c53b7f616322818a564f40b6c6905c3eab4b1929bc3fb5db336556a38db",
+      "transforms-1.png": "4221069807d860a9bd056f77d7acb2d11493207c0c9b21666f3a7d05c87ef52e"
+    }
+  },
+  "browser_flow": {
+    "scope": "synthetic_real_pdf_browser_postgres_embedding_hybrid_no_llm",
+    "checks": {
+      "http_only_cookie": true,
+      "docs_available": true,
+      "mixed_upload_202": true,
+      "mixed_quality_review_no_chunks": true,
+      "actual_per_page_images": true,
+      "actual_native_no_ocr": true,
+      "two_page_maps_visible": true,
+      "first_page_original_link": true,
+      "third_page_original_link": true,
+      "original_sha_matches": true,
+      "pending_query_zero": true,
+      "unchecked_disabled": true,
+      "partial_disabled": true,
+      "two_of_three_disabled": true,
+      "all_three_enabled": true,
+      "approve_202": true,
+      "approved_real_embedding_ready": true,
+      "actual_hybrid_hit": true,
+      "three_exact_source_pages": true,
+      "withdraw_success": true,
+      "withdrawn_source_404": true,
+      "withdrawn_quality_404": true,
+      "withdrawn_query_zero": true,
+      "body_image_upload_202": true,
+      "body_image_quality_review_no_chunks": true,
+      "body_image_amount_missing_in_parse": true,
+      "body_image_risk_map": true,
+      "body_image_never_approved": true,
+      "body_image_reject_202": true,
+      "body_image_rejected_unpublished": true,
+      "hidden_layer_upload_202": true,
+      "hidden_layer_quality_review_no_chunks": true,
+      "hidden_layer_amount_missing_in_parse": true,
+      "hidden_layer_risk_map": true,
+      "hidden_layer_never_approved": true,
+      "hidden_layer_reject_202": true,
+      "hidden_layer_rejected_unpublished": true,
+      "no_browser_errors": true
+    },
+    "checks_passed": 38,
+    "duration_seconds": 265.859,
+    "duration_scope": "includes isolated server setup, browser actions, actual Embedding/hybrid requests and own cleanup; not UI performance benchmark",
+    "cleanup": {
+      "own_service_stopped": true,
+      "own_schema_absent": true,
+      "temporary_principal_removed": true
+    },
+    "report_sha256": "94fa9e917d1ce926618629cbfc064a9b367313cca811ce331256feb68d456337",
+    "screenshot_sha256": "eef031b3537e1bc8abedff92782321933cd0dd2ad928b33df91267062432361d",
+    "http_contract": "cookie-authenticated real FastAPI and built React",
+    "synthetic_approved_documents": 1,
+    "synthetic_rejected_documents": 2,
+    "approved_document_chunks": 3,
+    "llm_requests": 0,
+    "ocr_requests": 0,
+    "embedding_provider_used": true,
+    "mcp_requests": 0,
+    "dedicated_rerank_requests": 0
+  },
+  "failures_preserved": [
+    {
+      "kind": "implementation_fixture",
+      "result": "6 tests failed (4 failures/2 errors) before fix",
+      "cause": "PdfPage does not implement context manager protocol in pinned pypdfium2; use contextlib.closing with explicit lifetime",
+      "provider_requests": 0
+    },
+    {
+      "kind": "browser_fixture_selector",
+      "state": "failed",
+      "checks_completed": 2,
+      "duration_seconds": 110.734,
+      "cause": "selector used wrong upload scope display label; corrected to existing 项目设计",
+      "upload_or_embedding_requests": 0,
+      "cleanup": {
+        "own_service_stopped": true,
+        "own_schema_absent": true,
+        "temporary_principal_removed": true
+      },
+      "raw_report_sha256": "07e1ff6a61a8db15bc43fcaba427f55af40cfad9213bbba2d6809757a04b8556"
+    }
+  ],
+  "post_browser_conservative_change": "Retained existing pypdf image-resource risk alongside PDFium occurrences, including unpainted resources. New regression and final full suite pass; successful paid browser flow was not replayed after this conservative union.",
+  "real_frozen_original_read_only_check": {
+    "documents": 3,
+    "pages": 8,
+    "sources_unchanged": true,
+    "image_occurrences_per_document": [
+      [
+        37,
+        37,
+        37
+      ],
+      [
+        6,
+        0,
+        7
+      ],
+      [
+        9,
+        6
+      ]
+    ],
+    "statuses": [
+      [
+        "located",
+        "located",
+        "located"
+      ],
+      [
+        "located",
+        "located",
+        "located"
+      ],
+      [
+        "located",
+        "located"
+      ]
+    ],
+    "db_writes": 0,
+    "reparse_or_reapproval": false,
+    "ocr_requests": 0,
+    "embedding_requests": 0,
+    "automatic_semantic_or_visibility_claim": false
+  },
+  "local_validation": {
+    "new_pdf_tests": 7,
+    "full_python_suite": {
+      "total": 260,
+      "passed": 245,
+      "skipped": 15,
+      "seconds": 24.228,
+      "log_sha256": "e5d2c877bc376b692c3773b9d22c372f3c3d96fcdb52976be33a362974136feb"
+    },
+    "frontend_suite": {
+      "tests": 27,
+      "passed": 27,
+      "seconds": 102.0
+    },
+    "typescript": "passed",
+    "vite_build": {
+      "passed": true,
+      "seconds": 23.97,
+      "js_kb": 700.03,
+      "warning": "existing >500 KB chunk notice remains"
+    },
+    "openapi_check": "passed; dynamic optional report data only, no required request or route change",
+    "isolated_uvicorn_smoke": "passed: health/docs/OpenAPI/authentication/source-rerank contracts; no shared DB/model calls"
+  },
+  "limits": [
+    "Location bounds are not source pixels, visibility, clipping/occlusion proof, image semantics or OCR accuracy.",
+    "The pattern fixture resembles a code but is not a validated QR encoding.",
+    "Per page: 5000 object traversal, 100 image occurrence hints, 12 nesting levels; limits/error retain review. No whole-document or multi-user PDFium performance guarantee.",
+    "UI page fragment suggests PDF viewer page; browser rendering support varies. No automatic crop preview or adjacent-text alignment.",
+    "Original parsed text remains unchanged; current metadata changes parse/report hashes and requires explicit current approval; old records are not automatically upgraded.",
+    "Synthetic authored expected facts are engineering fixtures, not independent banking/legal gold.",
+    "Existing real pending documents were not reparsed, approved, Embedded or published.",
+    "Not HSBC permanent deployment, main-site user/task authorization, external MCP/rerank, complete attachments/Office layout or enterprise acceptance.",
+    "No branch switch, commit, push or main operation."
+  ]
+}

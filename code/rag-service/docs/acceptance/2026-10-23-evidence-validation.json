@@ -1,0 +1,64 @@
+{
+  "date": "2026-10-23",
+  "service_version": "0.5.7",
+  "api_contract_version": "1.5.0",
+  "released": false,
+  "endpoint": "POST /api/v1/evidence/validate",
+  "batch_limit": 20,
+  "actual_body_limit_bytes": 32768,
+  "data_statement_timeout_seconds": 10,
+  "topic_tests": {
+    "passed": 7,
+    "real_postgres_tests": 3,
+    "test_body_seconds": 332.816
+  },
+  "default_tests": {
+    "total": 306,
+    "passed": 280,
+    "skipped": 26,
+    "test_body_seconds": 10.759
+  },
+  "openapi_check": true,
+  "isolated_uvicorn_http": true,
+  "compatibility": {
+    "baseline": "0.5.6",
+    "unchanged_existing_paths": 25,
+    "unchanged_existing_schemas": 28,
+    "new_path_and_optional_capability_only": true
+  },
+  "diagram": {
+    "same_in_architecture_and_plan": true,
+    "rendered_and_viewed": true,
+    "nodes": 6,
+    "mermaid_version": "12.2.0",
+    "external_requests": 0
+  },
+  "model_embedding_ocr_mcp_rerank_calls": 0,
+  "real_business_documents_approved": 0,
+  "shared_service_restarted": false,
+  "main_modified": false,
+  "committed_or_pushed": false,
+  "internal_content_revalidation_follow_up": {
+    "same_id_changed_text_and_unicode_window_rejected": true,
+    "mismatched_parent_id_rejected": true,
+    "real_postgres_tests": 1,
+    "test_body_seconds": 70.635,
+    "default_total": 306,
+    "default_passed": 280,
+    "default_skipped": 26,
+    "default_test_body_seconds": 8.814,
+    "new_model_calls": 0,
+    "initial_harness_import_failed_before_database": true,
+    "current_local_manifest": "data/evidence-validation-20261023/content-final-verification.json"
+  },
+  "limitations": [
+    "Synthetic SQL chunks, not live Embedding or business quality validation",
+    "Point-in-time local shared-knowledge check, not a continuing validity guarantee or user authorization",
+    "Main AI source registry, original proxy and real-user/browser revocation integration remain open",
+    "External source lifecycle, actual reranker, independent business labels and permanent HSBC deployment remain open"
+  ],
+  "harness_failures": [
+    "Initial diagram extraction did not normalize CRLF; fixed before rendering",
+    "Initial baseline extraction omitted JSON contracts; fixed before compatibility comparison"
+  ]
+}

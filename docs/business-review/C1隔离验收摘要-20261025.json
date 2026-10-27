@@ -1,0 +1,44 @@
+{
+  "scope": "lfc-c1-integration 独立端口和数据库副本；不代表主站部署",
+  "backend_port": 18208,
+  "frontend_port": 18209,
+  "backend_regression": {"tests": 49, "passed": 49},
+  "cached_case_runs": {
+    "case": "第八套已有解析回执副本",
+    "task_count": 6,
+    "decision_model_status": "no_eligible_nodes",
+    "model_call_count": 0,
+    "node_findings": {
+      "DRAWDOWN_VS_FACILITY_LETTER__FACILITY": "skip: FOL 未提供授信内容",
+      "SUPPORTING__GOODS_OR_SERVICE": "fail: 各单据商品描述不一致"
+    }
+  },
+  "live_evidence_probe": {
+    "source": "第八套副本已有解析输出的字段值和field_sources",
+    "eligibility_gate_checked": false,
+    "persisted_business_result": false,
+    "scope": "service contract smoke test only; not an eligible business node",
+    "jev_probability": 0.73,
+    "stage": "glm",
+    "value": true,
+    "calls": [
+      {"requested": "jev-latest", "returned": "jev-1.14.0", "error": null},
+      {"requested": "deepseek-v4.1-flash", "returned": "deepseek-v4.1-flash", "error": null},
+      {"requested": "glm-5.3", "returned": "glm-5.3", "error": null}
+    ]
+  },
+  "browser": {
+    "login": "passed",
+    "task": "2026-0001",
+    "business_review_tab": "passed",
+    "c1_label": "C1 本轮无适用项",
+    "evidence_block_message": "passed",
+    "blocked_disposition_hidden": "passed"
+  },
+  "frontend_baseline": {
+    "command": "npm run build on lfc baseline",
+    "typescript_errors": 67,
+    "status": "pre-existing baseline failure; not expanded in C1 scope"
+  },
+  "merge_status": "not authorized; waiting for user decision"
+}

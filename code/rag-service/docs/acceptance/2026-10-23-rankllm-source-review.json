@@ -1,0 +1,54 @@
+{
+  "date": "2026-10-23",
+  "review_type": "static upstream source inspection only",
+  "repository": "castorini/rank_llm",
+  "revision": "12bcd659923520cd0558c4310a7f87d3e0594f0a",
+  "pyproject_version": "0.26.0",
+  "license": "Apache-2.0",
+  "sources": [
+    {
+      "source": "src/rank_llm/rerank/listwise/rank_gpt.py",
+      "url": "https://raw.githubusercontent.com/castorini/rank_llm/12bcd659923520cd0558c4310a7f87d3e0594f0a/src/rank_llm/rerank/listwise/rank_gpt.py",
+      "bytes": 14532,
+      "sha256": "e63a9e0beab39f655d296177287af09d87897d1c6ff480c31eabf6fdc5301d99"
+    },
+    {
+      "source": "src/rank_llm/rerank/listwise/listwise_rankllm.py",
+      "url": "https://raw.githubusercontent.com/castorini/rank_llm/12bcd659923520cd0558c4310a7f87d3e0594f0a/src/rank_llm/rerank/listwise/listwise_rankllm.py",
+      "bytes": 28545,
+      "sha256": "21e1e1c6e9333079ea12bd157c425093ef1675ed2ce509991367a52ef2e868ea"
+    },
+    {
+      "source": "src/rank_llm/rerank/rankllm.py",
+      "url": "https://raw.githubusercontent.com/castorini/rank_llm/12bcd659923520cd0558c4310a7f87d3e0594f0a/src/rank_llm/rerank/rankllm.py",
+      "bytes": 11880,
+      "sha256": "2af6ccfd82ebc4c5faf409e66427511c12d58db4bdbe85d1bda318f5159bb451"
+    },
+    {
+      "source": "pyproject.toml",
+      "url": "https://raw.githubusercontent.com/castorini/rank_llm/12bcd659923520cd0558c4310a7f87d3e0594f0a/pyproject.toml",
+      "bytes": 3425,
+      "sha256": "3deb8f3c1d2e0a35ec28706522c66451923a17ab0c351ea59d1f4220b462f31c"
+    },
+    {
+      "source": "LICENSE",
+      "url": "https://raw.githubusercontent.com/castorini/rank_llm/12bcd659923520cd0558c4310a7f87d3e0594f0a/LICENSE",
+      "bytes": 10766,
+      "sha256": "e712c10d43239eb2b5493a60d82bd385fb8750a082171a12a33088180c79e8f9"
+    }
+  ],
+  "observations": [
+    "Responses protocol, not proof of current runtime compatibility",
+    "General-error retry loop and 300-second per-call timeout",
+    "Default passage-length budget may shrink, tokenizer fallback is not target-model counting",
+    "Malformed permutations may be repaired or retain original order",
+    "Returned candidate scores are not inferred reranker probabilities"
+  ],
+  "installed_or_executed_upstream": false,
+  "real_model_calls": 0,
+  "product_changed": false,
+  "live_protocol_or_quality_proven": false,
+  "new_tests_run": false,
+  "shared_config_or_service_changed": false,
+  "committed_or_pushed": false
+}

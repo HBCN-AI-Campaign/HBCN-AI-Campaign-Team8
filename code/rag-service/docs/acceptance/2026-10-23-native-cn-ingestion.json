@@ -1,0 +1,311 @@
+{
+  "kind": "actual_http_embedding_ocr_postgres_hybrid_synthetic_flow",
+  "schema": "rag_cn_test_0fc44104d98a479a849cf7bcf268dc67",
+  "cases": [
+    {
+      "format": "txt",
+      "document_sha256": "0d11b91813194c61dbd133f8c46db38513feec3bcd1d32c148d9d98fdfc50ae7",
+      "initial_state": "ready",
+      "initial_chunk_count": 1,
+      "initial_seconds": 34.641,
+      "units": 1,
+      "extraction_methods": [
+        "text_decode"
+      ],
+      "unit_text_exact_ignoring_whitespace": true,
+      "critical_facts_preserved": true,
+      "original_hash_matches": true,
+      "ready_seconds": 38.532,
+      "ready_chunks": 1,
+      "query_count": 1,
+      "hybrid_scores_unmixed": true,
+      "lexical_channel_seen": true,
+      "reader_status": 200,
+      "withdrawn_state": "withdrawn",
+      "withdrawn_source_status": 404,
+      "withdrawn_content_status": 404,
+      "after_withdraw_zero_results": true,
+      "result": "passed",
+      "total_seconds": 82.329,
+      "expected_units_sha256": "165df347f80894ce3cb832ffd0c08c57845cc6851be1acd322aec9959adb4d2f",
+      "initial_stage_intervals_seconds": [
+        {
+          "from": "received",
+          "to": "parsing",
+          "seconds": 9.21
+        },
+        {
+          "from": "parsing",
+          "to": "splitting",
+          "seconds": 2.993
+        },
+        {
+          "from": "splitting",
+          "to": "embedding",
+          "seconds": 2.417
+        },
+        {
+          "from": "embedding",
+          "to": "indexing",
+          "seconds": 10.524
+        },
+        {
+          "from": "indexing",
+          "to": "ready",
+          "seconds": 5.893
+        }
+      ],
+      "initial_stage_intervals_note": "Event intervals include state persistence, network and preceding work; not isolated provider times"
+    },
+    {
+      "format": "docx",
+      "document_sha256": "135f5cd06348a926423d14ea1fa8103d2e186ddbaa71dfb6a902e2e9c28c32a2",
+      "initial_state": "ready",
+      "initial_chunk_count": 1,
+      "initial_seconds": 29.828,
+      "units": 1,
+      "extraction_methods": [
+        "docx_native"
+      ],
+      "unit_text_exact_ignoring_whitespace": true,
+      "critical_facts_preserved": true,
+      "original_hash_matches": true,
+      "ready_seconds": 33.718,
+      "ready_chunks": 1,
+      "query_count": 1,
+      "hybrid_scores_unmixed": true,
+      "lexical_channel_seen": true,
+      "reader_status": 200,
+      "withdrawn_state": "withdrawn",
+      "withdrawn_source_status": 404,
+      "withdrawn_content_status": 404,
+      "after_withdraw_zero_results": true,
+      "result": "passed",
+      "total_seconds": 79.0,
+      "expected_units_sha256": "47129b8d7ced557c825e103e0127a31395cb8ac922372306c5bbf6c3b9e5dad8",
+      "initial_stage_intervals_seconds": [
+        {
+          "from": "received",
+          "to": "parsing",
+          "seconds": 8.71
+        },
+        {
+          "from": "parsing",
+          "to": "splitting",
+          "seconds": 2.546
+        },
+        {
+          "from": "splitting",
+          "to": "embedding",
+          "seconds": 2.432
+        },
+        {
+          "from": "embedding",
+          "to": "indexing",
+          "seconds": 7.575
+        },
+        {
+          "from": "indexing",
+          "to": "ready",
+          "seconds": 4.846
+        }
+      ],
+      "initial_stage_intervals_note": "Event intervals include state persistence, network and preceding work; not isolated provider times"
+    },
+    {
+      "format": "xlsx",
+      "document_sha256": "1e3527316105410c90854816a2eea2cf7f2428c647b8a0be5adc0fff082e263f",
+      "initial_state": "ready",
+      "initial_chunk_count": 2,
+      "initial_seconds": 32.671,
+      "units": 2,
+      "extraction_methods": [
+        "xlsx_cell_values",
+        "xlsx_cell_values"
+      ],
+      "unit_text_exact_ignoring_whitespace": true,
+      "critical_facts_preserved": true,
+      "original_hash_matches": true,
+      "ready_seconds": 36.593,
+      "ready_chunks": 2,
+      "query_count": 2,
+      "hybrid_scores_unmixed": true,
+      "lexical_channel_seen": true,
+      "reader_status": 200,
+      "withdrawn_state": "withdrawn",
+      "withdrawn_source_status": 404,
+      "withdrawn_content_status": 404,
+      "after_withdraw_zero_results": true,
+      "result": "passed",
+      "total_seconds": 81.765,
+      "expected_units_sha256": "5cc755f1773cc232f01448b312ad035a621a9f5c41d1de45978cb8c3e28756c6",
+      "initial_stage_intervals_seconds": [
+        {
+          "from": "received",
+          "to": "parsing",
+          "seconds": 8.682
+        },
+        {
+          "from": "parsing",
+          "to": "splitting",
+          "seconds": 2.854
+        },
+        {
+          "from": "splitting",
+          "to": "embedding",
+          "seconds": 2.464
+        },
+        {
+          "from": "embedding",
+          "to": "indexing",
+          "seconds": 10.683
+        },
+        {
+          "from": "indexing",
+          "to": "ready",
+          "seconds": 5.314
+        }
+      ],
+      "initial_stage_intervals_note": "Event intervals include state persistence, network and preceding work; not isolated provider times",
+      "worksheet_titles_preserved": true
+    },
+    {
+      "format": "native_pdf",
+      "document_sha256": "a29670d1e44e8b3cb55495f1a0d7292f6b3ec045e4ad3ce099a99be08b129c5c",
+      "initial_state": "ready",
+      "initial_chunk_count": 1,
+      "initial_seconds": 29.875,
+      "units": 1,
+      "extraction_methods": [
+        "native_pdf"
+      ],
+      "unit_text_exact_ignoring_whitespace": true,
+      "critical_facts_preserved": true,
+      "original_hash_matches": true,
+      "ready_seconds": 33.75,
+      "ready_chunks": 1,
+      "query_count": 1,
+      "hybrid_scores_unmixed": true,
+      "lexical_channel_seen": true,
+      "reader_status": 200,
+      "withdrawn_state": "withdrawn",
+      "withdrawn_source_status": 404,
+      "withdrawn_content_status": 404,
+      "after_withdraw_zero_results": true,
+      "result": "passed",
+      "total_seconds": 78.11,
+      "expected_units_sha256": "fb986ff0b091ef1e8bd60e7bd8a966e56f82a3db7f6e3401a62e6749e6f269d9",
+      "initial_stage_intervals_seconds": [
+        {
+          "from": "received",
+          "to": "parsing",
+          "seconds": 8.67
+        },
+        {
+          "from": "parsing",
+          "to": "splitting",
+          "seconds": 2.929
+        },
+        {
+          "from": "splitting",
+          "to": "embedding",
+          "seconds": 2.627
+        },
+        {
+          "from": "embedding",
+          "to": "indexing",
+          "seconds": 7.647
+        },
+        {
+          "from": "indexing",
+          "to": "ready",
+          "seconds": 4.835
+        }
+      ],
+      "initial_stage_intervals_note": "Event intervals include state persistence, network and preceding work; not isolated provider times"
+    },
+    {
+      "format": "scan_pdf",
+      "document_sha256": "571076cc20a026558e1cf806e761f9b9be5e12ccdf3551f02f0203dd31c8ed29",
+      "initial_state": "quality_review",
+      "initial_chunk_count": 0,
+      "initial_seconds": 32.609,
+      "units": 2,
+      "extraction_methods": [
+        "vision_ocr",
+        "vision_ocr"
+      ],
+      "unit_text_exact_ignoring_whitespace": true,
+      "critical_facts_preserved": true,
+      "original_hash_matches": true,
+      "pending_has_zero_results": true,
+      "approved_state": "ready",
+      "ready_seconds": 84.812,
+      "ready_chunks": 2,
+      "query_count": 2,
+      "hybrid_scores_unmixed": true,
+      "lexical_channel_seen": true,
+      "reader_status": 200,
+      "withdrawn_state": "withdrawn",
+      "withdrawn_source_status": 404,
+      "withdrawn_content_status": 404,
+      "after_withdraw_zero_results": true,
+      "result": "passed",
+      "total_seconds": 129.39,
+      "expected_units_sha256": "c93a2857fdfe9b87039dd7d2363643951f88b8c5c65c4960860bf931f6f8a1c1",
+      "initial_stage_intervals_seconds": [
+        {
+          "from": "received",
+          "to": "parsing",
+          "seconds": 8.701
+        },
+        {
+          "from": "parsing",
+          "to": "quality_review",
+          "seconds": 19.294
+        }
+      ],
+      "initial_stage_intervals_note": "Event intervals include state persistence, network and preceding work; not isolated provider times"
+    }
+  ],
+  "cleanup": {
+    "own_server_stopped": true,
+    "own_schema_absent": true,
+    "temporary_principal_removed": true,
+    "own_http_port_closed_independently_verified": true,
+    "own_python_server_pid_absent_independently_verified": true,
+    "existing_8012_listener_pid_unchanged": 10000
+  },
+  "limitations": [
+    "Generated synthetic documents only; no real user document approved",
+    "Automated fixture comparison is not production human review",
+    "Basic hybrid query; no Agentic answer, PKULaw or dedicated rerank calls",
+    "No business relevance labels or server deployment acceptance",
+    "Simple DOCX with one table, XLSX with two text sheets and no formulas, native English PDF with no images; not all layouts",
+    "Only ignores whitespace during text equality; no independent business accuracy benchmark",
+    "Reader HTTP 200 checked; not a new exhaustive per-chunk citation alignment test",
+    "Full default/UI suites not rerun because this round changed only documentation; their prior results remain separate"
+  ],
+  "health": {
+    "status": "ok",
+    "service": "hbcn-rag-service",
+    "service_version": "0.5.2",
+    "api_contract_version": "1.3.2"
+  },
+  "startup_seconds": 63.468,
+  "state": "passed",
+  "duration_seconds": 536.953,
+  "embedding_model": "qwen3.7-text-embedding-flash",
+  "embedding_dimensions": 1024,
+  "ocr_vision_model": "qwen3.8-flash",
+  "execution_environment": "Local Windows HTTP app, configured real model APIs and real PostgreSQL via existing resource configuration",
+  "script_sha256": "e82fe36646c437a9470af28bc027f1801280c8c386c5386f7e780911380b1d4b",
+  "render_validation": {
+    "tool": "Poppler pdftoppm",
+    "pages": 3,
+    "visually_checked": true,
+    "scan_native_text_absent": true,
+    "contents": "Generated fictional test text only; no source document approved"
+  },
+  "test_scope": "HTTP API paths only this round; browser UI acceptance is the earlier independent record"
+}

@@ -1,18 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Card, Form, Input, Button, Tag, Space, App } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { appBase, appPath } from '@/deployment'
 
 interface LocationState {
   redirect?: string
 }
 
-const accounts = [
+const accounts = import.meta.env.DEV ? [
   { u: 'reviewer', p: 'reviewer123', label: '审核人员 reviewer' },
   { u: 'operator', p: 'operator123', label: '业务经办人 operator' },
-]
+] : []
 
 export default function LoginView() {
   const navigate = useNavigate()
@@ -22,6 +23,27 @@ export default function LoginView() {
 
   const [form] = Form.useForm<{ username: string; password: string }>()
   const [loading, setLoading] = useState(false)
+  const [publicTrialLogin, setPublicTrialLogin] = useState(false)
+
+  useEffect(() => {
+    if (appBase !== '/trial/') return
+    const controller = new AbortController()
+    // The deployer publishes only the explicitly shared trial account here.
+    // Main-site credentials and service tokens never belong in this file.
+    void fetch(appPath('/login-prefill.json'), { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
+      .then(async (response) => {
+        if (!response.ok) return
+        const preset: unknown = await response.json()
+        if (!preset || typeof preset !== 'object') return
+        const { username, password } = preset as Record<string, unknown>
+        if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) return
+        if (!controller.signal.aborted) {
+          if (!form.isFieldsTouched()) form.setFieldsValue({ username, password })
+          setPublicTrialLogin(true)
+        }
+      }).catch(() => { /* Normal login remains available if no public preset exists. */ })
+    return () => controller.abort()
+  }, [form])
 
   const fill = (a: { u: string; p: string }) => {
     form.setFieldsValue({ username: a.u, password: a.p })
@@ -86,10 +108,10 @@ export default function LoginView() {
 
         <Form form={form} onFinish={onSubmit}>
           <Form.Item name="username">
-            <Input size="large" placeholder="用户名" prefix={<UserOutlined />} />
+            <Input size="large" placeholder="用户名" autoComplete="username" prefix={<UserOutlined />} />
           </Form.Item>
           <Form.Item name="password">
-            <Input.Password size="large" placeholder="密码" prefix={<LockOutlined />} />
+            <Input.Password size="large" placeholder="密码" autoComplete="current-password" prefix={<LockOutlined />} />
           </Form.Item>
           <Button type="primary" size="large" block loading={loading} htmlType="submit">
             登 录
@@ -97,7 +119,9 @@ export default function LoginView() {
         </Form>
 
         <div style={{ marginTop: 18, fontSize: 12, color: 'var(--muted)' }}>
-          <p style={{ margin: '0 0 8px' }}>演示账号（点击填入）：</p>
+          <p style={{ margin: '0 0 8px' }}>{publicTrialLogin
+            ? '公开试用账号已预填，点击登录即可进入。该账号由所有访问者共用。'
+            : accounts.length ? '演示账号（点击填入）：' : '请使用本环境分配的账号和密码。'}</p>
           <Space wrap>
             {accounts.map((a) => (
               <Tag key={a.u} style={{ cursor: 'pointer' }} onClick={() => fill(a)}>

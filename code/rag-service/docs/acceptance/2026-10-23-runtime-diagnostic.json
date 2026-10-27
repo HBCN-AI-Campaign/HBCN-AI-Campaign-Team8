@@ -1,0 +1,105 @@
+{
+  "date": "2026-10-23",
+  "base_commit": "ceafa40",
+  "code_state": "uncommitted RAG working-tree changes",
+  "query": "流动资金贷款和固定资产贷款的用途限制分别是什么？",
+  "scope": "business_rules",
+  "top_k": 8,
+  "generate_answer": false,
+  "model": "qwen3.8-flash",
+  "original_runtime_diagnostic": {
+    "phase": "planning",
+    "initialization_seconds": 46.297,
+    "sdk_seconds": 47.672,
+    "terminal_events": [
+      {
+        "event": "warning",
+        "offset_seconds": 47.687,
+        "code": "runtime_timeout"
+      },
+      {
+        "event": "assistant_result",
+        "offset_seconds": 47.687,
+        "has_answer": false
+      }
+    ],
+    "effective_runtime_timeout_ms": 45000,
+    "retrieval_started": false,
+    "result": "failed"
+  },
+  "isolated_experiment": {
+    "runtime_sha256": "3b5d1df8e4a7fdd15c5064d8d6ab9229a84b981c35c89b73ba369549aee5d3e2",
+    "runtime_timeout_ms": 120000,
+    "configuration": {
+      "search_mode": "vector",
+      "concurrency": 3,
+      "total_budget": 420,
+      "call_budget": 150,
+      "max_context_windows": 80
+    },
+    "initialization_seconds": 41.859,
+    "graph_seconds": 131.672,
+    "retrieval_node_seconds": 35.485,
+    "sdk_calls": [
+      {
+        "seconds": 15.5,
+        "outcome": "completed"
+      },
+      {
+        "seconds": 72.672,
+        "outcome": "completed"
+      }
+    ],
+    "terminal_events": [
+      {
+        "event": "assistant_result",
+        "offset_seconds": 15.547,
+        "has_answer": true
+      },
+      {
+        "event": "assistant_result",
+        "offset_seconds": 126.547,
+        "has_answer": true
+      }
+    ],
+    "result": {
+      "stop_reason": "evidence_budget",
+      "evidence_status": "insufficient",
+      "retrieval_rounds": 1,
+      "context_coverage": {
+        "candidate_windows": 20,
+        "presented_windows": 20,
+        "batch_count": 1,
+        "input_complete": true,
+        "selection_checked": true
+      },
+      "source_count": 8
+    },
+    "cleanup": {
+      "state": "cleaned",
+      "temporary_process_stopped": true,
+      "temporary_directory_removed": true,
+      "source_pid_unchanged": true
+    }
+  },
+  "original_runtime_after": {
+    "pid_unchanged": true,
+    "timeout_ms": 45000,
+    "model_unchanged": true,
+    "build_unchanged": true
+  },
+  "verification": {
+    "unit_total": 212,
+    "unit_passed": 199,
+    "unit_skipped": 13,
+    "unit_seconds": 18.127,
+    "isolated_http_smoke": "passed"
+  },
+  "limits": [
+    "not a controlled benchmark; model plans were independently generated",
+    "both complex-question runs remain failures; no final answer or gold-standard quality verification",
+    "longer runtime budget enabled a completed assessment in this one observation, not proof of optimal budget or the earlier failures cause",
+    "all temporary runtime processes/directories reported cleaned; no shared service restart or document writes",
+    "raw metadata source_timeout_ms incorrectly read after override; source budget corrected using independent live-process inspection; raw preserved"
+  ]
+}

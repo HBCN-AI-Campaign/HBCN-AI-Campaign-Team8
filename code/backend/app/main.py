@@ -5,7 +5,6 @@
     uvicorn app.main:app --reload
 文档：http://127.0.0.1:8000/docs
 """
-import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -16,21 +15,13 @@ from .config import settings
 from .config import SAMPLE_PDF_DIR as _SAMPLE_PDF_DIR
 from .config import UPLOAD_DIR as _UPLOAD_DIR
 from .database import Base, engine
-from .routers import auth, customers, tasks
-from .seed import seed as _seed
-
-# 统一日志级别，使各模块 log.info（含 OCR 调用过程）可见
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s | %(message)s",
-)
+from .routers import assistant, assistant_rag, auth, customers, files, materials, parsing, tasks
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 建表（首次部署按新 ORM/schema 创建全部表）→ 种子数据
+    # 建表（POC 阶段用 create_all；生产应改用 Alembic 迁移）
     Base.metadata.create_all(bind=engine)
-    _seed()
     yield
 
 
@@ -48,6 +39,11 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(customers.router)
 app.include_router(tasks.router)
+app.include_router(parsing.router)
+app.include_router(files.router)
+app.include_router(materials.router)
+app.include_router(assistant.router)
+app.include_router(assistant_rag.router)
 
 # 静态托管样本 PDF —— 前端 pdfjs 据此拉取原件做预览/高亮
 if _SAMPLE_PDF_DIR.is_dir():
@@ -55,25 +51,8 @@ if _SAMPLE_PDF_DIR.is_dir():
 
 # 静态托管经办人上传的真实 PDF —— 前端经 /uploads/<批次>/<文件名> 预览/高亮
 _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(_UPLOAD_DIR)), name="uploads")
 
 
 @app.get("/api/health")
 def health():
     return {"status": "ok", "app": settings.APP_NAME}
-
-
-@app.get("/api/rule-check/health")
-def rule_check_health():
-    """探测对方规则核对服务状态，供前端/运维确认当前核对走对方还是本地引擎。"""
-    from . import rule_check_client
-
-    configured = rule_check_client.configured()
-    ready = rule_check_client.health(force=True) if configured else False
-    return {
-        "configured": configured,
-        "base_url": settings.RULE_CHECK_BASE_URL or None,
-        "ready": ready,
-        # 当前规则核对实际使用的来源
-        "active_source": "remote" if ready else "local",
-    }

@@ -1,0 +1,38 @@
+{
+  "candidate_version": "0.5.6",
+  "http_contract": "1.4.0",
+  "scope": "schema-valid synthetic RAG response replay through current consumer functions, plus real ASGI/JWT/in-memory SQLite session reads; not live cross-service acceptance",
+  "consumer_existing_tests": {"passed": 15, "test_seconds": 0.037},
+  "session_auth_checks": {
+    "total": 6,
+    "passed": 6,
+    "owner": 200,
+    "anonymous": 401,
+    "invalid_jwt": 401,
+    "other_reviewer": 404,
+    "operator": 403,
+    "operator_with_conflicting_signed_role_claim": 403
+  },
+  "observed": {
+    "enhanced_business_rules_reference_request": true,
+    "server_service_auth": true,
+    "task_and_user_identity_not_forwarded": true,
+    "source_text_page_and_reference_membership_preserved": true,
+    "reader_and_source_url_retained_by_first_adapter": false,
+    "document_id_and_metadata_retained_by_runtime_mapping": false,
+    "final_citation_contains_document_id_or_reader_url": false,
+    "final_source_id_is_chunk_id": true,
+    "frontend_original_access_verified": false
+  },
+  "fixture_correction": "Removed an unnecessary second prefix mount; initial route inventory preserved but not treated as published routes. Corrected probe rerun without repeating unchanged consumer tests.",
+  "calls": {"external_http": 0, "shared_database": 0, "models_including_embedding": 0},
+  "product_or_teammate_code_changed": false,
+  "not_yet_delivered": [
+    "RAG batch evidence-validity API",
+    "consumer trusted source descriptor and per-window registry",
+    "main-site authorized original-document proxy",
+    "outer generation and historical reference invalidation checks",
+    "live user/task authorization and browser/cross-service withdrawal acceptance"
+  ],
+  "goal_complete": false
+}

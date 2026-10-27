@@ -1,0 +1,27 @@
+{
+  "date": "2026-10-24",
+  "timezone": "Asia/Shanghai",
+  "app_test": {
+    "passed": 14,
+    "failed": 0,
+    "total": 14
+  },
+  "full_ui": {
+    "passed": 31,
+    "failed": 0,
+    "total": 31
+  },
+  "backend": {
+    "run": 231,
+    "passed": 218,
+    "skipped": 13,
+    "failed": 0
+  },
+  "openapi_snapshot": "PASS",
+  "typescript_vite_build": "PASS",
+  "build_warning": "existing chunk > 500 kB",
+  "browser_business_e2e": "not run",
+  "new_external_ocr_calls": 0,
+  "new_external_embedding_calls": 0,
+  "notes": "App regression helper excludes aria-hidden measurement textareas; assertions retained."
+}

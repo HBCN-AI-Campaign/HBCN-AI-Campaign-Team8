@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { appBase } from '@/deployment'
 import { message as staticMessage } from 'antd'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { useAuthStore } from '@/stores/auth'
@@ -8,16 +9,67 @@ import type {
   DashboardStats,
   LoginResp,
   ParseResult,
+  ParseRunStatus,
+  DocumentTypeSelection,
   RunSummary,
   TaskCreate,
   TaskDetail,
+  RefreshParsingResponse,
   TaskOut,
   AISession,
   AIResolveOut,
   SupplementIn,
+  BusinessReviewAdviceOut,
+  BusinessReviewRun,
+  FieldSource,
 } from '@/types'
 
-const http = axios.create({ baseURL: '/', timeout: 20000 })
+export interface BusinessCase {
+  case_id: number
+  title: string
+  focus: string
+  task_code: string
+  document_count: number
+  status: 'ready' | 'unavailable'
+  reason: string
+  task_status?: string
+  error_code?: string | null
+}
+
+// 本机真实材料套：后端只下发可用性，不下发目录布局
+export interface MaterialSetInfo {
+  case_code: string
+  title: string
+  focus: string
+  expected_documents: number
+  available: boolean
+  reason: string
+  document_count?: number
+  document_types?: string[]
+}
+
+export interface MaterialSetsResponse {
+  configured: boolean
+  reason: string
+  sets: MaterialSetInfo[]
+}
+
+// 单份原件：filename 参与后端类型推断与解析回执，必须原样使用
+export interface MaterialDocumentInfo {
+  index: number
+  filename: string
+  type_code: string
+}
+
+export interface MaterialDocumentsResponse {
+  case_code: string
+  focus: string
+  documents: MaterialDocumentInfo[]
+}
+
+export const http = axios.create({ baseURL: appBase, timeout: 20000 })
+// Axios uses zero to wait for completion without an elapsed-time cutoff.
+const BUSINESS_PROCESSING_TIMEOUT_MS = 0
 
 // 由 App 注入的导航回调（替代 Vue 的 router.push）——避免在非组件环境直接依赖 react-router
 let navigate: ((path: string) => void) | null = null
@@ -31,6 +83,45 @@ export function bindMessage(instance: MessageInstance) {
   message = instance
 }
 
+function parsingProgressText(run: ParseRunStatus): string {
+  if (run.state === 'queued') return '材料已进入解析队列，正在等待处理'
+  const progress = run.progress
+  const stage = progress?.stage === 'ocr' || progress?.stage === 'ocr_region'
+    ? '正在识别文字'
+    : progress?.stage === 'vision' || progress?.stage === 'vision_region'
+      || progress?.stage === 'vision_correction'
+      ? '正在核对原件内容'
+      : progress?.stage === 'structure'
+        ? '正在整理表格和跨页内容'
+        : progress?.stage === 'mapping'
+          ? '正在整理业务字段'
+          : '正在准备解析'
+  const location = progress?.page
+    ? ` · 第 ${progress.page}${progress.total_pages ? `/${progress.total_pages}` : ''} 页`
+    : ''
+  return `${stage}${progress?.filename ? ` · ${progress.filename}` : ''}${location}`
+}
+
+async function pollParsingRun(
+  runId: string,
+  onProgress?: (text: string) => void,
+): Promise<ParseResult> {
+  if (!/^[a-f0-9]{32}$/.test(runId)) throw new Error('解析编号格式不正确')
+  while (true) {
+    const { data: run } = await http.get<ParseRunStatus>(`/api/parsing/runs/${runId}`)
+    onProgress?.(parsingProgressText(run))
+    if (run.state === 'completed' && run.result) return run.result
+    if (run.state === 'failed' || run.state === 'interrupted') {
+      const detail = run.state === 'interrupted'
+        ? '解析服务处理期间重启，请重新提交材料。'
+        : '这批材料没有完成解析，请检查 OCR 服务后重新提交。'
+      message.error(detail)
+      throw new Error(detail)
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1500))
+  }
+}
+
 // 请求拦截：注入 Bearer token
 http.interceptors.request.use((config) => {
   const { token } = useAuthStore.getState()
@@ -40,13 +131,31 @@ http.interceptors.request.use((config) => {
   return config
 })
 
+function apiErrorText(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail.trim() || null
+  if (Array.isArray(detail)) {
+    const messages = detail.map(item => item && typeof item === 'object' && 'msg' in item
+      && typeof item.msg === 'string' ? item.msg.trim() : '').filter(Boolean)
+    return messages.join('；') || null
+  }
+  if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+    return detail.message.trim() || null
+  }
+  return null
+}
+
 // 响应拦截：统一错误处理
 http.interceptors.response.use(
   (resp) => resp,
   (error) => {
+    if (error.code === 'ERR_CANCELED' || error.name === 'CanceledError') return Promise.reject(error)
     const status = error.response?.status
-    const detail = error.response?.data?.detail
+    const detail = apiErrorText(error.response?.data?.detail)
     if (status === 401) {
+      if (error.config?.url?.split('?')[0] === '/api/auth/login') {
+        message.error('用户名或密码错误，请使用本环境分配的账号和密码')
+        return Promise.reject(error)
+      }
       useAuthStore.getState().logout()
       navigate?.('/login')
       message.error('登录已过期，请重新登录')
@@ -60,6 +169,10 @@ http.interceptors.response.use(
 )
 
 export const api = {
+  async verifyDocumentFields(code: string, docId: number, items: { field_key: string; status: 'confirmed' | 'absent_in_source' | 'masked_in_source'; basis_note: string; source_ref: string }[]): Promise<TaskDetail> {
+    const { data } = await http.post<TaskDetail>(`/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`, items, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
+    return data
+  },
   async login(username: string, password: string): Promise<LoginResp> {
     const form = new URLSearchParams()
     form.append('username', username)
@@ -93,21 +206,31 @@ export const api = {
     return data
   },
 
+  async refreshParsing(code: string, options?: { documentId?: number }): Promise<RefreshParsingResponse> {
+    const { data } = await http.post<RefreshParsingResponse>(
+      `/api/tasks/${encodeURIComponent(code)}/refresh-parsing`,
+      {},
+      { params: { ...(options?.documentId != null ? { document_id: options.documentId } : {}) }, timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
+    )
+    return data
+  },
+
   // 更正单据字段抓取值（经办人/审核人皆可）→ 返回最新任务详情（含 needs_recheck）
   async updateDocFields(
     code: string,
     docId: number,
-    updates: { field_key: string; value: unknown }[],
+    updates: { field_key: string; value: unknown; source?: FieldSource | null; source_sha256?: string | null }[],
   ): Promise<TaskDetail> {
     const { data } = await http.patch<TaskDetail>(
       `/api/tasks/${encodeURIComponent(code)}/documents/${docId}/fields`,
       { updates },
+      { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },
 
   async runChecks(code: string): Promise<RunSummary> {
-    const { data } = await http.post<RunSummary>(`/api/tasks/${encodeURIComponent(code)}/run`)
+    const { data } = await http.post<RunSummary>(`/api/tasks/${encodeURIComponent(code)}/run`, {}, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
 
@@ -118,20 +241,74 @@ export const api = {
     return data
   },
 
-  // 上传材料 → 文件解析 Agent
-  async parseFiles(files: File[]): Promise<ParseResult> {
+  async startParseRun(files: File[], documentTypes?: DocumentTypeSelection[]): Promise<{ run_id: string; state: 'queued' }> {
     const form = new FormData()
     files.forEach((f) => form.append('files', f))
-    const { data } = await http.post<ParseResult>('/api/tasks/parse', form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 300000,
+    if (documentTypes) form.append('document_types', JSON.stringify(documentTypes))
+    const { data } = await http.post<{ run_id: string; state: 'queued' }>('/api/parsing/runs', form, {
+      timeout: 120000,
     })
+    return data
+  },
+
+  async getParseRun(runId: string): Promise<ParseRunStatus> {
+    const { data } = await http.get<ParseRunStatus>(`/api/parsing/runs/${encodeURIComponent(runId)}`)
+    return data
+  },
+
+  async resumeParseRun(runId: string, onProgress?: (text: string) => void): Promise<ParseResult> {
+    return pollParsingRun(runId, onProgress)
+  },
+
+  async parseFiles(
+    files: File[],
+    onProgress?: (text: string) => void,
+    onStarted?: (runId: string) => void,
+    documentTypes?: DocumentTypeSelection[],
+  ): Promise<ParseResult> {
+    const started = await api.startParseRun(files, documentTypes)
+    onStarted?.(started.run_id)
+    const result = await pollParsingRun(started.run_id, onProgress)
+    // Match positions, not filenames: two uploads may have the same name.
+    if (documentTypes?.some(selection => !!selection.type_code) && (
+      result.documents.length !== files.length || documentTypes.some((selection, index) => {
+        if (!selection.type_code) return false // Unselected files retain automatic classification.
+        const document = result.documents[index]
+        return !document || document.source_filename !== files[index]?.name
+          || document.type_code !== selection.type_code
+          || document.classification?.method !== 'operator_selected'
+          || document.classification.type_code !== selection.type_code
+      })
+    )) {
+      throw new Error('服务器未按本次文件类别选择完成识别')
+    }
+    return result
+  },
+
+  // 本机真实材料套清单（未配置目录时 configured=false，绝不回退到仓库示例 PDF）
+  async materialSets(): Promise<MaterialSetsResponse> {
+    const { data } = await http.get<MaterialSetsResponse>('/api/materials/sets', { timeout: 15000 })
+    return data
+  },
+
+  async materialDocuments(code: string): Promise<MaterialDocumentsResponse> {
+    const { data } = await http.get<MaterialDocumentsResponse>(
+      `/api/materials/sets/${encodeURIComponent(code)}/documents`,
+    )
+    return data
+  },
+
+  async materialDocumentBlob(code: string, index: number): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/materials/sets/${encodeURIComponent(code)}/documents/${index}`,
+      { responseType: 'blob', timeout: 60000 },
+    )
     return data
   },
 
   // 经办人确认无误 → 写库创建任务
   async createTask(payload: TaskCreate): Promise<TaskOut> {
-    const { data } = await http.post<TaskOut>('/api/tasks', payload)
+    const { data } = await http.post<TaskOut>('/api/tasks', payload, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
 
@@ -151,10 +328,72 @@ export const api = {
     return data
   },
 
+  async businessCases(signal?: AbortSignal): Promise<BusinessCase[]> {
+    const { data } = await http.get<BusinessCase[]>('/api/tasks/cases', { signal, timeout: 15000 })
+    return data
+  },
+
+  async businessReview(code: string): Promise<BusinessReviewRun> {
+    const { data } = await http.get<BusinessReviewRun>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review`,
+    )
+    return data
+  },
+
+  async downloadBusinessReviewReport(code: string): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/report`,
+      { responseType: 'blob' },
+    )
+    return data
+  },
+
+  async downloadBusinessReviewProcessReport(code: string): Promise<Blob> {
+    const { data } = await http.get<Blob>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/process-report`,
+      { responseType: 'blob' },
+    )
+    return data
+  },
+
+  async runBusinessReview(code: string): Promise<BusinessReviewRun> {
+    const { data } = await http.post<BusinessReviewRun>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
+    )
+    return data
+  },
+
+  async resolveBusinessReview(
+    code: string,
+    findingId: string,
+    action: 'acknowledge' | 'approve_exception',
+    reason: string,
+  ): Promise<BusinessReviewRun> {
+    const { data } = await http.post<BusinessReviewRun>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/resolve`,
+      { finding_id: findingId, action, reason },
+    )
+    return data
+  },
+
+  async businessReviewAdvice(
+    code: string,
+    findingId: string,
+    question: string,
+  ): Promise<BusinessReviewAdviceOut> {
+    const { data } = await http.post<BusinessReviewAdviceOut>(
+      `/api/tasks/${encodeURIComponent(code)}/business-review/advice`,
+      { finding_id: findingId, question },
+      { timeout: 90000 },
+    )
+    return data
+  },
+
   // 经办人补件：回填字段值 / 补充文件 + 补件说明
   async supplementTask(code: string, payload: SupplementIn): Promise<TaskOut> {
     const { data } = await http.post<TaskOut>(
       `/api/tasks/${encodeURIComponent(code)}/supplement`, payload,
+      { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },

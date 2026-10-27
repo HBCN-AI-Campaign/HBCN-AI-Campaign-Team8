@@ -1,0 +1,87 @@
+{
+  "artifact": "set8_T01-T08_evidence_template",
+  "created": "2026-10-26",
+  "scope": "offline preparation only",
+  "scenarios": [
+    {
+      "id": "T01",
+      "scenario": "上传/复用",
+      "input_fixture": "existing 7 docs/54 pages, hash, parse run, cache align",
+      "pass_condition": "same task/case; no OCR duplication",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T02",
+      "scenario": "固定字段表/默认落值",
+      "input_fixture": "code mapping or SDK AI selection",
+      "pass_condition": "actual value saved and downstream reads same value; source/status/reminder separate",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T03",
+      "scenario": "缺BBox/低OCR/候选冲突/局部错误",
+      "input_fixture": "quality context with evidence",
+      "pass_condition": "AI still called; no fake bbox; independent items continue",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T04",
+      "scenario": "全量规则/C1",
+      "input_fixture": "33 groups/86 subrules mapped to findings; diagnostics separate",
+      "pass_condition": "all business rows enter C1; no whitelist gate",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T05",
+      "scenario": "Jev边界与失败",
+      "input_fixture": "p=.05/.10/.50/.90/.95; 400/timeout/bad JSON/no probability",
+      "pass_condition": "routing and fallback traces prove LLM takeover",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T06",
+      "scenario": "批量及局部失败",
+      "input_fixture": "bounded chunks and one injected node failure",
+      "pass_condition": "ID union complete/no duplicate; other nodes persisted",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T07",
+      "scenario": "字段查改/人工处置",
+      "input_fixture": "different-value patch and empty reason",
+      "pass_condition": "affected old AI invalidated; audit records empty reason",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    },
+    {
+      "id": "T08",
+      "scenario": "报告/提醒/终审",
+      "input_fixture": "same run page/export and pending item",
+      "pass_condition": "status/reminder separate; draft report allowed; final approval gated",
+      "status": "not_started",
+      "evidence_refs": [],
+      "observed": null,
+      "limitations": []
+    }
+  ]
+}

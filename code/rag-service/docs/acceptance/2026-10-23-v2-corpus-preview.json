@@ -1,0 +1,267 @@
+{
+  "kind": "v2_existing_corpus_reingestion_preview",
+  "service_version": "0.5.3",
+  "api_contract_version": "1.3.2",
+  "quality_policy": "document-quality-v2",
+  "working_tree_only": true,
+  "production_switched": false,
+  "source_schema": "hbcn_rag_release_v050",
+  "target_schema": "hbcn_rag_release_v053",
+  "live": {
+    "selected": 7,
+    "ready": 3,
+    "quality_review": 4,
+    "searchable_chunks": 48,
+    "lexical_rows_for_searchable_chunks": 48,
+    "skipped_withdrawn": 3,
+    "old_approvals_copied": 0,
+    "auto_approved": 0,
+    "documents": [
+      {
+        "name": "《国家外汇管理局关于进一步推进外汇管理改革完善真实合规性审核的通知》（汇发〔2017〕3号）政策问答（第一期）.pdf",
+        "scope": "law",
+        "sha256": "c4a12418c4c15953a30049a8e68715dfcdbbe56ae64284b32ba80e251f535924",
+        "state": "quality_review",
+        "chunks": 0,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": [
+          "ocr_requires_source_comparison"
+        ]
+      },
+      {
+        "name": "cn-overseas-loan-banks-2026-72.pdf",
+        "scope": "law",
+        "sha256": "50a86469ae132b8c124ad89e6fdfe64f1c3571ba3e0037df788fe11e7c33850a",
+        "state": "quality_review",
+        "chunks": 0,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": [
+          "pdf_images_or_ocr_layer_unverified"
+        ]
+      },
+      {
+        "name": "贷款文件比对要求- V2 20261013.xlsx",
+        "scope": "business_rules",
+        "sha256": "69787e4511feeaad3ae5c3ca879f85f02369e8a777da58ff946068c0457ed8bb",
+        "state": "ready",
+        "chunks": 18,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": []
+      },
+      {
+        "name": "FOL 贷款用途（流贷+固贷）.docx",
+        "scope": "business_rules",
+        "sha256": "cc405c0750f415856a459a0c8987db044484e26c62b4ea50be0d9131069e82ef",
+        "state": "quality_review",
+        "chunks": 0,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": [
+          "embedded_images_not_transcribed",
+          "textboxes_not_transcribed"
+        ]
+      },
+      {
+        "name": "cn-overseas-loan-banks-2022.pdf",
+        "scope": "law",
+        "sha256": "0bd45491e8d15ebce8f42a25683360af1439f14a3b17509b5617166cc148e92a",
+        "state": "quality_review",
+        "chunks": 0,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": [
+          "pdf_images_or_ocr_layer_unverified"
+        ]
+      },
+      {
+        "name": "贷款用途常见描述.xlsx",
+        "scope": "business_rules",
+        "sha256": "f7bf2e4f87d4d6c5ad30982fa502fe8008c1be86d64289cc048d273ffa4ae6fc",
+        "state": "ready",
+        "chunks": 18,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": []
+      },
+      {
+        "name": "贷款文件比对要求.xlsx",
+        "scope": "business_rules",
+        "sha256": "53b8e61b2d6f8aa9038a3d6cfd6ae7476b7b926f05ff9d4c0a42d7c21d0bd490",
+        "state": "ready",
+        "chunks": 12,
+        "original_hash_verified": true,
+        "quality_policy": "document-quality-v2",
+        "review_reasons": []
+      }
+    ],
+    "queries": [
+      {
+        "query": "贷款用途 金额 币种 不一致",
+        "scope": "business_rules",
+        "count": 20,
+        "sources": 3,
+        "no_pending_sources": true,
+        "unmixed_scores": true,
+        "seconds": 20.047
+      },
+      {
+        "query": "working capital loan purpose supporting documents",
+        "scope": "business_rules",
+        "count": 20,
+        "sources": 3,
+        "no_pending_sources": true,
+        "unmixed_scores": true,
+        "seconds": 18.953
+      },
+      {
+        "query": "境外贷款 法规",
+        "scope": "law",
+        "count": 0,
+        "sources": 0,
+        "no_pending_sources": true,
+        "unmixed_scores": true,
+        "seconds": 15.313
+      },
+      {
+        "query": "overseas loan policy",
+        "scope": "law",
+        "count": 0,
+        "sources": 0,
+        "no_pending_sources": true,
+        "unmixed_scores": true,
+        "seconds": 15.671
+      }
+    ],
+    "source_metadata_unchanged": true,
+    "source_original_hashes_unchanged": true,
+    "duration_seconds": 572.375,
+    "startup_seconds": 79.016,
+    "target_preserved": true,
+    "durable_after_http_stopped": true,
+    "temporary_http_stopped": true,
+    "scope": "Actual HTTP, original Embedding and PG/hybrid, existing authorized shared norms/public laws; no customer cases or relevance gold labels",
+    "cli_revision_scope": "Batch started before final submission_unknown pre-upload checkpoint addition. Success/review paths real; new response-loss path covered by final HTTPX fault tests."
+  },
+  "readiness": {
+    "initial_http_status": 503,
+    "initial_payload": {
+      "status": "degraded",
+      "engine": "postgres",
+      "database": "ok",
+      "pgvector": "0.8.0.2",
+      "embedding_column": "vector(1024)",
+      "search_mode": "hybrid",
+      "quality_policy_version": "document-quality-v2",
+      "unverified_ready_documents": 0,
+      "lexical_tokenizer": "jieba-0.42.1-search-hmm0-nfkc-casefold-v1",
+      "sdk_runtime": "unavailable",
+      "note": "就绪检查不产生模型费用；模型调用由上传与问答真实验收验证"
+    },
+    "initial_runtime_probe": {
+      "kind": "read_only_runtime_readiness",
+      "configured": true,
+      "failure_type": "ConnectError",
+      "runtime_host_loopback": true,
+      "runtime_port": 8090,
+      "scheme": "http",
+      "tcp_reachable": false
+    },
+    "route_diagnostic": {
+      "shared_8012": {
+        "http_status": 200,
+        "payload": {
+          "status": "ready",
+          "search_mode": "vector",
+          "quality_policy_version": "document-quality-v1",
+          "unverified_ready_documents": 0,
+          "sdk_runtime": "ready"
+        }
+      },
+      "remote_via_own_tunnel": {
+        "http_status": 401,
+        "payload": {}
+      },
+      "own_tunnel_closed": true
+    },
+    "corrected_candidate": {
+      "kind": "candidate_readiness_correct_runtime_route",
+      "no_model_inference": true,
+      "shared_services_restarted": false,
+      "cleanup": {
+        "own_http_stopped": true,
+        "own_tunnel_closed": true
+      },
+      "runtime": {
+        "status": "ready",
+        "configured": true,
+        "assistant_protocol": 2
+      },
+      "health": {
+        "status": "ok",
+        "service": "hbcn-rag-service",
+        "service_version": "0.5.3",
+        "api_contract_version": "1.3.2"
+      },
+      "http_status": 200,
+      "readiness": {
+        "status": "ready",
+        "engine": "postgres",
+        "database": "ok",
+        "pgvector": "0.8.0.2",
+        "embedding_column": "vector(1024)",
+        "search_mode": "hybrid",
+        "quality_policy_version": "document-quality-v2",
+        "unverified_ready_documents": 0,
+        "lexical_tokenizer": "jieba-0.42.1-search-hmm0-nfkc-casefold-v1",
+        "sdk_runtime": "ready",
+        "note": "就绪检查不产生模型费用；模型调用由上传与问答真实验收验证"
+      },
+      "state": "passed",
+      "seconds": 70.875
+    },
+    "own_candidate_processes_and_ports_absent_after_cleanup": true,
+    "shared_8012_pid_unchanged": 10000,
+    "no_shared_or_remote_services_restarted": true,
+    "no_inference_in_readiness_probe": true
+  },
+  "tests": {
+    "corpus_specialist": {
+      "passed": 9,
+      "seconds": 0.551,
+      "actual_external_calls": false
+    },
+    "default_backend": {
+      "total": 236,
+      "passed": 221,
+      "skipped": 15,
+      "seconds": 8.145
+    },
+    "previous_revision_backend": {
+      "total": 235,
+      "passed": 220,
+      "skipped": 15,
+      "seconds": 15.505,
+      "not_additive": true
+    },
+    "openapi": "passed; no HTTP contract shape or version change",
+    "isolated_http": "passed; no shared database/model calls",
+    "ui": "not rerun; script/document changes only; prior UI result not counted"
+  },
+  "source_sha256": {
+    "scripts/ingest-corpus.py": "3d23953ae438be808c358c2cf42de9ca269d1302f1e6f70cb1b2183b1ac074e1",
+    "tests/test_corpus_ingestion.py": "77f71691838a3d152a4dd3aa4429a19f60be2e1d07f9acd95d465a7063737436",
+    "app/parsing.py": "c6baa5d2164618905b63c0cce9163571891378a6d75002f0cf2dcdb1ab3af5be",
+    "app/document_quality.py": "92092e2ca92acb093c0080b6fff0de2508d706c638a8230ff581c7b9ba4febc6",
+    "app/postgres_engine.py": "67be576b2c190a4a5d4eecf1d12bb773dc88c9e9d22c27ab937003a7e4817852"
+  },
+  "known_gaps": [
+    "FOL footer textboxes not fully transcribed. Six XML textbox regions each contain 10 absent text characters; no bitmap part/reference was found. Current broad drawing reason is imprecise.",
+    "Three laws require current source comparison; none was auto-approved.",
+    "3/7 documents ready is not full-corpus readiness or business correctness.",
+    "Model structured reliability, Agentic+hybrid/rerank, external AI/PKULaw, server deployment and coordinated backup/restore remain unaccepted.",
+    "Candidate default localhost runtime URL and old local credential were unusable; successful temporary configured readiness is not permanent deployment."
+  ]
+}
