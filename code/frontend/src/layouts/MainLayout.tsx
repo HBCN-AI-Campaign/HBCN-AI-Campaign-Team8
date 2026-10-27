@@ -2,6 +2,7 @@ import { Layout, Tag, Avatar, Button, Dropdown, type MenuProps } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
+import './MainLayout.css'
 
 const { Header, Content } = Layout
 
@@ -33,21 +34,23 @@ export default function MainLayout() {
   return (
     <Layout style={{ height: '100%' }}>
       <Header
+        className="main-header"
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           background: '#fff',
           borderBottom: '1px solid #e2e8f0',
-          padding: '0 20px',
         }}
       >
         {/* 无侧边栏：顶栏左侧显示品牌，点击回工作台 */}
         <div
+          className="main-header-brand"
           style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
           onClick={() => navigate('/dashboard')}
         >
           <span
+            className="main-header-logo"
             style={{
               width: 26,
               height: 26,
@@ -66,10 +69,10 @@ export default function MainLayout() {
           <span className="platform-name">境外贷款单据审核平台</span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div className="main-header-user" style={{ display: 'flex', alignItems: 'center' }}>
           {role === 'reviewer' && <Button type={isAssistant ? 'primary' : 'text'} icon={<RobotOutlined />} onClick={() => navigate('/assistant')}>慧眼助手</Button>}
           <Tag color={tag.color}>{tag.label}</Tag>
-          <span style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>
+          <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>
           <Dropdown menu={{ items: menuItems, onClick: onMenuClick }} placement="bottomRight">
             <Avatar size={32} style={{ cursor: 'pointer', background: 'var(--blue)' }}>
               {displayName?.slice(0, 1)}
