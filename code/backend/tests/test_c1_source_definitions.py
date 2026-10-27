@@ -30,17 +30,18 @@ class C1SourceDefinitionTests(unittest.TestCase):
 
         def decide(state, questions, client, **kwargs):
             payload = json.loads(state)
-            captured.extend((payload["rules"], questions))
+            captured.append({"rules": payload["rules"], "questions": questions})
             return {"items": {rule["rule_id"]: {"status": "needs_review", "route": "llm_middle", "trace": []}
                               for rule in payload["rules"]}}
 
         with patch("app.business_review.c1_rule_review.decide", side_effect=decide):
             result = review_rules(task, findings, None)
 
-        submitted = captured[0]
+        submitted = [rule for batch in captured for rule in batch["rules"]]
         submitted_ids = {rule["rule_id"] for rule in submitted}
         self.assertEqual(submitted_ids, {"DRAWDOWN__DATE", "SUPPORTING__PURPOSE_COVERAGE",
-                                         "PARSING_READY", "COMPLIANCE__REGULATION"})
+                                         "COMPLIANCE__REGULATION"})
+        self.assertNotIn("PARSING_READY", submitted_ids)
         by_id = {rule["rule_id"]: rule for rule in submitted}
         date_rule = by_id["DRAWDOWN__DATE"]
         self.assertEqual(date_rule["source_mapping"]["status"], "mapped")
@@ -54,12 +55,13 @@ class C1SourceDefinitionTests(unittest.TestCase):
         unmapped = by_id["COMPLIANCE__REGULATION"]
         self.assertEqual(unmapped["source_mapping"]["status"], "unmapped")
         self.assertIn("无同义来源组", unmapped["source_mapping"]["reason"])
-        questions = captured[1]
+        questions = [question for batch in captured for question in batch["questions"]]
         self.assertIn('"must_do"', next(q.proposition for q in questions if q.id == "DRAWDOWN__DATE"))
-        self.assertIn("不以商品单据一致代替用途核验",
+        self.assertIn("不以缺服务合同否定货款覆盖",
                       next(q.proposition for q in questions
                            if q.id == "SUPPORTING__PURPOSE_COVERAGE"))
-        self.assertIn("旧解析门禁", next(q.proposition for q in questions if q.id == "PARSING_READY"))
+        self.assertFalse(any("旧解析门禁" in question.proposition for question in questions))
+        self.assertNotIn("PARSING_READY", result["items"])
         self.assertNotIn("OCR_PARSE_QUALITY_REVIEW", result["items"])
         self.assertEqual(set(result["items"]), submitted_ids)
 
