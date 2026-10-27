@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Bubble, Conversations, Sender, ThoughtChain, XProvider } from '@ant-design/x'
-import { Alert, App, Badge, Button, Collapse, Drawer, Empty, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd'
-import { CheckCircleOutlined, DeleteOutlined, DownOutlined, FileSearchOutlined, HistoryOutlined, LoadingOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SafetyCertificateOutlined, ThunderboltOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, App, Badge, Button, Collapse, Drawer, Empty, List, Modal, Progress, Segmented, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd'
+import { CheckCircleOutlined, DeleteOutlined, DownOutlined, FileSearchOutlined, HistoryOutlined, LoadingOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SafetyCertificateOutlined, ThunderboltOutlined, UploadOutlined, UserOutlined } from '@ant-design/icons'
 import { renderMarkdownWithEvidence } from '@/assistant/markdown'
 import { useAssistant } from '@/assistant/useAssistant'
 import type { AssistantCitation, AssistantMessage } from '@/assistant/types'
@@ -11,6 +11,7 @@ import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
 import { SkillLibraryDrawer } from '@/assistant/SkillLibraryDrawer'
 import { collaborationApi } from '@/assistant/collaboration'
+import { ragApi } from '@/assistant/ragApi'
 import { useAuthStore } from '@/stores/auth'
 import './AssistantView.css'
 
@@ -19,6 +20,53 @@ const suggestions = [
   { title: '解释审核规则', prompt: '请解释当前任务中不通过或需人工处置的规则，列出依据和下一步建议。', caption: '把规则依据转成可执行建议', icon: <ThunderboltOutlined /> },
   { title: '了解助手能力', prompt: '用两句话说明慧眼助手能做什么，并强调审核结论必须由有权限人员确认。', caption: '了解如何配合人工完成审核', icon: <RobotOutlined /> },
 ]
+
+type RagDocState = 'processing' | 'ready' | 'review'
+type RagDoc = { id: string; name: string; state: RagDocState; stage: number; reason?: string }
+const ragStages = ['文件已接收', '正在提取原文', '正在切分片段', '正在生成向量', '正在提交索引', '已可检索']
+const stageIndex: Record<string, number> = { received: 0, parsing: 1, splitting: 2, embedding: 3, indexing: 4, ready: 5 }
+const mapRagDoc = (item: Record<string, unknown>): RagDoc => {
+  const rawState = String(item.state || item.ingestion_status || 'processing')
+  const state: RagDocState = rawState === 'ready' || rawState === 'complete' ? 'ready' : rawState === 'quality_review' || rawState === 'quality_rejected' || rawState === 'review' ? 'review' : 'processing'
+  const rawStage = String(item.stage || '')
+  return { id: String(item.id), name: String(item.name || item.filename || item.id), state, stage: typeof item.stage === 'number' ? item.stage : stageIndex[rawStage] ?? 0, reason: typeof item.error === 'string' ? item.error : undefined }
+}
+
+function ReviewModal({ doc, onClose }: { doc: RagDoc; onClose: () => void }) {
+  const [mode, setMode] = useState<'pending' | 'full'>('pending')
+  const [content, setContent] = useState<{ pages?: Array<{ page?: number; text?: string }> } | null>(null)
+  const [quality, setQuality] = useState<{ pages?: Array<{ page?: number; text?: string }> } | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { void ragApi.content(doc.id).then(setContent).catch((cause: Error) => setError(cause.message)); if (doc.state === 'review') void ragApi.quality(doc.id).then(setQuality).catch((cause: Error) => setError(cause.message)) }, [doc.id, doc.state])
+  const pages = quality?.pages || content?.pages || []
+  const visible = mode === 'pending' ? pages.filter((page) => !page.text || page.text.length === 0) : pages
+  return <Modal open title={`原文与识别内容 · ${doc.name}`} width={1180} footer={null} onCancel={onClose} className="hy-review-modal">
+    {error && <Alert type="error" showIcon message={error} />}
+    <div className="hy-review-banner">内容来自 RAG 文档接口；缺少有效坐标时明确显示无法定位，不生成示例高亮。</div>
+    <div className="hy-review-columns">
+      <section className="hy-pdf-preview"><div className="hy-pdf-toolbar"><span>原文内容</span><span>{pages.length} 个单元</span></div><div className="hy-pdf-paper">{pages.map((page, index) => <div key={`${page.page}-${index}`} className="hy-ocr-block">{page.page ? `第 ${page.page} 页` : '页码未知'}：{page.text || '无法定位：接口未返回可显示原文'}</div>)}</div></section>
+      <section className="hy-review-fields"><Tabs activeKey={mode} onChange={(key) => setMode(key as 'pending' | 'full')} items={[{ key: 'pending', label: `待核对内容 · ${visible.length}` }, { key: 'full', label: '全文核对' }]} /><div className="hy-review-list">{visible.map((item, index) => <div key={`${item.page}-${index}`} className="hy-review-item"><div className="hy-review-item-title"><strong>{item.page ? `第 ${item.page} 页` : '页码未知'}</strong></div><div className="hy-review-machine">机器识别：{item.text || '无文本'}</div><div className="hy-review-reason">原文坐标由 RAG 返回；当前接口未提供坐标时无法定位。</div></div>)}</div></section>
+    </div><div className="hy-review-footer"><span>{doc.state === 'review' ? '待复核内容来自真实质量门禁' : '只读浏览原文'}</span><Space><Button onClick={onClose}>关闭</Button><Button type="primary" disabled>保存复核（需质量复核接口）</Button></Space></div>
+  </Modal>
+}
+
+function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [tab, setTab] = useState('processing')
+  const [reviewDoc, setReviewDoc] = useState<RagDoc | null>(null)
+  const [docs, setDocs] = useState<RagDoc[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    void ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message))
+  }, [open])
+  const addFiles = (files: File[]) => {
+    setError('')
+    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => ragApi.documents().then((items) => setDocs(items.map((item) => mapRagDoc(item as Record<string, unknown>)))).catch((cause: Error) => setError(cause.message)))
+  }
+  const tabDocs = docs.filter((doc) => doc.state === tab)
+  const counts = { processing: docs.filter((doc) => doc.state === 'processing').length, ready: docs.filter((doc) => doc.state === 'ready').length, review: docs.filter((doc) => doc.state === 'review').length }
+  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${counts.processing}` }, { key: 'ready', label: `可检索 ${counts.ready}` }, { key: 'review', label: `待复核 ${counts.review}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger><List dataSource={tabDocs} locale={{ emptyText: tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
+}
 
 function AssistantReply({ message }: { message: AssistantMessage }) {
   const [expanded, setExpanded] = useState(Boolean(message.streaming))
@@ -159,7 +207,9 @@ export default function AssistantView() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [skillsOpen, setSkillsOpen] = useState(false)
   const [collaborationOpen, setCollaborationOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [messageMode, setMessageMode] = useState('问 AI')
+  const [knowledgeResult, setKnowledgeResult] = useState<{ sources: Array<Record<string, unknown>>; warnings?: string[] } | null>(null)
   const role = useAuthStore((state) => state.role)
   const scrollArea = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -272,7 +322,11 @@ export default function AssistantView() {
     }
     follow.current = true
     setShowJumpToLatest(false)
-    if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
+    if (messageMode === '查知识库') {
+      setKnowledgeResult(null)
+      void ragApi.retrieval(value).then((result) => setKnowledgeResult(result)).catch((cause: Error) => assistant.setError(cause.message))
+      setDraft('')
+    } else if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
     else void assistant.send(value, () => { setDraft(''); assistant.setSkillId(undefined) })
   }
 
@@ -335,6 +389,7 @@ export default function AssistantView() {
               }} />
             <Tooltip title="更换任务会开启新的会话，避免混用材料"><SafetyCertificateOutlined className="hy-muted" /></Tooltip>
             <Button aria-label="业务技能" icon={<ThunderboltOutlined />} onClick={() => setSkillsOpen(true)}>业务技能</Button>
+            <Button aria-label="工具箱" icon={<FileSearchOutlined />} onClick={() => setToolsOpen(true)}>工具箱</Button>
             {role === 'reviewer' && <Tooltip title={assistant.activeId ? '专家库、成员和共享权限' : '先开始一段对话，再邀请同事'}><Button disabled={!assistant.activeId} onClick={() => setCollaborationOpen(true)}>专家与成员</Button></Tooltip>}
           </Space>
         </header>
@@ -380,6 +435,7 @@ export default function AssistantView() {
           {assistant.shared && <div className="hy-collab-mode"><Segmented aria-label="消息发送方式" options={['问 AI', '发给成员']} value={messageMode} onChange={setMessageMode} disabled={assistant.sending} /><span className="hy-muted">{messageMode === '问 AI' ? '本轮回答将对全部会话成员可见' : '仅发给会话成员，不调用模型'}</span></div>}
           {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage ? <Button size="small" onClick={() => { void collaborationApi.cancel(assistant.activeId!, assistant.activeRun!.id).then(assistant.refreshSession).catch((cause: Error) => assistant.setError(cause.message)) }}>停止运行</Button> : undefined} />}
           {assistant.error && <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />}
+          {knowledgeResult && <Alert type="info" showIcon message={`知识库返回 ${knowledgeResult.sources.length} 条原文依据`} description={<div>{knowledgeResult.sources.slice(0, 5).map((item, index) => <div key={`${String(item.document_id)}-${index}`}><strong>{String(item.document_name || item.document_id || '来源')}</strong>：{String(item.content || '')}</div>)}{knowledgeResult.warnings?.map((warning) => <div key={warning}>提示：{warning}</div>)}</div>} />}
           {assistant.notice && <Alert type="warning" showIcon message={assistant.notice} />}
           {!assistant.loading && assistant.capabilities?.configured && !assistant.capabilities.rag_available &&
             <Alert type="warning" showIcon message={assistant.capabilities.message} />}
@@ -393,12 +449,13 @@ export default function AssistantView() {
             actions={(_, { components: { SendButton, LoadingButton } }) => assistant.sending
               ? <LoadingButton aria-label="停止接收" title="停止接收" />
               : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun} />}
-            header={activeSkill ? <div className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></div> : undefined}
+            header={<div className="hy-sender-options"><Segmented size="small" options={['问 AI', '查知识库']} value={messageMode === '发给成员' ? '问 AI' : messageMode} onChange={(value) => setMessageMode(String(value))} />{activeSkill && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
           <div className="hy-composer-footer"><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>
         </div>
       </main>
       <CollaborationPanel open={collaborationOpen} onClose={() => setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={assistant.messages.slice(-8).map((message) => message.content).join('\n')} />
+      <RagToolbox open={toolsOpen} onClose={() => setToolsOpen(false)} />
       <SkillLibraryDrawer
         open={skillsOpen}
         disabled={disabled}
