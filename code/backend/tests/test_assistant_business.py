@@ -117,7 +117,7 @@ class BusinessTransportTests(unittest.TestCase):
         instructions = sent["instructions"]
         self.assertIn("the original rule result is a reference, not a required conclusion", instructions)
         self.assertIn("hypothetical exceptions without evidence cannot negate an established violation", instructions)
-        self.assertIn("pending required external verification or genuinely insufficient evidence is needs_review", instructions)
+        self.assertIn("When no violation is established and missing evidence or required external verification prevents a conclusion", instructions)
         self.assertIn("evaluate every subrule in rule_result.source_definition.sub_rules", instructions)
         self.assertIn("source_definition_original and mapping rows are audit history", instructions)
         self.assertIn("transferred subrules belong to their designated independent items", instructions)
@@ -252,22 +252,32 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in result["items"]], ["needs_review", "not_applicable"])
 
     def test_calculation_judgment_instruction_keeps_source_subrules_and_missing_facts(self):
-        payload = {"items": [{"id": "calculated-rule"}, {"id": "missing-input"}], "rules": [
+        payload = {"items": [{"id": "calculated-rule"}, {"id": "missing-input"},
+                              {"id": "supported-exception"}], "rules": [
             {"id": "calculated-rule", "source_definition": {"subrules": [
                 {"seq": 1, "must_do": True, "logic": "compare calculated amount with limit"},
                 {"seq": 2, "must_do": True, "logic": "required external verification"}]},
-             "calculation": {"amount": "120.00", "limit": "100.00"}},
+             "calculation": {"amount": "120.00", "limit": "100.00"}, "external_result": None},
             {"id": "missing-input", "source_definition": {"logic": "compare applicable dates"},
-             "missing_facts": ["applicable start date"]}]}
+             "missing_facts": ["applicable start date"]},
+            {"id": "supported-exception", "source_definition": {"logic": "limit unless authorized amendment applies"},
+             "evidence": [{"text": "amendment refers to an alternative limit", "page": 2}],
+             "missing_facts": ["amendment applicability"]}]}
         result, requests = self.execute("rule_review", payload, [{"event": "assistant_result", "structured": {
-            "items": [{"id": "calculated-rule", "status": "fail", "reason": "synthetic calculated violation"},
-                      {"id": "missing-input", "status": "needs_review", "reason": "applicable start date missing"}]}}])
+            "items": [{"id": "calculated-rule", "status": "fail", "reason": "synthetic calculated violation",
+                       "reminder": "independent external check pending"},
+                      {"id": "missing-input", "status": "needs_review", "reason": "applicable start date missing"},
+                      {"id": "supported-exception", "status": "needs_review", "reason": "amendment applicability unresolved"}]}}])
         sent = json.loads(requests[-1].content)
         self.assertEqual(sent["business_payload"], payload)
         self.assertIn("Apply calculated results to the initial judgment according to the source rule", sent["instructions"])
         self.assertIn("hypothetical exceptions without evidence cannot negate an established violation", sent["instructions"])
         self.assertIn("identify the specific missing facts", sent["instructions"])
-        self.assertEqual([item["status"] for item in result["items"]], ["fail", "needs_review"])
+        self.assertIn("For a rule requiring all mandatory conditions", sent["instructions"])
+        self.assertIn("other pending checks belong in reminder and cannot erase that violation", sent["instructions"])
+        self.assertIn("When no violation is established", sent["instructions"])
+        self.assertEqual([item["status"] for item in result["items"]], ["fail", "needs_review", "needs_review"])
+        self.assertEqual(result["items"][0]["reminder"], "independent external check pending")
         self.assertIsNone(result["error"])
 
 
