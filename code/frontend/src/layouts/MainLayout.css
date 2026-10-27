@@ -1,0 +1,46 @@
+.main-header {
+  padding: 0 20px;
+}
+
+.main-header-user {
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .main-header {
+    padding: 0 12px;
+    gap: 8px;
+    line-height: 1.4;
+  }
+
+  .main-header-brand {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .main-header-brand .platform-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  .main-header-logo,
+  .main-header-user,
+  .main-header-user > * {
+    flex-shrink: 0;
+  }
+
+  .main-header-user {
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .main-header-user .ant-tag {
+    margin-inline-end: 0;
+  }
+
+  .main-header-display-name {
+    display: none;
+  }
+}
