@@ -83,6 +83,32 @@ class C1Tests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_jev_nested_max_tokens_error_is_safe_and_falls_back_for_all_ids(self):
+        private_message = "secret token details"
+        ids = ["r1", "r2", "r3"]
+
+        def handle(request):
+            if request.url.path.endswith('/systemone'):
+                return httpx.Response(400, json={"detail": {
+                    "error_type": "max_tokens_exceeded", "message": private_message}})
+            return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
+                "message": {"content": json.dumps({"items": [
+                    {"id": rid, "status": "needs_review"} for rid in ids]})}}]})
+
+        client = self.client(handle)
+        try:
+            with patch('app.business_review.c1.run_business_analysis', return_value={
+                    'items': [{'id': rid, 'status': 'needs_review'} for rid in ids],
+                    'model_trace': []}) as sdk:
+                result = decide('state', [Question(rid, '核对') for rid in ids], client)
+            trace = result['items']['r1']['trace'][0]
+            self.assertEqual(trace['response_error_category'], 'input_too_large')
+            self.assertNotIn(private_message, str(trace))
+            self.assertEqual(set(result['items']), set(ids))
+            sdk.assert_called_once()
+        finally:
+            client.close()
+
     def test_jev_unknown_http_error_does_not_expose_upstream_body(self):
         private_message = "secret response body"
         client = self.client(lambda request: httpx.Response(400, content=private_message,

@@ -34,6 +34,7 @@ _HTTP_ERROR_CODES = {
     "insufficient_quota": "quota",
     "rate_limit_exceeded": "rate_limited",
     "context_length_exceeded": "input_too_large",
+    "max_tokens_exceeded": "input_too_large",
 }
 
 
@@ -47,11 +48,15 @@ def _safe_http_error_category(response):
     except (ValueError, TypeError):
         return "unknown_http_rejection", content_type
     error = envelope.get("error") if isinstance(envelope, dict) else None
+    detail = envelope.get("detail") if isinstance(envelope, dict) else None
+    if not isinstance(error, dict) and isinstance(detail, dict):
+        error = detail
     if not isinstance(error, dict):
         return "unknown_http_rejection", content_type
-    error_type = error.get("type")
+    error_type = error.get("type") or error.get("error_type")
     error_code = error.get("code")
     category = (_HTTP_ERROR_TYPES.get(error_type) if isinstance(error_type, str) else None)
+    category = category or (_HTTP_ERROR_CODES.get(error_type) if isinstance(error_type, str) else None)
     category = category or (_HTTP_ERROR_CODES.get(error_code) if isinstance(error_code, str) else None)
     return category or "unknown_http_rejection", content_type
 
