@@ -89,12 +89,15 @@ function Library({ capabilities }: { capabilities: Capabilities }) {
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([])
   const [scope, setScope] = useState<Exclude<Scope, 'all'>>('business_rules')
   const [busy, setBusy] = useState(false)
+  const [loadingDocuments, setLoadingDocuments] = useState(true)
   const [error, setError] = useState('')
   const [active, setActive] = useState<KnowledgeDocument>()
   const [reviewing, setReviewing] = useState<KnowledgeDocument>()
   const controller = useRef<AbortController>()
   async function refresh() {
+    setLoadingDocuments(true)
     try { setError(''); setDocuments((await getDocuments(controller.current?.signal)).documents) } catch (error) { if (!controller.current?.signal.aborted) setError(errorMessage(error)) }
+    finally { if (!controller.current?.signal.aborted) setLoadingDocuments(false) }
   }
   useEffect(() => { controller.current = new AbortController(); void refresh(); return () => controller.current?.abort() }, [])
   useEffect(() => {
@@ -140,6 +143,7 @@ function Library({ capabilities }: { capabilities: Capabilities }) {
         : qualityDocumentWarning(active)
           ? `当前有 ${active.chunk_count ?? 0} 个片段参与检索；未核验 OCR 来源会在引用和回答中标出。${qualityUnitWarnings(active).join('；') || active.quality?.review_reasons.map(qualityReason).join('；') || '解析结果需要核验'}。明显低质量页面已单独排除。获授权人员可并行对照原件复核。`
         : '仅 ready 的文档可用于检索；关闭面板不会撤销已提交的入库任务。')} />}
+    {loadingDocuments && <p role="status">正在读取文档列表…</p>}
     <div className="document-list">{documents.map(doc => <article key={doc.id}><b>{doc.name}</b><p>{doc.scope} · {documentStatus(doc)} · {doc.chunk_count ?? '未知'} 个片段</p>
       {doc.quality && <p>解析检查：{doc.quality.review_status === 'approved' ? '本版解析原文复核已记录' : doc.quality.status === 'mechanically_checked' ? '基础字符检查完成，仍需核对完整性' : doc.quality.status === 'quarantined' ? '解析已隔离，不参与检索' : '解析待原文复核'} · {doc.quality.unit_count} 个解析单元；不代表 OCR 准确率或业务审批。</p>}
       {doc.quality && [...doc.quality.blockers, ...doc.quality.review_reasons].map(reason => <p key={reason}>{qualityReason(reason)}</p>)}
@@ -149,7 +153,7 @@ function Library({ capabilities }: { capabilities: Capabilities }) {
       {doc.sha256 && doc.state !== 'withdrawn' && <Popconfirm title="确认撤回这份资料？" description="停止检索和原文访问，保留存档；恢复使用需要重新复核版本。" okText="确认撤回" cancelText="取消" onConfirm={() => withdraw(doc)}>
         <Button danger disabled={busy}>撤回资料</Button></Popconfirm>}
     </article>)}</div>
-    {documents.length === 0 && <Empty description="尚无可展示的文档" />}
+    {!loadingDocuments && !error && documents.length === 0 && <Empty description="尚无可展示的文档" />}
     <Drawer title="解析原文对照与复核" open={Boolean(reviewing)} onClose={() => setReviewing(undefined)} width={900} destroyOnClose>
       {reviewing && <QualityReview document={reviewing} onChanged={doc => { setActive(doc); setReviewing(undefined); void refresh() }} />}
     </Drawer>
@@ -244,7 +248,7 @@ export default function App() {
     </main>
     <footer className="live-composer">{!allowed && capabilities && <Alert type="warning" message={compatible
       ? capabilities.engine === 'postgres' && capabilities.agentic_orchestration === false
-        ? 'OpenCode SDK runtime 未就绪：引用问答与增强检索暂不可用。资料入库和原文查看仍可使用；基础向量查询需调用 /api/v1/query。'
+        ? '当前服务未启用引用问答与增强检索。此能力配置不代表文档接口或鉴权失败；资料入库和原文查看以各自请求结果为准。'
         : '当前服务未开放此模式，请检查服务引擎配置。'
       : '工作台与后端接口版本不匹配，需要部署匹配版本后使用。'} />}
       <Sender value={input} onChange={setInput} onSubmit={text => void ask(text)} loading={busy} readOnly={busy}

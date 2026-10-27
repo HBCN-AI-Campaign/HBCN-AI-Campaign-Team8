@@ -195,11 +195,29 @@ it('does not call new endpoints against an older backend contract', async () => 
 it('explains when the database is ready but the agent runtime is not', async () => {
   vi.mocked(api.getCapabilities).mockResolvedValue({ ...caps, agentic_orchestration: false, answer_generation: false, enhanced_retrieval: false })
   const { container } = render(<App />)
-  expect(await screen.findByText(/OpenCode SDK runtime 未就绪/)).toBeTruthy()
+  expect(await screen.findByText(/当前服务未启用引用问答与增强检索/)).toBeTruthy()
   expect((container.querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(true)
   const upload = Array.from(container.querySelectorAll('button')).find(node => node.textContent?.trim() === '资料入库')
   expect(upload?.disabled).toBe(false)
   expect(api.answer).not.toHaveBeenCalled(); expect(api.retrieve).not.toHaveBeenCalled()
+})
+it('does not show an empty document state before the successful list response arrives', async () => {
+  let resolveDocuments!: (value: Awaited<ReturnType<typeof api.getDocuments>>) => void
+  vi.mocked(api.getDocuments).mockReturnValue(new Promise(resolve => { resolveDocuments = resolve }) as ReturnType<typeof api.getDocuments>)
+  render(<App />)
+  await screen.findByText(/服务接口可访问/)
+  fireEvent.click(button('资料入库')!)
+  const drawer = await waitFor(() => {
+    const node = document.querySelector('.ant-drawer-open')
+    expect(node).not.toBeNull()
+    return node as HTMLElement
+  })
+  expect(within(drawer).getByRole('status').textContent).toContain('正在读取文档列表')
+  expect(within(drawer).queryByText('尚无可展示的文档')).toBeNull()
+  resolveDocuments({ documents: [{ id: '11111111-1111-1111-1111-111111111111', name: '已入库资料.txt', scope: 'law', state: 'ready' }] })
+  await within(drawer).findByText('已入库资料.txt')
+  expect(within(drawer).queryByRole('status')).toBeNull()
+  expect(within(drawer).queryByText('尚无可展示的文档')).toBeNull()
 })
 it('does not promise an original file when the parsed document says it is unavailable', async () => {
   const id = '11111111-1111-1111-1111-111111111111'
