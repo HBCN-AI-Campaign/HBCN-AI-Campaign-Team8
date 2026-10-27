@@ -8,6 +8,7 @@ import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResu
 import { finalAnswer } from './final-answer'
 import { executionWarning } from './execution-warning'
 import { compactionTrace } from './compaction-trace'
+import { APPROVED_MODELS, providerModels } from './model-config'
 
 // The HSBC Model Studio API (AI_BASE_URL) is a direct endpoint and must never be
 // routed through a local proxy such as CCSwitch. Clear any inherited HTTP(S)_PROXY
@@ -63,7 +64,6 @@ const maxConcurrentRuns = boundedInteger(Bun.env.ASSISTANT_RUNTIME_MAX_CONCURREN
 const providerID = "hsbc-bailian"
 // Only the approved release model may be served. A mistyped AI_MODEL must fail
 // closed instead of routing review questions to an unapproved model.
-const APPROVED_MODELS = ["deepseek-v4.1-flash"]
 const activeRuns = new Map<string, RunInput>()
 let workspace = ""
 let hostPromise: ReturnType<typeof OpenCode.create> | undefined
@@ -196,7 +196,7 @@ function getHost() {
           env: ["AI_API_KEY"],
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL, apiKey: "{env:AI_API_KEY}" },
-          models: { [modelID]: { name: modelID } },
+          models: providerModels(modelID),
         },
       },
       agents: {
