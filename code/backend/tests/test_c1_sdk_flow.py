@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import models
 from app.database import Base
 from app.business_review.c1 import C1Client, Question, decide
-from app.business_review.c1_rule_review import _jev_state, _sdk_state
+from app.business_review.c1_rule_review import _jev_state, _sdk_state, _source_rule, review_rules
 from app.business_review.c1_workflow import run_c1
 from app.business_review.service import create_review_run, input_fingerprint, _has_complete_source_location
 from app.business_review.verifications import field_decisions
@@ -40,6 +40,53 @@ class SDKRouteTests(unittest.TestCase):
         client = C1Client('https://jev.test/v1', 'synthetic', '', '', transport=httpx.MockTransport(handler))
         self.addCleanup(client.close)
         return client
+
+    def test_conflicting_absence_metadata_reaches_sdk_without_rewriting_missing_result(self):
+        rid = 'SUPPORTING__AMOUNT'
+        document = doc('WAYBILL', None)
+        machine = document.fields['_parsing']['fields']['amount']['machine']
+        machine.update(value=None, status='needs_review', absence_kind='unknown', required=False,
+                       issues=['RULE_FIELD_NOT_INSTANTIATED'], reason='原文运单未载货值金额',
+                       reminder='核对原件，不从别的文件补金额')
+        document.fields['_rule_fields'] = {'amount': {
+            'value': None, 'effective_value': None, 'required': False, 'status': 'missing',
+            'verification_status': 'missing', 'absence_kind': 'not_present',
+            'reason': '字段表注明文件中不存在', 'issues': ['RULE_FIELD_EMPTY'],
+            'source_field_keys': ['amount'], 'extension': {'keep': 'original'}}}
+        original_fields = copy.deepcopy(document.fields)
+        findings = [{'rule_id': rid, 'status': 'needs_review', 'raw_status': 'warn',
+                     'why': '运单金额未决', 'automation_blocked': False}]
+        answer = {'items': [{'id': rid, 'status': 'needs_review', 'reason': '保留缺失分类冲突'}],
+                  'model_trace': [], 'error': None}
+        client = self.client(lambda request: httpx.Response(400))
+        with patch('app.business_review.c1.run_business_analysis', return_value=answer) as sdk:
+            result = review_rules(task([document]), findings, client)
+        sdk.assert_called_once()
+        payload = sdk.call_args.args[1]
+        received = payload['documents'][0]
+        self.assertEqual(received['_rule_fields'], original_fields['_rule_fields'])
+        for key in ('value', 'effective_value', 'status', 'verification_status', 'absence_kind',
+                    'required', 'issues', 'reason', 'reminder'):
+            self.assertEqual(received['machine_fields']['amount'][key], machine[key])
+        self.assertIsNone(received['fields']['amount']['value'])
+        self.assertIn('不是批准闸门', payload['field_metadata_context'])
+        self.assertEqual(document.fields, original_fields)
+        self.assertEqual(result['items'][rid]['status'], 'needs_review')
+        self.assertEqual(findings[0]['status'], 'needs_review')
+        self.assertEqual(findings[0]['raw_status'], 'warn')
+        self.assertEqual(findings[0]['rule_result_before_c1']['why'], '运单金额未决')
+        self.assertEqual(payload['rules'][0]['source_definition'],
+                         _source_rule(rid)['source_definition'])
+
+    def test_rule_metadata_only_field_is_retained_in_sdk_projection(self):
+        metadata = {'amount': {'value': None, 'required': False, 'status': 'missing',
+                              'reason': '未实例化', 'issues': ['RULE_FIELD_NOT_INSTANTIATED']}}
+        base = {'documents': [{'doc_code': 'WAYBILL', 'fields': {}, 'machine_fields': {},
+                               '_rule_fields': metadata}]}
+        rules = [{'rule_id': 'SUPPORTING__AMOUNT'}]
+        projected = json.loads(_sdk_state(base, [], rules))
+        self.assertEqual(projected['documents'][0]['_rule_fields'], metadata)
+        self.assertEqual(projected['documents'][0]['fields'], {})
 
     def test_existing_jev_boundary_values_need_no_sdk(self):
         for p in (.05, .10, .90, .95):

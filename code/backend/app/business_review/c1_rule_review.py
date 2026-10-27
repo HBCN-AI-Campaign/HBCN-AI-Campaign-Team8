@@ -150,6 +150,7 @@ def _sdk_state(base, batch_questions, batch_rules):
     for document in base.get("documents", []):
         available_keys.update((document.get("fields") or {}).keys())
         available_keys.update((document.get("machine_fields") or {}).keys())
+        available_keys.update((document.get("_rule_fields") or {}).keys())
 
     def tokens(value):
         return set(re.findall(r"[a-z0-9]+", str(value).lower()))
@@ -169,7 +170,8 @@ def _sdk_state(base, batch_questions, batch_rules):
     for document in base.get("documents", []):
         field_keys = keys.intersection((document.get("fields") or {}).keys())
         machine_keys = keys.intersection((document.get("machine_fields") or {}).keys())
-        if not field_keys and not machine_keys:
+        rule_field_keys = keys.intersection((document.get("_rule_fields") or {}).keys())
+        if not field_keys and not machine_keys and not rule_field_keys:
             continue
         fields = {}
         for key in field_keys:
@@ -182,8 +184,9 @@ def _sdk_state(base, batch_questions, batch_rules):
         # Preserve complete source/candidate objects, including extensions and
         # conflicting evidence; projection must not reinterpret business values.
         documents.append({**{key: value for key, value in document.items()
-                             if key not in {"fields", "field_decisions", "sources", "machine_fields"}},
+                             if key not in {"fields", "field_decisions", "sources", "machine_fields", "_rule_fields"}},
                           "fields": fields,
+                          "_rule_fields": {key: document["_rule_fields"][key] for key in rule_field_keys},
                           "machine_fields": {key: document["machine_fields"][key] for key in machine_keys}})
     return json.dumps({**base, "documents": documents, "rules": batch_rules},
                       ensure_ascii=False, default=str, separators=(",", ":"))
@@ -245,7 +248,16 @@ def review_rules(task, findings, client):
             'field_decisions': {k: {name: v.get(name) for name in ('suggested_value', 'verification_status',
                 'issues', 'scope', 'value_origin')} for k, v in field_decisions(doc).items()},
             'sources': doc.field_sources or {},
+            # Keep rule projection and parser classification separate: neither
+            # is authority to overwrite the other's value/status/absence kind.
+            '_rule_fields': (doc.fields or {}).get('_rule_fields') or {},
             'machine_fields': {k: {
+                **{name: (a.get('machine') or {})[name] for name in (
+                    'value', 'effective_value', 'raw_value', 'suggested_value', 'value_origin',
+                    'status', 'verification_status', 'absence_kind', 'required', 'issues',
+                    'reason', 'reminder', 'source', 'scope', 'method', 'confidence',
+                    'confidence_source', 'selected_candidate_id', 'location_status')
+                    if name in (a.get('machine') or {})},
                 'evidence': list({json.dumps(e, ensure_ascii=False, sort_keys=True, default=str): e
                     for e in ((a.get('machine') or {}).get('evidence_refs') or []) if isinstance(e, dict)}.values()),
                 'candidates': list({json.dumps({name: c.get(name) for name in ('normalized_value', 'raw_value',
@@ -256,7 +268,10 @@ def review_rules(task, findings, client):
                 for k, a in (parsing.get('fields') or {}).items()},
             'facility_context': parsing.get('facility_context'), 'document_errors': parsing.get('document_errors')})
     from .service import input_fingerprint
-    base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task), 'documents': documents}
+    base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task), 'documents': documents,
+            'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
+                '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
+                '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
     outputs, all_rows = [], {}
     # Bounded transport batches, never a business-rule whitelist.  Keep the
     # batch small enough for the SDK to finish a structured response before
