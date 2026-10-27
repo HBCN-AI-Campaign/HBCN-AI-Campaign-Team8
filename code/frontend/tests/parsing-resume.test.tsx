@@ -32,6 +32,7 @@ describe('解析结果恢复', () => {
     vi.mocked(api.resumeParseRun).mockResolvedValue(accepted)
     vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-CORRECTED' } as Awaited<ReturnType<typeof api.createTask>>)
     render(<App><CreateTaskView /></App>)
+    fireEvent.click(screen.getByText('恢复已有解析（次级入口）'))
     fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: runId } })
     fireEvent.click(screen.getByRole('button', { name: '恢复解析结果' }))
     const input = await screen.findByLabelText('净重')
@@ -57,6 +58,7 @@ describe('解析结果恢复', () => {
     vi.mocked(api.resumeParseRun).mockResolvedValue({ ...result, suggested_amount: '90071992547409.93' })
     vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-TEST' } as Awaited<ReturnType<typeof api.createTask>>)
     render(<App><CreateTaskView /></App>)
+    fireEvent.click(screen.getByText('恢复已有解析（次级入口）'))
     const resume = screen.getByRole('button', { name: '恢复解析结果' })
     expect((resume as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: runId } })
@@ -88,7 +90,7 @@ describe('解析结果恢复', () => {
     const { container } = render(<App><CreateTaskView /></App>)
     const chooser = container.querySelector('input[type="file"]') as HTMLInputElement
     fireEvent.change(chooser, { target: { files: [new File(['synthetic'], 'synthetic.pdf', { type: 'application/pdf' })] } })
-    const upload = screen.getByRole('button', { name: /上传并创建任务/ })
+    const upload = screen.getByRole('button', { name: /上传并自动初审/ })
     await waitFor(() => expect((upload as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(upload)
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
@@ -106,7 +108,7 @@ describe('解析结果恢复', () => {
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: {
       files: [new File(['synthetic unreadable'], 'synthetic.pdf', { type: 'application/pdf' })],
     } })
-    const upload = screen.getByRole('button', { name: /上传并创建任务/ }) as HTMLButtonElement
+    const upload = screen.getByRole('button', { name: /上传并自动初审/ }) as HTMLButtonElement
     await waitFor(() => expect(upload.disabled).toBe(false))
     fireEvent.click(upload)
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({

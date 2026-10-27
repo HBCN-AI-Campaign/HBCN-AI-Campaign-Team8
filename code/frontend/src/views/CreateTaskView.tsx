@@ -14,7 +14,6 @@ import {
   Result,
   Select,
   Space,
-  Steps,
   Table,
   Tag,
   Tooltip,
@@ -35,25 +34,8 @@ import {
 } from '@ant-design/icons'
 import { api, type MaterialSetsResponse } from '@/api'
 import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
-import { fmt, TYPE_LABEL } from '@/utils'
+import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-
-// 与后端 parse_agent 对齐的文件名→类型推断（仅用于上传列表预览）
-const HINTS: [string[], string][] = [
-  [['贷款合同', '授信函', 'facility', 'fol'], 'FACILITY_LETTER'],
-  [['授信请求', '提款', '使用申请', 'drawdown'], 'DRAWDOWN_INSTRUCTION'],
-  [['支付', '汇款', 'payment'], 'PAYMENT_INSTRUCTION'],
-  [['商务合同', '商业合同', 'contract'], 'COMMERCIAL_CONTRACT'],
-  [['订单', 'order'], 'COMMERCIAL_ORDER'],
-  [['运单', '提单', 'waybill'], 'WAYBILL'],
-  [['报关', 'customs'], 'CUSTOMS_DECLARATION'],
-  [['形式发票', '发票', 'invoice'], 'PROFORMA_INVOICE'],
-]
-function guessType(name: string): string {
-  const n = name.toLowerCase()
-  for (const [keys, t] of HINTS) if (keys.some((k) => n.includes(k.toLowerCase()))) return t
-  return ''
-}
 
 interface TaskForm {
   customer_no: string | null
@@ -287,15 +269,6 @@ export default function CreateTaskView() {
   const onUploadChange = (info: { fileList: UploadFile[] }) => {
     setFileList(info.fileList)
     setFiles(info.fileList.map((f) => f.originFileObj as File).filter(Boolean))
-  }
-
-  const beforeUpload = (file: File) => {
-    const allowed = /\.(pdf|png|jpe?g|webp)$/i.test(file.name)
-    if (!allowed) {
-      message.warning(`${file.name}：仅支持 PDF 或图片，已跳过`)
-      return Upload.LIST_IGNORE
-    }
-    return false
   }
 
   const openFieldReview = (result: ParseResult) => {
@@ -545,25 +518,6 @@ export default function CreateTaskView() {
     }
   }
 
-  // 上传列表预览表格列
-  const uploadColumns: TableColumnsType<File> = [
-    {
-      title: '材料与原始文件名',
-      dataIndex: 'name',
-      render: (name: string) => <div><strong>{selectedMaterialSet ? `${selectedMaterialSet.title} · ` : ''}{name}</strong><div style={{ color: 'var(--muted)', fontSize: 12 }}>原始文件名保留，用于后端类型推断</div></div>,
-    },
-    {
-      title: '推断类型',
-      width: 200,
-      render: (_, row) => <Tag>{TYPE_LABEL[guessType(row.name)] || '未识别(可在下一步调整)'}</Tag>,
-    },
-    {
-      title: '大小',
-      width: 120,
-      render: (_, row) => `${(row.size / 1024).toFixed(0)} KB`,
-    },
-  ]
-
   // 单份单据的字段编辑表格列
   const fieldColumns = (doc: ParsedDocument, docIdx: number): TableColumnsType<ParsedField> => [
     {
@@ -726,12 +680,6 @@ export default function CreateTaskView() {
         </Button>
       </div>
 
-      <Steps
-        current={step}
-        style={{ marginBottom: 20 }}
-        items={[{ title: '上传材料' }, { title: '识别与可选修正' }, { title: '进入审核工作台' }]}
-      />
-
       {parseError && (
         <Alert
           type="error"
@@ -759,22 +707,31 @@ export default function CreateTaskView() {
         />
       )}
 
-      <Space.Compact style={{ display: 'flex', maxWidth: 560, marginBottom: 14 }}>
-        <Input
-          aria-label="解析任务编号"
-          placeholder="已有解析编号？可恢复服务端结果"
-          value={parseRunId}
-          onChange={event => setParseRunId(event.target.value)}
-          disabled={parsing || creating}
-        />
-        <Button
-          disabled={!/^[a-f0-9]{32}$/.test(parseRunId.trim()) || parsing || creating}
-          loading={parsing}
-          onClick={() => void restoreParseRun()}
-        >
-          恢复解析结果
-        </Button>
-      </Space.Compact>
+      <Collapse
+        style={{ marginBottom: 14 }}
+        items={[{
+          key: 'resume',
+          label: '恢复已有解析（次级入口）',
+          children: (
+            <Space.Compact style={{ display: 'flex', maxWidth: 560 }}>
+              <Input
+                aria-label="解析任务编号"
+                placeholder="输入已有解析编号"
+                value={parseRunId}
+                onChange={event => setParseRunId(event.target.value)}
+                disabled={parsing || creating}
+              />
+              <Button
+                disabled={!/^[a-f0-9]{32}$/.test(parseRunId.trim()) || parsing || creating}
+                loading={parsing}
+                onClick={() => void restoreParseRun()}
+              >
+                恢复解析结果
+              </Button>
+            </Space.Compact>
+          ),
+        }]}
+      />
 
       {/* 步骤 1：上传 */}
       {step === 0 && (
@@ -793,10 +750,10 @@ export default function CreateTaskView() {
                 options={materialSets.sets.map((item) => ({
                   value: item.case_code,
                   disabled: !item.available,
-                  title: item.reason || undefined,
+                  title: [item.focus, item.reason].filter(Boolean).join(' · ') || undefined,
                   label: item.available
-                    ? `${item.title} · ${item.focus} · ${item.expected_documents} 份`
-                    : `${item.title} · ${item.focus} · 不可用：${item.reason}`,
+                    ? `${item.title} · ${item.expected_documents} 份`
+                    : `${item.title} · 不可用：${item.reason}`,
                 }))}
               />
               <Button
@@ -844,7 +801,6 @@ export default function CreateTaskView() {
             multiple
             fileList={fileList}
             accept=".pdf,.png,.jpg,.jpeg,.webp"
-            beforeUpload={beforeUpload}
             onChange={onUploadChange}
           >
             <p className="ant-upload-drag-icon">
@@ -854,18 +810,13 @@ export default function CreateTaskView() {
             <p className="ant-upload-hint">支持 PDF 或图片，可多选；原始文件名会保留用于材料类型推断</p>
           </Upload.Dragger>
 
-          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
-            材料类型：贷款合同 · 授信请求 · 提款指令 · 支付指令 · 商务合同 · 形式发票 · 报关单 · 运单
-          </p>
-
-          {files.length > 0 && (
-            <Table<File>
-              rowKey="name"
-              size="small"
-              style={{ marginTop: 12 }}
-              dataSource={files}
-              columns={uploadColumns}
-              pagination={false}
+          {selectedMaterialSet && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginTop: 14 }}
+              message={`${selectedMaterialSet.title} · ${selectedMaterialSet.focus}`}
+              description={`${selectedMaterialSet.expected_documents} 份材料；下方清单保留原始文件名，系统仍按文件名推断类型。`}
             />
           )}
 
@@ -893,7 +844,7 @@ export default function CreateTaskView() {
                 disabled={!files.length}
                 onClick={uploadAndCreate}
               >
-                自动解析并进入审核工作台（上传并创建任务，{files.length} 个文件）
+                上传并自动初审（{files.length}份）
               </Button>
             </Space>
           </div>
