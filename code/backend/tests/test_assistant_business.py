@@ -100,6 +100,31 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["reminder"], "查原件")
         self.assertEqual(result["items"][1]["error"], "invalid_item")
 
+    def test_grouped_rule_contract_preserves_existing_judgment_rules_and_subrule_results(self):
+        assessments = [
+            {"seq": 1, "status": "pass", "reason": "合成事实满足", "evidence_refs": []},
+            {"seq": 7, "status": "needs_review", "reason": "适用性缺口", "evidence_refs": []},
+        ]
+        payload = {"items": [{"id": "GROUP", "rule_result": {
+            "source_definition": {"sub_rules": [{"seq": 1}, {"seq": 7}]},
+            "source_definition_original": {"sub_rules": [{"seq": 1}, {"seq": 5}, {"seq": 7}]},
+            "source_execution_transfers": [{"seq": 5, "finding_id": "OTHER"}],
+        }}]}
+        result, requests = self.execute("rule_review", payload, [{"event": "assistant_result", "structured": {
+            "items": [{"id": "GROUP", "status": "needs_review", "reason": "子项未决",
+                       "subrule_results": assessments}]}}])
+        sent = json.loads(requests[-1].content)
+        instructions = sent["instructions"]
+        self.assertIn("the original rule result is a reference, not a required conclusion", instructions)
+        self.assertIn("hypothetical exceptions without evidence cannot negate an established violation", instructions)
+        self.assertIn("pending required external verification or genuinely insufficient evidence is needs_review", instructions)
+        self.assertIn("evaluate every subrule in rule_result.source_definition.sub_rules", instructions)
+        self.assertIn("source_definition_original and mapping rows are audit history", instructions)
+        self.assertIn("transferred subrules belong to their designated independent items", instructions)
+        self.assertEqual(result["items"][0]["subrule_results"], assessments)
+        self.assertEqual(result["items"][0]["status"], "needs_review")
+        self.assertIsNone(result["error"])
+
     def test_fenced_json_and_active_event_loop(self):
         async def run():
             result, _ = self.execute("rule_review", {"items": [{"id": "R1"}]}, [{"event": "assistant_result", "answer": '```json\n{"items":[{"id":"R1","status":"fail","reason":"金额不符"}]}\n```'}])

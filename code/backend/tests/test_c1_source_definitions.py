@@ -195,6 +195,54 @@ class C1SourceDefinitionTests(unittest.TestCase):
                     self.assertNotIn("source_definition_original", goods)
         self.assertEqual(_source_rule(goods_id), original)
 
+    def test_sdk_subrule_assessments_survive_alias_execution_and_group_writeback(self):
+        import httpx
+        from app.assistant_business import _normalize
+        from app.business_review.c1 import C1Client
+
+        ids = ["SUPPORTING__GOODS_OR_SERVICE", "SUPPORTING__PURPOSE_COVERAGE",
+               "SUPPORTING__GOODS_FOL_PURPOSE"]
+        task = SimpleNamespace(id=11, task_code="SUBRULES", borrower="fixture",
+                               drawdown_currency="CNY", drawdown_amount="1", documents=[])
+        findings = [{"rule_id": rid, "status": "pass", "raw_status": "pass",
+                     "why": "synthetic original calculation"} for rid in ids]
+        captured = {}
+
+        def sdk(operation, payload):
+            items = []
+            for item in payload["items"]:
+                rule = item["rule_result"]
+                captured[item["id"]] = rule
+                assessments = [{"seq": sub["seq"],
+                    "status": "needs_review" if sub["seq"] == 7 else "pass",
+                    "reason": "specific applicability gap" if sub["seq"] == 7 else "synthetic evidence",
+                    "evidence_refs": []} for sub in rule["source_definition"]["sub_rules"]]
+                items.append({"id": item["id"],
+                    "status": "needs_review" if item["id"] == ids[0] else "pass",
+                    "reason": "AI group judgment", "subrule_results": assessments})
+            return _normalize(operation, payload, {"items": items}, [])
+
+        client = C1Client("https://jev.test/v1", "synthetic", "", "",
+                         transport=httpx.MockTransport(lambda request: httpx.Response(400)))
+        self.addCleanup(client.close)
+        with patch("app.business_review.c1.run_business_analysis", side_effect=sdk):
+            result = review_rules(task, findings, client)
+
+        remaining = [1, 2, 3, 4, 6, 7, 9]
+        self.assertEqual([s["seq"] for s in captured[ids[0]]["source_definition"]["sub_rules"]], remaining)
+        self.assertEqual([s["seq"] for s in captured[ids[0]]["source_definition_original"]["sub_rules"]],
+                         list(range(1, 10)))
+        for finding in findings:
+            rid = finding["rule_id"]
+            expected = remaining if rid == ids[0] else [5] if rid == ids[1] else [8]
+            row = result["items"][rid]
+            self.assertEqual([s["seq"] for s in row["subrule_results"]], expected)
+            self.assertEqual(finding["c1_review"]["subrule_results"], row["subrule_results"])
+            self.assertEqual(finding["c1"]["items"][rid]["subrule_results"], row["subrule_results"])
+            self.assertEqual(finding["rule_result_before_c1"]["status"], "pass")
+        self.assertEqual(findings[0]["status"], "needs_review")
+        self.assertEqual(findings[0]["c1_review"]["subrule_results"][5]["status"], "needs_review")
+
     def test_payment_method_open_source_semantics_reach_sdk_and_can_be_rebuilt(self):
         import httpx
         from app.business_review.c1 import C1Client
@@ -246,6 +294,20 @@ class C1SourceDefinitionTests(unittest.TestCase):
         self.assertIn("payment_terms", payload["documents"][0]["fields"])
         self.assertNotIn("payment_method", payload["documents"][0]["fields"])
         self.assertEqual(result["items"][rid]["status"], "needs_review")
+
+    def test_amount_comparison_subrules_keep_independent_source_directions(self):
+        rule = _checklist_rules()["SUPPORTING__AMOUNT"]
+        subrules = {item["seq"]: item for item in rule["sub_rules"]}
+        seq1 = subrules[1]["logic"]
+        seq2 = subrules[2]["logic"]
+        self.assertIn("PAYMENT_INSTRUCTION.amount <= PROFORMA_INVOICE.amount", seq1)
+        self.assertIn("<= CUSTOMS_DECLARATION.amount", seq1)
+        self.assertIn("<= WAYBILL.amount", seq1)
+        self.assertIn("<= COMMERCIAL_ORDER.amount", seq1)
+        self.assertIn("<= COMMERCIAL_CONTRACT.amount", seq1)
+        self.assertNotIn("PROFORMA_INVOICE.amount <= CUSTOMS_DECLARATION.amount", seq1)
+        self.assertNotIn("CUSTOMS_DECLARATION.amount <= WAYBILL.amount", seq1)
+        self.assertEqual(seq2, "assert COMMERCIAL_CONTRACT.amount >= COMMERCIAL_ORDER.amount >= PROFORMA_INVOICE.amount")
 
 
 if __name__ == "__main__":

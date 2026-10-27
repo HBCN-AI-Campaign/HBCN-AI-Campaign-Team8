@@ -246,5 +246,8 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             row.update(status=status, value={"pass": True, "fail": False}.get(status),
                 confidence=confidence, reason=item.get("reason") or "SDK初判", reminder=reminder,
                 evidence_refs=item.get("evidence_refs") or [])
+            # Preserve SDK subrule assessments for audit without a local coverage gate.
+            if isinstance(item.get("subrule_results"), list):
+                row["subrule_results"] = item["subrule_results"]
     return {"version": VERSION, "input_sha256": digest, "thresholds": {"low": .1, "high": .9},
             "items": rows, "sdk_request_chars": sdk_trace["request_chars"] if pending else 0}

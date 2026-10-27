@@ -37,6 +37,7 @@ class _FieldItem(_ResultItem):
 
 class _RuleItem(_ResultItem):
     status: Literal["pass", "fail", "needs_review", "not_applicable"]
+    subrule_results: list[dict[str, Any]] = Field(default_factory=list)
 
 
 OPERATIONS = {"field_resolution", "rule_review"}
@@ -111,6 +112,13 @@ def _business_instructions(operation: str) -> str:
         "If applicability or calculation inputs are genuinely missing, identify the specific missing facts. "
         "Use not_applicable only with an explicit rule-and-fact basis for inapplicability; "
         "pending required external verification or genuinely insufficient evidence is needs_review, not not_applicable. "
+        "For a grouped rule, evaluate every subrule in rule_result.source_definition.sub_rules "
+        "and return subrule_results:[{seq,status,reason,evidence_refs}], using the original seq. "
+        "Explain each subrule's applicability and evidence or specific gap, including conditional requirements. "
+        "Use the current execution definition; source_definition_original and mapping rows are audit history, "
+        "and transferred subrules belong to their designated independent items. "
+        "Choose the group status from all applicable requirements, not just the first or matching subrule. "
+        "Do not treat unresolved applicable requirements as reminders outside an otherwise passed group. "
         "do not hide hard contradictions or invent evidence."
     )
 
