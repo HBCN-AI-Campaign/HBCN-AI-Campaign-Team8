@@ -114,7 +114,9 @@ async function pollParsingRun(
     if (run.state === 'failed' || run.state === 'interrupted') {
       const detail = run.state === 'interrupted'
         ? '解析服务处理期间重启，请重新提交材料。'
-        : '这批材料没有完成解析，请检查 OCR 服务后重新提交。'
+        : run.error_detail
+          ? `这批材料没有完成解析（${run.error_detail}），请检查服务配置后重试。`
+          : '这批材料没有完成解析，请检查服务配置后重试。'
       message.error(detail)
       throw new Error(detail)
     }

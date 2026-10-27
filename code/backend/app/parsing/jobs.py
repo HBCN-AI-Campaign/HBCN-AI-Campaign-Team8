@@ -8,6 +8,7 @@ import threading
 import uuid
 
 from .pipeline import ParsingPipeline
+from .contracts import ParseError
 
 DATA_DIR=Path(__file__).resolve().parents[2]/"parser_data"/"runs"
 _WORKER=ThreadPoolExecutor(max_workers=1,thread_name_prefix="document-parser")
@@ -119,8 +120,15 @@ def _execute(run,uploads):
         result=pipeline.parse(uploads,run_id=run["id"])
         result["parse_run_id"]=run["id"]
         run.update(state="completed",result=result,updated_at=now())
-    except Exception:
-        run.update(state="failed",error="PARSING_FAILED",updated_at=now())
+    except Exception as exc:
+        # Keep the stable public error code while exposing a short, non-secret
+        # diagnostic category so clients do not blame every failure on OCR.
+        detail = type(exc).__name__
+        if isinstance(exc, ModuleNotFoundError) and getattr(exc, "name", None):
+            detail = f"missing_dependency:{exc.name}"
+        elif isinstance(exc, ParseError):
+            detail = str(exc)[:120] or type(exc).__name__
+        run.update(state="failed", error="PARSING_FAILED", error_detail=detail, updated_at=now())
     finally:
         if pipeline: pipeline.close()
         _write(run)

@@ -465,6 +465,7 @@ export interface ParseRunStatus {
   progress?: ParseRunProgress
   result?: ParseResult | null
   error?: string | null
+  error_detail?: string | null
 }
 
 export interface ParseRunProgress {
