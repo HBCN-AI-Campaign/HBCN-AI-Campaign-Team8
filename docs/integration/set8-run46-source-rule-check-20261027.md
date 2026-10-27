@@ -21,3 +21,11 @@
 - 提款日规则：`fail` 有源规则依据，benchmark 的 `pass` 不是金标。
 - 利率规则：`pass` 有源规则例外依据，benchmark 的 `fail` 不应覆盖它。
 - 两项差异均应记录为“源规则与 benchmark 口径差异”，而不是强行修正 run46。
+
+## 三项回归关注点
+
+以下结论仅用于下一轮回归核对，不直接删除规则或改写状态：
+
+- `DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD`：提款指令原文为 1 个月，FOL 第 28 页列明 1/3/6 个月并允许 lender agreed period。现有原文足以完成列表判断；当前待复核主要来自字段标签未映射，不应把该缺口当成业务证据缺失。
+- `DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE`：提款日 2026-10-12、到期日 2026-11-11，FOL 条款支持 1/3/6 个月。源规则仍要求假日核验，当前材料本身不能替代假日服务结果，因此保留该缺口，不预先翻绿。
+- `DRAWDOWN_VS_FACILITY_LETTER__TENOR`：映射中属于 `quality_or_website_extra`，没有 checklist 源子规则对应。本轮保留该业务 finding，不删除、不改变 39 条规则分母；后续只核对它是否重复传播 facility 未唯一关联，不将其作为额外 gate。
