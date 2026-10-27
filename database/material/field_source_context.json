@@ -1,0 +1,1875 @@
+{
+  "sources": {
+    "字段识别（授信部分）.xlsx": {
+      "sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec"
+    },
+    "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx": {
+      "sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509"
+    }
+  },
+  "documents": {
+    "DRAWDOWN_INSTRUCTION": [
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "授信使用申请书（中文）",
+        "column_headers": {
+          "A": "数据库唯一字段名",
+          "B": "识别内容",
+          "C": "备注"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "日期",
+              "B": "日期",
+              "C": null
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "分支行",
+              "B": "致：____________分行/支行(“贷款人”)",
+              "C": null
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "授信函日期",
+              "B": "于______年____月____日订立的银行授信函",
+              "C": null
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "提款日",
+              "B": "(a)\t拟授信使用日：",
+              "C": null
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "授信段",
+              "B": "(b)\t拟使用的授信段",
+              "C": null
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "授信",
+              "B": "(c)\t拟使用的授信",
+              "C": null
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "提款币种",
+              "B": "(d)\t币种",
+              "C": null
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "提款金额",
+              "B": "(e)\t金额",
+              "C": null
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "利息期",
+              "B": "(f)\t利息期",
+              "C": "勾选"
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "贷款利率",
+              "B": "(g)\t利率",
+              "C": "勾选"
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "贷款到期日",
+              "B": "(h)\t到期日",
+              "C": null
+            }
+          },
+          {
+            "source_row": 13,
+            "source_cells": {
+              "A": "贷款用途",
+              "B": "(i)\t用途",
+              "C": "勾选"
+            }
+          },
+          {
+            "source_row": 14,
+            "source_cells": {
+              "A": "贷款支付账号",
+              "B": "(j)\t放款指示：请将待提贷款的款项发放至如下账户：_",
+              "C": null
+            }
+          },
+          {
+            "source_row": 15,
+            "source_cells": {
+              "A": "贷款支付方式",
+              "B": "(k)\t支付方式",
+              "C": "勾选"
+            }
+          },
+          {
+            "source_row": 16,
+            "source_cells": {
+              "A": "承诺内容",
+              "B": "2.\t我司兹此确认：",
+              "C": "下面可能有很多段"
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "授信使用申请书（英文版）",
+        "column_headers": {
+          "A": "数据库唯一字段名",
+          "B": "识别内容",
+          "C": null
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "日期",
+              "B": "Date: _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "分支行",
+              "B": "To: AA Bank (China) Company Limited, _ Branch/Sub-branch (the \"Lender\")",
+              "C": null
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "授信函日期",
+              "B": "the facility letter dated _ between",
+              "C": null
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "提款日",
+              "B": "(a) Proposed Utilization Date: _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "授信段",
+              "B": "(b) Tranche to be utilized (If applicable, please refer to the relevant Facility Tranche under the Facility Letter): _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "授信",
+              "B": "(c) Facility to be utilized (Please refer to the relevant Facility name under the Facility Letter): _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "提款币种",
+              "B": "(d) Currency: _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "提款金额",
+              "B": "(e) Amount: _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "利息期",
+              "B": "(f) Interest Period:",
+              "C": null
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "贷款利率",
+              "B": "(g) Interest Rate: as set out in paragraph _ below:",
+              "C": null
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "贷款到期日",
+              "B": "(h) Maturity Date: _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 13,
+            "source_cells": {
+              "A": "贷款用途",
+              "B": "(i) Purpose (Please specify within the loan purpose scope under the Facility Letter): _",
+              "C": null
+            }
+          },
+          {
+            "source_row": 14,
+            "source_cells": {
+              "A": "贷款支付账号",
+              "B": "(j) Payment Instructions: Please credit the proceeds of the Requested Loan to the following account: _.",
+              "C": null
+            }
+          },
+          {
+            "source_row": 15,
+            "source_cells": {
+              "A": "贷款支付方式",
+              "B": "(k) Disbursement: Please credit the proceeds of the Requested Loan in accordance with the following approach as ",
+              "C": null
+            }
+          },
+          {
+            "source_row": 16,
+            "source_cells": {
+              "A": "承诺内容",
+              "B": "2. We confirm that:",
+              "C": null
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "日期",
+              "D": "日期"
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "分支行",
+              "D": "分支行"
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "授信函日期",
+              "D": "授信函日期"
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "拟授信使用日（提款日）",
+              "D": "提款日"
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "授信段内容",
+              "D": "授信段"
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "授信内容",
+              "D": "授信"
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "币种",
+              "D": "提款币种"
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "金额",
+              "D": "提款金额"
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "利息期",
+              "D": "利息期"
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "利率",
+              "D": "贷款利率"
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "到期日",
+              "D": "贷款到期日"
+            }
+          },
+          {
+            "source_row": 13,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "贷款用途",
+              "D": "贷款用途"
+            }
+          },
+          {
+            "source_row": 14,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "贷款支付账号",
+              "D": "贷款支付账号"
+            }
+          },
+          {
+            "source_row": 15,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "支付方式",
+              "D": "贷款支付方式"
+            }
+          },
+          {
+            "source_row": 16,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "授信使用申请书（提款指令）",
+              "C": "承诺内容",
+              "D": "承诺内容"
+            }
+          }
+        ]
+      }
+    ],
+    "PAYMENT_INSTRUCTION": [
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "支付指令",
+        "column_headers": {
+          "A": "数据库唯一字段名",
+          "B": "识别内容",
+          "C": "备注"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "币种",
+              "B": "汇款币种及金额",
+              "C": null
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "金额",
+              "B": "按付款账号币种的等值金额",
+              "C": null
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "大写金额",
+              "B": "金额大写",
+              "C": null
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "支付账号",
+              "B": "账户 Account No./Credit Card No.",
+              "C": "在右边，需要重点检查是否识别出来"
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "汇款人名称",
+              "B": "汇款人名称Full Name",
+              "C": null
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "采购/服务标的",
+              "B": "汇款附言",
+              "C": null
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "日期&账期",
+              "B": "扣款日期",
+              "C": null
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "销售方/卖方/服务提供方",
+              "B": "收款人名称 Full Name",
+              "C": "收款人名称"
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "贷款去向",
+              "B": "Country/Territory",
+              "C": "注意是收款人开户银行所在地址。前面汇款人也有一个Country/Territory"
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "金额",
+              "B": "按付款账号币种的等值金额",
+              "C": null
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "收款账号",
+              "B": "收款人账号",
+              "C": null
+            }
+          },
+          {
+            "source_row": 17,
+            "source_cells": {
+              "A": "采购/服务标的、日期&账期、销售方/卖方/服务提供方、贷款去向、金额、收款账号、币种、支付账号、汇款人名称",
+              "B": null,
+              "C": null
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 30,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "扣款日期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 31,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "申请日期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 32,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "汇款币种",
+              "D": "币种"
+            }
+          },
+          {
+            "source_row": 33,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "金额",
+              "D": "金额"
+            }
+          },
+          {
+            "source_row": 34,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "金额大写",
+              "D": "大写金额"
+            }
+          },
+          {
+            "source_row": 35,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "收款账号",
+              "D": "收款账号"
+            }
+          },
+          {
+            "source_row": 36,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "收款银行代号",
+              "D": null
+            }
+          },
+          {
+            "source_row": 37,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "收款银行名称",
+              "D": null
+            }
+          },
+          {
+            "source_row": 38,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "收款人账号",
+              "D": null
+            }
+          },
+          {
+            "source_row": 39,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "收款人名称",
+              "D": "销售方/卖方/服务提供方"
+            }
+          },
+          {
+            "source_row": 40,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "收款国家",
+              "D": "贷款去向"
+            }
+          },
+          {
+            "source_row": 41,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "支付账号",
+              "D": "支付账号"
+            }
+          },
+          {
+            "source_row": 42,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "汇款人名称",
+              "D": "汇款人名称"
+            }
+          },
+          {
+            "source_row": 43,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "汇款附言",
+              "D": "采购/服务标的"
+            }
+          },
+          {
+            "source_row": 44,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "交易附言",
+              "D": null
+            }
+          },
+          {
+            "source_row": 45,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "支付指令（境外汇款申请书）",
+              "C": "付款日期",
+              "D": "日期&账期"
+            }
+          }
+        ]
+      }
+    ],
+    "COMMERCIAL_CONTRACT": [
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "商业合同",
+        "column_headers": {
+          "A": "比对字段",
+          "B": "识别字段",
+          "C": "备注"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "合同号码",
+              "B": "Contract No",
+              "C": null
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "订单号",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "采购/服务标的",
+              "B": "Commodity Description",
+              "C": null
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "日期&账期",
+              "B": "Contract Date",
+              "C": null
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "销售方/卖方/服务提供方",
+              "B": "For and on behalf of",
+              "C": "对手公司"
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "收货方/买方/服务接收方",
+              "B": "Accepted by",
+              "C": null
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "贷款去向",
+              "B": "/",
+              "C": "不存在，只有发货港"
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "金额",
+              "B": "Amount(CNY)",
+              "C": "第一个amount所对应的"
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "货物数量",
+              "B": "Quantity(MT)",
+              "C": null
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "货物单价",
+              "B": "Unit Price(CNY/MT)",
+              "C": null
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "有效性（盖章/签字）",
+              "B": "/",
+              "C": "文件中被mask，不存在"
+            }
+          },
+          {
+            "source_row": 13,
+            "source_cells": {
+              "A": "收款账号",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 14,
+            "source_cells": {
+              "A": "支付方式",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 46,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "合同号码",
+              "D": "合同号码"
+            }
+          },
+          {
+            "source_row": 47,
+            "source_cells": {
+              "A": null,
+              "B": null,
+              "C": null,
+              "D": "订单号"
+            }
+          },
+          {
+            "source_row": 48,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "采购/服务标的",
+              "D": "采购/服务标的"
+            }
+          },
+          {
+            "source_row": 49,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "合同日期",
+              "D": "日期&账期"
+            }
+          },
+          {
+            "source_row": 50,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "支付条款",
+              "D": null
+            }
+          },
+          {
+            "source_row": 51,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "销售方/卖方/服务提供方",
+              "D": "销售方/卖方/服务提供方"
+            }
+          },
+          {
+            "source_row": 52,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "收货方/买方/服务接收方",
+              "D": "收货方/买方/服务接收方"
+            }
+          },
+          {
+            "source_row": 53,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "收款国家",
+              "D": "贷款去向"
+            }
+          },
+          {
+            "source_row": 54,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "合同总金额",
+              "D": "金额"
+            }
+          },
+          {
+            "source_row": 55,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "货物数量",
+              "D": "货物数量"
+            }
+          },
+          {
+            "source_row": 56,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "货物单价",
+              "D": "货物单价"
+            }
+          },
+          {
+            "source_row": 57,
+            "source_cells": {
+              "A": null,
+              "B": null,
+              "C": null,
+              "D": "有效性（盖章/签字）"
+            }
+          },
+          {
+            "source_row": 58,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "收款账号信息（户名/账号/银行）",
+              "D": "收款账号"
+            }
+          },
+          {
+            "source_row": 59,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "支付方式",
+              "D": "支付方式"
+            }
+          },
+          {
+            "source_row": 60,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业合同",
+              "C": "生效条款",
+              "D": null
+            }
+          }
+        ]
+      }
+    ],
+    "PROFORMA_INVOICE": [
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "形式发票",
+        "column_headers": {
+          "A": "比对字段",
+          "B": "识别字段",
+          "C": "备注"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "合同号码",
+              "B": "No. & date of Contract",
+              "C": null
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "订单号",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "采购/服务标的",
+              "B": "SPEC",
+              "C": "在SPEC上面一行"
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "日期&账期",
+              "B": "No. & date of Contract",
+              "C": null
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "销售方/卖方/服务提供方",
+              "B": "Shipper / Exporter",
+              "C": "发货公司"
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "收货方/买方/服务接收方",
+              "B": "For account & risk of Messers",
+              "C": "收获公司"
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "贷款去向",
+              "B": "Port of discharge",
+              "C": "收货国家"
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "金额",
+              "B": "AMOUNT",
+              "C": null
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "货物数量",
+              "B": "NET WEIGHT(MT)",
+              "C": null
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "货物单价",
+              "B": "UNIT PRICE",
+              "C": null
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "有效性（盖章/签字）",
+              "B": "/",
+              "C": "文件中被mask，不存在"
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 96,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "发票号码",
+              "D": null
+            }
+          },
+          {
+            "source_row": 97,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "对应合同号",
+              "D": "合同号码"
+            }
+          },
+          {
+            "source_row": 98,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "对应订单号",
+              "D": "订单号"
+            }
+          },
+          {
+            "source_row": 99,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "货物标的",
+              "D": "采购/服务标的"
+            }
+          },
+          {
+            "source_row": 100,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "发票日期",
+              "D": "日期&账期"
+            }
+          },
+          {
+            "source_row": 101,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "销售方/卖方",
+              "D": "销售方/卖方/服务提供方"
+            }
+          },
+          {
+            "source_row": 102,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "收货方/买方",
+              "D": "收货方/买方/服务接收方"
+            }
+          },
+          {
+            "source_row": 103,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "收款国家",
+              "D": "贷款去向"
+            }
+          },
+          {
+            "source_row": 104,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "货物数量",
+              "D": "货物数量"
+            }
+          },
+          {
+            "source_row": 105,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "货物单价",
+              "D": "货物单价"
+            }
+          },
+          {
+            "source_row": 106,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "发票总金额",
+              "D": "金额"
+            }
+          },
+          {
+            "source_row": 107,
+            "source_cells": {
+              "A": null,
+              "B": null,
+              "C": null,
+              "D": "有效性（盖章/签字）"
+            }
+          },
+          {
+            "source_row": 108,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "形式发票",
+              "C": "生效条款",
+              "D": null
+            }
+          }
+        ]
+      }
+    ],
+    "WAYBILL": [
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "运单",
+        "column_headers": {
+          "A": "比对字段",
+          "B": "识别字段",
+          "C": "备注"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "合同号码",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "订单号",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "提单号",
+              "B": "B/L.NO.",
+              "C": null
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "采购/服务标的",
+              "B": "Marks and Numbers",
+              "C": "右下方"
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "日期&账期",
+              "B": "Date of Issue",
+              "C": null
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "销售方/卖方/服务提供方",
+              "B": "Shipper",
+              "C": "发货公司"
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "收货方/买方/服务接收方",
+              "B": "Consignee",
+              "C": "收货公司"
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "贷款去向",
+              "B": "Port of Discharge",
+              "C": "收货国家"
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "金额",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "货物数量",
+              "B": "TOTAL NET WEIGHT",
+              "C": null
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 74,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "提单号",
+              "D": "提单号"
+            }
+          },
+          {
+            "source_row": 75,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "对应合同号",
+              "D": "合同号码"
+            }
+          },
+          {
+            "source_row": 76,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "对应订单号",
+              "D": "订单号"
+            }
+          },
+          {
+            "source_row": 77,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "货物标的",
+              "D": "采购/服务标的"
+            }
+          },
+          {
+            "source_row": 78,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "运输日期",
+              "D": "日期&账期"
+            }
+          },
+          {
+            "source_row": 79,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "目的地",
+              "D": "贷款去向"
+            }
+          },
+          {
+            "source_row": 80,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "启运国",
+              "D": null
+            }
+          },
+          {
+            "source_row": 81,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "发货方",
+              "D": "销售方/卖方/服务提供方"
+            }
+          },
+          {
+            "source_row": 82,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "收货方",
+              "D": "收货方/买方/服务接收方"
+            }
+          },
+          {
+            "source_row": 83,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "货物数量",
+              "D": "货物数量"
+            }
+          },
+          {
+            "source_row": 84,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "运单",
+              "C": "货值金额",
+              "D": "金额"
+            }
+          }
+        ]
+      }
+    ],
+    "CUSTOMS_DECLARATION": [
+      {
+        "source_workbook": "字段识别（授信部分）.xlsx",
+        "source_sha256": "46e152e6c5d56c1dff6a90f340fc1baee9dc5804cd24a1a41ab90c7f582147ec",
+        "source_sheet": "报关单",
+        "column_headers": {
+          "A": "比对字段",
+          "B": "识别字段",
+          "C": "备注"
+        },
+        "rows": [
+          {
+            "source_row": 2,
+            "source_cells": {
+              "A": "合同号码",
+              "B": "合同协议号",
+              "C": null
+            }
+          },
+          {
+            "source_row": 3,
+            "source_cells": {
+              "A": "订单号",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 4,
+            "source_cells": {
+              "A": "提单号",
+              "B": "提运单号",
+              "C": null
+            }
+          },
+          {
+            "source_row": 5,
+            "source_cells": {
+              "A": "采购/服务标的",
+              "B": "商品名称",
+              "C": null
+            }
+          },
+          {
+            "source_row": 6,
+            "source_cells": {
+              "A": "日期&账期",
+              "B": "申报日期",
+              "C": "报关单申报日期"
+            }
+          },
+          {
+            "source_row": 7,
+            "source_cells": {
+              "A": "销售方/卖方/服务提供方",
+              "B": "启运国(地区)",
+              "C": "发货国家"
+            }
+          },
+          {
+            "source_row": 8,
+            "source_cells": {
+              "A": "收货方/买方/服务接收方",
+              "B": "境内收发货人",
+              "C": "收货公司"
+            }
+          },
+          {
+            "source_row": 9,
+            "source_cells": {
+              "A": "贷款去向",
+              "B": "/",
+              "C": "文件中不存在"
+            }
+          },
+          {
+            "source_row": 10,
+            "source_cells": {
+              "A": "金额",
+              "B": "总价",
+              "C": null
+            }
+          },
+          {
+            "source_row": 11,
+            "source_cells": {
+              "A": "货物数量",
+              "B": "数量及单位",
+              "C": null
+            }
+          },
+          {
+            "source_row": 12,
+            "source_cells": {
+              "A": "货物单价",
+              "B": "单价",
+              "C": null
+            }
+          }
+        ]
+      },
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 85,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "合同协议号",
+              "D": "合同号码"
+            }
+          },
+          {
+            "source_row": 86,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "提单号",
+              "D": "提单号"
+            }
+          },
+          {
+            "source_row": 87,
+            "source_cells": {
+              "A": null,
+              "B": null,
+              "C": null,
+              "D": "订单号"
+            }
+          },
+          {
+            "source_row": 88,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "货物标的",
+              "D": "采购/服务标的"
+            }
+          },
+          {
+            "source_row": 89,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "报关日期",
+              "D": "日期&账期"
+            }
+          },
+          {
+            "source_row": 90,
+            "source_cells": {
+              "A": null,
+              "B": null,
+              "C": null,
+              "D": "贷款去向"
+            }
+          },
+          {
+            "source_row": 91,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "启运国",
+              "D": "销售方/卖方/服务提供方"
+            }
+          },
+          {
+            "source_row": 92,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "目的地",
+              "D": "收货方/买方/服务接收方"
+            }
+          },
+          {
+            "source_row": 93,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "货物数量",
+              "D": "货物数量"
+            }
+          },
+          {
+            "source_row": 94,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "货物单价",
+              "D": "货物单价"
+            }
+          },
+          {
+            "source_row": 95,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "报关单",
+              "C": "申报金额",
+              "D": "金额"
+            }
+          }
+        ]
+      }
+    ],
+    "FACILITY_LETTER": [
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 17,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "授信函订立日期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 18,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "贷款人（分支行）",
+              "D": null
+            }
+          },
+          {
+            "source_row": 19,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "最新日期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 20,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "币种",
+              "D": null
+            }
+          },
+          {
+            "source_row": 21,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "授信段内容",
+              "D": null
+            }
+          },
+          {
+            "source_row": 22,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "授信内容",
+              "D": null
+            }
+          },
+          {
+            "source_row": 23,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "授信金额",
+              "D": null
+            }
+          },
+          {
+            "source_row": 24,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "利息期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 25,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "利率",
+              "D": null
+            }
+          },
+          {
+            "source_row": 26,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "到期日期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 27,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "贷款用途",
+              "D": null
+            }
+          },
+          {
+            "source_row": 28,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "是否银行受托支付",
+              "D": null
+            }
+          },
+          {
+            "source_row": 29,
+            "source_cells": {
+              "A": "核心业务文件",
+              "B": "贷款合同/授信函（FOL）",
+              "C": "承诺内容",
+              "D": null
+            }
+          }
+        ]
+      }
+    ],
+    "COMMERCIAL_ORDER": [
+      {
+        "source_workbook": "贷款文件比对要求-字段梳理 - 人工整理后_1024（诸葛）.xlsx",
+        "source_sha256": "80d264b693398e002be749f3875f1a79f75ab1fd22a735c557114fc40b544509",
+        "source_sheet": "文件字段总览-修正版",
+        "column_headers": {
+          "A": "文件大类",
+          "B": "文件名称",
+          "C": "中文字段名",
+          "D": "肖瑶字段"
+        },
+        "rows": [
+          {
+            "source_row": 61,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "订单号",
+              "D": null
+            }
+          },
+          {
+            "source_row": 62,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "对应合同号码",
+              "D": null
+            }
+          },
+          {
+            "source_row": 63,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "采购/服务标的",
+              "D": null
+            }
+          },
+          {
+            "source_row": 64,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "订单日期",
+              "D": null
+            }
+          },
+          {
+            "source_row": 65,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "销售方/卖方",
+              "D": null
+            }
+          },
+          {
+            "source_row": 66,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "收货方/买方",
+              "D": null
+            }
+          },
+          {
+            "source_row": 67,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "订单金额",
+              "D": null
+            }
+          },
+          {
+            "source_row": 68,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "货物数量",
+              "D": null
+            }
+          },
+          {
+            "source_row": 69,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "货物单价",
+              "D": null
+            }
+          },
+          {
+            "source_row": 70,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "收款账号信息",
+              "D": null
+            }
+          },
+          {
+            "source_row": 71,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "收款国家",
+              "D": null
+            }
+          },
+          {
+            "source_row": 72,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "支付方式",
+              "D": null
+            }
+          },
+          {
+            "source_row": 73,
+            "source_cells": {
+              "A": "支持性文件",
+              "B": "商业订单",
+              "C": "生效条款",
+              "D": null
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

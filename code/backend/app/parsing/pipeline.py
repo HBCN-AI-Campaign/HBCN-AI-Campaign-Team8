@@ -574,6 +574,7 @@ def resolve_parse_fields(result, runner=None):
     """
     from .contracts import validate_field_resolution
     from .rule_fields import rule_field_catalog
+    from .source_context import field_source_context
     output=deepcopy(result or {})
     traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[]
     for document in output.get('documents') or []:
@@ -619,6 +620,7 @@ def resolve_parse_fields(result, runner=None):
         payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
+                 'field_source_context':field_source_context(document['type_code']),
                  'field_evidence_instruction':'Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document.',
                  'items':[{'id':identity,'definition':deepcopy(definition),'current_value':field.get('value'),
                            'gaps':deepcopy(field.get('issues') or [])}

@@ -7,6 +7,7 @@ from pathlib import Path
 from .c1 import Question, decide
 from .verifications import field_decisions
 from ..parsing.current import current_parsing
+from ..parsing.source_context import field_source_context
 
 
 # These findings split two workbook rows out of the historical goods finding.
@@ -86,7 +87,9 @@ def _source_rule(rid):
                 "mapping_kind": "exact_rule_id_without_historical_website_row",
                 "mapping_source": "database/material/checklist_rules.json",
                 "source_file": "database/material/checklist_rules.json",
-                "mapping_rows": [], "source_definition": definition}
+                "mapping_rows": [_mapping_reference(row) for row in _finding_source_rows()
+                                 if row.get("business_group_id") == rid],
+                "source_definition": definition}
     routed_elsewhere = [row for row in _finding_source_rows() if row.get("business_group_id") == rid]
     reason = (f"Checklist source group is mapped by the baseline artifact to {sorted(groups)}; "
               "this website finding has no direct source subrule mapping. Keep its current finding conditions for C1, without reassigning source rows.") if routed_elsewhere else (
@@ -244,6 +247,7 @@ def review_rules(task, findings, client):
     for doc in task.documents:
         parsing = current_parsing(doc.fields or {})
         documents.append({'doc_code': doc.doc_code, 'type_code': getattr(doc.type_code, 'value', doc.type_code),
+            'field_source_context': field_source_context(getattr(doc.type_code, 'value', doc.type_code)),
             'fields': {k: v for k, v in (doc.fields or {}).items() if not k.startswith('_')},
             'field_decisions': {k: {name: v.get(name) for name in ('suggested_value', 'verification_status',
                 'issues', 'scope', 'value_origin')} for k, v in field_decisions(doc).items()},
