@@ -36,6 +36,8 @@ def run_rules(task, documents: list) -> tuple[list[RuleResult], str]:
             # 对方服务探测 ready 但调用失败 → 回退本地，保证流程不阻断
             log.warning("对方 rule_check 调用失败，回退本地引擎: %s", exc)
 
+    from .rule_engine.runner import preload_verifications
+    preload_verifications(task)
     results = run_all(documents)
     log.info("规则核对：使用本地 rule_engine，返回 %d 条", len(results))
     return results, "local"

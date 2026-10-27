@@ -83,6 +83,8 @@ def _check_rows(task: "models.ReviewTask") -> list[dict[str, Any]]:
 
 def _handoff_items(task: "models.ReviewTask") -> list[dict[str, Any]]:
     """规则引擎移交给专项审核的项：Status.SKIP 且 why 以 [专项] 开头。"""
+    from .rule_engine.runner import preload_verifications
+    preload_verifications(task)
     items = []
     for r in run_all(task.documents):
         if r.status.value == "skip" and (r.why or "").startswith(HANDOFF):

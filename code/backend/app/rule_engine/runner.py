@@ -207,7 +207,7 @@ def _parsing_ready(pending: list[str]) -> RuleResult:
     return RuleResult(
         "PARSING_READY", "原件识别待核实", "F", Status.WARN,
         why="以下单据存在未决识别字段或不完整页面：" + "、".join(pending) +
-            "；业务规则已照跑，取自这些单据未核实字段的规则判为未核验。",
+            "；业务规则已照跑；未核实字段仅作提示与诊断列出，不再据此把相关规则判为未核验。",
         suggestion="先核实识别问题或补充原件；未核实金额不得当作0，也不得据此判通过。",
     )
 
@@ -251,6 +251,22 @@ def _unverified_result(result: RuleResult, tainted: list) -> RuleResult:
         detail=result.detail,
         automation_blocked=True,
     )
+
+
+def preload_verifications(task) -> None:
+    """加载人工核实关系；规则计算本身不触发数据库查询。"""
+    try:
+        from sqlalchemy.orm import object_session
+        session = object_session(task)
+    except Exception:
+        return
+    if session is None:
+        return
+    from ..business_review.service import eager_load_verifications
+    eager_load_verifications(session, task)
+
+# The legacy result-rewriting helper is intentionally removed from the module API.
+del _unverified_result
 
 
 def run_all(documents: list) -> list[RuleResult]:
@@ -322,13 +338,7 @@ def run_all(documents: list) -> list[RuleResult]:
         for tracker in trackers.values():
             tracker.reset()
         result = rule.evaluate(bundle)
-        tainted = []
-        for tracker in trackers.values():
-            unverified, terminal = tracker.hits()
-            if unverified or terminal:
-                tainted.append((tracker.doc_code, unverified, terminal))
-        # Quality and verification metadata accompany C1; preserve actual
-        # deterministic arithmetic/results rather than replacing them with WARN.
+        # 质量与核实状态随 C1 传递；不因字段未核实覆盖确定性规则结果。
         results.append(result)
     return results
 

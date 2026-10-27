@@ -110,10 +110,12 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         scoped=application is not None or 'facility_terms' in fol
         if scoped:
             permitted=(application or {}).get('facts',{}).get('permitted_currencies',{})
-            if context.get('status')!='ready' or (application or {}).get('status')!='accepted' or permitted.get('status')!='accepted':
-                return RuleResult(self.id,self.name,self.dimension,Status.WARN,
-                    why="所选授信的完整条款或允许提款币种尚未核实，不能回退使用全函币种或额度计价币种。")
             allowed=(permitted.get('value') or {}).get('currencies')
+            context_note = ""
+            if context.get('status') != 'ready' or (application or {}).get('status') != 'accepted' or permitted.get('status') != 'accepted':
+                context_note = context.get('reminder') or "授信关联尚未就绪，相关条款尚未完整核实。"
+            if context_note:
+                context_note = f"（{context_note}本判定按现有值照常计算，未就绪仅作提示，不阻断。）"
         elif fol.get("utilization_currency") == "any currency agreed by lender":
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
                               why="FOL要求贷款人同意提款币种，尚须核实本次币种的同意依据。")
@@ -131,13 +133,13 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         if dd_ccy in allowed:
             return RuleResult(
                 self.id, self.name, self.dimension, Status.PASS,
-                why=f"提款币种 {dd_ccy} 在授信段“{tranche}”允许范围内。",
+                why=f"提款币种 {dd_ccy} 在授信段“{tranche}”允许范围内。" + context_note,
                 detail=[["提款币种", dd_ccy, "", loc_ccy], ["FOL 授信段", tranche, "", loc_tranche],
                         ["该段币种范围", "/".join(allowed), "", loc_allowed]],
             )
         return RuleResult(
             self.id, self.name, self.dimension, Status.FAIL,
-            why=f"提款指令选定授信段“{tranche}”限 {'/'.join(allowed) or '—'}，提款币种填 {dd_ccy} 超出条款范围。",
+            why=f"提款指令选定授信段“{tranche}”限 {'/'.join(allowed) or '—'}，提款币种填 {dd_ccy} 超出条款范围。" + context_note,
             suggestion="要求客户改用允许币种提款，或改选可用该币种的授信段后重新提交。",
             detail=[["提款币种", dd_ccy, "bad", loc_ccy], ["FOL 授信段", tranche, "", loc_tranche],
                     ["该段币种范围", "/".join(allowed) or "—", "bad", loc_allowed]],
@@ -1221,7 +1223,7 @@ class R_SupportingPaymentMethod(Rule):
     def evaluate(self, docs: DocBundle) -> RuleResult:
         ct = docs.first("COMMERCIAL_CONTRACT") or {}
         po = docs.first("COMMERCIAL_ORDER") or {}
-        method = _norm(ct.get("payment_method")) or _norm(po.get("payment_method"))
+        method = _norm(ct.get("payment_terms")) or _norm(po.get("payment_terms"))
         if not method:
             return _skip(self.id, self.name, self.dimension, "合同/订单未明确支付方式，跳过。")
         allowed = ["转账", "TT", "T/T", "现金"]

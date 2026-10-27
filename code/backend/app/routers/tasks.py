@@ -308,6 +308,8 @@ def _handoff_meta(task: models.ReviewTask, rule_id: str) -> dict | None:
     """按 rule_id 取专项审核项（规则引擎 [专项] 移交）的元数据，用于首次处置时补建记录。"""
     from ..rule_engine import run_all
     from ..rule_engine.rules import HANDOFF
+    from ..rule_engine.runner import preload_verifications
+    preload_verifications(task)
     for r in run_all(task.documents):
         if r.rule_id == rule_id and r.status.value == "skip" and (r.why or "").startswith(HANDOFF):
             return {
