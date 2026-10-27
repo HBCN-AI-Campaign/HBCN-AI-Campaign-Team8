@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { appBase } from '@/deployment'
 import { message as staticMessage } from 'antd'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { useAuthStore } from '@/stores/auth'
@@ -66,7 +67,7 @@ export interface MaterialDocumentsResponse {
   documents: MaterialDocumentInfo[]
 }
 
-export const http = axios.create({ baseURL: '/', timeout: 20000 })
+export const http = axios.create({ baseURL: appBase, timeout: 20000 })
 // Axios uses zero to wait for completion without an elapsed-time cutoff.
 const BUSINESS_PROCESSING_TIMEOUT_MS = 0
 
@@ -151,6 +152,10 @@ http.interceptors.response.use(
     const status = error.response?.status
     const detail = apiErrorText(error.response?.data?.detail)
     if (status === 401) {
+      if (error.config?.url?.split('?')[0] === '/api/auth/login') {
+        message.error('用户名或密码错误，请使用本环境分配的账号和密码')
+        return Promise.reject(error)
+      }
       useAuthStore.getState().logout()
       navigate?.('/login')
       message.error('登录已过期，请重新登录')

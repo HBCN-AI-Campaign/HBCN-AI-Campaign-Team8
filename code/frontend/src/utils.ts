@@ -1,3 +1,5 @@
+import { appPath } from '@/deployment'
+
 export function fmt(n: string | number | null | undefined): string {
   if (typeof n === 'number') {
     return Number.isFinite(n)
@@ -83,9 +85,9 @@ export function typeLabel(code: string): string {
 /** Build the API path used to load an uploaded or bundled PDF. */
 export function documentUrl(pdfFile: string): string {
   if (pdfFile.startsWith('uploads/')) {
-    return '/' + pdfFile.split('/').map(encodeURIComponent).join('/')
+    return appPath('/' + pdfFile.split('/').map(encodeURIComponent).join('/'))
   }
-  return `/pdf/${encodeURIComponent(pdfFile)}`
+  return appPath(`/pdf/${encodeURIComponent(pdfFile)}`)
 }
 
 /**

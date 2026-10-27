@@ -94,6 +94,12 @@ class FieldVerificationTests(unittest.TestCase):
             db.get(models.Document, doc_id).fields = fields
             db.commit()
 
+    def input_digest(self, code):
+        from app.business_review.service import input_fingerprint
+        with self.sessions() as db:
+            task = db.query(models.ReviewTask).filter_by(task_code=code).one()
+            return input_fingerprint(task)
+
     def test_confirmed_conflict_reaches_rules_after_same_value_or_changed_value(self):
         from copy import deepcopy
         from app.parsing.rule_fields import project_rule_fields
@@ -131,10 +137,10 @@ class FieldVerificationTests(unittest.TestCase):
                     self.assertEqual(doc.fields, original_fields)
                     self.assertEqual(doc.fields['_parsing'], receipt)
                     # Editing the confirmed value again expires the assertion;
-                    # the original conflict must become unusable again.
+                    # the current value remains usable by AI, without inheriting confirmation.
                     doc.fields = {**doc.fields, 'amount': '400'}
                     self.assertNotIn('amount', effective_statuses(doc))
-                    self.assertIsNone(build_bundle([doc]).first('DRAWDOWN_INSTRUCTION')['amount'])
+                    self.assertEqual(build_bundle([doc]).first('DRAWDOWN_INSTRUCTION')['amount'], '400')
 
     def test_correct_confirm_correct_again_expires_binding_and_records_edits(self):
         code, doc_id = self.make_task()
@@ -181,7 +187,7 @@ class FieldVerificationTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/api/tasks/{code}/return", headers=self.reviewer,
                                          json={"comment": "补件"}).status_code, 200)
         response = self.client.post(f"/api/tasks/{code}/supplement", headers=self.operator,
-            json={"field_updates": [{"doc_code": "DD-1", "field_key": "borrower", "value": "新借款人"}]})
+            json={"input_digest": self.input_digest(code), "field_updates": [{"doc_code": "DD-1", "field_key": "borrower", "value": "新借款人"}]})
         self.assertEqual(response.status_code, 200, response.text)
         self.assert_corrected_bundle(code, doc_id, digest)
 
@@ -194,8 +200,8 @@ class FieldVerificationTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 400, response.text)
         self.client.post(f"/api/tasks/{code}/return", headers=self.reviewer, json={})
         response = self.client.post(f"/api/tasks/{code}/supplement", headers=self.operator,
-            json={"field_updates": [{"doc_code": "DD-1", "field_key": "_parsing", "value": {}}]})
-        self.assertEqual(response.status_code, 400, response.text)
+            json={"input_digest": self.input_digest(code), "field_updates": [{"doc_code": "DD-1", "field_key": "_parsing", "value": {}}]})
+        self.assertEqual(response.status_code, 422, response.text)
 
     def test_manual_task_cannot_supply_a_rule_projection(self):
         from app.parsing.jobs import verified_document

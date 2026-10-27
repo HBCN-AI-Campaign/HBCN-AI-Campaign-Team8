@@ -71,10 +71,7 @@ export function useChecks(
   )
 
   const docUrl = useCallback(
-    (pf: string) =>
-      pf.startsWith('uploads/')
-        ? '/' + pf.split('/').map(encodeURIComponent).join('/')
-        : `/pdf/${encodeURIComponent(pf)}`,
+    (pf: string) => documentUrl(pf),
     [],
   )
 

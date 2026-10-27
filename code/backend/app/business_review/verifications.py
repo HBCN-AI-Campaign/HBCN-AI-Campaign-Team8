@@ -183,8 +183,9 @@ def field_decisions(doc):
         decisions[key] = dict(value=current, working_value=value, effective_value=value,
             suggested_value=machine.get('suggested_value', value), value_origin=origin,
             verification_status=verified.get(key) or ('confirmed' if import_confirmed else None)
+                or ('needs_review' if human else None)
                 or machine.get('verification_status') or audit.get('status') or 'needs_review',
-            confidence=confidence, confidence_source=machine.get('confidence_source'), source=source,
+            confidence=None if human else confidence, confidence_source=None if human else machine.get('confidence_source'), source=source,
             reason=machine.get('reason') or '', reminder=machine.get('reminder') or machine.get('issues') or [],
             evidence_refs=machine.get('evidence_refs') or [], issues=machine.get('issues') or [],
             scope=machine.get('scope'), revision=machine.get('revision', 1),

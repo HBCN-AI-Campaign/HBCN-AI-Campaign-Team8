@@ -4,6 +4,14 @@ import ParsingEvidencePanel from '@/views/task-object/ParsingEvidencePanel'
 import type { DocumentOut } from '@/types'
 
 describe('当前工作值与核实状态分离', () => {
+  it('历史保存来源不冒充已完成人工确认', () => {
+    render(<ParsingEvidencePanel documents={[{ id: 43, doc_code: 'SAVED-AMOUNT', type_code: 'PAYMENT_INSTRUCTION',
+      fields: { _field_edits: [{ field_key: 'amount', old_value: '100', value: '100' }] },
+      field_decisions: { amount: { value: '100', value_origin: 'human', verification_status: 'accepted' } } }]} onLocate={vi.fn()} />)
+    expect(screen.getByText(/^人工保存/)).toBeTruthy()
+    expect(screen.getByText('已识别')).toBeTruthy()
+    expect(screen.queryByText('人工确认')).toBeNull()
+  })
   it('AI verified只显示AI已核对和自报置信度，不冒充人工核实', () => {
     render(<ParsingEvidencePanel documents={[{ id: 40, doc_code: 'AI-DATE', type_code: 'DRAWDOWN_INSTRUCTION',
       fields: {}, field_decisions: { date: { value: '2026-01-01', value_origin: 'ai',

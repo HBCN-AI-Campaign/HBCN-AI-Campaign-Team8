@@ -289,13 +289,14 @@ def _candidate_comparisons(task, findings):
 
 def persist_working_values(task, actor_id=None):
     """Persist parser/SDK selections in the authorized task transaction."""
-    from .verifications import field_decisions
+    from .verifications import field_decisions, effective_statuses
     for doc in task.documents:
         decisions = field_decisions(doc)
+        manual_statuses = effective_statuses(doc)
         fields, sources = dict(doc.fields or {}), dict(doc.field_sources or {})
         adoption = dict(fields.get('_auto_adoptions') or {})
         for key, decision in decisions.items():
-            if decision.get('value_origin') == 'human':
+            if decision.get('value_origin') == 'human' or key in manual_statuses:
                 continue
             if decision['working_value'] == fields.get(key) and not decision.get('auto_adopted'):
                 continue

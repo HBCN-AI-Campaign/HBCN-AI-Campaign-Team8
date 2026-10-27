@@ -1,5 +1,6 @@
 /** Business adapter for the existing JWT API; UI comes from Ant Design / X. */
 import { useAuthStore } from '@/stores/auth'
+import { appPath } from '@/deployment'
 import type { AssistantMessage, AssistantSessionDetail, AssistantSkill, AssistantStreamEvent } from './types'
 
 export interface Expert {
@@ -29,7 +30,7 @@ export const STOP_ASSISTANT_RUN = 'stop-assistant-run'
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const token = useAuthStore.getState().token
-  const response = await fetch(`/api/assistant/v1${path}`, {
+  const response = await fetch(appPath(`/api/assistant/v1${path}`), {
     method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   })

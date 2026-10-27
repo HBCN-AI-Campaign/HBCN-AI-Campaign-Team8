@@ -9,10 +9,10 @@ interface LocationState {
   redirect?: string
 }
 
-const accounts = [
+const accounts = import.meta.env.DEV ? [
   { u: 'reviewer', p: 'reviewer123', label: '审核人员 reviewer' },
   { u: 'operator', p: 'operator123', label: '业务经办人 operator' },
-]
+] : []
 
 export default function LoginView() {
   const navigate = useNavigate()
@@ -97,7 +97,7 @@ export default function LoginView() {
         </Form>
 
         <div style={{ marginTop: 18, fontSize: 12, color: 'var(--muted)' }}>
-          <p style={{ margin: '0 0 8px' }}>演示账号（点击填入）：</p>
+          <p style={{ margin: '0 0 8px' }}>{accounts.length ? '演示账号（点击填入）：' : '请使用本环境分配的账号和密码。'}</p>
           <Space wrap>
             {accounts.map((a) => (
               <Tag key={a.u} style={{ cursor: 'pointer' }} onClick={() => fill(a)}>

@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/stores/auth'
+import { appPath } from '@/deployment'
 
 export type RagDocument = {
   id: string
@@ -28,7 +29,7 @@ function headers(json = false): HeadersInit {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }
 }
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init)
+  const response = await fetch(appPath(url), init)
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { detail?: string }
     throw new Error(body.detail || `知识库请求失败（${response.status}）`)
@@ -54,7 +55,7 @@ export const ragApi = {
     return { ...result, pages: textPages(result.pages) }
   },
   async source(id: string): Promise<Blob> {
-    const response = await fetch(`${base}/documents/${encodeURIComponent(id)}/source`, { headers: headers() })
+    const response = await fetch(appPath(`${base}/documents/${encodeURIComponent(id)}/source`), { headers: headers() })
     if (!response.ok) throw new Error(`原件读取失败（${response.status}）`)
     return response.blob()
   },

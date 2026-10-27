@@ -7,6 +7,7 @@ import type {
   AssistantTaskOption,
 } from './types'
 import { useAuthStore } from '@/stores/auth'
+import { appPath } from '@/deployment'
 
 const base = '/api/assistant/v1'
 
@@ -37,7 +38,7 @@ function rejectExpiredSession(requestToken: string): AssistantApiError {
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const requestToken = token()
-  const response = await fetch(url, init)
+  const response = await fetch(appPath(url), init)
   if (!response.ok) {
     if (response.status === 401) throw rejectExpiredSession(requestToken)
     const body = await response.json().catch(() => ({})) as { detail?: string }
@@ -81,7 +82,7 @@ export const assistantApi = {
 
   async *streamMessage(id: number, content: string, taskCode?: string, skillId?: string, signal?: AbortSignal): AsyncGenerator<AssistantStreamEvent> {
     const requestToken = token()
-    const response = await fetch(`${base}/sessions/${id}/messages/stream`, {
+    const response = await fetch(appPath(`${base}/sessions/${id}/messages/stream`), {
       method: 'POST',
       headers: { ...headers(true), Accept: 'text/event-stream' },
       body: JSON.stringify({ content, task_code: taskCode || null, skill_id: skillId || null }),

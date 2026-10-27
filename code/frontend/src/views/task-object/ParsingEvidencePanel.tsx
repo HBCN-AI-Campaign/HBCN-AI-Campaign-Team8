@@ -106,7 +106,7 @@ function textValue(value: unknown): string {
 function sourceLabel(source: FieldSource | null): string {
   const method = String(source?.method ?? '').toLowerCase().trim()
   if (!method) return '来源未知'
-  if (method === 'human' || method === 'manual' || method === 'reviewer' || method === 'human_confirmed') return '人工'
+  if (method === 'human' || method === 'manual' || method === 'reviewer' || method === 'human_confirmed') return '人工保存'
   if (new Set(['vision', 'vision_ocr', 'vision_records', 'vision_scoped_clauses', 'blind_region_pixels', 'llm']).has(method)) return 'AI'
   if (new Set(['native', 'pdfplumber_native_table', 'ocr_semantic', 'regional_ocr', 'textin_sdk', 'paddle_http']).has(method)
     || method.startsWith('registered_')) return 'OCR/代码'
@@ -203,7 +203,7 @@ function getRows(document: DocumentOut): FieldRow[] {
       hasWorkingValue,
       suggestedValue,
       source,
-      sourceLabel: ({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' } as Record<string, string>)[
+      sourceLabel: ({ code: '代码', ai: 'AI', human: '人工保存', unknown: '来源未知' } as Record<string, string>)[
         decision?.value_origin ?? machine.value_origin ?? ''] ?? sourceLabel(source),
       confidence: typeof decision?.confidence === 'number' ? decision.confidence : typeof source?.confidence === 'number'
         ? source.confidence
@@ -241,7 +241,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
         </Tag>
         <Tooltip title={row.sourceLabel === 'AI' && row.confidence != null
           ? '模型自报置信度，不是经过统计验证的准确率，也不代表人工确认。'
-          : undefined}>
+          : row.sourceLabel === '人工保存' ? '存在登录账号保存记录（可能为同值保存）；这项来源记录不代表已执行人工核实。是否确认请以字段状态为准。' : undefined}>
           <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null
             ? ` · ${row.sourceLabel === 'AI' ? '自报置信度' : '置信度'} ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
         </Tooltip>
