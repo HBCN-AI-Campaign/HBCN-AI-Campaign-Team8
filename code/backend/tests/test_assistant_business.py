@@ -202,6 +202,22 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertIsNone(result["error"])
         self.assertEqual(result["model_trace"], [trace])
 
+    def test_rule_prompt_separates_applicability_from_missing_external_verification(self):
+        # Exercise the real adapter seam with generic rules, not case-specific conclusions.
+        payload = {"items": [{"id": "external-check"}, {"id": "excluded-scope"}],
+            "rules": [{"id": "external-check", "raw_status": "skip", "external_result": None},
+                      {"id": "excluded-scope", "scope": "documented exclusion"}]}
+        result, requests = self.execute("rule_review", payload, [{"event": "assistant_result", "structured": {
+            "items": [{"id": "external-check", "status": "needs_review", "reason": "required verification pending"},
+                      {"id": "excluded-scope", "status": "not_applicable", "reason": "rule explicitly excludes this scope"}]}}])
+        sent = json.loads(requests[-1].content)
+        self.assertEqual(sent["business_payload"], payload)
+        self.assertIn("the original rule result is a reference, not a required conclusion", sent["instructions"])
+        self.assertIn("explicit rule-and-fact basis for inapplicability", sent["instructions"])
+        self.assertIn("needs_review, not not_applicable", sent["instructions"])
+        self.assertIn("do not hide hard contradictions or invent evidence", sent["instructions"])
+        self.assertEqual([item["status"] for item in result["items"]], ["needs_review", "not_applicable"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -103,7 +103,10 @@ def _business_instructions(operation: str) -> str:
         "Return JSON only, with object {items:[...]}. "
         "For every input rule preserve id exactly and return status in "
         "pass/fail/needs_review/not_applicable, confidence as a number or null, "
-        "reason, reminder, evidence_refs. Keep the original rule result alongside the AI view; "
+        "reason, reminder, evidence_refs. Independently assess applicability and the rule using authorized source evidence; "
+        "the original rule result is a reference, not a required conclusion. "
+        "Use not_applicable only with an explicit rule-and-fact basis for inapplicability; "
+        "pending required external verification or genuinely insufficient evidence is needs_review, not not_applicable. "
         "do not hide hard contradictions or invent evidence."
     )
 
