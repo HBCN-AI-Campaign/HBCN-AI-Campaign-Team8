@@ -190,8 +190,6 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in result["items"]], list(ids))
         self.assertIsNone(result["error"])
 
-<<<<<<< HEAD
-=======
     def test_rule_review_keeps_all_four_states_and_context_with_compaction_trace(self):
         states = ("pass", "fail", "needs_review", "not_applicable")
         payload = {"task_version": "offline-only", "documents": [{"doc_code": "DOC", "fields": {
@@ -228,7 +226,6 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertIn("do not hide hard contradictions or invent evidence", sent["instructions"])
         self.assertEqual([item["status"] for item in result["items"]], ["needs_review", "not_applicable"])
 
->>>>>>> 96ed749 (assistant: 区分未核验与不适用并去除标签弃判暗示)
 
 if __name__ == "__main__":
     unittest.main()
