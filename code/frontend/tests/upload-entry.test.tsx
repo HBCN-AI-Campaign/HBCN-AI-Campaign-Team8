@@ -1,5 +1,5 @@
 import { App } from 'antd'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CreateTaskView from '@/views/CreateTaskView'
 import { api } from '@/api'
@@ -15,6 +15,25 @@ vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('上传入口减法回归', () => {
+  it('解析结束后显示保存与首次初审等待说明，并保留真实解析编号', async () => {
+    const runId = 'a'.repeat(32)
+    let finishParse!: (value: Awaited<ReturnType<typeof api.parseFiles>>) => void
+    vi.mocked(api.parseFiles).mockReturnValue(new Promise(resolve => { finishParse = resolve }))
+    vi.mocked(api.createTask).mockReturnValue(new Promise(() => {}))
+    const { container } = render(<App><CreateTaskView /></App>)
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['test'], '贷款合同.pdf', { type: 'application/pdf' })] } })
+    const button = screen.getByRole('button', { name: /上传并自动初审/ }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    expect(await screen.findByText('材料已提交，正在排队解析')).toBeTruthy()
+    expect(screen.queryByText(/正在保存任务并执行首次AI初审/)).toBeNull()
+    await act(async () => finishParse({ parse_run_id: runId, status: 'needs_review', suggested_task_code: 'test', suggested_borrower: '', suggested_currency: '', suggested_amount: null, documents: [{ doc_code: 'F1', type_code: 'FACILITY_LETTER', type_label: '贷款合同', source_filename: '贷款合同.pdf', fields: [] }] }))
+    expect(await screen.findByText('正在保存任务并执行首次AI初审，期间请勿重复提交；解析编号已保留')).toBeTruthy()
+    expect(screen.getByText(`解析任务编号：${runId}`)).toBeTruthy()
+    expect(api.createTask).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('材料已提交，正在排队解析')).toBeNull()
+  })
+
   it('只显示 Upload 自带的一份文件清单，加入和移除文件不改原始 File.name', async () => {
     vi.mocked(api.materialSets).mockResolvedValue({ configured: true, sets: [{ case_code: 'set_8', title: '第8套材料', focus: '跨境贸易融资', expected_documents: 7, available: true }] })
     const { container } = render(<App><CreateTaskView /></App>)
