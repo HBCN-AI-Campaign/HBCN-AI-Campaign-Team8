@@ -1,5 +1,6 @@
 """Offline checks at the field/C1 SDK boundaries; no OCR or model calls."""
 import copy
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -14,6 +15,55 @@ from app.parsing.registry import FIELDS
 
 
 class WorkbookSourceContextTests(unittest.TestCase):
+    def test_production_rules_generate_both_historical_groups_and_send_them_to_c1(self):
+        from app.rule_engine.runner import run_all
+        from app.business_review.service import _finding
+        from app.business_review.c1_workflow import run_c1
+
+        documents = [SimpleNamespace(doc_code=code, type_code=code, pdf_file=None,
+            fields=fields, field_sources={}, field_verifications=[]) for code, fields in (
+                ('DRAWDOWN_INSTRUCTION', {'currency': 'CNY', 'amount': '1',
+                                           'commitment': 'synthetic commitment'}),
+                ('PAYMENT_INSTRUCTION', {'currency': 'USD', 'amount': '1'}))]
+        task = SimpleNamespace(id=8, task_code='PRODUCTION-SOURCE-ROUTE-OFFLINE', borrower='fixture',
+            drawdown_currency='CNY', drawdown_amount='1', documents=documents)
+        # Use the production registry/runner and finding conversion. No manually
+        # synthesized source IDs or pre-decided applicability conclusions.
+        findings = [_finding(row) for row in run_all(documents)]
+        ids = ('DRAWDOWN__COMMITMENT_TEXT', 'DRAWDOWN_VS_PAYMENT__CURRENCY')
+        original = {f['rule_id']: copy.deepcopy(f) for f in findings if f['rule_id'] in ids}
+        self.assertEqual(set(original), set(ids))
+        self.assertEqual(original[ids[0]]['raw_status'], 'warn')
+        self.assertEqual(original[ids[1]]['raw_status'], 'skip')
+        jev_questions, sdk_items = {}, {}
+
+        def jev(request):
+            jev_questions.update(json.loads(request.content)['questions'])
+            return httpx.Response(400)
+
+        def sdk(operation, payload):
+            sdk_items.update({item['id']: item for item in payload['items']})
+            return {'items': [{'id': item['id'], 'status': 'needs_review',
+                'reason': 'offline route fixture; applicability remains SDK-owned'}
+                for item in payload['items']], 'model_trace': [], 'error': None}
+
+        client = C1Client('https://jev.test/v1', 'synthetic', '', '', transport=httpx.MockTransport(jev))
+        with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
+             patch('app.business_review.c1_workflow.C1Client', return_value=client), \
+             patch('app.business_review.c1.run_business_analysis', side_effect=sdk):
+            output = run_c1(task, findings, None, review_all=True)
+        for rid, row_number in zip(ids, (40, 41)):
+            self.assertIn(rid, jev_questions)
+            self.assertIn(rid, sdk_items)
+            source = sdk_items[rid]['rule_result']
+            self.assertEqual(source['source_definition']['sub_rules'][0]['must_do'], 0)
+            self.assertEqual(source['source_mapping_rows'][0]['source_row'], row_number)
+            self.assertEqual(source['source_mapping_rows'][0]['source_sheet'], '表格_20261024 (5)')
+            finding = next(f for f in findings if f['rule_id'] == rid)
+            self.assertEqual(finding['status'], 'needs_review')
+            self.assertEqual(finding['rule_result_before_c1']['raw_status'], original[rid]['raw_status'])
+            self.assertFalse(any(row['rule_id'] == rid for row in output['skipped']))
+
     def test_field_sdk_receives_original_reference_rows_without_filling_values(self):
         for code in FIELDS:
             with self.subTest(type_code=code):
