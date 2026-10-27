@@ -1574,7 +1574,7 @@
             "COMMERCIAL_CONTRACT",
             "COMMERCIAL_ORDER"
           ],
-          "logic": "if COMMERCIAL_CONTRACT.payment_method is not null or COMMERCIAL_ORDER.payment_method is not null: assert payment_method in ['转账', 'TT', '现金']",
+          "logic": "if COMMERCIAL_CONTRACT.payment_method is not null or COMMERCIAL_ORDER.payment_method is not null: check payment_method is a compliant payment mechanism, e.g. 转账 / TT / 现金等合规方式 (examples, not a closed enumeration). payment_terms != payment_method: O/A、赊销、账期或到期日安排不能自动替代原件明确的payment_method触发事实；不能仅因不属于示例而判不合规，也不能仅凭账期推定支付方式合规；按原件实际支付方式和合规依据初判。",
           "note": "若商业合同 / 订单中有明确的支付方式，检查该方式是否为转账 / TT / 现金等合规方式"
         }
       ]

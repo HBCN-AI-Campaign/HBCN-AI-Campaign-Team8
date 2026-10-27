@@ -1,4 +1,7 @@
 import json
+import copy
+import runpy
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -153,6 +156,96 @@ class C1SourceDefinitionTests(unittest.TestCase):
                       captured["questions"]["SUPPORTING__GOODS_FOL_PURPOSE"])
         self.assertIn("不以缺服务合同否定货款覆盖", captured["questions"]["SUPPORTING__PURPOSE_COVERAGE"])
         self.assertEqual(set(result["items"]), set(rules))
+
+    def test_goods_execution_ownership_is_unique_only_for_present_aliases(self):
+        from app.business_review.c1_rule_review import _source_rule
+        goods_id = "SUPPORTING__GOODS_OR_SERVICE"
+        aliases = {"SUPPORTING__PURPOSE_COVERAGE": 5, "SUPPORTING__GOODS_FOL_PURPOSE": 8}
+        original = copy.deepcopy(_source_rule(goods_id))
+        task = SimpleNamespace(id=9, task_code="OWNERSHIP", borrower="fixture",
+                               drawdown_currency="CNY", drawdown_amount="1", documents=[])
+        for present in ([], list(aliases)[:1], list(aliases)[1:], list(aliases)):
+            with self.subTest(aliases=present):
+                findings = [{"rule_id": rid, "status": "needs_review"}
+                            for rid in [goods_id, *present]]
+                captured, propositions = {}, {}
+                def decide(state, questions, client, **kwargs):
+                    # Inspect the actual SDK context, across every transport batch.
+                    payload = json.loads(kwargs["sdk_state"])
+                    captured.update({r["rule_id"]: r for r in payload["rules"]})
+                    propositions.update({q.id: q.proposition for q in questions})
+                    return {"items": {q.id: {"status": "needs_review"} for q in questions}}
+                with patch("app.business_review.c1_rule_review.decide", side_effect=decide):
+                    result = review_rules(task, findings, None)
+                self.assertEqual(set(result["items"]), {goods_id, *present})
+                ownership = [sub["seq"] for rule in captured.values()
+                             for sub in rule["source_definition"]["sub_rules"]]
+                self.assertEqual(sorted(ownership), list(range(1, 10)))
+                goods = captured[goods_id]
+                self.assertEqual({s["seq"] for s in goods["source_definition"]["sub_rules"]},
+                                 set(range(1, 10)) - {aliases[rid] for rid in present})
+                self.assertEqual(goods["source_mapping_rows"], original["mapping_rows"])
+                self.assertEqual(next(s for s in goods["source_definition"]["sub_rules"]
+                                      if s["seq"] == 7)["must_do"], 1)
+                self.assertIn(6, {s["seq"] for s in goods["source_definition"]["sub_rules"]})
+                if present:
+                    self.assertEqual(goods["source_definition_original"], original["source_definition"])
+                    self.assertIn("不重复执行移交项", propositions[goods_id])
+                else:
+                    self.assertNotIn("source_definition_original", goods)
+        self.assertEqual(_source_rule(goods_id), original)
+
+    def test_payment_method_open_source_semantics_reach_sdk_and_can_be_rebuilt(self):
+        import httpx
+        from app.business_review.c1 import C1Client
+        from app.business_review.c1_rule_review import _finding_source_rows
+        root = Path(__file__).resolve().parents[3]
+        refresh = runpy.run_path(str(root / "code/backend/scripts/refresh_payment_method_source.py"))
+        logic = refresh["PAYMENT_METHOD_LOGIC"]
+        catalog_rule = _checklist_rules()["SUPPORTING__PAYMENT_METHOD"]
+        mapping_row = next(row for row in _finding_source_rows() if row["source_row"] == 87)
+        self.assertEqual(catalog_rule["sub_rules"][0]["logic"], logic)
+        self.assertEqual(mapping_row["source_logic"], logic)
+        self.assertIn("等合规方式", mapping_row["source_cells"]["E"])
+        self.assertIn("examples, not a closed enumeration", logic)
+        self.assertIn("payment_terms != payment_method", logic)
+        # Rebuild from a stale generated logic and verify repeated runs are stable.
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            paths = ["database/material/checklist_rules.json",
+                     "docs/integration/第八套规则到网站finding映射-20261026.json"]
+            for path in paths:
+                source = json.loads((root / path).read_text(encoding="utf-8"))
+                raw = json.dumps(source, ensure_ascii=False).replace(logic, "stale closed enum")
+                output = target / path
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(raw, encoding="utf-8")
+            refresh["refresh"](target)
+            first = [(target / path).read_bytes() for path in paths]
+            refresh["refresh"](target)
+            self.assertEqual(first, [(target / path).read_bytes() for path in paths])
+            for path in paths:
+                self.assertEqual(json.loads((target / path).read_text(encoding="utf-8")),
+                                 json.loads((root / path).read_text(encoding="utf-8")))
+        document = SimpleNamespace(doc_code="CONTRACT-1", type_code="COMMERCIAL_CONTRACT",
+            pdf_file=None, field_sources={}, field_verifications=[],
+            fields={"payment_terms": "O/A 90 days from B/L date"})
+        task = SimpleNamespace(id=10, task_code="PAYMENT", borrower="fixture",
+            drawdown_currency="CNY", drawdown_amount="1", documents=[document])
+        rid = "SUPPORTING__PAYMENT_METHOD"
+        findings = [{"rule_id": rid, "status": "not_applicable", "raw_status": "skip"}]
+        client = C1Client("https://jev.test/v1", "synthetic", "", "",
+            transport=httpx.MockTransport(lambda request: httpx.Response(400)))
+        answer = {"items": [{"id": rid, "status": "needs_review", "reason": "fixture"}],
+                  "model_trace": [], "error": None}
+        with patch("app.business_review.c1.run_business_analysis", return_value=answer) as sdk:
+            result = review_rules(task, findings, client)
+        payload = sdk.call_args.args[1]
+        self.assertIn(logic, payload["items"][0]["definition"])
+        self.assertEqual(payload["rules"][0]["source_definition"]["sub_rules"][0]["logic"], logic)
+        self.assertIn("payment_terms", payload["documents"][0]["fields"])
+        self.assertNotIn("payment_method", payload["documents"][0]["fields"])
+        self.assertEqual(result["items"][rid]["status"], "needs_review")
 
 
 if __name__ == "__main__":

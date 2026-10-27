@@ -199,15 +199,33 @@ def review_rules(task, findings, client):
     for rid, finding in selected.items():
         source_mapping = _source_rule(rid)
         source_definition = source_mapping.get("source_definition")
+        original_definition, transfers = None, []
+        if rid == "SUPPORTING__GOODS_OR_SERVICE" and source_definition:
+            for alias_id in _SOURCE_ALIASES:
+                if alias_id in selected:
+                    alias_definition = _source_rule(alias_id).get("source_definition") or {}
+                    transfers.extend({"seq": sub["seq"], "finding_id": alias_id}
+                                     for sub in alias_definition.get("sub_rules", []))
+            if transfers:
+                original_definition = source_definition
+                source_definition = {**source_definition, "sub_rules": [
+                    sub for sub in source_definition["sub_rules"]
+                    if sub["seq"] not in {transfer["seq"] for transfer in transfers}]}
         proposition = None
         if rid in {"SUPPORTING__PURPOSE_COVERAGE", "SUPPORTING__GOODS_FOL_PURPOSE"}:
             from .c1_workflow import RULE_PROPOSITIONS
             proposition = RULE_PROPOSITIONS[rid][1]
-        question_definition = ("原始业务规则完整定义：" + json.dumps(source_definition, ensure_ascii=False, sort_keys=True)
+        question_definition = (("本轮执行业务规则定义：" if transfers else "原始业务规则完整定义：") +
+            json.dumps(source_definition, ensure_ascii=False, sort_keys=True)
             if source_definition else "当前 finding 无直接 checklist 来源定义；按以下现有 finding 条件独立初判：" +
             json.dumps({key: finding.get(key) for key in ('rule_name', 'why', 'suggestion')}, ensure_ascii=False))
         if proposition:
             question_definition += "\n现行分题条件：" + proposition
+        if transfers:
+            question_definition += ("\n本轮执行归属：" + json.dumps(transfers, ensure_ascii=False) +
+                "；这些子规则由对应独立finding执行，本项仅执行上述剩余定义。"
+                "source_definition_original和source_mapping_rows仅保留原始来源审计，不重复执行移交项；"
+                "其余禁止领域、监管法规、行内手册和审批等来源要求仍保留，不因拆分而删除。")
         questions.append(Question(rid, question_definition + f"\n规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
             "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
@@ -216,7 +234,9 @@ def review_rules(task, findings, client):
             'why', 'suggestion', 'evidence', 'automation_blocked')},
             "source_mapping": {k: v for k, v in source_mapping.items() if k not in {"source_definition", "mapping_rows"}},
             "source_mapping_rows": source_mapping.get("mapping_rows", []),
-            "source_definition": source_definition})
+            "source_definition": source_definition,
+            **({"source_definition_original": original_definition,
+                "source_execution_transfers": transfers} if transfers else {})})
     documents = []
     for doc in task.documents:
         parsing = current_parsing(doc.fields or {})
