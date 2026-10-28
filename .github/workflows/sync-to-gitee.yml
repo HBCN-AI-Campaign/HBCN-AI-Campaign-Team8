@@ -1,0 +1,38 @@
+name: Sync GitHub to Gitee
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push branch or tag to Gitee
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GITEE_TOKEN"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add gitee "https://FancongLiu:${GITEE_TOKEN}@gitee.com/FancongLiu/HBCN-AI-Campaign-Team8.git"
+          if [[ "$GITHUB_REF" == refs/heads/* ]]; then
+            git push gitee "HEAD:${GITHUB_REF_NAME}"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            git push gitee "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          fi
