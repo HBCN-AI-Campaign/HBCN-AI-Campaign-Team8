@@ -245,13 +245,18 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
     {
       title: '字段 / 状态',
       width: 180,
-      render: (_, row) => <Space direction="vertical" size={2}>
+      render: (_, row) => {
+        const autoAdopted = row.status === 'accepted' && row.machine.adoption_basis === 'auto_basic_field'
+        return <Space direction="vertical" size={2}>
         <Typography.Text strong>{row.label}</Typography.Text>
-        <Tooltip title={row.status === 'verified'
-          ? '这是系统对字段的核对结果，不代表人工确认、业务规则通过或最终批准。'
-          : undefined}>
+        <Tooltip title={autoAdopted
+          ? '该字段的值由规则自动采信（原文可核、格式可过、无互相矛盾），未经人工确认；可以直接修改，改动会留痕。真出错由后续规则和跨单据比对发现。'
+          : row.status === 'verified'
+            ? '这是系统对字段的核对结果，不代表人工确认、业务规则通过或最终批准。'
+            : undefined}>
           <Tag color={['accepted', 'confirmed', 'verified'].includes(row.status) ? 'success' : 'warning'}>
-            {row.status === 'verified' && row.sourceLabel === 'AI' ? 'AI已核对' : statusLabels[row.status] ?? row.status}
+            {autoAdopted ? '自动采信（可改）'
+              : row.status === 'verified' && row.sourceLabel === 'AI' ? 'AI已核对' : statusLabels[row.status] ?? row.status}
           </Tag>
         </Tooltip>
         <Tag>
@@ -263,18 +268,23 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
           <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null
             ? ` · ${row.sourceLabel === 'AI' ? '自报置信度' : '置信度'} ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
         </Tooltip>
-      </Space>,
+      </Space>
+      },
     },
     {
       title: '当前值（可修改）',
       dataIndex: 'value',
-      width: 180,
-      render: (value, row) => <Space direction="vertical" size={2}>
+      width: 260,
+      render: (value, row) => <Space direction="vertical" size={2} style={{ width: '100%' }}>
         {value == null || value === ''
           ? <Typography.Text type="secondary">未识别到</Typography.Text>
-          : <Typography.Text strong>{textValue(value)}</Typography.Text>}
+          : <Typography.Text strong style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              {textValue(value)}
+            </Typography.Text>}
         {row.effectiveValue != null && row.suggestedValue != null && textValue(row.effectiveValue) !== textValue(row.suggestedValue) && (
-          <Typography.Text type="warning">建议：{textValue(row.suggestedValue)}</Typography.Text>
+          <Typography.Text type="warning" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            建议：{textValue(row.suggestedValue)}
+          </Typography.Text>
         )}
         {!row.hasWorkingValue && row.effectiveValue == null && row.suggestedValue != null && <Tag color="warning">待核实建议</Tag>}
       </Space>,

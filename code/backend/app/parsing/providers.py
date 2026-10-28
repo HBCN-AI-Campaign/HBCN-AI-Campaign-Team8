@@ -256,6 +256,9 @@ class TextInSdkProvider:
 
 class RoutedOcrProvider:
     """Primary OCR selection with explicit Paddle fallback and per-page outcomes."""
+    #: 通知调用方本提供方支持逐页进度回调（on_page），便于前端显示"第 N/M 页"。
+    supports_page_progress = True
+
     def __init__(self, cfg: ParserSettings, primary=None, fallback=None):
         self.mode = cfg.ocr_provider
         self.primary = primary if primary is not None else (PaddleHttpProvider(cfg) if self.mode == "paddle" else TextInSdkProvider(cfg))
@@ -280,19 +283,33 @@ class RoutedOcrProvider:
             raise outcome
         return outcome or []
 
-    def analyze_pages(self, path: Path | None, pages: list[Page]) -> dict[int, list[Block] | ParseError]:
+    def analyze_pages(self, path: Path | None, pages: list[Page], on_page=None) -> dict[int, list[Block] | ParseError]:
         requested = [page for page in pages if page.needs_ocr]
         if not requested:
             return {}
+        total = len(requested)
+
+        def tick(done: int, page: Page) -> None:
+            # 进度回调只做通知，不能让回调异常打断真正的 OCR。
+            if on_page is None:
+                return
+            try:
+                on_page(done, total, page.number)
+            except Exception:
+                pass
+
         primary_results = {}
         primary_errors = {}
         if self.mode == "textin" and path and path.suffix.lower() == ".pdf" and len(requested) == len(pages):
+            tick(0, requested[0])
             try:
                 primary_results = self.primary.analyze_document(path, requested)
             except ParseError as exc:
                 primary_errors = {page.number: str(exc) for page in requested}
         else:
-            for page in requested:
+            for index, page in enumerate(requested):
+                # 逐页上报，长文档（如 45 页授信函）才不会停在"最后一页"假死。
+                tick(index, page)
                 try:
                     primary_results[page.number] = self.primary.analyze(page)
                 except ParseError as exc:

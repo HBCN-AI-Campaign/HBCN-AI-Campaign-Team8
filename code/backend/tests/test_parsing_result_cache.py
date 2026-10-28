@@ -35,7 +35,10 @@ def counting_document(issues=None):
 
 
 def run_parse(cfg, uploads, fake, run_id):
-    pipeline = ParsingPipeline(cfg, ocr=object(), semantic=object())
+    # 注入空仲裁器：这些用例只关心缓存命中/落盘，不该真的去问模型。
+    # 本机起了 assistant-runtime 时，默认 runners 会真发 HTTP，一个用例要跑 45s 以上。
+    pipeline = ParsingPipeline(cfg, ocr=object(), semantic=object(),
+                               business_runner=lambda kind, payload: {"items": [], "model_trace": []})
     empty_context = dict(status="needs_review", issues=[], borrowers=[], allocations=[],
                          selected_borrower_id=None, selected_allocation_id=None)
     with patch.object(ParsingPipeline, "parse_document", fake), \
@@ -53,10 +56,13 @@ class ResultCacheTests(unittest.TestCase):
         self.upload = [{"path": str(self.source), "filename": "提款指令.pdf", "pdf_url": "uploads/a/1.pdf"}]
 
     def settings(self, **overrides):
+        # _env_file=None：缓存键必须只由用例显式给出的设置决定。否则本机 .env
+        # （例如 PARSER_VISION_IMAGE_ENABLED=true）会把"改了设置"变成"没改"，
+        # 用例静默变成缓存命中。
         values = dict(result_cache_dir=str(self.cache_dir), ocr_provider="textin",
                       vision_model="qwen3.8-flash")
         values.update(overrides)
-        return ParserSettings(**values)
+        return ParserSettings(_env_file=None, **values)
 
     def test_same_file_and_engines_reuses_the_receipt_without_parsing_again(self):
         counter, fake = counting_document()

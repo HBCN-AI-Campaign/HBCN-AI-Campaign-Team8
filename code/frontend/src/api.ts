@@ -112,11 +112,17 @@ async function pollParsingRun(
     onProgress?.(parsingProgressText(run))
     if (run.state === 'completed' && run.result) return run.result
     if (run.state === 'failed' || run.state === 'interrupted') {
+      // 优先展示后端给出的具体原因（如「OCR 服务未返回文字」），只有拿不到原因时
+      // 才回退到笼统提示，避免让经办人无从判断。detail 是中文提示（xy），
+      // error_detail 是排障分类（dev），都没有才看 error 码。
+      const reason = (run.detail ?? '').trim()
+        || (run.error_detail ?? '').trim()
+        || (run.error && run.error !== 'PARSING_FAILED' ? run.error.trim() : '')
       const detail = run.state === 'interrupted'
         ? '解析服务处理期间重启，请重新提交材料。'
-        : run.error_detail
-          ? `这批材料没有完成解析（${run.error_detail}），请检查服务配置后重试。`
-          : '这批材料没有完成解析，请检查服务配置后重试。'
+        : reason
+          ? `这批材料没有完成解析：${reason}。请处理后重新提交。`
+          : '这批材料没有完成解析，请检查 OCR 服务后重新提交。'
       message.error(detail)
       throw new Error(detail)
     }
