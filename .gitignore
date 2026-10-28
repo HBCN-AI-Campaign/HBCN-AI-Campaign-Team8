@@ -1,2 +1,5 @@
 # 忽略本地实验目录
 .agent-bench/
+
+# 本地启动脚本的运行产物（pid/日志）
+.local-run/
