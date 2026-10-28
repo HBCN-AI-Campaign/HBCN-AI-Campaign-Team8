@@ -32,4 +32,22 @@ describe('explicitly shared trial login preset', () => {
     expect((screen.getByPlaceholderText('用户名') as HTMLInputElement).value).toBe('own-account')
     expect((screen.getByPlaceholderText('密码') as HTMLInputElement).value).toBe('')
   })
+
+  it('prefills the first shared account and lets the visitor switch role by tag', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        accounts: [
+          { label: '业务经办人 operator', username: 'trial-op', password: 'op-secret' },
+          { label: '审核人员 reviewer', username: 'trial-rv', password: 'rv-secret' },
+        ],
+      }),
+    }))
+    render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+    await waitFor(() => expect((screen.getByPlaceholderText('用户名') as HTMLInputElement).value).toBe('trial-op'))
+    expect((screen.getByPlaceholderText('密码') as HTMLInputElement).value).toBe('op-secret')
+    fireEvent.click(screen.getByText('审核人员 reviewer'))
+    await waitFor(() => expect((screen.getByPlaceholderText('用户名') as HTMLInputElement).value).toBe('trial-rv'))
+    expect((screen.getByPlaceholderText('密码') as HTMLInputElement).value).toBe('rv-secret')
+  })
 })

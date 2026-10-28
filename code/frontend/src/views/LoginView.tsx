@@ -10,10 +10,33 @@ interface LocationState {
   redirect?: string
 }
 
-const accounts = import.meta.env.DEV ? [
+interface PresetAccount {
+  u: string
+  p: string
+  label: string
+}
+
+const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
   { u: 'reviewer', p: 'reviewer123', label: '审核人员 reviewer' },
   { u: 'operator', p: 'operator123', label: '业务经办人 operator' },
 ] : []
+
+/** 接受单账号 {username,password} 或多账号 {accounts:[{label,username,password}]}。 */
+function readPresets(data: unknown): PresetAccount[] {
+  if (!data || typeof data !== 'object') return []
+  const pick = (raw: unknown, label: string): PresetAccount | null => {
+    if (!raw || typeof raw !== 'object') return null
+    const { username, password } = raw as Record<string, unknown>
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) return null
+    return { u: username, p: password, label: typeof (raw as Record<string, unknown>).label === 'string' ? (raw as Record<string, string>).label : label }
+  }
+  const { accounts } = data as { accounts?: unknown }
+  if (Array.isArray(accounts)) {
+    return accounts.map((a) => pick(a, '')).filter((a): a is PresetAccount => a !== null)
+  }
+  const single = pick(data, '共享试用账号')
+  return single ? [single] : []
+}
 
 export default function LoginView() {
   const navigate = useNavigate()
@@ -24,21 +47,21 @@ export default function LoginView() {
   const [form] = Form.useForm<{ username: string; password: string }>()
   const [loading, setLoading] = useState(false)
   const [publicTrialLogin, setPublicTrialLogin] = useState(false)
+  const [publicPresets, setPublicPresets] = useState<PresetAccount[]>([])
 
   useEffect(() => {
     if (appBase !== '/trial/') return
     const controller = new AbortController()
-    // The deployer publishes only the explicitly shared trial account here.
+    // The deployer publishes only the explicitly shared trial accounts here.
     // Main-site credentials and service tokens never belong in this file.
     void fetch(appPath('/login-prefill.json'), { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
       .then(async (response) => {
         if (!response.ok) return
-        const preset: unknown = await response.json()
-        if (!preset || typeof preset !== 'object') return
-        const { username, password } = preset as Record<string, unknown>
-        if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) return
+        const presets = readPresets(await response.json())
+        if (!presets.length) return
         if (!controller.signal.aborted) {
-          if (!form.isFieldsTouched()) form.setFieldsValue({ username, password })
+          if (!form.isFieldsTouched()) form.setFieldsValue({ username: presets[0].u, password: presets[0].p })
+          setPublicPresets(presets)
           setPublicTrialLogin(true)
         }
       }).catch(() => { /* Normal login remains available if no public preset exists. */ })
@@ -48,6 +71,8 @@ export default function LoginView() {
   const fill = (a: { u: string; p: string }) => {
     form.setFieldsValue({ username: a.u, password: a.p })
   }
+
+  const accounts: PresetAccount[] = publicPresets.length ? publicPresets : devAccounts
 
   const onSubmit = async () => {
     const values = await form.validateFields().catch(() => null)
@@ -120,7 +145,7 @@ export default function LoginView() {
 
         <div style={{ marginTop: 18, fontSize: 12, color: 'var(--muted)' }}>
           <p style={{ margin: '0 0 8px' }}>{publicTrialLogin
-            ? '公开试用账号已预填，点击登录即可进入。该账号由所有访问者共用。'
+            ? '公开试用账号已预填，点击下方标签可切换角色。该账号由所有访问者共用。'
             : accounts.length ? '演示账号（点击填入）：' : '请使用本环境分配的账号和密码。'}</p>
           <Space wrap>
             {accounts.map((a) => (
