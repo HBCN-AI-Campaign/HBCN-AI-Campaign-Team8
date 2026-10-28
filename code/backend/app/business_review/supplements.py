@@ -18,7 +18,10 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     if task.status!=TaskStatus.NEED_SUPPLEMENT:
         raise HTTPException(409,"仅待补件任务可以补件")
     current_digest=input_fingerprint(task)
-    if payload.input_digest!=current_digest:
+    # input_digest 为乐观锁：旧的「字段更正型」补件会回传它用于版本比对。
+    # 新的「纯文件补件」流程（前端不回传 digest）依赖下方状态 compare-and-set
+    # （NEED_SUPPLEMENT→PENDING 原子更新）+ 解析回执校验做并发保护，无需版本比对。
+    if payload.input_digest is not None and payload.input_digest!=current_digest:
         raise HTTPException(409,"材料版本已变化，请刷新后重新提交补件")
     note=payload.note.strip()
     if payload.added_files:raise HTTPException(422,"请上传真实文件并完成解析，不能仅登记文件名")

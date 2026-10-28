@@ -397,7 +397,7 @@ export const api = {
     return data
   },
 
-  // 经办人补件：回填字段值 / 补充文件 + 补件说明
+  // 经办人补件：提交已完成流式解析的补件材料（含服务器解析回执）
   async supplementTask(code: string, payload: SupplementIn): Promise<TaskOut> {
     const { data } = await http.post<TaskOut>(
       `/api/tasks/${encodeURIComponent(code)}/supplement`, payload,

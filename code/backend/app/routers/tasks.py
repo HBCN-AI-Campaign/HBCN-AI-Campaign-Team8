@@ -642,11 +642,37 @@ def supplement_task(
     # 仅业务经办人可补件
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
-    """经办人提交当前版本的真实补件，自动完成字段与 C1 初审并留痕。"""
+    """经办人补件：提交已完成流式解析的补件文件（含服务器解析回执），
+    后端据回执校验入库并对整任务重核。文字识别进度由前端解析流程展示。
+    """
     task = _get_task(db, task_code)
     task = lock_task_inputs(db, task)
+    if user.role != Role.OPERATOR or task.submitted_by != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="只能为自己提交的任务补件")
+    if task.status != TaskStatus.NEED_SUPPLEMENT:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="仅待补件任务可以补件")
+    if not payload.documents:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="请至少上传并识别一个补件文件")
+
     from ..business_review.supplements import apply_supplement_locked
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
+    latest_seq = max((item.seq or 0 for item in task.supplements), default=0)
+    supplement = models.Supplement(
+        task_id=task.id,
+        seq=latest_seq + 1,
+        supplement_type="file",
+        require_note=task.review_comment,
+        supply_note=(payload.note or "").strip() or None,
+        status="supplied",
+        supplied_by=user.id,
+        supply_time=models._now(),
+    )
+    db.add(supplement)
+    db.flush()
+    changed_codes = {change.get("doc_code") for change in supplement_detail.get("changes", []) if change.get("pdf_file")}
+    for doc in task.documents:
+        if doc.doc_code in changed_codes:
+            doc.supplement_id = supplement.id
     _run_and_persist(db, task, actor_id=user.id)
     review = latest_review_run(db, task.id)
     db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=user.id,

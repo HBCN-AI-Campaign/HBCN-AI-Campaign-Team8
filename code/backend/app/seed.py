@@ -92,10 +92,12 @@ def seed():
 
         # 关联到第一条客户（借款人同名）
         customer = db.query(Customer).filter_by(customer_no="C0001").first()
+        operator = db.query(User).filter_by(username="operator").first()
 
         task = ReviewTask(
             task_code=code, borrower=BORROWER,
             customer_id=customer.id if customer else None,
+            submitted_by=operator.id if operator else None,
             drawdown_currency="USD", drawdown_amount=10_000_000,
             status=TaskStatus.PENDING,
         )
