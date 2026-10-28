@@ -55,6 +55,17 @@ describe("OpenCode assistant runtime", () => {
     const businessPrompts: string[] = []
     let inlineRequests = 0
     let inlineContext = ""
+    const ragQueries: unknown[] = []
+    const retrievalCatalogs: string[][] = []
+    const rag = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      expect(new URL(request.url).pathname).toBe("/api/v1/query")
+      expect(request.headers.get("authorization")).toBe("Bearer rag-test-token")
+      const body = await request.json() as { query: string }
+      ragQueries.push(body)
+      if (body.query.includes("failure")) return new Response(null, { status: 503 })
+      return Response.json({ evidence: [{ document_id: "synthetic-policy", document_name: "隔离制度夹具", page: 7,
+        content: "SYNTHETIC_POLICY_PASSAGE", metadata: { chunk_id: "policy-chunk" } }], warnings: [] })
+    } })
 
     const model = Bun.serve({
       hostname: "127.0.0.1",
@@ -70,6 +81,24 @@ describe("OpenCode assistant runtime", () => {
         }
         const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
         requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
+        if (JSON.stringify(body.messages).includes("rule_review")) {
+          retrievalCatalogs.push(toolNames)
+          const failed = JSON.stringify(body.messages).includes("RETRIEVAL_FAILURE")
+          const latest = (body.messages || []).filter(message => message.role === "tool").at(-1)
+          if (!latest) return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: "call-rag",
+            type: "function", function: { name: "rag_search", arguments: JSON.stringify({ query: failed ? "policy failure" : "policy question", top_k: 2 }) } }] }, "tool_calls")]),
+            { headers: { "Content-Type": "text/event-stream" } })
+          if (failed) expect(latest.content).toContain("503")
+          else {
+            expect(latest.content).toContain("SYNTHETIC_POLICY_PASSAGE")
+            expect(latest.content).toContain("synthetic-policy")
+            expect(latest.content).toContain("policy-chunk")
+          }
+          return new Response(chunks([responseChunk({ content: JSON.stringify({ items: [
+            { id: "policy-rule", status: "needs_review", reason: failed ? "知识库503，制度依据待核实" : "隔离制度夹具第7页：SYNTHETIC_POLICY_PASSAGE", reminder: [], evidence_refs: [] },
+            { id: "independent-rule", status: "pass", reason: "独立原件条件已满足", reminder: [], evidence_refs: [] },
+          ] }) }, "stop")]), { headers: { "Content-Type": "text/event-stream" } })
+        }
         if (JSON.stringify(body.messages || []).includes("field_resolution")) {
           if (JSON.stringify(body.messages).includes("FAILED_BUSINESS_MARKER")) {
             return Response.json({ error: { message: "Maximum context length exceeded; synthetic-secret PRIVATE_DOCUMENT", type: "invalid_request_error" } }, { status: 400 })
@@ -137,6 +166,9 @@ describe("OpenCode assistant runtime", () => {
         // the name, so the harness must use the real one to boot at all.
         AI_MODEL: "deepseek-v4.1-flash",
         ASSISTANT_RUNTIME_TOKEN: "runtime-test-token",
+        PKULAW_MCP_TOKEN: "",
+        RAG_BASE_URL: `http://127.0.0.1:${rag.port}`,
+        RAG_SERVICE_TOKEN: "rag-test-token",
         ASSISTANT_RUNTIME_PORT: "0",
         AI_REQUEST_TIMEOUT_MS: "10000",
         ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS: "1",
@@ -192,6 +224,10 @@ describe("OpenCode assistant runtime", () => {
       const ready = await fetch(`${baseURL}/readyz`, { headers: { Authorization: 'Bearer runtime-test-token' } })
       expect(ready.status).toBe(200)
       expect(await ready.json()).toMatchObject({ status: 'ready', configured: true, assistant_protocol: 2 })
+      expect((await fetch(`${baseURL}/mcp/status`)).status).toBe(401)
+      const mcp = await fetch(`${baseURL}/mcp/status`, { headers: { Authorization: 'Bearer runtime-test-token' } })
+      expect(mcp.status).toBe(200)
+      expect(await mcp.json()).toEqual({ servers: [{ name: 'pkulaw-law-search', status: { status: 'disabled' } }] })
       expect(modelRequests).toBe(0)
 
       const unauthorized = await fetch(`${baseURL}/runs`, { method: "POST", body: "{}" })
@@ -223,7 +259,7 @@ describe("OpenCode assistant runtime", () => {
 
       expect(modelRequests, JSON.stringify({ stream, stdout, stderr, requestMetadata })).toBe(2)
       expect(modelAuthorizationSeen).toBe(true)
-      expect(exposedTools, JSON.stringify(requestMetadata)).toEqual([toolName])
+      expect([...exposedTools].sort(), JSON.stringify(requestMetadata)).toEqual(["rag_search", toolName].sort())
       expect(evidenceReachedModel).toBe(true)
       expect(referenceReachedModel).toBe(true)
       expect(stream).toContain('"status":"running"')
@@ -276,13 +312,13 @@ describe("OpenCode assistant runtime", () => {
         body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item" + note, conversation: [], evidence: [], business_payload: payload }),
       })
       // Inline delivery: the payload fits the 128000 budget, so it is handed over whole and the
-      // run has no usable tool — the shape recorded for the only real technical pass (0696231).
+      // model can finish without unnecessary reads, while retrieval tools remain available.
       const inlinePayload = { source_scope: { doc_code: "inline-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}` })), documents: [{ text: "INLINE_CONTEXT_MARKER" + "END_CONTEXT_MARKER" }] }
       inlinePayload.documents[0].text += "x".repeat(90_000 - JSON.stringify(inlinePayload).length)
       expect(JSON.stringify(inlinePayload).length).toBe(90_000)
       const inlineStream = await (await executeBusiness(inlinePayload)).text()
       expect(inlineContext).toContain(JSON.stringify(inlinePayload))
-      expect(inlineContext).toContain("本轮没有任何可调用的工具")
+      expect(inlineContext).toContain("无需重复读取本轮证据")
       expect(inlineRequests).toBe(1)
       expect(inlineStream).not.toContain('"event":"tool"')
       expect(inlineStream).toContain('"id":"inline:14"')
@@ -290,6 +326,30 @@ describe("OpenCode assistant runtime", () => {
       expect(inlineStream).toContain('"evidence_reads":[]')
       expect(inlineStream).toContain('"input_delivery":"inline"')
       expect(inlineStream).toContain('"required_slices":0')
+
+      // Both success and failure must reach the model through the SDK tool loop in business mode.
+      for (const failure of [false, true]) {
+        const response = await fetch(`${baseURL}/runs`, {
+          method: "POST", headers: { Authorization: "Bearer runtime-test-token", "Content-Type": "application/json" },
+          body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "rule_review",
+            message: "Review rules", instructions: failure ? "RETRIEVAL_FAILURE" : "Review policy",
+            conversation: [], evidence: [], business_payload: { items: [{ id: "policy-rule" }, { id: "independent-rule" }] } }),
+        })
+        const events = (await response.text()).split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+        expect(events.some(event => event.event === "tool" && event.tool.name === "rag_search"
+          && event.tool.status === (failure ? "error" : "completed"))).toBe(true)
+        expect(events.some(event => event.event === "model_trace" && event.trace.runtime_event === "tool"
+          && event.trace.name === "rag_search" && event.trace.status === (failure ? "error" : "completed"))).toBe(true)
+        const result = events.find(event => event.event === "assistant_result")
+        expect(result.structured.items).toHaveLength(2)
+        expect(result.structured.items[1]).toMatchObject({ id: "independent-rule", status: "pass" })
+        expect(result.structured.items[0].reason).toContain(failure ? "503" : "第7页")
+      }
+      expect(ragQueries).toEqual([
+        { query: "policy question", scope: "business_rules", top_k: 2 },
+        { query: "policy failure", scope: "business_rules", top_k: 2 },
+      ])
+      for (const catalog of retrievalCatalogs) expect(catalog.sort()).toEqual([...exposedTools].sort())
 
       // Over the budget the payload is NOT inlined: the prompt carries only the manifest and every
       // slice still has to arrive through the tool, so no evidence is dropped.
@@ -339,11 +399,12 @@ describe("OpenCode assistant runtime", () => {
     } finally {
       child.kill()
       model.stop(true)
+      rag.stop(true)
       await Promise.race([child.exited, Bun.sleep(3_000)])
       await Promise.allSettled([runtimeOutput, runtimeErrors])
       if (release) await rm(release, { recursive: true, force: true, maxRetries: 4 })
     }
-  }, 45_000)
+  }, 120_000)
   }
 
   test("refuses to serve a model outside the approved release list", async () => {
@@ -364,5 +425,5 @@ describe("OpenCode assistant runtime", () => {
     expect(await child.exited).toBe(1)
     expect(errors).toContain("not an approved model")
     expect(errors).toContain("deepseek-v4.1-flash")
-  }, 20_000)
+  }, 60_000)
 })

@@ -68,7 +68,7 @@ export function businessPrompt(operation: string, payload: Record<string, unknow
     // The model must not spend the turn re-reading what it already has. The prompt says so,
     // and the evidence tool returns nothing readable for these runs.
     return [...head,
-      "完整授权输入已全部内联在下面；本轮没有任何可调用的工具，也不要请求读取文件或证据，直接依据下面的完整输入输出JSON。",
+      "完整授权输入已全部内联在下面，无需重复读取本轮证据；可按审核需要自主检索知识库或法规，结合完整输入输出JSON。",
       `完整授权输入（共 ${delivery.input_chars} 字符，sha256=${delivery.input_sha256}）：\n${JSON.stringify(payload)}`,
     ].join("\n")
   }
