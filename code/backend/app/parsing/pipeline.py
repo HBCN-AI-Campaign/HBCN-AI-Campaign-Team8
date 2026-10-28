@@ -262,13 +262,14 @@ def validate_candidate(candidate,spec,pages,method):
     ids=result.get("block_ids",[])
     if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i in by_id for i in ids):
         # The quote can still be located from page text; bind it instead of dropping
-        # the candidate outright, and keep the binding explicit for review.
+        # the candidate outright. The defect stays on record, so review can still see
+        # that the provider cited a block id that does not exist.
+        result["issues"].append("EVIDENCE_MISSING_OR_UNKNOWN")
         rebound=_rebind_blocks(result.get("raw_value"),pages,spec)
         if rebound:
             ids=rebound
             result["issues"].append("EVIDENCE_REBOUND")
         else:
-            result["issues"].append("EVIDENCE_MISSING_OR_UNKNOWN")
             ids=[]
     result["block_ids"]=ids
     source_pages={by_id[i][0].number for i in ids}
@@ -318,7 +319,10 @@ def validate_candidate(candidate,spec,pages,method):
     if not isinstance(raw,str): result["raw_value"]=None
     evidence=" ".join(by_id[i][1].text for i in ids)
     grounded_kind=_grounded(raw,compact(evidence)) if ids else None
-    if grounded_kind in {"loose","segments"}:
+    # 文字类字段用模糊/分段匹配命中也算"原文里有"，但要留痕提醒核对。
+    # 视觉类字段的最终依据是像素而非 OCR 文本，横线、勾叉本来就不在文字里，
+    # 因此不对它记这类提示，否则会把正常的图像核实结果染成可疑。
+    if grounded_kind in {"loose","segments"} and method!='vision':
         result["issues"].append("GROUNDED_"+grounded_kind.upper())
     grounded=grounded_kind is not None
     if not grounded and isinstance(raw,str) and method=='vision' and state=='selected' and spec.get('choices'):
@@ -442,7 +446,12 @@ def resolve(spec,candidates,page_failed=False):
     # Repair traces stay on the candidate for audit, but they are not defects: the
     # value is still grounded in OCR text that the pipeline located itself.
     def blocking(candidate):
-        return [code for code in (candidate.get("issues") or []) if code not in _INFO_ONLY_ISSUES]
+        codes=candidate.get("issues") or []
+        rebound="EVIDENCE_REBOUND" in codes
+        return [code for code in codes if code not in _INFO_ONLY_ISSUES
+                # 引用了不存在的块，但原文里已重新定位到：瑕疵由 EVIDENCE_REBOUND
+                # 留痕，不因此丢掉这个值（仍需人工复核）。
+                and not (rebound and code=="EVIDENCE_MISSING_OR_UNKNOWN")]
     valid=[c for c in meaningful if not blocking(c)]
     # Suggestions must be stable and evidence-led.  This ranking only chooses
     # which candidate to display as a suggestion; it never clears a conflict.
@@ -1053,11 +1062,17 @@ class ParsingPipeline:
         numbered_invoice = tcode=='PROFORMA_INVOICE' and len(pages)>1
         candidates=defaultdict(list)
         errors=[]
-        for page in pages:
-            if page.needs_ocr:
-                self.progress(stage="ocr",filename=filename,page=page.number,total_pages=len(pages))
+        ocr_pages=[page for page in pages if page.needs_ocr]
+        if ocr_pages:
+            # 先报一页"开工"，之后的真实页码由 on_page 逐页推进。
+            self.progress(stage="ocr",filename=filename,page=ocr_pages[0].number,total_pages=len(pages))
         if hasattr(self.ocr,"analyze_pages"):
-            outcomes=self.ocr.analyze_pages(path,pages)
+            on_page=None
+            if getattr(self.ocr,"supports_page_progress",False):
+                def on_page(done,total,number,_filename=filename,_total=len(pages)):
+                    self.progress(stage="ocr",filename=_filename,page=number,total_pages=_total)
+            outcomes=(self.ocr.analyze_pages(path,pages,on_page=on_page) if on_page
+                else self.ocr.analyze_pages(path,pages))
             for page in pages:
                 if not page.needs_ocr:continue
                 outcome=outcomes.get(page.number,ParseError("OCR_RESULT_MISSING"))

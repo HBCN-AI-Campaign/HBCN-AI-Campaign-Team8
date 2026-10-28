@@ -465,6 +465,8 @@ export interface ParseRunStatus {
   progress?: ParseRunProgress
   result?: ParseResult | null
   error?: string | null
+  /** 后端给出的人类可读失败原因（如 OCR 服务不可用），用于替代笼统的失败提示 */
+  detail?: string | null
 }
 
 export interface ParseRunProgress {

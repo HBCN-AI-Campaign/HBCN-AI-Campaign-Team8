@@ -16,19 +16,27 @@ export default defineConfig(({ mode }) => {
     port: 5173,
     proxy: {
       // 前端 /api 代理到 FastAPI，避免跨域
+      // 解析一份 45 页材料可能耗时数分钟，代理必须给出足够长的超时，
+      // 否则浏览器会收到 500（socket hang up）而误判成后端错误。
       '/api': {
         target: apiTarget,
         changeOrigin: true,
+        timeout: 900000,
+        proxyTimeout: 900000,
       },
       // 样本 PDF 原件（供「定位原文」预览）
       '/pdf': {
         target: apiTarget,
         changeOrigin: true,
+        timeout: 900000,
+        proxyTimeout: 900000,
       },
       // 经办人上传的真实 PDF（落盘后按批次目录预览）
       '/uploads': {
         target: apiTarget,
         changeOrigin: true,
+        timeout: 900000,
+        proxyTimeout: 900000,
       },
     },
   },
