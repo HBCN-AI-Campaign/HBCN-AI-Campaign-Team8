@@ -1,0 +1,22 @@
+"""版本标识：让本地测试页面能看出当前跑的是哪一版解析逻辑。
+
+规则：每次对解析/落表逻辑做可感知的改动就递增 PARSE_ENGINE_VERSION，
+并在 PARSE_ENGINE_CHANGELOG 里留一行说明，前端顶栏会显示这个号。
+"""
+
+APP_VERSION = "xy-parse-2.1"
+PARSE_ENGINE_VERSION = "2.1.0"
+
+PARSE_ENGINE_CHANGELOG = {
+    "2.1.0": "证据反查定位 + 原文恢复取值 + 分段/模糊 grounding",
+    "2.0.1": "候选预填兜底：AI 未确认但有可用候选时写入工作值（待核实）",
+    "2.0.0": "修复 ParsedField.confidence 序列化崩溃",
+}
+
+
+def meta() -> dict:
+    return {
+        "app_version": APP_VERSION,
+        "parse_engine_version": PARSE_ENGINE_VERSION,
+        "parse_engine_changelog": PARSE_ENGINE_CHANGELOG,
+    }

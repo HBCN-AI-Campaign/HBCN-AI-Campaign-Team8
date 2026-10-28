@@ -5,7 +5,9 @@ from pathlib import Path
 from html.parser import HTMLParser
 import hashlib
 import math
+import re
 import time
+import unicodedata
 import uuid
 
 from .config import ParserSettings, get_settings
@@ -96,6 +98,136 @@ def field_quality(field,regional_attempts=()):
         source_page_present=type(page) is int and page>0,source_box_valid=_valid_bbox(source.get('bbox')))
 
 
+_SEGMENT_SPLIT = re.compile(r"[;；\n]+")
+
+# Repair traces: kept on the candidate for audit, but they describe how the
+# pipeline recovered a real quote, not a defect of the value.
+_INFO_ONLY_ISSUES = {"EVIDENCE_REBOUND", "GROUNDED_LOOSE", "GROUNDED_SEGMENTS",
+                     "VALUE_RECOVERED_FROM_RAW"}
+
+
+def _loose(value):
+    """Compare text ignoring whitespace, punctuation and width (NFKC).
+
+    OCR and a language model rarely agree on semicolons, dashes or spacing, so the
+    strict ``compact`` equality alone rejects quotes that are really present.
+    """
+    text = unicodedata.normalize("NFKC", str(value)).casefold()
+    return re.sub(r"[\s\W_]+", "", text)
+
+
+def _segments(raw):
+    return [s.strip() for s in _SEGMENT_SPLIT.split(raw) if len(compact(s)) >= 3]
+
+
+def _recover_value(raw, spec):
+    """Derive a normalisable value from the provider's own source quote.
+
+    Used only when the provider returned ``raw_value`` but no ``value``: the quote
+    is still real evidence, so the pipeline extracts the typed value itself instead
+    of dropping the field.  Callers must record VALUE_RECOVERED_FROM_RAW so a
+    reviewer can tell machine recovery from a provider value.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    dtype = spec.get("data_type")
+    if dtype == "list":
+        parts = [p.strip(" .。") for p in _SEGMENT_SPLIT.split(text) if p.strip(" .。")]
+        return parts or None
+    if dtype in {"money", "decimal"}:
+        for match in re.finditer(r"[+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?", unicodedata.normalize("NFKC", text)):
+            try:
+                return normalize(match.group(0), dtype)
+            except (ValueError, TypeError):
+                continue
+        return None
+    if dtype == "date":
+        iso = re.findall(r"\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?", unicodedata.normalize("NFKC", text))
+        for chunk in iso:
+            try:
+                value = normalize(chunk, "date")
+            except (ValueError, TypeError):
+                continue
+            if value:
+                return value
+        return None
+    if dtype == "account":
+        match = re.search(r"[A-Za-z0-9][A-Za-z0-9 -]{5,}", unicodedata.normalize("NFKC", text))
+        if not match:
+            return None
+        try:
+            return normalize(match.group(0), "account")
+        except (ValueError, TypeError):
+            return None
+    if dtype in {"rows"}:
+        return None
+    return text
+
+
+def _rebind_blocks(raw, pages, spec):
+    """Locate the provider's quote inside OCR blocks when it sent no usable ids.
+
+    Only textual evidence is bound: a quote must occur in page text, whole or as
+    its own clauses.  Callers record EVIDENCE_REBOUND so the binding stays visible.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    target = compact(raw)
+    hits = [b.id for p in pages for b in p.blocks if target and target in compact(b.text)]
+    if hits:
+        return hits[:8]
+    loose_target = _loose(raw)
+    hits = [b.id for p in pages for b in p.blocks if loose_target and len(loose_target) >= 6
+            and loose_target in _loose(b.text)]
+    if hits:
+        return hits[:8]
+    segs = _segments(raw)
+    if not segs:
+        return []
+    matched = []
+    for seg in segs:
+        seg_compact = compact(seg)
+        seg_loose = _loose(seg)
+        found = None
+        for p in pages:
+            for b in p.blocks:
+                text_compact, text_loose = compact(b.text), _loose(b.text)
+                if seg_compact in text_compact or (len(seg_loose) >= 6 and seg_loose in text_loose):
+                    found = b.id
+                    break
+            if found:
+                break
+        if found and found not in matched:
+            matched.append(found)
+    # Require real coverage: one clause of many is not enough evidence.
+    if len(segs) <= 2:
+        return matched if len(matched) >= 1 else []
+    return matched if len(matched) >= max(2, math.ceil(len(segs) * 0.6)) else []
+
+
+def _grounded(raw, evidence_text):
+    """Layered grounding: exact, punctuation-tolerant, then per-clause."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    tight = compact(raw)
+    if tight and tight in evidence_text:
+        return "exact"
+    loose_raw, loose_evidence = _loose(raw), _loose(evidence_text)
+    if loose_raw and len(loose_raw) >= 4 and loose_raw in loose_evidence:
+        return "loose"
+    segs = _segments(raw)
+    if segs:
+        hits = 0
+        for seg in segs:
+            seg_compact, seg_loose = compact(seg), _loose(seg)
+            if seg_compact in evidence_text or (len(seg_loose) >= 4 and seg_loose in loose_evidence):
+                hits += 1
+        if hits == len(segs):
+            return "segments"
+    return None
+
+
 def validate_candidate(candidate,spec,pages,method):
     """Provider output never supplies source coordinates or a trusted quality score."""
     by_id={b.id:(p,b) for p in pages for b in p.blocks}
@@ -105,8 +237,15 @@ def validate_candidate(candidate,spec,pages,method):
     result.pop('identifier_boundary', None)
     ids=result.get("block_ids",[])
     if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i in by_id for i in ids):
-        result["issues"].append("EVIDENCE_MISSING_OR_UNKNOWN")
-        ids=[]
+        # The quote can still be located from page text; bind it instead of dropping
+        # the candidate outright, and keep the binding explicit for review.
+        rebound=_rebind_blocks(result.get("raw_value"),pages,spec)
+        if rebound:
+            ids=rebound
+            result["issues"].append("EVIDENCE_REBOUND")
+        else:
+            result["issues"].append("EVIDENCE_MISSING_OR_UNKNOWN")
+            ids=[]
     result["block_ids"]=ids
     source_pages={by_id[i][0].number for i in ids}
     coordinate_issues={by_id[i][1].bbox_issue for i in ids if by_id[i][1].bbox_issue}
@@ -129,19 +268,32 @@ def validate_candidate(candidate,spec,pages,method):
         result["issues"].append("VISUAL_REVIEW_REQUIRED")
     if spec.get('choices') and state!='selected':
         result['issues'].append('SELECTION_NOT_CONFIRMED')
+    supplied=result.get("value")
+    recovered=False
+    if supplied in (None,"",[]):
+        recovered_value=_recover_value(result.get("raw_value"),spec)
+        if recovered_value not in (None,"",[]):
+            supplied=recovered_value
+            result["value"]=recovered_value
+            recovered=True
     try:
-        value=normalize(result.get("value"),spec["data_type"])
+        value=normalize(supplied,spec["data_type"])
         if value is not None and spec.get('choices'):value=normalize_choice(value,spec)
     except (ValueError,TypeError,OverflowError):
         value=None
         result["issues"].append("INVALID_FIELD_TYPE")
+    if recovered and value is not None:
+        result["issues"].append("VALUE_RECOVERED_FROM_RAW")
     if value is None:
         result["issues"].append("NO_VALUE")
     result["normalized_value"]=value
     raw=result.get("raw_value")
     if not isinstance(raw,str): result["raw_value"]=None
     evidence=" ".join(by_id[i][1].text for i in ids)
-    grounded=isinstance(raw,str) and bool(raw.strip()) and compact(raw) in compact(evidence)
+    grounded_kind=_grounded(raw,compact(evidence)) if ids else None
+    if grounded_kind in {"loose","segments"}:
+        result["issues"].append("GROUNDED_"+grounded_kind.upper())
+    grounded=grounded_kind is not None
     if not grounded and isinstance(raw,str) and method=='vision' and state=='selected' and spec.get('choices'):
         # The OCR proves the option label; only pixels prove its effective mark.
         label=selection_label(raw)
@@ -156,7 +308,7 @@ def validate_candidate(candidate,spec,pages,method):
                 result['identifier_boundary'] = identifier_check['boundary']
     # This gate checks OCR grounding. A separate, auditable blind pixel pass can
     # support a correction; this function never silently rewrites OCR tokens.
-    if grounded and spec["data_type"] in {"money","decimal","date","account","currency_code","unit"}:
+    if grounded and not recovered and spec["data_type"] in {"money","decimal","date","account","currency_code","unit"}:
         try:
             if not field_equivalent(normalize_source(raw,spec),value,spec):
                 result["issues"].append("VALUE_SOURCE_MISMATCH")
@@ -260,7 +412,11 @@ def resolve(spec,candidates,page_failed=False):
         scoped_candidates.append(candidate)
     candidates=scoped_candidates
     meaningful=[c for c in candidates if c.get("normalized_value") is not None and not inactive(c)]
-    valid=[c for c in meaningful if not c["issues"]]
+    # Repair traces stay on the candidate for audit, but they are not defects: the
+    # value is still grounded in OCR text that the pipeline located itself.
+    def blocking(candidate):
+        return [code for code in (candidate.get("issues") or []) if code not in _INFO_ONLY_ISSUES]
+    valid=[c for c in meaningful if not blocking(c)]
     # Suggestions must be stable and evidence-led.  This ranking only chooses
     # which candidate to display as a suggestion; it never clears a conflict.
     method_rank={'blind_region_pixels':4,'vision':3,'regional_ocr':2,'ocr_semantic':1}
@@ -277,7 +433,7 @@ def resolve(spec,candidates,page_failed=False):
                 scores.append(score)
         return min(scores,default=0.0)
     def rank(candidate):
-        return (int(not candidate.get('issues')), len(candidate.get('evidence') or []),
+        return (int(not blocking(candidate)), len(candidate.get('evidence') or []),
                 method_rank.get(candidate.get('method'),0),
                 evidence_score(candidate))
     chosen=max(valid or meaningful, key=rank) if (valid or meaningful) else None
@@ -306,7 +462,7 @@ def resolve(spec,candidates,page_failed=False):
         status="conflict"
     elif chosen is None:
         status="missing"
-    elif chosen["issues"]:
+    elif blocking(chosen):
         status="needs_review"
     else:
         status="accepted"
