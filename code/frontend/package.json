@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:trial": "tsc -b && vite build --base=/trial/",
     "preview": "vite preview",
     "test": "vitest run"
   },
