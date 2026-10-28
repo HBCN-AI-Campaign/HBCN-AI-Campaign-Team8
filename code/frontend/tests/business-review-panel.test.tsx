@@ -84,6 +84,28 @@ describe('business review panel', () => {
     expect(screen.queryByText('买方一致且等于借款人')).toBeNull()
     expect(api.runBusinessReview).not.toHaveBeenCalled()
   })
+  it('distinguishes explicit AI execution errors from parsing diagnostics and evidence gaps without changing four-state results', async () => {
+    const technical = ['BRANCH', 'TRANCHE', 'PURPOSE'].map(rule => ({
+      ...base.findings[0], finding_id: rule, rule_id: rule, rule_name: rule,
+      status: 'needs_review' as const, why: 'SDK JSON原始失败原因', reason: 'SDK JSON原始失败原因',
+      c1_review: { status: 'needs_review' as const, reason: 'SDK JSON原始失败原因', service_error: 'invalid_sdk_item' },
+    }))
+    const parsing = { ...base.findings[0], finding_id: 'PARSING_READY', rule_id: 'PARSING_READY', rule_name: '材料识别检查', status: 'needs_review' as const }
+    const gap = { ...base.findings[0], finding_id: 'GAP', rule_id: 'GAP', rule_name: '证据不足项', status: 'needs_review' as const, reason: 'SDK JSON文字只作原原因，不据文字猜技术失败' }
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [...technical, parsing, gap] })
+    mount(undefined, false)
+    expect(await screen.findByText('其中 AI执行失败 3 项 · 识别诊断 1 项；技术失败不等于材料缺口。')).toBeTruthy()
+    expect(screen.getAllByText('AI执行失败')).toHaveLength(3)
+    expect(screen.getByText('识别诊断')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /BRANCH/ }))
+    expect(screen.getByText('SDK JSON原始失败原因')).toBeTruthy()
+    expect(screen.getByText(/AI执行失败：invalid_sdk_item.*业务状态：needs_review/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /证据不足项/ }))
+    expect(screen.getByText(gap.reason)).toBeTruthy()
+    expect(technical.every(finding => finding.status === 'needs_review')).toBe(true)
+    expect(api.resolveBusinessReview).not.toHaveBeenCalled()
+  })
+
   it('separates persisted identity, status, reminder and flat evidence without inventing a location', async () => {
     const onLocate = vi.fn()
     vi.mocked(api.businessReview).mockResolvedValue({ ...base, run_id: 45, findings: [{ ...base.findings[0],
