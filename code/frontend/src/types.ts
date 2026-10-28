@@ -281,6 +281,8 @@ export interface ParsedField {
   suggested_value?: ParsedField["value"]
   effective_value?: ParsedField["value"]
   verification_status?: string
+  /** 采信依据：auto_basic_field = 基础字段按规则直接采信（非人工确认），仍可修改 */
+  adoption_basis?: string | null
   choices?: string[]
   confirmation_reason?: string
   row_results?: ParsedRowResult[]
@@ -424,6 +426,8 @@ export interface ParseRunStatus {
   result?: ParseResult | null
   error?: string | null
   error_detail?: string | null
+  /** 后端给出的人类可读失败原因（如「OCR 服务未返回文字」），优先于 error_detail 展示 */
+  detail?: string | null
 }
 
 export interface ParseRunProgress {

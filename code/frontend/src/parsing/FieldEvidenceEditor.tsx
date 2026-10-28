@@ -47,7 +47,9 @@ export function FieldEvidenceEditor({ field, machineField, onChange, onConfirm, 
       : field.kind === 'currency' || field.kind === 'number' ? <InputNumber<string>
         stringMode controls={false} aria-label={field.label}
         value={field.value == null ? null : String(field.value)} style={{ width: '100%' }} onChange={onChange} />
-        : <Input aria-label={field.label} value={field.value == null ? '' : String(field.value)} onChange={e => onChange(e.target.value)} />}
+        : <Input.TextArea aria-label={field.label} autoSize={{ minRows: 2, maxRows: 12 }}
+          style={{ fontSize: 13, lineHeight: 1.7, wordBreak: 'break-word' }}
+          value={field.value == null ? '' : String(field.value)} onChange={e => onChange(e.target.value)} />}
     <Space>
       <Tag color={review.color}>{review.label}</Tag>
       {field.value_origin && <Tag>{({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' })[field.value_origin]}</Tag>}

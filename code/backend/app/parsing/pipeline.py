@@ -5,12 +5,15 @@ from pathlib import Path
 from html.parser import HTMLParser
 import hashlib
 import math
+import re
 import time
+import unicodedata
 import uuid
 
 from .config import ParserSettings, get_settings
 from .cache import ResultCache, file_digest, context_version
 from .contracts import ParseError
+from .field_policy import AUTO_ADOPTION_BASIS, auto_accept, is_auto_field
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
 from .preprocess import prepare
 from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
@@ -96,6 +99,160 @@ def field_quality(field,regional_attempts=()):
         source_page_present=type(page) is int and page>0,source_box_valid=_valid_bbox(source.get('bbox')))
 
 
+_SEGMENT_SPLIT = re.compile(r"[;；\n]+")
+
+# Repair traces: kept on the candidate for audit, but they describe how the
+# pipeline recovered a real quote, not a defect of the value.
+_INFO_ONLY_ISSUES = {"EVIDENCE_REBOUND", "GROUNDED_LOOSE", "GROUNDED_SEGMENTS",
+                     "VALUE_RECOVERED_FROM_RAW"}
+
+
+def _loose(value):
+    """Compare text ignoring whitespace, punctuation and width (NFKC).
+
+    OCR and a language model rarely agree on semicolons, dashes or spacing, so the
+    strict ``compact`` equality alone rejects quotes that are really present.
+    """
+    text = unicodedata.normalize("NFKC", str(value)).casefold()
+    return re.sub(r"[\s\W_]+", "", text)
+
+
+def _segments(raw):
+    return [s.strip() for s in _SEGMENT_SPLIT.split(raw) if len(compact(s)) >= 3]
+
+
+_LABEL_HINTS = ("请按", "请填写", "如适用", "按以下", "以下第", "请选择", "填列")
+
+
+def _looks_like_label(value):
+    """A printed form prompt is not the field's value.
+
+    Line items on these forms are printed as ``label: (fill here)``; the semantic
+    model often quotes the label itself.  Treating that as a value produces a
+    confident-looking but useless cell, so it is rejected explicitly.
+    """
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if not text:
+        return False
+    if text.endswith((":", "：")):
+        return True
+    if any(hint in text for hint in _LABEL_HINTS):
+        return True
+    return False
+
+
+def _recover_value(raw, spec):
+    """Derive a normalisable value from the provider's own source quote.
+
+    Used only when the provider returned ``raw_value`` but no ``value``: the quote
+    is still real evidence, so the pipeline extracts the typed value itself instead
+    of dropping the field.  Callers must record VALUE_RECOVERED_FROM_RAW so a
+    reviewer can tell machine recovery from a provider value.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    dtype = spec.get("data_type")
+    if dtype == "list":
+        parts = [p.strip(" .。") for p in _SEGMENT_SPLIT.split(text) if p.strip(" .。")]
+        return parts or None
+    if dtype in {"money", "decimal"}:
+        for match in re.finditer(r"[+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?", unicodedata.normalize("NFKC", text)):
+            try:
+                return normalize(match.group(0), dtype)
+            except (ValueError, TypeError):
+                continue
+        return None
+    if dtype == "date":
+        iso = re.findall(r"\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?", unicodedata.normalize("NFKC", text))
+        for chunk in iso:
+            try:
+                value = normalize(chunk, "date")
+            except (ValueError, TypeError):
+                continue
+            if value:
+                return value
+        return None
+    if dtype == "account":
+        match = re.search(r"[A-Za-z0-9][A-Za-z0-9 -]{5,}", unicodedata.normalize("NFKC", text))
+        if not match:
+            return None
+        try:
+            return normalize(match.group(0), "account")
+        except (ValueError, TypeError):
+            return None
+    if dtype in {"rows"}:
+        return None
+    if _looks_like_label(text):
+        return None
+    return text
+
+
+def _rebind_blocks(raw, pages, spec):
+    """Locate the provider's quote inside OCR blocks when it sent no usable ids.
+
+    Only textual evidence is bound: a quote must occur in page text, whole or as
+    its own clauses.  Callers record EVIDENCE_REBOUND so the binding stays visible.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    target = compact(raw)
+    hits = [b.id for p in pages for b in p.blocks if target and target in compact(b.text)]
+    if hits:
+        return hits[:8]
+    loose_target = _loose(raw)
+    hits = [b.id for p in pages for b in p.blocks if loose_target and len(loose_target) >= 6
+            and loose_target in _loose(b.text)]
+    if hits:
+        return hits[:8]
+    segs = _segments(raw)
+    if not segs:
+        return []
+    matched = []
+    for seg in segs:
+        seg_compact = compact(seg)
+        seg_loose = _loose(seg)
+        found = None
+        for p in pages:
+            for b in p.blocks:
+                text_compact, text_loose = compact(b.text), _loose(b.text)
+                if seg_compact in text_compact or (len(seg_loose) >= 6 and seg_loose in text_loose):
+                    found = b.id
+                    break
+            if found:
+                break
+        if found and found not in matched:
+            matched.append(found)
+    # Require real coverage: one clause of many is not enough evidence.
+    if len(segs) <= 2:
+        return matched if len(matched) >= 1 else []
+    return matched if len(matched) >= max(2, math.ceil(len(segs) * 0.6)) else []
+
+
+def _grounded(raw, evidence_text):
+    """Layered grounding: exact, punctuation-tolerant, then per-clause."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    tight = compact(raw)
+    if tight and tight in evidence_text:
+        return "exact"
+    loose_raw, loose_evidence = _loose(raw), _loose(evidence_text)
+    if loose_raw and len(loose_raw) >= 4 and loose_raw in loose_evidence:
+        return "loose"
+    segs = _segments(raw)
+    if segs:
+        hits = 0
+        for seg in segs:
+            seg_compact, seg_loose = compact(seg), _loose(seg)
+            if seg_compact in evidence_text or (len(seg_loose) >= 4 and seg_loose in loose_evidence):
+                hits += 1
+        if hits == len(segs):
+            return "segments"
+    return None
+
+
 def validate_candidate(candidate,spec,pages,method):
     """Provider output never supplies source coordinates or a trusted quality score."""
     by_id={b.id:(p,b) for p in pages for b in p.blocks}
@@ -107,8 +264,16 @@ def validate_candidate(candidate,spec,pages,method):
     result.pop('identifier_boundary', None)
     ids=result.get("block_ids",[])
     if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i in by_id for i in ids):
+        # The quote can still be located from page text; bind it instead of dropping
+        # the candidate outright. The defect stays on record, so review can still see
+        # that the provider cited a block id that does not exist.
         result["issues"].append("EVIDENCE_MISSING_OR_UNKNOWN")
-        ids=[]
+        rebound=_rebind_blocks(result.get("raw_value"),pages,spec)
+        if rebound:
+            ids=rebound
+            result["issues"].append("EVIDENCE_REBOUND")
+        else:
+            ids=[]
     result["block_ids"]=ids
     source_pages={by_id[i][0].number for i in ids}
     coordinate_issues={by_id[i][1].bbox_issue for i in ids if by_id[i][1].bbox_issue}
@@ -131,19 +296,38 @@ def validate_candidate(candidate,spec,pages,method):
         result["issues"].append("VISUAL_REVIEW_REQUIRED")
     if spec.get('choices') and state!='selected':
         result['issues'].append('SELECTION_NOT_CONFIRMED')
+    supplied=result.get("value")
+    recovered=False
+    if supplied in (None,"",[]):
+        recovered_value=_recover_value(result.get("raw_value"),spec)
+        if recovered_value not in (None,"",[]):
+            supplied=recovered_value
+            result["value"]=recovered_value
+            recovered=True
     try:
-        value=normalize(result.get("value"),spec["data_type"])
+        value=normalize(supplied,spec["data_type"])
         if value is not None and spec.get('choices'):value=normalize_choice(value,spec)
     except (ValueError,TypeError,OverflowError):
         value=None
         result["issues"].append("INVALID_FIELD_TYPE")
+    if recovered and value is not None:
+        result["issues"].append("VALUE_RECOVERED_FROM_RAW")
     if value is None:
         result["issues"].append("NO_VALUE")
+    if isinstance(value,str) and _looks_like_label(value):
+        # Never present a printed prompt as the field value.
+        result["issues"].append("LABEL_TEXT_NOT_VALUE")
     result["normalized_value"]=value
     raw=result.get("raw_value")
     if not isinstance(raw,str): result["raw_value"]=None
     evidence=" ".join(by_id[i][1].text for i in ids)
-    grounded=isinstance(raw,str) and bool(raw.strip()) and compact(raw) in compact(evidence)
+    grounded_kind=_grounded(raw,compact(evidence)) if ids else None
+    # 文字类字段用模糊/分段匹配命中也算"原文里有"，但要留痕提醒核对。
+    # 视觉类字段的最终依据是像素而非 OCR 文本，横线、勾叉本来就不在文字里，
+    # 因此不对它记这类提示，否则会把正常的图像核实结果染成可疑。
+    if grounded_kind in {"loose","segments"} and method!='vision':
+        result["issues"].append("GROUNDED_"+grounded_kind.upper())
+    grounded=grounded_kind is not None
     if not grounded and isinstance(raw,str) and method=='vision' and state=='selected' and spec.get('choices'):
         # The OCR proves the option label; only pixels prove its effective mark.
         label=selection_label(raw)
@@ -158,7 +342,7 @@ def validate_candidate(candidate,spec,pages,method):
                 result['identifier_boundary'] = identifier_check['boundary']
     # This gate checks OCR grounding. A separate, auditable blind pixel pass can
     # support a correction; this function never silently rewrites OCR tokens.
-    if grounded and spec["data_type"] in {"money","decimal","date","account","currency_code","unit"}:
+    if grounded and not recovered and spec["data_type"] in {"money","decimal","date","account","currency_code","unit"}:
         try:
             if not field_equivalent(normalize_source(raw,spec),value,spec):
                 result["issues"].append("VALUE_SOURCE_MISMATCH")
@@ -282,7 +466,16 @@ def resolve(spec,candidates,page_failed=False):
         scoped_candidates.append(candidate)
     candidates=scoped_candidates
     meaningful=[c for c in candidates if c.get("normalized_value") is not None and not inactive(c)]
-    valid=[c for c in meaningful if not c["issues"]]
+    # Repair traces stay on the candidate for audit, but they are not defects: the
+    # value is still grounded in OCR text that the pipeline located itself.
+    def blocking(candidate):
+        codes=candidate.get("issues") or []
+        rebound="EVIDENCE_REBOUND" in codes
+        return [code for code in codes if code not in _INFO_ONLY_ISSUES
+                # 引用了不存在的块，但原文里已重新定位到：瑕疵由 EVIDENCE_REBOUND
+                # 留痕，不因此丢掉这个值（仍需人工复核）。
+                and not (rebound and code=="EVIDENCE_MISSING_OR_UNKNOWN")]
+    valid=[c for c in meaningful if not blocking(c)]
     # Suggestions must be stable and evidence-led.  This ranking only chooses
     # which candidate to display as a suggestion; it never clears a conflict.
     method_rank={'blind_region_pixels':4,'vision':3,'regional_ocr':2,'ocr_semantic':1}
@@ -299,7 +492,7 @@ def resolve(spec,candidates,page_failed=False):
                 scores.append(score)
         return min(scores,default=0.0)
     def rank(candidate):
-        return (int(not candidate.get('issues')), len(candidate.get('evidence') or []),
+        return (int(not blocking(candidate)), len(candidate.get('evidence') or []),
                 method_rank.get(candidate.get('method'),0),
                 evidence_score(candidate))
     chosen=max(valid or meaningful, key=rank) if (valid or meaningful) else None
@@ -328,10 +521,13 @@ def resolve(spec,candidates,page_failed=False):
         status="conflict"
     elif chosen is None:
         status="missing"
-    elif chosen["issues"]:
-        status="needs_review"
+    elif blocking(chosen):
+        # 采信口径（2026-10-28）：只要值本身站得住（原文可核、格式可过、没有互相矛盾）
+        # 就直接成为工作值，不再逐个等人点确认；真出错由下游规则和跨单据比对发现。
+        status="accepted" if auto_accept(spec,chosen) else "needs_review"
     else:
         status="accepted"
+    auto_accepted=status=="accepted" and bool(blocking(chosen))
     # Keep a usable suggestion separate from the effective rule value.  A field
     # with evidence but unresolved issues must remain prefillable without becoming
     # an accepted fact.
@@ -346,11 +542,15 @@ def resolve(spec,candidates,page_failed=False):
         ])
     pages=sorted({e.get("page") for e in (chosen.get("evidence") or []) if isinstance(e,dict) and isinstance(e.get("page"),int)}) if chosen else []
     kind={"money":"currency","decimal":"number","list":"list","rows":"json"}.get(spec["data_type"],"text")
+    adoption_basis=chosen.get('adoption_basis') if chosen else None
+    if auto_accepted:
+        # 留痕：这个值是"基础字段自动采信"，不是人工确认过的。
+        adoption_basis=AUTO_ADOPTION_BASIS
     return dict(key=spec["key"],label=spec["label"],value=value,
         suggested_value=suggested_value,effective_value=value,
         verification_status=status,value_origin='code' if chosen and chosen.get('method')=='code_mapping' else 'unknown',
         verification_issues=chosen.get('verification_issues',[]) if chosen else [],
-        adoption_basis=chosen.get('adoption_basis') if chosen else None,
+        adoption_basis=adoption_basis,
         confidence_source=chosen.get('confidence_source') if chosen else None,
         adoption_threshold=chosen.get('adoption_threshold') if chosen else None,
         location_status=chosen.get('location_status') if chosen else None,
@@ -535,7 +735,37 @@ def refresh_cached_decisions(document):
             if 'MEASUREMENT_UNIT_UNRESOLVED' not in issues:
                 issues.append('MEASUREMENT_UNIT_UNRESOLVED')
     apply_facility_applicability(document.get("fields") or [])
+    _promote_adoptable_fields(document)
     return document
+
+
+def _promote_adoptable_fields(document):
+    """把"值已从原文取到、只是带轻微瑕疵"的待核实项提升为已采信。
+
+    采信策略变化后，已经解析过的回执不需要重新 OCR 也应该体现新规则：原件没变，
+    变的只是"这个值要不要人再点一遍"。这里只做状态提升，不重新挑选候选，
+    因此不会改动已选中的值、来源或派生关系（例如扣款日期→付款日期的映射）。
+    """
+    specs={s["key"]:s for s in FIELDS.get(document.get("type_code"), [])}
+    for field in document.get("fields") or []:
+        # A cached suggestion does not resolve disagreement between candidates.
+        # Keep the conflict for the existing SDK to decide, without discarding
+        # any working value already written by AI or a person.
+        if field.get("status") in {"accepted","conflict"} or field.get("value_origin") in {"ai","human"}:
+            continue
+        spec=specs.get(field.get("key"))
+        if not spec or not is_auto_field(spec):
+            continue
+        value=field.get("suggested_value")
+        if value in (None,"",[]):
+            continue
+        matched=next((c for c in (field.get("candidates") or [])
+                      if not c.get("superseded") and c.get("normalized_value")==value
+                      and c.get("source")==field.get("source")), None)
+        if matched is None or not auto_accept(spec,matched):
+            continue
+        field.update(status="accepted",verification_status="accepted",value=value,
+                     effective_value=value,adoption_basis=AUTO_ADOPTION_BASIS)
 
 
 def _project_document_fields(document):
@@ -590,6 +820,62 @@ def _bind_evidence_locations(document, evidence_refs):
             item['bbox']=None
         bound.append(item)
     return bound
+
+
+def _prefill_unresolved_candidates(document):
+    """Carry the table forward with the best candidate while keeping it unverified.
+
+    Policy (AGENTS.md 2026-10-26): a usable candidate must not be blocked by a
+    conflict, a missing BBox or an unresolved semantic check; AI should write the
+    working value whenever it has one.
+
+    在这之上（2026-10-28，肖瑶）：**只要值站得住就落表**——能取到原文值且没有被判成可疑，
+    就直接成为已采信的工作值，不再占据人工核实清单；人仍然可以改。取值冲突、值为空、
+    勾选未核实等"落表只会污染后续核对"的情况保持 needs_review，记录
+    adoption_basis='prefill_unverified' 与 AI_UNRESOLVED_PREFILL，供业务判断退回。
+    """
+    filled=0
+    from .rule_fields import rule_field_catalog
+    specs={s['key']:s for s in FIELDS.get(document.get('type_code'),[])}
+    for definition in rule_field_catalog(document.get('type_code')):
+        specs.setdefault(definition['rule_field'],{**definition,'key':definition['rule_field']})
+    for field in document.get('fields') or []:
+        if field.get('value') not in (None,'',[]):
+            continue
+        if field.get('value_origin')=='human':
+            continue
+        suggested=field.get('suggested_value')
+        if suggested in (None,'',[]):
+            continue
+        if _looks_like_label(suggested) if isinstance(suggested,str) else False:
+            issues=field.setdefault('issues',[])
+            if 'LABEL_TEXT_NOT_VALUE' not in issues:
+                issues.append('LABEL_TEXT_NOT_VALUE')
+            continue
+        spec=specs.get(field.get('key'))
+        # 值能从原文取到、格式站得住，就直接成为工作值，不必等人工点确认；
+        # 有人改过仍以人工为准（上面已跳过）。取值冲突仍交人工判断。
+        if spec and field.get('status')!='conflict' and is_auto_field(spec):
+            candidate=next((c for c in (field.get('candidates') or [])
+                            if not c.get('superseded') and c.get('normalized_value')==suggested
+                            and c.get('source')==field.get('source')),None)
+            if candidate is not None and auto_accept(spec,candidate):
+                field.update(value=suggested,effective_value=suggested,status='accepted',
+                             verification_status='accepted',adoption_basis=AUTO_ADOPTION_BASIS,
+                             absence_kind=None)
+                filled+=1
+                continue
+        unresolved_status='conflict' if field.get('status')=='conflict' else 'needs_review'
+        field.update(value=suggested,effective_value=suggested,status=unresolved_status,
+                     verification_status=unresolved_status,adoption_basis='prefill_unverified',
+                     absence_kind=None)
+        issues=field.setdefault('issues',[])
+        if 'AI_UNRESOLVED_PREFILL' not in issues:
+            issues.append('AI_UNRESOLVED_PREFILL')
+        filled+=1
+    if filled:
+        _project_document_fields(document)
+    return filled
 
 
 def resolve_parse_fields(result, runner=None):
@@ -711,6 +997,10 @@ def resolve_parse_fields(result, runner=None):
             field['scope']={'pages':sorted({ref['page'] for ref in decision['evidence_refs']
                                            if type(ref.get('page')) is int and ref['page']>=1})}
         _project_document_fields(document)
+    # Final pass: whatever AI could not confirm but still has a usable candidate is
+    # prefilled as an unverified working value so review can continue downstream.
+    for document in output.get('documents') or []:
+        _prefill_unresolved_candidates(document)
     output['field_resolution']={'model_trace':traces,'errors':errors}
     return output
 
@@ -756,6 +1046,18 @@ def refresh_parse_result(result, *, resolve_with_ai=False, runner=None):
     return refreshed
 
 
+def _settled(spec,candidates):
+    """是否已经"看清"这个字段，不需要再做区域重读/像素盲读。
+
+    不能拿 ``resolve()['status']=='accepted'`` 判断：采信口径已放宽成"只要值站得住
+    就先落表"，accepted 表示"可以先落到表里给人改"，不表示"已经核实清楚"。混用会
+    让只有 LOW_OCR_SCORE 的勾选类字段跳过整页重读，把没看清的勾直接落成事实。
+    这里的口径是：已采信，且至少有一个候选本身没有留下任何瑕疵。
+    """
+    return (resolve(spec,candidates)['status']=='accepted'
+            and any(not c.get('issues') and c.get('normalized_value') is not None for c in candidates))
+
+
 class ParsingPipeline:
     def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None):
         self.cfg=cfg or get_settings()
@@ -775,7 +1077,7 @@ class ParsingPipeline:
             choices=bool(spec.get('choices'))
             if spec['data_type'] not in {'money','decimal','unit','date','account'} and not choices:continue
             active=[c for c in candidates[spec['key']] if not c.get('superseded')]
-            if resolve(spec,active)['status']=='accepted':continue
+            if _settled(spec,active):continue
             for c in reversed(active):
                 if choices and not (c.get('method')=='vision' and c.get('visual_state')=='selected'
                     and set(c['issues'])=={'LOW_OCR_SCORE'}):continue
@@ -829,7 +1131,7 @@ class ParsingPipeline:
             active=[c for c in candidates[spec['key']] if not c.get('superseded')]
             if spec['data_type'] not in {'money','decimal','unit'} and not any(
                 c.get('identifier_boundary', {}).get('kind') == 'possible_following_field_merge' for c in active):continue
-            if resolve(spec,active)['status'] in {'accepted','conflict'}:continue
+            if _settled(spec,active) or resolve(spec,active)['status']=='conflict':continue
             for original in reversed(active):
                 prepared=correction_crop(original,spec,pages,self.cfg.max_pixels)
                 if prepared is None:continue
@@ -860,11 +1162,17 @@ class ParsingPipeline:
         numbered_invoice = tcode=='PROFORMA_INVOICE' and len(pages)>1
         candidates=defaultdict(list)
         errors=[]
-        for page in pages:
-            if page.needs_ocr:
-                self.progress(stage="ocr",filename=filename,page=page.number,total_pages=len(pages))
+        ocr_pages=[page for page in pages if page.needs_ocr]
+        if ocr_pages:
+            # 先报一页"开工"，之后的真实页码由 on_page 逐页推进。
+            self.progress(stage="ocr",filename=filename,page=ocr_pages[0].number,total_pages=len(pages))
         if hasattr(self.ocr,"analyze_pages"):
-            outcomes=self.ocr.analyze_pages(path,pages)
+            on_page=None
+            if getattr(self.ocr,"supports_page_progress",False):
+                def on_page(done,total,number,_filename=filename,_total=len(pages)):
+                    self.progress(stage="ocr",filename=_filename,page=number,total_pages=_total)
+            outcomes=(self.ocr.analyze_pages(path,pages,on_page=on_page) if on_page
+                else self.ocr.analyze_pages(path,pages))
             for page in pages:
                 if not page.needs_ocr:continue
                 outcome=outcomes.get(page.number,ParseError("OCR_RESULT_MISSING"))
@@ -1052,6 +1360,8 @@ class ParsingPipeline:
             if record is not None:
                 doc=cache.reused(record,item["filename"],item.get("pdf_url"))
                 refresh_cached_decisions(doc)
+                # 重判后必须重算文档级未决项与状态，否则缓存回执会继续显示旧的"待核实"。
+                _project_document_fields(doc)
             else:
                 try:
                     doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))

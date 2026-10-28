@@ -12,8 +12,9 @@ from unittest.mock import patch
 from app.parsing import jobs
 from app.parsing.cache import ResultCache, file_digest, context_version
 from app.parsing.config import ParserSettings
-from app.parsing.pipeline import ParsingPipeline
-from app.parsing.registry import SCHEMA_VERSION
+from app.parsing.contracts import Block, Page
+from app.parsing.pipeline import ParsingPipeline, refresh_parse_result, resolve, resolve_parse_fields, validate_candidate
+from app.parsing.registry import A, SCHEMA_VERSION
 
 
 def fake_document(filename, pdf_file):
@@ -35,7 +36,10 @@ def counting_document(issues=None):
 
 
 def run_parse(cfg, uploads, fake, run_id):
-    pipeline = ParsingPipeline(cfg, ocr=object(), semantic=object())
+    # 注入空仲裁器：这些用例只关心缓存命中/落盘，不该真的去问模型。
+    # 本机起了 assistant-runtime 时，默认 runners 会真发 HTTP，一个用例要跑 45s 以上。
+    pipeline = ParsingPipeline(cfg, ocr=object(), semantic=object(),
+                               business_runner=lambda kind, payload: {"items": [], "model_trace": []})
     empty_context = dict(status="needs_review", issues=[], borrowers=[], allocations=[],
                          selected_borrower_id=None, selected_allocation_id=None)
     with patch.object(ParsingPipeline, "parse_document", fake), \
@@ -53,10 +57,13 @@ class ResultCacheTests(unittest.TestCase):
         self.upload = [{"path": str(self.source), "filename": "提款指令.pdf", "pdf_url": "uploads/a/1.pdf"}]
 
     def settings(self, **overrides):
+        # _env_file=None：缓存键必须只由用例显式给出的设置决定。否则本机 .env
+        # （例如 PARSER_VISION_IMAGE_ENABLED=true）会把"改了设置"变成"没改"，
+        # 用例静默变成缓存命中。
         values = dict(result_cache_dir=str(self.cache_dir), ocr_provider="textin",
                       vision_model="qwen3.8-flash")
         values.update(overrides)
-        return ParserSettings(**values)
+        return ParserSettings(_env_file=None, **values)
 
     def test_same_file_and_engines_reuses_the_receipt_without_parsing_again(self):
         counter, fake = counting_document()
@@ -180,6 +187,40 @@ class ResultCacheTests(unittest.TestCase):
             saved = jobs.save_completed(result, 7)
         record = cache.load(digest, "textin", "qwen3.8-flash", version)
         self.assertEqual(record["run_id"], saved["parse_run_id"])
+
+
+class ConflictRefreshTests(unittest.TestCase):
+    def receipt(self):
+        page = Page(1, 100, 100, b'offline', [
+            Block('first', '100.00', [.1, .1, .3, .2], .99, 'native'),
+            Block('second', '200.00', [.1, .3, .3, .4], .99, 'native'),
+        ])
+        candidates = [validate_candidate(dict(value=value, raw_value=value,
+            block_ids=[block_id], visual_state='clear'), A, [page], 'vision')
+            for value, block_id in [('100.00', 'first'), ('200.00', 'second')]]
+        field = resolve(A, candidates)
+        return {'documents': [{'doc_code': 'PAY-01', 'type_code': 'PAYMENT_INSTRUCTION',
+                               'fields': [field]}]}
+
+    def test_cached_conflicting_candidates_are_not_automatically_verified(self):
+        original = self.receipt()
+        refreshed = refresh_parse_result(original)
+        field = refreshed['documents'][0]['fields'][0]
+        self.assertEqual(field['status'], 'conflict')
+        self.assertEqual(field['verification_status'], 'conflict')
+        self.assertIsNone(field['effective_value'])
+        self.assertEqual(len(field['candidates']), 2)
+        self.assertIsNone(original['documents'][0]['fields'][0]['value'])
+
+    def test_incomplete_sdk_keeps_working_value_and_conflict_reminder(self):
+        refreshed = resolve_parse_fields(self.receipt(), runner=lambda *_: {'items': []})
+        field = next(f for f in refreshed['documents'][0]['fields'] if f['key'] == 'amount')
+        self.assertEqual(field['value'], '100.00')
+        self.assertEqual(field['effective_value'], '100.00')
+        self.assertEqual(field['status'], 'conflict')
+        self.assertEqual(field['verification_status'], 'conflict')
+        self.assertEqual(field['adoption_basis'], 'prefill_unverified')
+        self.assertIn('CONFLICTING_VALUES', field['issues'])
 
 
 if __name__ == "__main__":

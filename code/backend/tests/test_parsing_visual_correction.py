@@ -96,8 +96,11 @@ class VisualCorrectionTests(unittest.TestCase):
         self.assertEqual(attempts[0]['status'],'accepted')
         active=[c for c in candidates['invoice_no'] if not c.get('superseded')]
         self.assertEqual(resolve(invoice,active)['value'],'PI-2023-8843')
-        self.assertEqual(active[0]['evidence'][0]['text'],p.blocks[0].text)
-        self.assertEqual(active[0]['verification'],'blind_region_pixels')
+        # 原候选保留供审计（OCR 文本不被改写），像素转录作为独立候选追加，
+        # 由 resolve 按"有瑕疵/无瑕疵"排序选中后者——不是把原候选标 superseded。
+        verified=[c for c in active if c.get('verification')=='blind_region_pixels']
+        self.assertEqual(len(verified),1)
+        self.assertEqual(verified[0]['evidence'][0]['text'],p.blocks[0].text)
         semantic.transcribe_region.assert_called_once()
 
     def test_actual_partial_identifiers_and_unknown_labels_are_ineligible(self):

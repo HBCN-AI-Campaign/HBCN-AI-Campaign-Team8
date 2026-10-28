@@ -961,15 +961,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         confirmLoading={savingEdit}
         okText="保存并重新核对"
         cancelText="取消"
+        width={760}
         destroyOnHidden
       >
         <p className="muted" style={{ marginBottom: 8 }}>
-          修改抓取到的识别值。保存后系统将自动重新核对并刷新判定结果。
+          修改抓取到的识别值。内容较长（多个借款人、多行地址、明细行）时可直接换行书写，输入框会随内容自动变高。保存后系统将自动重新核对并刷新判定结果。
         </p>
-        <Input
+        <Input.TextArea
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
-          onPressEnter={() => void saveEdit()}
+          autoSize={{ minRows: 4, maxRows: 16 }}
+          style={{ fontSize: 13, lineHeight: 1.7, wordBreak: 'break-word' }}
           placeholder="请输入正确的值"
           autoFocus
         />

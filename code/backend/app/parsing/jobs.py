@@ -109,6 +109,28 @@ def _name_cache_origin(result,run_id):
         pass
 
 
+def _failure_detail(exc):
+    """把异常翻译成业务能看懂的一句话，而不是只留 PARSING_FAILED。
+
+    解析失败最常见的原因是外部服务（OCR / 大模型）不可用，用户看不到原因时
+    只能反复重试。这里保留原始错误码，同时给出可执行的提示。
+    """
+    code = str(exc).strip() or exc.__class__.__name__
+    hints = (
+        ("OCR_", "OCR 服务未返回文字"),
+        ("TEXTIN_", "TextIn 服务不可用"),
+        ("SEMANTIC_TIMEOUT", "大模型识别超时"),
+        ("SEMANTIC_HTTP_", "大模型接口返回错误"),
+        ("SEMANTIC_", "大模型返回内容不合规"),
+        ("VISION_IMAGE_NOT_AUTHORIZED", "图像核对未获授权"),
+        ("PDF_", "文件无法读取"),
+    )
+    for prefix, hint in hints:
+        if code.startswith(prefix):
+            return f"{hint}（{code[:120]}）" if code != prefix else hint
+    return code[:200]
+
+
 def _execute(run,uploads):
     def progress(**event):
         run.update(state="running",progress=event,updated_at=now())
@@ -121,14 +143,15 @@ def _execute(run,uploads):
         result["parse_run_id"]=run["id"]
         run.update(state="completed", result=result, error=None, error_detail=None, updated_at=now())
     except Exception as exc:
-        # Keep the stable public error code while exposing a short, non-secret
-        # diagnostic category so clients do not blame every failure on OCR.
+        # error_detail 是排障用的稳定分类（dev 引入）；detail 是给业务看的中文提示（xy 引入）。
+        # 两者都写：前端优先显示 detail，排障时仍能按 error_detail 归类。
         detail = type(exc).__name__
         if isinstance(exc, ModuleNotFoundError) and getattr(exc, "name", None):
             detail = f"missing_dependency:{exc.name}"
         elif isinstance(exc, ParseError):
             detail = str(exc)[:120] or type(exc).__name__
-        run.update(state="failed", error="PARSING_FAILED", error_detail=detail, updated_at=now())
+        run.update(state="failed", error="PARSING_FAILED", error_detail=detail,
+                   detail=_failure_detail(exc), updated_at=now())
     finally:
         if pipeline: pipeline.close()
         _write(run)

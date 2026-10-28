@@ -121,6 +121,13 @@ const FIELD_ISSUE_LABELS: Record<string, string> = {
   VALUE_SOURCE_MISMATCH: '识别值与原文不一致',
   VISUAL_REVIEW_REQUIRED: '需查看原件图像核对',
   VISUAL_AMBIGUOUS: '原件标记不清',
+  // 以下为"已落表但留有痕迹"的提示，不代表没有取到值
+  EVIDENCE_REBOUND: '模型给的位置有误，已按原文重新定位',
+  GROUNDED_LOOSE: '原文为模糊匹配，建议核对',
+  GROUNDED_SEGMENTS: '原文为分段匹配，建议核对',
+  VALUE_RECOVERED_FROM_RAW: '数值由原文引文解析得到',
+  AI_UNRESOLVED_PREFILL: 'AI 未能确认，已按候选预填（待核实）',
+  LABEL_TEXT_NOT_VALUE: '识别到的是表格提示语，已拒绝作为取值',
 }
 
 function issueLabel(code: string): string {

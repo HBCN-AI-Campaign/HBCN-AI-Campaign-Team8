@@ -1,10 +1,34 @@
-import { Layout, Tag, Avatar, Button, Dropdown, type MenuProps } from 'antd'
+import { useEffect, useState } from 'react'
+import { Layout, Tag, Avatar, Button, Dropdown, Tooltip, type MenuProps } from 'antd'
 import { RobotOutlined } from '@ant-design/icons'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
 import './MainLayout.css'
+import { http } from '@/api'
 
 const { Header, Content } = Layout
+
+/** 顶栏版本标签：显示当前解析引擎版本，便于测试时回追是哪个版本。 */
+function VersionTag() {
+  const [meta, setMeta] = useState<{ app_version?: string; parse_engine_version?: string; parse_engine_changelog?: Record<string, string> } | null>(null)
+  useEffect(() => {
+    let alive = true
+    http.get('/api/meta')
+      .then((res) => { if (alive) setMeta(res.data) })
+      .catch(() => { /* 版本信息缺失不影响业务页面 */ })
+    return () => { alive = false }
+  }, [])
+  if (!meta?.parse_engine_version) return null
+  const version = meta.parse_engine_version
+  const note = meta.parse_engine_changelog?.[version] || ''
+  return (
+    <Tooltip title={note ? `解析引擎 v${version}：${note}` : `解析引擎 v${version}`}>
+      <Tag color="blue" style={{ marginInlineEnd: 0, fontVariantNumeric: 'tabular-nums' }}>
+        解析 v{version}
+      </Tag>
+    </Tooltip>
+  )
+}
 
 function roleTag(role: string): { label: string; color: string } {
   const map: Record<string, { label: string; color: string }> = {
@@ -69,7 +93,8 @@ export default function MainLayout() {
           <span className="platform-name">境外贷款单据审核平台</span>
         </div>
 
-        <div className="main-header-user" style={{ display: 'flex', alignItems: 'center' }}>
+        <div className="main-header-user" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <VersionTag />
           {role === 'reviewer' && <Button type={isAssistant ? 'primary' : 'text'} icon={<RobotOutlined />} onClick={() => navigate('/assistant')}>慧眼助手</Button>}
           <Tag color={tag.color}>{tag.label}</Tag>
           <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>

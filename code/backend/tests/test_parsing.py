@@ -116,22 +116,28 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("INVALID_EVIDENCE_COORDINATES",c["issues"])
         self.assertIsNone(c["source"])
         self.assertIsNone(resolve(A,[c])["value"])
-    def test_missing_bbox_keeps_candidate_for_review_without_inventing_source(self):
+    def test_missing_bbox_never_invents_source_but_basic_value_still_lands(self):
+        # v2.4 采信策略：金额属于基础字段，坐标缺失不再阻断落表；
+        # 但依然不得凭空生成坐标，且要留"自动采信"的痕迹。
         p=page();p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
         c=validate_candidate(candidate(),A,[p],"vision")
         result=resolve(A,[c])
         self.assertIn('EVIDENCE_BBOX_MISSING',c['issues'])
         self.assertEqual(c['normalized_value'],'123456.78')
-        self.assertEqual(result['status'],'needs_review')
-        self.assertIsNone(result['value'])
+        self.assertEqual(result['status'],'accepted')
+        self.assertEqual(result['value'],'123456.78')
+        self.assertEqual(result['adoption_basis'],'auto_basic_field')
         self.assertIsNone(result['source'])
         quality=page_quality(p)
         self.assertEqual((quality['valid_box_count'],quality['missing_box_count']),(0,1))
     def test_review_candidate_keeps_suggestion_separate_from_effective_value(self):
-        p=page();p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
-        c=validate_candidate(candidate(),A,[p],'vision')
-        result=resolve(A,[c])
-        self.assertEqual(result['suggested_value'],'123456.78')
+        # 值本身可疑（识别值与原文对不上）时，建议值必须与生效值分开保留。
+        borrower=FIELDS['FACILITY_LETTER'][0]
+        p=page(text='ABCD有限公司')
+        c=validate_candidate(candidate('ABCD有限公司','ABCD有限公司'),borrower,[p],'vision')
+        c['issues']=['VALUE_SOURCE_MISMATCH']
+        result=resolve(borrower,[c])
+        self.assertEqual(result['suggested_value'],'ABCD有限公司')
         self.assertIsNone(result['effective_value'])
         self.assertEqual(result['verification_status'],'needs_review')
         self.assertEqual(result['scope'],{'pages':[1]})
@@ -157,10 +163,14 @@ class EvidenceTests(unittest.TestCase):
                     path,'payment.pdf',type_code='PAYMENT_INSTRUCTION')
         fields={field['key']:field for field in doc['fields']}
         self.assertEqual(doc['issues'],[])
-        self.assertEqual(fields['amount']['status'],'needs_review')
-        self.assertIn('EVIDENCE_BBOX_MISSING',fields['amount']['issues'])
-        self.assertEqual(fields['payment_date']['status'],'needs_review')
-        self.assertIn('LOW_OCR_SCORE',fields['payment_date']['issues'])
+        # 金额是基础字段：坐标缺失也直接落表。
+        self.assertEqual(fields['amount']['status'],'accepted')
+        self.assertEqual(fields['amount']['adoption_basis'],'auto_basic_field')
+        # 低 OCR 分数不再拦落表（2026-10-28 口径：先落表，错了靠跨单据比对发现），
+        # 但分数本身仍留在候选上供抽查。
+        self.assertEqual(fields['payment_date']['status'],'accepted')
+        self.assertTrue(any('LOW_OCR_SCORE' in (c.get('issues') or [])
+                            for c in fields['payment_date']['candidates']))
         self.assertEqual(fields['payee']['status'],'accepted')
         self.assertEqual(fields['payee']['value'],'Example Payee Limited')
     def test_structured_row_without_bbox_is_returned_for_review(self):
@@ -181,7 +191,10 @@ class EvidenceTests(unittest.TestCase):
         c=validate_candidate(candidate(ids=["p1b0","p2b0"]),A,[first,second],"vision")
         self.assertIn("EVIDENCE_SPANS_MULTIPLE_PAGES",c["issues"])
         self.assertIsNone(c["source"])
-        self.assertIsNone(resolve(A,[c])["value"])
+        # 基础字段（金额）跨页证据照样落表，但坐标不得被压到第一页。
+        landed=resolve(A,[c])
+        self.assertEqual(landed['value'],'123456.78')
+        self.assertIsNone(landed['source'])
     def test_model_cannot_override_amount(self):
         c=validate_candidate(candidate("999999"),A,[page()],"vision")
         self.assertIn("VALUE_SOURCE_MISMATCH",c["issues"])
@@ -689,7 +702,9 @@ class ProviderTests(unittest.TestCase):
         self.assertIn("不代表选中状态",seen["payload"]["messages"][0]["content"])
 
     def test_image_input_requires_explicit_capability_flag(self):
-        cfg=ParserSettings(vision_base_url="https://model.example/v1",vision_api_key="test",vision_model="test")
+        # 显式关掉，不读本地 .env：本机测试环境可能已获业务授权开启图像核实。
+        cfg=ParserSettings(_env_file=None,vision_base_url="https://model.example/v1",
+            vision_api_key="test",vision_model="test",vision_image_enabled=False)
         with httpx.Client(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("image request must be blocked")))) as client:
             provider=OpenAICompatibleVisionProvider(cfg,client)
             with self.assertRaisesRegex(ParseError,"VISION_IMAGE_NOT_AUTHORIZED"):
