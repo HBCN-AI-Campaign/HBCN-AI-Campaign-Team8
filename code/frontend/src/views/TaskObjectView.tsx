@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   App as AntdApp,
   Alert,
@@ -65,6 +65,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const { code: routeCode = '' } = useParams<{ code: string }>()
   const code = taskCode ?? routeCode
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
   const displayName = useAuthStore((s) => s.displayName)
@@ -80,7 +82,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [reviewFieldErrors, setReviewFieldErrors] = useState<Record<string, unknown>[]>([])
   const [reviewVersion, setReviewVersion] = useState('')
   const reviewReadVersion = useRef(0)
-  const [activeTab, setActiveTab] = useState('rules')
+  const [activeTab, setActiveTab] = useState('review')
+  useEffect(() => {
+    setActiveTab(requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
+  }, [code, requestedTab])
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
   const [processReportPreviewHtml, setProcessReportPreviewHtml] = useState<string | null>(null)
   const [processReportPreviewError, setProcessReportPreviewError] = useState<string | null>(null)
@@ -120,7 +125,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setDetail(d)
     void refreshResults().catch(() => {})
     setReviewRefreshKey(value => value + 1)
-  }, message)
+  }, message, () => setActiveTab('parsing-evidence'))
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results)
@@ -185,7 +190,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   // 初始加载：详情 + 结果
   useEffect(() => {
     setSelectedDocumentId(null)
-    setActiveTab('review')
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
@@ -754,7 +758,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               >
                 {!supp.inputDigest && <Alert type="warning" message="当前材料版本未取得，请刷新后再操作。" />}
                 <SupplementDocuments code={code} existing={detail?.documents ?? []} disabled={!supp.inputDigest || supp.supping}
-                  onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow} />
+                  onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow}
+                  onSubmit={docs => supp.doSupplement(docs)} />
               </Card>
 
               <Input.TextArea

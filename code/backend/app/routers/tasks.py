@@ -648,8 +648,23 @@ def supplement_task(
     task = lock_task_inputs(db, task)
     from ..business_review.supplements import apply_supplement_locked
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
+    from sqlalchemy import func
+    latest_seq = db.query(func.max(models.Supplement.seq)).filter_by(task_id=task.id).scalar() or 0
+    supplement = models.Supplement(task=task, seq=latest_seq + 1,
+        supplement_type='file' if payload.documents else 'field',
+        require_note=task.review_comment, supply_note=payload.note.strip() or None,
+        status='supplied', supplied_by=user.id, supply_time=models._now())
+    db.add(supplement)
+    db.flush()
+    changed_codes = {change['doc_code'] for change in supplement_detail['changes']}
+    for document in task.documents:
+        if document.doc_code in changed_codes:
+            document.supplement_id = supplement.id
     _run_and_persist(db, task, actor_id=user.id)
     review = latest_review_run(db, task.id)
+    supplement_detail.update(supplement_id=supplement.id, supplement_seq=supplement.seq,
+        parse_run_ids=sorted({d.parse_run_id for d in payload.documents if d.parse_run_id}),
+        current_digest=review.input_hash, review_run_id=review.id)
     db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=user.id,
         action="supplement", reason=payload.note.strip() or "未填写理由", detail=supplement_detail))
     task.needs_recheck = False
@@ -690,7 +705,9 @@ def get_business_review(
     user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
-    return run_response(latest_review_run(db, task.id), task)
+    from ..business_review.supplements import supplement_input_digest
+    return {**run_response(latest_review_run(db, task.id), task),
+        'current_supplement_digest': supplement_input_digest(task)}
 
 
 def _render_business_review_report(db: Session, task, review_run, *, process_report: bool) -> HTMLResponse:

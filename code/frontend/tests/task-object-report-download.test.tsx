@@ -72,12 +72,12 @@ vi.mock('@/views/task-object/hooks/useObjectGraph', () => ({
 
 import TaskObjectView from '@/views/TaskObjectView'
 
-function mountTask() {
+function mountTask(path = '/') {
   return render(
     <StrictMode>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <App>
-          <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <TaskObjectView taskCode="2026-0006" />
           </MemoryRouter>
         </App>
@@ -125,6 +125,11 @@ describe('TaskObjectView report download', () => {
       value: vi.fn(),
     })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  })
+
+  it('补件链接直接进入最终回复页，不要求用户手动寻找补件入口', async () => {
+    mountTask('/tasks/2026-0006?tab=final')
+    await waitFor(() => expectActive('final'))
   })
 
   it('顶部、最终提示和草稿使用当前持久审核，原规则仍明确保留 (isolated synthetic)', async () => {

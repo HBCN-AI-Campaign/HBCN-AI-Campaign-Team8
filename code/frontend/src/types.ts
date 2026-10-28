@@ -199,6 +199,7 @@ export interface BusinessReviewRun {
   input_hash?: string
   /** Current task snapshot, distinct from the stored review's input_hash. */
   current_input_digest?: string
+  current_supplement_digest?: string
   created_at?: string
   findings: BusinessReviewFinding[]
   decision_model: {

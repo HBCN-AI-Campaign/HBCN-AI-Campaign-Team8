@@ -2,6 +2,7 @@
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+import hashlib
 from fastapi import HTTPException
 
 from ..models import Document, Role, TaskStatus
@@ -11,6 +12,13 @@ from .adapter import document_sha256
 from . import verifications
 
 
+def supplement_input_digest(task):
+    """Include the last submitted batch so a prior round cannot be replayed."""
+    digest = input_fingerprint(task)
+    seq = max((batch.seq for batch in task.supplements), default=0)
+    return hashlib.sha256(f'{digest}:{seq}'.encode('utf-8')).hexdigest() if seq else digest
+
+
 def apply_supplement_locked(db, task, payload, user, *, update_fields):
     """Caller holds lock_task_inputs and owns the transaction and review audit."""
     if user.role!=Role.OPERATOR or task.submitted_by!=user.id:
@@ -18,7 +26,7 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     if task.status!=TaskStatus.NEED_SUPPLEMENT:
         raise HTTPException(409,"仅待补件任务可以补件")
     current_digest=input_fingerprint(task)
-    if payload.input_digest!=current_digest:
+    if payload.input_digest!=supplement_input_digest(task):
         raise HTTPException(409,"材料版本已变化，请刷新后重新提交补件")
     note=payload.note.strip()
     if payload.added_files:raise HTTPException(422,"请上传真实文件并完成解析，不能仅登记文件名")
@@ -63,7 +71,7 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
         updates.append((doc,item))
     before=deepcopy([dict(doc_code=doc.doc_code,
         type_code=getattr(doc.type_code,"value",doc.type_code),pdf_file=doc.pdf_file,
-        fields=doc.fields,field_sources=doc.field_sources) for doc in task.documents])
+        fields=doc.fields,field_sources=doc.field_sources,supplement_id=doc.supplement_id) for doc in task.documents])
     # State compare-and-set admits one supplement; a second stale submission fails.
     changed=db.query(type(task)).filter_by(id=task.id,status=TaskStatus.NEED_SUPPLEMENT).update(
         {"status":TaskStatus.PENDING,"needs_recheck":True},synchronize_session=False)
@@ -73,7 +81,7 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     for incoming,target,fields,sources in prepared:
         previous_document=deepcopy(dict(doc_code=target.doc_code,
             type_code=getattr(target.type_code,'value',target.type_code),pdf_file=target.pdf_file,
-            fields=target.fields,field_sources=target.field_sources)) if target else None
+            fields=target.fields,field_sources=target.field_sources,supplement_id=target.supplement_id)) if target else None
         if not target:
             index=1
             while f"{incoming.type_code}-S{index:02d}" in codes:index+=1
@@ -111,5 +119,5 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
             verifications.record(db,task=task,doc_id=doc.id,field_key=item.field_key,
                 status=verifications.parse_status(item.status),basis_note=item.basis_note,
                 source_ref=item.source_ref,actor=user)
-    return {"previous_digest":current_digest,"previous_documents":before,
+    return {"previous_digest":current_digest,"submitted_digest":payload.input_digest,"previous_documents":before,
             "changes":changes,"reason_provided":bool(note)}

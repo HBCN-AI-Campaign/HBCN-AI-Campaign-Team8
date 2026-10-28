@@ -10,6 +10,7 @@ export function useSupplement(
   code: string,
   onDetailRefresh: (d: TaskDetail) => void,
   message: MessageInstance,
+  onSubmitted?: () => void,
 ) {
   const [supping, setSupping] = useState(false)
   const [suppNote, setSuppNote] = useState('')
@@ -19,12 +20,15 @@ export function useSupplement(
   const [parsing, setParsing] = useState(false)
   const [inputDigest, setInputDigest] = useState('')
   const generation = useRef(0)
+  const submitting = useRef(false)
+  const submitted = useRef(onSubmitted); submitted.current = onSubmitted
   useEffect(() => {
     const current = ++generation.current
+    submitting.current = false
     setSuppEdits({}); setSuppDocuments([]); setSuppNote(''); setInputDigest(''); setSupping(false); setParsing(false)
     api.businessReview(code).then(data => {
       if (current !== generation.current) return
-      const digest = data.current_input_digest
+      const digest = data.current_supplement_digest ?? data.current_input_digest
       setInputDigest(typeof digest === 'string' ? digest : '')
       if (!digest) message.error('未取得当前材料版本，暂不能提交补件；请刷新后再操作。')
     }).catch(() => { if (current === generation.current) message.error('未能读取材料版本，请刷新页面后补件') })
@@ -49,7 +53,8 @@ export function useSupplement(
     }))
   }, [])
 
-  const doSupplement = useCallback(async () => {
+  const doSupplement = useCallback(async (documents?: SupplementDocumentInput[]) => {
+    if (submitting.current) return
     // 扁平化字段改动
     const field_updates: SupplementFieldUpdate[] = []
     for (const [doc_code, fields] of Object.entries(suppEdits)) {
@@ -57,16 +62,18 @@ export function useSupplement(
         field_updates.push({ doc_code, field_key, value })
       }
     }
-    if (!inputDigest || parsing) { message.info('请等待材料版本读取及文件识别完成'); return }
+    if (!inputDigest || parsing && !documents) { message.info('请等待材料版本读取及文件识别完成'); return }
     const current = generation.current
+    submitting.current = true
     setSupping(true)
     try {
       await api.supplementTask(code, {
         note: suppNote,
         field_updates,
         input_digest: inputDigest,
-        documents: suppDocuments,
+        documents: documents ?? suppDocuments,
       })
+      if (current !== generation.current) return
       // 刷新详情
       const fresh = await api.taskDetail(code)
       if (current !== generation.current) return
@@ -74,7 +81,14 @@ export function useSupplement(
       setSuppEdits({})
       setSuppDocuments([])
       setSuppNote('')
+      setInputDigest('')
+      // A successful save cleared this draft; read the next version only now.
+      void api.businessReview(code).then(data => {
+        if (current !== generation.current) return
+        setInputDigest(data.current_supplement_digest ?? data.current_input_digest ?? '')
+      }).catch(() => { if (current === generation.current) message.warning('补件已保存；未取得新材料版本，请刷新后再补件。') })
       message.success('补件已提交，已读取最新任务；请查看字段和审核结果')
+      submitted.current?.()
     } catch {
       // 写入可能已完成；只读取快照，保留草稿与提交时的版本，不重试写请求。
       try {
@@ -84,7 +98,7 @@ export function useSupplement(
       } catch { /* 拦截器已提示读取失败 */ }
       if (current === generation.current) message.warning('补件响应未确认，已尝试读取最新结果；未重复提交，补件草稿已保留。')
     } finally {
-      if (current === generation.current) setSupping(false)
+      if (current === generation.current) { submitting.current = false; setSupping(false) }
     }
   }, [code, suppEdits, suppDocuments, suppNote, inputDigest, parsing, onDetailRefresh, message])
 

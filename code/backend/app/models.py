@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -153,6 +154,9 @@ class ReviewTask(Base):
     results: Mapped[list["CheckResult"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )
+    supplements: Mapped[list["Supplement"]] = relationship(
+        back_populates="task", cascade="all, delete-orphan", order_by="Supplement.seq"
+    )
 
 
 class ParsingTaskSubmission(Base):
@@ -177,14 +181,36 @@ class Document(Base):
     pdf_file: Mapped[str | None] = mapped_column(String(128), nullable=True)
     # 字段级定位信息 {field_key: {page, bbox:[x0,y0,x1,y1]}}，供「定位原文」高亮
     field_sources: Mapped[dict] = mapped_column(JSON, default=dict)
+    supplement_id: Mapped[int | None] = mapped_column(ForeignKey("t_supplement.id"), nullable=True, index=True)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="documents")
+    supplement: Mapped["Supplement | None"] = relationship(back_populates="documents")
     # 人工核实层：追加式历史（规则门禁按 id 最大取当前态；随单据一并删除）
     field_verifications: Mapped[list["FieldVerification"]] = relationship(
         "FieldVerification",
         order_by="FieldVerification.id",
         cascade="all, delete-orphan",
     )
+
+
+class Supplement(Base):
+    """Submitted supplement batches; detailed prior originals remain in review events."""
+    __tablename__ = "t_supplement"
+    __table_args__ = (UniqueConstraint("task_id", "seq", name="uk_supp_task_seq"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    supplement_type: Mapped[str] = mapped_column(String(16))
+    require_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    supply_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="supplied")
+    supplied_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    create_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
+    supply_time: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+
+    task: Mapped["ReviewTask"] = relationship(back_populates="supplements")
+    documents: Mapped[list["Document"]] = relationship(back_populates="supplement")
 
 
 class CheckStatus(str, enum.Enum):

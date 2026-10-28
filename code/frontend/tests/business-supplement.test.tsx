@@ -23,6 +23,65 @@ beforeEach(() => {
 })
 
 describe('real supplement workflow', () => {
+  it('批量自动入口直接携带实际回执提交，重复点击只解析一轮', async () => {
+    let finish!: (value: ParseResult) => void
+    vi.mocked(api.parseFiles).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const onSubmit = vi.fn().mockResolvedValue(undefined), onChange = vi.fn()
+    const view = render(<App><SupplementDocuments code="CASE" existing={[]} disabled={false}
+      onChange={onChange} onBusy={vi.fn()} onSource={vi.fn()} onSubmit={onSubmit} /></App>)
+    const first = new File(['first synthetic bytes'], '支付指令.pdf', { type: 'application/pdf' })
+    const second = new File(['second synthetic bytes'], '运单.pdf', { type: 'application/pdf' })
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [first, second] } })
+    const button = screen.getByRole('button', { name: '上传并提交补件' })
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(button); fireEvent.click(button)
+    const secondDocument = { ...parsed.documents[0], doc_code: 'WAYBILL-01', type_code: 'WAYBILL', source_filename: '运单.pdf', pdf_file: 'uploads/test/second.pdf', fields: [] }
+    await act(async () => finish({ ...parsed, documents: [parsed.documents[0], secondDocument] }))
+    expect(api.parseFiles).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(api.parseFiles).mock.calls[0][0]).toEqual([first, second])
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit).toHaveBeenCalledWith([
+      expect.objectContaining({ parse_run_id: 'receipt', doc_code: 'PAYMENT_INSTRUCTION-01', fields: { amount: '12000000.00' }, replaces_doc_code: null }),
+      expect.objectContaining({ parse_run_id: 'receipt', doc_code: 'WAYBILL-01', fields: {}, replaces_doc_code: null }),
+    ])
+  })
+
+  it('切换任务后不把旧解析提交给新任务', async () => {
+    let finish!: (value: ParseResult) => void
+    vi.mocked(api.parseFiles).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const onSubmit = vi.fn(), onChange = vi.fn(), onBusy = vi.fn(), onSource = vi.fn()
+    const view = render(<App><SupplementDocuments code="OLD" existing={[]} disabled={false}
+      onChange={onChange} onBusy={onBusy} onSource={onSource} onSubmit={onSubmit} /></App>)
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [new File(['synthetic'], '支付.pdf')] } })
+    const button = screen.getByRole('button', { name: '上传并提交补件' })
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(button)
+    view.rerender(<App><SupplementDocuments code="NEW" existing={[]} disabled={false}
+      onChange={onChange} onBusy={onBusy} onSource={onSource} onSubmit={onSubmit} /></App>)
+    await act(async () => finish(parsed))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(onChange).toHaveBeenLastCalledWith([])
+  })
+
+  it('自动补件使用批次版本，识别阶段无需等React落状态，并阻止同步重入', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ status: 'needs_review', is_current: true,
+      current_input_digest: 'material-digest', current_supplement_digest: 'batch-digest',
+      findings: [], decision_model: { status: 'completed', threshold: .9 }, advisories: {} })
+    let finish!: (value: never) => void
+    vi.mocked(api.supplementTask).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    vi.mocked(api.taskDetail).mockResolvedValue({ task_code: 'CASE' } as TaskDetail)
+    const submitted = vi.fn()
+    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages, submitted))
+    await waitFor(() => expect(result.current.inputDigest).toBe('batch-digest'))
+    act(() => result.current.setParsing(true))
+    const docs: SupplementDocumentInput[] = [{ doc_code: 'PI1', type_code: 'PAYMENT_INSTRUCTION', parse_run_id: 'receipt', fields: {} }]
+    let first!: Promise<void>
+    act(() => { first = result.current.doSupplement(docs); void result.current.doSupplement(docs) })
+    expect(api.supplementTask).toHaveBeenCalledTimes(1)
+    expect(api.supplementTask).toHaveBeenCalledWith('CASE', expect.objectContaining({ documents: docs, input_digest: 'batch-digest' }))
+    await act(async () => { finish({ task_code: 'CASE' } as never); await first })
+    expect(submitted).toHaveBeenCalledTimes(1)
+  })
   it('缺少当前材料摘要时不以历史审核hash代替版本检查', async () => {
     vi.mocked(api.businessReview).mockResolvedValue({ status: 'needs_review', is_current: false,
       input_hash: 'old-review', findings: [], decision_model: { status: 'pending', threshold: .9 }, advisories: {} })
