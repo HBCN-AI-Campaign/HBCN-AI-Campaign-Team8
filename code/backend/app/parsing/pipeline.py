@@ -565,6 +565,36 @@ def _bind_evidence_locations(document, evidence_refs):
     return bound
 
 
+def _prefill_unresolved_candidates(document):
+    """Carry the table forward with the best candidate while keeping it unverified.
+
+    Policy (AGENTS.md 2026-10-26): a usable candidate must not be blocked by a
+    conflict, a missing BBox or an unresolved semantic check; AI should write the
+    working value whenever it has one.  A prefill here is never a verified fact:
+    it stays needs_review, records adoption_basis='prefill_unverified' and keeps an
+    explicit issue so the reviewer can confirm or return it.
+    """
+    filled=0
+    for field in document.get('fields') or []:
+        if field.get('value') not in (None,'',[]):
+            continue
+        if field.get('value_origin')=='human':
+            continue
+        suggested=field.get('suggested_value')
+        if suggested in (None,'',[]):
+            continue
+        field.update(value=suggested,effective_value=suggested,status='needs_review',
+                     verification_status='needs_review',adoption_basis='prefill_unverified',
+                     absence_kind=None)
+        issues=field.setdefault('issues',[])
+        if 'AI_UNRESOLVED_PREFILL' not in issues:
+            issues.append('AI_UNRESOLVED_PREFILL')
+        filled+=1
+    if filled:
+        _project_document_fields(document)
+    return filled
+
+
 def resolve_parse_fields(result, runner=None):
     """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
 
@@ -682,6 +712,10 @@ def resolve_parse_fields(result, runner=None):
             field['scope']={'pages':sorted({ref['page'] for ref in decision['evidence_refs']
                                            if type(ref.get('page')) is int and ref['page']>=1})}
         _project_document_fields(document)
+    # Final pass: whatever AI could not confirm but still has a usable candidate is
+    # prefilled as an unverified working value so review can continue downstream.
+    for document in output.get('documents') or []:
+        _prefill_unresolved_candidates(document)
     output['field_resolution']={'model_trace':traces,'errors':errors}
     return output
 
