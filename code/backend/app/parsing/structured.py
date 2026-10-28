@@ -38,17 +38,39 @@ def section_pages(pages,key):
 
 
 def extract_structures(pages,semantic,cfg,progress):
-    fields=[];attempts=[];used=0
+    fields=[];attempts=[]
     extract=getattr(semantic,'extract_records',None)
+    plans=[]
     for definition in STRUCTURED_FIELDS:
         key=definition['key'];selected,gap=section_scope(pages,key)
-        numbers=sorted({p.number for p,_ in selected})
         allowed={b.id for _,b in selected}
-        scoped=[replace(p,blocks=[b for b in p.blocks if b.id in allowed]) for p in pages if p.number in numbers]
+        if selected and not gap:
+            selected_pages={p.number for p,_ in selected}
+            positions=[i for i,p in enumerate(pages) if p.number in selected_pages]
+            first,last=min(positions),max(positions)
+            # OCR-empty pages inside a known section still contain real pixels.
+            # Retain empty continuations up to the next page with a boundary or
+            # text, while keeping out the lender/security blocks themselves.
+            while last+1<len(pages) and not pages[last+1].blocks:last+=1
+            scoped=[replace(p,blocks=[b for b in p.blocks if b.id in allowed]) for p in pages[first:last+1]]
+        else:scoped=list(pages)
+        numbers=[p.number for p in scoped]
         records=[];issues=[gap] if gap else []
         spec=dict(definition,row_schema=row_schema(key))
+        if gap:
+            spec['visual_fallback']=True
+            spec['note']+=' OCR章节定位不完整，请直接检查原图识别本字段所属主体/表格。仅返回焦点页开始的行，邻页仅作续文上下文；不把贷款人、担保人或其他章节内容混入。没有可引用OCR时，每列cell_sources使用实际page、raw_value和空block_ids；不编造块或坐标。不清楚、跨页未完整时complete=false。'
         if not callable(extract):issues.append('STRUCTURE_PROVIDER_NOT_AVAILABLE')
-        for number in numbers if callable(extract) else []:
+        plans.append(dict(definition=definition,key=key,numbers=numbers,scoped=scoped,
+                          gap=gap,spec=spec,records=records,issues=issues,visited=[]))
+    # Share the existing total call budget across independent fields, rather than
+    # letting a long unlocated borrower section consume every call before limits
+    # and allocations have had a chance to run.
+    for index in range(max((len(p['numbers']) for p in plans),default=0)):
+        for plan in plans if callable(extract) else []:
+            if index>=len(plan['numbers']):continue
+            key=plan['key'];number=plan['numbers'][index];numbers=plan['numbers'];scoped=plan['scoped']
+            records=plan['records'];issues=plan['issues'];spec=plan['spec']
             # Two pages retain carry-over group names and split legal names without
             # treating every chunk as a complete, competing value of the collection.
             if key=='borrowers':
@@ -57,10 +79,18 @@ def extract_structures(pages,semantic,cfg,progress):
                 if number!=numbers[0]:context=[p for p in scoped if p.number in {number-1,number}]
             else:
                 context=[p for p in scoped if p.number in ({number,number+1} if number==numbers[0] else {number-1,number})]
-            if used>=cfg.max_structure_calls:
-                issues.append('STRUCTURE_CALL_BUDGET_EXCEEDED');break
-            used+=1
-            attempt=dict(key=key,focus_page=number,context_pages=[p.number for p in context],status='started')
+            if plan['gap']:
+                context=scoped[max(0,index-1):index+2]
+            if len(context)>cfg.max_vision_pages_per_call:
+                if cfg.max_vision_pages_per_call==2:
+                    context=scoped[index:index+2] if index+1<len(scoped) else scoped[max(0,index-1):index+1]
+                else:context=[p for p in context if p.number==number]
+                issues.append('STRUCTURE_CONTEXT_PAGE_LIMIT')
+            if len(attempts)>=cfg.max_structure_calls:
+                issues.append('STRUCTURE_CALL_BUDGET_EXCEEDED');continue
+            plan['visited'].append(number)
+            attempt=dict(key=key,focus_page=number,context_pages=[p.number for p in context],status='started',
+                         scope='image_fallback' if plan['gap'] else 'ocr_section')
             attempts.append(attempt)
             try:
                 progress(stage='structure',page=number,total_pages=len(pages))
@@ -76,10 +106,16 @@ def extract_structures(pages,semantic,cfg,progress):
                     if sources and not any(s['page']==number for s in sources):
                         ignored+=1;continue
                     result['focus_page']=number
+                    if plan['gap']:
+                        result['issues'].append('STRUCTURE_SCOPE_UNVERIFIED');result['status']='needs_review'
+                    if not response['complete']:
+                        result['issues'].append('STRUCTURE_PAGE_INCOMPLETE');result['status']='needs_review'
                     records.append(result)
                 attempt.update(status='completed',rows=len(response['records']),complete=response['complete'],ignored_context_rows=ignored)
             except ParseError as exc:
                 issues.append(str(exc));attempt.update(status='failed',code=str(exc))
+    for plan in plans:
+        definition=plan['definition'];key=plan['key'];records=plan['records'];issues=plan['issues']
         rows=merge_records(key,records)
         issues.extend(i for r in rows for i in r['issues'])
         if not rows:issues.append('STRUCTURE_NOT_FOUND')
@@ -95,5 +131,5 @@ def extract_structures(pages,semantic,cfg,progress):
             value=[r['value'] for r in rows] if accepted else None,status='accepted' if accepted else 'needs_review',
             confidence=.9 if accepted else 0.0,source=source,raw_value=None,
             method='vision_records',row_results=rows,issues=list(dict.fromkeys(issues)),
-            candidates=[],choices=[]))
+            candidates=[],choices=[],unvisited_pages=[n for n in plan['numbers'] if n not in plan['visited']]))
     return fields,attempts

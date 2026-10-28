@@ -794,7 +794,9 @@ def _source_evidence_boxes(document):
                     _valid_bbox(value['bbox'])):
                 boxes.add((value['page'],tuple(value['bbox'])))
             for key,child in value.items():
-                if key!='evidence_refs':
+                # Original responses are retained for audit, not as registered
+                # locations. Typed cell_sources contain model quotes/IDs too.
+                if key not in {'evidence_refs','original','cell_sources'}:
                     visit(child)
         elif isinstance(value,list):
             for child in value:visit(child)
@@ -1187,11 +1189,17 @@ class ParsingPipeline:
                     except ParseError as exc:
                         page.errors.append(str(exc)); errors.append(dict(page=page.number,code=str(exc)))
         goods_scope=None
-        if tcode in {'COMMERCIAL_CONTRACT','COMMERCIAL_ORDER'} and len(pages)>1:
+        commercial_goods=tcode in {'COMMERCIAL_CONTRACT','COMMERCIAL_ORDER'}
+        if commercial_goods:
             from .goods_tables import native_goods_scope
-            goods_scope=native_goods_scope(path,pages)
+            # Native geometry is an optional helper. Its failure must not
+            # prevent the image-backed row extractor from seeing the original.
+            try:goods_scope=native_goods_scope(path,pages)
+            except Exception:
+                goods_scope=dict(status='unavailable',method='pdfplumber_native_table',
+                    regions=[],rows=[],description_sources=[],issues=['NATIVE_TABLE_SCOPE_UNAVAILABLE'])
         numbered_goods=bool(goods_scope and goods_scope['status']=='detected')
-        specs=[s for s in FIELDS[tcode] if not ((numbered_invoice or numbered_goods) and s['key']=='line_items')]
+        specs=[s for s in FIELDS[tcode] if not ((numbered_invoice or commercial_goods) and s['key']=='line_items')]
         if numbered_goods:
             specs=[dict(s,note=s.get('note','')+' 提取本文件完整合同编号（包括所有后缀），不要截短编号，也不要用正文引用的发票号替代合同号。')
                    if s['key']=='contract_no' else s for s in specs]
@@ -1306,6 +1314,14 @@ class ParsingPipeline:
                 document_errors=errors,expected_rows=goods_scope['rows'],scope_issues=goods_scope['issues'],
                 expected_description_sources=goods_scope['description_sources'],document_total_pages=len(pages),
                 context_note='当前文件为商业合同或订单，仅抽取已提供块范围的编号商品表，不将正文条款编号作为商品行。图像中范围之外的正文不进入记录。必须完整引用描述列的全部文字；下一页表头下、首个行号上方的无编号描述可能续接本页末行，应回看并保留，不能只读本页已有的描述开头。')
+            items['table_scope']=goods_scope
+            fields.insert(next(i for i,s in enumerate(FIELDS[tcode]) if s['key']=='line_items'),items)
+        elif commercial_goods:
+            from .invoice_items import extract_invoice_items
+            items,structure_attempts=extract_invoice_items(pages,self.semantic,self.cfg,self.progress,
+                document_errors=errors,scope_issues=[*(goods_scope or {}).get('issues',[]),'NATIVE_TABLE_SCOPE_NOT_CONFIRMED'],
+                document_total_pages=len(pages),numbered=False,
+                context_note='当前文件为商业合同或订单。原生表格范围未确认，仅作为定位缺口；请直接检查原图商品表。不得将正文条款当商品行，也不得推算缺失单元格。')
             items['table_scope']=goods_scope
             fields.insert(next(i for i,s in enumerate(FIELDS[tcode]) if s['key']=='line_items'),items)
         if tcode=='FACILITY_LETTER':

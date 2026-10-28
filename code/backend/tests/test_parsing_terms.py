@@ -113,10 +113,13 @@ class TermsTests(unittest.TestCase):
         self.assertEqual([m['block_id'] for m in field['margin_blocks']],['annotation'])
         self.assertNotIn('INTERNAL',field['row_results'][1]['value']['clause_text'])
 
-    def test_scope_page_budget_prevents_incomplete_image_verification(self):
+    def test_scope_page_limit_uses_bounded_image_fallback_without_claiming_completeness(self):
         field,_,model=self.extract(max_vision_pages_per_call=1)
         self.assertIn('TERMS_CONTEXT_PAGE_LIMIT',field['issues'])
-        self.assertEqual([focus for _,_,focus in model.calls],[2])
+        self.assertEqual([focus for _,_,focus in model.calls],[2,1,2])
+        self.assertTrue(all(len(context)==1 for context,_,_ in model.calls))
+        self.assertTrue(any(spec.get('visual_fallback') for _,spec,_ in model.calls))
+        self.assertIsNone(field['value'])
 
     def test_malformed_response_does_not_escape_or_accept_deterministic_copy(self):
         for bad in [dict(records='wrong',complete=True),dict(records=[],complete='true'),

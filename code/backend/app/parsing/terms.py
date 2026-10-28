@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 from .contracts import ParseError
 from .normalization import compact
-from .records import column_value, merge_records, row_schema, validate_record
+from .records import column_value, merge_records, row_schema, validate_record, valid_bbox
 
 
 HEADINGS=('Purpose','Utilization','Interest','Default Interest','Prepayment',
@@ -121,16 +121,25 @@ def _validate(row,clause,pages):
 def extract_terms(pages,semantic,cfg,progress):
     clauses,issues,margins=clause_scopes(pages)
     attempts=[];records=[];extract=getattr(semantic,'extract_records',None)
+    scope_gaps={'TERMS_SCHEDULE_NOT_FOUND','TERMS_SCHEDULE_END_NOT_FOUND',
+                'TERMS_SCHEDULE_ORDER_UNRESOLVED','TERMS_FACILITY_TITLE_NOT_FOUND',
+                'TERMS_FACILITY_TITLE_UNRESOLVED','TERMS_CLAUSE_BODY_NOT_FOUND'}
+    fallback_pages={p.number for p in pages} if not clauses or scope_gaps.intersection(issues) else set()
+    fallback_pages.update(p.number for p in pages if not p.blocks)
+    fallback_visited=[]
     if not callable(extract):issues.append('TERMS_PROVIDER_NOT_AVAILABLE')
     for focus in sorted({c.focus for c in clauses}):
         group=[c for c in clauses if c.focus==focus]
         allowed={b.id for c in group for _,b in c.blocks()}
-        context=[replace(p,blocks=[b for b in p.blocks if b.id in allowed]) for p in pages
-                 if any(b.id in allowed for b in p.blocks)]
+        positions=[i for i,p in enumerate(pages) if any(b.id in allowed for b in p.blocks)]
+        context=[replace(p,blocks=[b for b in p.blocks if b.id in allowed])
+                 for p in pages[min(positions):max(positions)+1]]
         failure=None;response=None
         if not callable(extract):failure='TERMS_PROVIDER_NOT_AVAILABLE'
         elif len(attempts)>=cfg.max_terms_calls:failure='TERMS_CALL_BUDGET_EXCEEDED'
-        elif len(context)>cfg.max_vision_pages_per_call:failure='TERMS_CONTEXT_PAGE_LIMIT'
+        elif len(context)>cfg.max_vision_pages_per_call:
+            failure='TERMS_CONTEXT_PAGE_LIMIT'
+            fallback_pages.update(p.number for p in context)
         else:
             spec=dict(key=KEY,label=LABEL,row_schema=row_schema(KEY),
                 note='按expected_clauses逐项逐字转录完整条款，一项一行，不概括、不翻译、不遗漏任何限制或子项。'
@@ -171,15 +180,22 @@ def extract_terms(pages,semantic,cfg,progress):
                     break
                 except ParseError as exc:
                     failure=str(exc);response=None;attempt.update(status='failed',code=failure);break
-        if failure:issues.append(failure)
+        if failure:
+            issues.append(failure)
+            if failure=='TERMS_PAGE_INCOMPLETE':fallback_pages.update(p.number for p in context)
         seen=set()
         for row in (response or {}).get('records',[]):
-            if not isinstance(row,dict):
-                issues.append('TERMS_UNEXPECTED_ROW');continue
+            if not isinstance(row,dict) or not all(isinstance(row.get(k),str) for k in ('facility_name','clause_heading','clause_text')):
+                issues.append('TERMS_INVALID_ROW_FORMAT');continue
             match=next((c for c in group if compact(row.get('facility_name',''))==compact(c.facility) and
                         compact(row.get('clause_heading',''))==compact(c.name)),None)
             if match is None:
-                issues.append('TERMS_UNEXPECTED_ROW');continue
+                issues.append('TERMS_UNEXPECTED_ROW')
+                fallback_pages.update(p.number for p in context)
+                result=validate_record(row,KEY,context)
+                result.update(status='needs_review',focus_page=focus,candidate_method='vision_records')
+                result['issues'].append('TERMS_SCOPE_UNVERIFIED')
+                records.append(result);continue
             seen.add(id(match))
             result=_validate(row,match,context)
             if failure:
@@ -193,15 +209,58 @@ def extract_terms(pages,semantic,cfg,progress):
             result.update(value=None,status='needs_review',focus_page=focus,candidate_method='ocr_scope')
             result['issues'].extend([failure or 'TERMS_CLAUSE_MISSING'])
             records.append(result)
+    # An OCR chapter is an aid, not permission to read the image. Keep the exact
+    # scoped path above; where scope is absent/too large, use the existing visual
+    # records interface on bounded neighbouring pages without asserting that an
+    # unlocated or split legal clause has been completely verified.
+    for index,page in enumerate(pages if callable(extract) else []):
+        if page.number not in fallback_pages:continue
+        if len(attempts)>=cfg.max_terms_calls:
+            issues.append('TERMS_CALL_BUDGET_EXCEEDED');continue
+        limit=cfg.max_vision_pages_per_call
+        if limit==1:context=[page]
+        elif limit==2:
+            context=pages[index:index+2] if index+1<len(pages) else pages[max(0,index-1):index+1]
+        else:context=pages[max(0,index-1):index+2]
+        spec=dict(key=KEY,label=LABEL,row_schema=row_schema(KEY),scope='image_fallback',visual_fallback=True,
+            note='OCR章节/范围不完整，请直接检查原图，识别实际授信附表和逐项条款。只返回条款标题开始于焦点页的条款；邻页用于查找品种标题及完整续文。'
+            'facility_name、clause_heading、clause_text均逐字转录原文，不概括、不翻译，不将其他品种/通用协议正文混入。'
+            '每列cell_sources给出raw_value、实际page和可引用的block_ids；无对应OCR时block_ids=[]，不得造块、坐标或品种名称。'
+            '条款超出提供页面、主体不明、涂改或看不清时complete=false；不得补齐未看到的文字。')
+        attempt=dict(key=KEY,focus_page=page.number,context_pages=[p.number for p in context],
+                     status='started',scope='image_fallback',format_retry=False)
+        attempts.append(attempt);fallback_visited.append(page.number)
+        try:
+            progress(stage='terms',page=page.number,total_pages=len(pages))
+            response=extract(context,spec,focus_page=page.number)
+            if not isinstance(response,dict) or not isinstance(response.get('records'),list) or type(response.get('complete')) is not bool:
+                raise ParseError('RECORDS_INVALID_RESPONSE')
+            if len(response['records'])>200:raise ParseError('RECORDS_ROW_LIMIT')
+            if not response['complete']:issues.append('TERMS_PAGE_INCOMPLETE')
+            ignored=0
+            for row in response['records']:
+                result=validate_record(row,KEY,context)
+                anchors=result['cells'].get('clause_heading',{}).get('sources',[])
+                if anchors and not any(s['page']==page.number for s in anchors):
+                    ignored+=1;continue
+                result.update(focus_page=page.number,status='needs_review',candidate_method='vision_records')
+                result['issues'].append('TERMS_SCOPE_UNVERIFIED')
+                if not response['complete']:result['issues'].append('TERMS_PAGE_INCOMPLETE')
+                records.append(result)
+            attempt.update(status='completed',rows=len(response['records']),complete=response['complete'],ignored_context_rows=ignored)
+        except ParseError as exc:
+            issues.append(str(exc));attempt.update(status='failed',code=str(exc))
     rows=merge_records(KEY,records)
     issues.extend(code for r in rows for code in r['issues'])
     if not rows:issues.append('TERMS_NOT_FOUND')
     accepted=bool(rows) and not issues
     source=None
     if clauses:
-        p,b=clauses[0].title[0];source=dict(page=p.number,bbox=b.bbox)
+        p,b=clauses[0].title[0]
+        if valid_bbox(b.bbox):source=dict(page=p.number,bbox=b.bbox)
     field=dict(key=KEY,label=LABEL,kind='json',data_type='rows',required=False,
         value=[r['value'] for r in rows] if accepted else None,status='accepted' if accepted else 'needs_review',
         confidence=.9 if accepted else 0.0,source=source,raw_value=None,method='vision_scoped_clauses',
-        row_results=rows,issues=list(dict.fromkeys(issues)),candidates=[],choices=[],margin_blocks=margins)
+        row_results=rows,issues=list(dict.fromkeys(issues)),candidates=[],choices=[],margin_blocks=margins,
+        unvisited_pages=sorted(fallback_pages-set(fallback_visited)))
     return field,attempts
