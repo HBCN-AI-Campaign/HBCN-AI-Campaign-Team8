@@ -200,7 +200,7 @@ class ParsedField(BaseModel):
     label: str                     # 中文显示名
     value: str | float | int | list | None = None
     kind: str = "text"             # text / number / currency / list —— 前端控件类型
-    confidence: float = 1.0        # 识别置信度（<0.8 前端高亮提醒复核）
+    confidence: float | None = None  # 识别置信度（<0.8 前端高亮提醒复核；新解析管道未产出时为 None）
     source: FieldSource | None = None   # 定位信息（可空）
     data_type: str = "text"
     status: str = "needs_review"
