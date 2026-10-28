@@ -1,6 +1,7 @@
 """Bounded all-rule C1 review; schema/ID checks only on result application."""
 import json
 import re
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
@@ -170,11 +171,16 @@ def _sdk_state(base, batch_questions, batch_rules):
         return json.dumps({**base, "rules": batch_rules}, ensure_ascii=False, default=str)
 
     documents = []
+    commitment_review = any(rule.get('rule_id') == 'DRAWDOWN__COMMITMENT_TEXT'
+                            for rule in batch_rules)
     for document in base.get("documents", []):
         field_keys = keys.intersection((document.get("fields") or {}).keys())
         machine_keys = keys.intersection((document.get("machine_fields") or {}).keys())
         rule_field_keys = keys.intersection((document.get("_rule_fields") or {}).keys())
-        if not field_keys and not machine_keys and not rule_field_keys:
+        # The fixed commitment field may be uninstantiated in an older receipt.
+        # Keep its authorized original context available to SDK in that case.
+        if not field_keys and not machine_keys and not rule_field_keys and not (
+                commitment_review and document.get('type_code') == 'DRAWDOWN_INSTRUCTION'):
             continue
         fields = {}
         for key in field_keys:
@@ -227,6 +233,13 @@ def review_rules(task, findings, client):
             json.dumps({key: finding.get(key) for key in ('rule_name', 'why', 'suggestion')}, ensure_ascii=False))
         if proposition:
             question_definition += "\n现行分题条件：" + proposition
+        if rid == 'DRAWDOWN__COMMITMENT_TEXT':
+            question_definition += (
+                "\n承诺内容是固定字段表既定字段，规范键为commitment；旧来源表达式commitment_text指同一业务内容。"
+                "字段空值或RULE_FIELD_NOT_INSTANTIATED不是原件无承诺的证据。"
+                "直接结合提款原文source_context及已有字段证据自主查找第2条确认/承诺和后续跨页正文；"
+                "不要要求人先填写承诺或先选择关联才能分析。source_context是原文参考，不是标准文本。"
+                "仍需核对获准适用的标准承诺文本；缺标准时如实needs_review并说明标准缺口，不能编造标准或认定一致。")
         if transfers:
             question_definition += ("\n本轮执行归属：" + json.dumps(transfers, ensure_ascii=False) +
                 "；这些子规则由对应独立finding执行，本项仅执行上述剩余定义。"
@@ -271,6 +284,8 @@ def review_rules(task, findings, client):
                     if isinstance(c, dict) and not c.get('superseded')}.values())}
                 for k, a in (parsing.get('fields') or {}).items()},
             'facility_context': parsing.get('facility_context'), 'document_errors': parsing.get('document_errors')})
+        if isinstance(parsing.get('source_context'), dict):
+            documents[-1]['source_context'] = deepcopy(parsing['source_context'])
     from .service import input_fingerprint
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task), 'documents': documents,
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
