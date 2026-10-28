@@ -28,7 +28,13 @@ _VERIFICATION_NO_PASS = {"absent_in_source", "masked_in_source"}
 
 
 class _DocTracker:
-    """一份单据的"不得判 PASS"字段集合 + 本次规则读过什么。"""
+    """一份单据的"不得判 PASS"字段集合 + 本次规则读过什么。
+
+    2026-10-26 共识后：`run_all` **不再**用 `hits()`/`no_pass` 把判定降级为未核验
+    （见文件顶部说明）。`seen`/`reset` 仍由 `build_bundle` 的 `_TrackedFields` 记录，
+    供字段键守卫与诊断；`hits()`/`touched_unverified` 保留为追踪器的读取 API，
+    当前无生产消费方，供后续按需读取，勿据此恢复旧降级。
+    """
 
     __slots__ = ("doc_code", "no_pass", "terminal", "seen", "whole")
 
@@ -221,40 +227,13 @@ def _facility_applicability(issues: list) -> RuleResult:
     )
 
 
-def _unverified_result(result: RuleResult, tainted: list) -> RuleResult:
-    """把取自未核实/终态字段的判定降级为"无法比较"的 WARN。
-
-    **两种阻断原因分开表述**（审核员下一步动作不同）：
-      - 字段**尚未核实**（机器未定论 / 人还没核）→ 去核实或要求补件；
-      - 字段**已声明原件不存在**（终态）→ 原件确实没有，**不必再找**，不属于"待补件"。
-    两者同时存在时并列列出，可区分。**只改文案与归因，判定/状态/聚合不变。**
-    """
-    unverified_docs = [code for code, unverified, _ in tainted if unverified]
-    terminal_docs = [code for code, _, terminal in tainted if terminal]
-    parts = []
-    if unverified_docs:
-        parts.append(f"取自「尚未核实」字段的单据（{'、'.join(unverified_docs)}）："
-                     f"该字段尚未核实，无法比较")
-    if terminal_docs:
-        parts.append(f"取自「已声明原件不存在」字段的单据（{'、'.join(terminal_docs)}）："
-                     f"该字段已声明原件不存在，无法比较（不属于「待补件」范畴，无需再找）")
-    if len(parts) == 2:
-        suggestion = "先核实「尚未核实」的字段；「已声明原件不存在」的字段无需补件。"
-    elif terminal_docs:
-        suggestion = "该字段已声明原件不存在，无需补件；如需更改该终态请走人工核实入口。"
-    else:
-        suggestion = result.suggestion or "先在原件上核实相关字段，再重跑规则。"
-    return RuleResult(
-        result.rule_id, result.rule_name, result.dimension, Status.WARN,
-        why=f"{'；'.join(parts)}。未核验不得当作通过。原判在被核实前不成立：{result.why}",
-        suggestion=suggestion,
-        detail=result.detail,
-        automation_blocked=True,
-    )
-
-
 def preload_verifications(task) -> None:
-    """加载人工核实关系；规则计算本身不触发数据库查询。"""
+    """在 `run_all` 之前随对象预加载人工核实层；规则计算本身不触发数据库查询。
+
+    拿不到 `db` 的调用点（`review_agent._handoff_items`、`rule_orchestrator.run_rules`、
+    `routers/tasks._handoff_meta`）用 `task` 反查会话后自足预加载，避免 `run_all` 因关系
+    处于 unloaded 而**静默当作"无核实记录"**；无 DB 会话（纯对象 / SimpleNamespace）时静默跳过。
+    """
     try:
         from sqlalchemy.orm import object_session
         session = object_session(task)
@@ -265,8 +244,7 @@ def preload_verifications(task) -> None:
     from ..business_review.service import eager_load_verifications
     eager_load_verifications(session, task)
 
-# The legacy result-rewriting helper is intentionally removed from the module API.
-del _unverified_result
+# 旧降级实现 `_unverified_result`（会把判定改写成 WARN）已随 2026-10-26 共识移除。
 
 
 def run_all(documents: list) -> list[RuleResult]:

@@ -108,6 +108,7 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         context=fol.get('_facility_context') or {}
         application=context.get('term_application')
         scoped=application is not None or 'facility_terms' in fol
+        # 授信关联状态只作提示，不再当闸门：不 ready 也照常计算，未就绪事实只写进 why。
         context_note = ""
         if context.get('status') not in (None, 'ready'):
             context_note = context.get('reminder') or "授信关联尚未就绪，相关条款尚未完整核实。"
@@ -1225,6 +1226,8 @@ class R_SupportingPaymentMethod(Rule):
     def evaluate(self, docs: DocBundle) -> RuleResult:
         ct = docs.first("COMMERCIAL_CONTRACT") or {}
         po = docs.first("COMMERCIAL_ORDER") or {}
+        # 规范 key 是 `payment_terms`（解析注册表 COMMERCIAL_CONTRACT/PROFORMA 已注册；
+        # 企业版 T13 亦读 payment_terms）。旧 `payment_method` 不在任何 schema，恒 SKIP。
         method = _norm(ct.get("payment_terms")) or _norm(po.get("payment_terms"))
         if not method:
             return _skip(self.id, self.name, self.dimension, "合同/订单未明确支付方式，跳过。")
