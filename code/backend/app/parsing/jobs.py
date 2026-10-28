@@ -47,7 +47,12 @@ def read_run(run_id,owner_id):
         run=json.loads(_path(run_id).read_text(encoding="utf-8"))
         if run["owner_id"]!=owner_id: raise FileNotFoundError
         if run["state"] in {"queued","running"} and run["process"]!=_PROCESS:
-            run.update(state="interrupted",error="解析进程已重启，请重新提交材料",updated_at=now())
+            run.update(state="interrupted",error="解析进程已重启，请重新提交材料",
+                       detail="解析服务已重启，本批材料尚未解析完成；原件和处理记录已保留。",updated_at=now())
+            _write(run)
+        if run.get('task_state') in {'queued', 'running'} and run.get('task_process') != _PROCESS:
+            run.update(task_state='interrupted',
+                       task_error='保存服务已重启；解析结果已保留，可继续保存，无需重新上传。',updated_at=now())
             _write(run)
         return run
 
@@ -66,9 +71,10 @@ def recover_redecide_run(run_id, owner_id):
     return refresh_parse_result(run["result"])
 
 
-def submit(uploads,owner_id):
+def submit(uploads,owner_id,*,create_task=False):
     if not _CAPACITY.acquire(blocking=False): return None
     run=dict(id=uuid.uuid4().hex,owner_id=owner_id,process=_PROCESS,state="queued",created_at=now(),updated_at=now(),result=None)
+    run.update(create_task=create_task, filenames=[item['filename'] for item in uploads])
     try:
         _write(run)
         _WORKER.submit(_execute,run,uploads)
@@ -141,7 +147,8 @@ def _execute(run,uploads):
         pipeline=ParsingPipeline(progress=progress)
         result=pipeline.parse(uploads,run_id=run["id"])
         result["parse_run_id"]=run["id"]
-        run.update(state="completed", result=result, error=None, error_detail=None, updated_at=now())
+        run.update(state="completed", result=result, error=None, error_detail=None, detail=None, updated_at=now())
+        _write(run)  # verified_document reads this receipt during task creation.
     except Exception as exc:
         # error_detail 是排障用的稳定分类（dev 引入）；detail 是给业务看的中文提示（xy 引入）。
         # 两者都写：前端优先显示 detail，排障时仍能按 error_detail 归类。
@@ -152,10 +159,29 @@ def _execute(run,uploads):
             detail = str(exc)[:120] or type(exc).__name__
         run.update(state="failed", error="PARSING_FAILED", error_detail=detail,
                    detail=_failure_detail(exc), updated_at=now())
+    else:
+        if run.get('create_task'):
+            try:
+                from .task_submission import finish_task
+                finish_task(run)
+            except Exception:
+                run.update(task_state='failed', task_error='任务保存未完成；解析结果已保留，可继续保存，无需重新上传。',
+                           updated_at=now())
+                _write(run)
     finally:
-        if pipeline: pipeline.close()
-        _write(run)
-        _CAPACITY.release()
+        try:
+            if pipeline:
+                pipeline.close()
+        except Exception:
+            pass  # Closing a provider must not erase a completed parsing receipt.
+        finally:
+            try:
+                # Successful parsing was already persisted before task continuation.
+                # Do not overwrite a concurrent resume request with this older dict.
+                if run.get('state') != 'completed':
+                    _write(run)
+            finally:
+                _CAPACITY.release()
 
 
 def verified_document(document,owner_id):

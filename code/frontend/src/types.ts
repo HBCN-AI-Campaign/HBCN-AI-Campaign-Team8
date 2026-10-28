@@ -311,6 +311,8 @@ export interface DocumentTypeSelection {
 }
 
 export interface ParseResult {
+  task_code?: string
+  create_task?: boolean
   suggested_task_code: string
   suggested_borrower: string
   suggested_currency: string
@@ -396,6 +398,7 @@ export interface DocumentIn {
 }
 
 export interface TaskCreate {
+  submission_run_id?: string
   // 任务编号由后端自增生成，前端不再传入
   customer_no?: string | null
   borrower: string
@@ -428,6 +431,16 @@ export interface ParseRunStatus {
   error_detail?: string | null
   /** 后端给出的人类可读失败原因（如「OCR 服务未返回文字」），优先于 error_detail 展示 */
   detail?: string | null
+  create_task?: boolean
+  task_code?: string | null
+  task_state?: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | null
+}
+
+export interface ParseRunSummary extends Omit<ParseRunStatus, 'result'> {
+  id: string
+  filenames: string[]
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export interface ParseRunProgress {

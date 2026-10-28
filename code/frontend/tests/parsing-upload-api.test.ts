@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, bindMessage } from '@/api'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { summarizeFieldResolution } from '@/views/task-object/fieldResolution'
+import { useAuthStore } from '@/stores/auth'
 
 const { transport } = vi.hoisted(() => ({ transport: {
   post: vi.fn().mockResolvedValue({ data: { run_id: 'a'.repeat(32) } }),
@@ -18,6 +19,46 @@ describe('解析上传类别元数据', () => {
     transport.post.mockResolvedValue({ data: { run_id: 'a'.repeat(32) } })
     transport.patch.mockResolvedValue({ data: {} })
     transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: [] } } })
+  })
+
+  it('自动入口只提交一次后台建单标记，202后不在浏览器轮询或建单', async () => {
+    transport.post.mockClear(); transport.get.mockClear()
+    const file = new File(['isolated bytes'], 'synthetic.pdf')
+    await api.submitTaskFiles([file])
+    expect(transport.post).toHaveBeenCalledTimes(1)
+    const [path, form] = transport.post.mock.lastCall! as unknown as [string, FormData]
+    expect(path).toBe('/api/parsing/runs')
+    expect(form.getAll('files')).toEqual([file])
+    expect(form.get('create_task')).toBe('true')
+    expect(transport.get).not.toHaveBeenCalled()
+  })
+
+  it('旧解析和补件入口不携带自动建单标记', async () => {
+    await api.startParseRun([new File(['synthetic'], 'supplement.pdf')])
+    const form = transport.post.mock.lastCall![1] as FormData
+    expect(form.has('create_task')).toBe(false)
+  })
+
+  it('恢复只请求既有服务端处理记录，不重新上传材料', async () => {
+    transport.post.mockClear(); transport.get.mockClear()
+    await api.listParseRuns()
+    await api.continueParseTask('a'.repeat(32))
+    expect(transport.get).toHaveBeenCalledWith('/api/parsing/runs')
+    expect(transport.post).toHaveBeenCalledExactlyOnceWith(`/api/parsing/runs/${'a'.repeat(32)}/task`, {}, { timeout: 20000 })
+  })
+
+  it('账号切换后停止旧解析等待，不用新账号继续轮询旧记录', async () => {
+    const original = useAuthStore.getState().token
+    useAuthStore.setState({ token: 'synthetic-one' })
+    let finish!: (value: { data: unknown }) => void
+    transport.get.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const progress = vi.fn()
+    const waiting = api.resumeParseRun('a'.repeat(32), progress)
+    useAuthStore.setState({ token: 'synthetic-two' })
+    finish({ data: { state: 'completed', result: { documents: [] } } })
+    await expect(waiting).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+    expect(progress).not.toHaveBeenCalled()
+    useAuthStore.setState({ token: original })
   })
 
   it('现有刷新固定走自动主链并不设置业务执行截止，不传人工AI开关', async () => {

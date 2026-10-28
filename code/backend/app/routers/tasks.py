@@ -1,6 +1,7 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -155,6 +156,17 @@ def create_task(
     # 仅业务经办人可创建任务
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
+    if payload.submission_run_id:
+        if not payload.documents or any(d.parse_run_id != payload.submission_run_id for d in payload.documents):
+            raise HTTPException(400, "上传编号必须对应本批解析单据")
+        from ..parsing.jobs import read_run
+        try:
+            read_run(payload.submission_run_id, user.id)
+        except (FileNotFoundError, ValueError):
+            raise HTTPException(400, "解析凭据不存在") from None
+        existing = db.get(models.ParsingTaskSubmission, payload.submission_run_id)
+        if existing:
+            return _task_out(existing.task)
     # 任务编号由后端自增生成（YYYY-NNNN），避免依赖贷款合同号
     task_code = _next_task_code(db)
 
@@ -197,7 +209,17 @@ def create_task(
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from None
     db.add(task)
-    db.flush()  # 拿到 task.id / documents，便于立即核对
+    if payload.submission_run_id:
+        db.add(models.ParsingTaskSubmission(run_id=payload.submission_run_id, task=task))
+    try:
+        db.flush()  # 拿到 task.id / documents，便于立即核对
+    except IntegrityError:
+        db.rollback()
+        if payload.submission_run_id:
+            existing = db.get(models.ParsingTaskSubmission, payload.submission_run_id)
+            if existing and existing.task.submitted_by == user.id:
+                return _task_out(existing.task)
+        raise
     # 建单时的人工核实终态（写人工核实层；**不碰 `_parsing`**，回执保持机器证据）
     docs_by_code = {doc.doc_code: doc for doc in task.documents}
     for d in payload.documents:

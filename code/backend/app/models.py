@@ -155,6 +155,15 @@ class ReviewTask(Base):
     )
 
 
+class ParsingTaskSubmission(Base):
+    """One persisted task per automatic upload, including after a lost response."""
+    __tablename__ = "parsing_task_submissions"
+
+    run_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), unique=True)
+    task: Mapped["ReviewTask"] = relationship()
+
+
 class Document(Base):
     __tablename__ = "documents"
 

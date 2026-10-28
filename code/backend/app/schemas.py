@@ -69,6 +69,7 @@ class DocumentOut(DocumentIn):
 
 # --- tasks ---
 class TaskCreate(BaseModel):
+    submission_run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     # 任务编号由后端自增生成（2026-0001），前端不再传入
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
     borrower: str

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindMessage } from '@/api'
 import type { MessageInstance } from 'antd/es/message/interface'
+import { useAuthStore } from '@/stores/auth'
 
 // 捕获 api.ts 注册的响应错误处理函数，直接喂给它各类错误
 const { handlers, transport } = vi.hoisted(() => ({
@@ -51,5 +52,12 @@ describe('取消的请求不再被当成失败', () => {
   it('网络错误（无 response 但不是取消）仍提示失败', async () => {
     await expect(handlers.rejected!({ message: 'Network Error' })).rejects.toBeTruthy()
     expect(error).toHaveBeenCalledWith('请求失败，请稍后重试')
+  })
+
+  it('旧登录会话迟到的401不退出新账号，也不向新账号弹错误', async () => {
+    useAuthStore.setState({ token: 'synthetic-new-session' })
+    await expect(handlers.rejected!({ response: { status: 401 }, config: { sessionToken: 'synthetic-old-session' } })).rejects.toBeTruthy()
+    expect(useAuthStore.getState().token).toBe('synthetic-new-session')
+    expect(error).not.toHaveBeenCalled()
   })
 })

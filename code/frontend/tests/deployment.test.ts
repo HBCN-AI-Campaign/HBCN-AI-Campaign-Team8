@@ -27,4 +27,16 @@ describe('root and subpath deployment isolation', () => {
     expect(appPath('/api/tasks')).toBe('/api/tasks')
     expect(authStorageKey('token')).toBe('token')
   })
+
+  it('partitions saved parsing hints by deployment path as well as account', async () => {
+    const token = `synthetic.${btoa(JSON.stringify({ sub: 'isolated-operator' }))}.signature`
+    vi.stubEnv('BASE_URL', '/trial/')
+    const trial = await import('@/parsing/runStorage')
+    trial.rememberParseRun(token, 'a'.repeat(32))
+    expect(trial.readParseRun(token)).toBe('a'.repeat(32))
+    vi.resetModules()
+    vi.stubEnv('BASE_URL', '/')
+    const root = await import('@/parsing/runStorage')
+    expect(root.readParseRun(token)).toBe('')
+  })
 })
