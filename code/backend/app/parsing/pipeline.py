@@ -120,6 +120,28 @@ def _segments(raw):
     return [s.strip() for s in _SEGMENT_SPLIT.split(raw) if len(compact(s)) >= 3]
 
 
+_LABEL_HINTS = ("请按", "请填写", "如适用", "按以下", "以下第", "请选择", "填列")
+
+
+def _looks_like_label(value):
+    """A printed form prompt is not the field's value.
+
+    Line items on these forms are printed as ``label: (fill here)``; the semantic
+    model often quotes the label itself.  Treating that as a value produces a
+    confident-looking but useless cell, so it is rejected explicitly.
+    """
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if not text:
+        return False
+    if text.endswith((":", "：")):
+        return True
+    if any(hint in text for hint in _LABEL_HINTS):
+        return True
+    return False
+
+
 def _recover_value(raw, spec):
     """Derive a normalisable value from the provider's own source quote.
 
@@ -161,6 +183,8 @@ def _recover_value(raw, spec):
         except (ValueError, TypeError):
             return None
     if dtype in {"rows"}:
+        return None
+    if _looks_like_label(text):
         return None
     return text
 
@@ -286,6 +310,9 @@ def validate_candidate(candidate,spec,pages,method):
         result["issues"].append("VALUE_RECOVERED_FROM_RAW")
     if value is None:
         result["issues"].append("NO_VALUE")
+    if isinstance(value,str) and _looks_like_label(value):
+        # Never present a printed prompt as the field value.
+        result["issues"].append("LABEL_TEXT_NOT_VALUE")
     result["normalized_value"]=value
     raw=result.get("raw_value")
     if not isinstance(raw,str): result["raw_value"]=None
@@ -738,6 +765,11 @@ def _prefill_unresolved_candidates(document):
             continue
         suggested=field.get('suggested_value')
         if suggested in (None,'',[]):
+            continue
+        if _looks_like_label(suggested) if isinstance(suggested,str) else False:
+            issues=field.setdefault('issues',[])
+            if 'LABEL_TEXT_NOT_VALUE' not in issues:
+                issues.append('LABEL_TEXT_NOT_VALUE')
             continue
         field.update(value=suggested,effective_value=suggested,status='needs_review',
                      verification_status='needs_review',adoption_basis='prefill_unverified',
