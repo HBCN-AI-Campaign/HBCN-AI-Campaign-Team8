@@ -1,0 +1,86 @@
+"""Offline source transport tests; no OCR, model or database calls."""
+import copy
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+
+from app.business_review.c1 import C1Client
+from app.business_review.c1_rule_review import _sdk_state, review_rules
+
+RID = 'DRAWDOWN__COMMITMENT_TEXT'
+
+
+class CommitmentSourceContextTests(unittest.TestCase):
+    def source_context(self):
+        return {'doc_code': 'DD-01', 'source_sha256': 'synthetic-source-hash',
+            'pages': [{'page': 3, 'blocks': [
+                {'id': 'p3b1', 'text': '2. We confirm that:',
+                 'bbox': [0.1, 0.1, 0.8, 0.2], 'method': 'synthetic_ocr'},
+                {'id': 'p3b2', 'text': 'The requested loan is used for working capital.',
+                 'bbox': None, 'method': 'synthetic_ocr'}]},
+                {'page': 4, 'blocks': [{'id': 'p4b1', 'text': 'Continuation of confirmation.',
+                                      'bbox': None, 'method': 'synthetic_ocr'}]}]}
+
+    def test_current_receipt_source_reaches_actual_sdk_with_missing_fixed_field(self):
+        source = self.source_context()
+        document = SimpleNamespace(doc_code='DD-01', type_code='DRAWDOWN_INSTRUCTION',
+            pdf_file=None, field_sources={}, field_verifications=[], fields={
+                'commitment': None, '_parsing': {'source_context': {'obsolete': True}},
+                '_parsing_current': {'source_context': source, 'fields': {
+                    'commitment': {'status': 'missing', 'machine': {
+                        'value': None, 'issues': ['RULE_FIELD_NOT_INSTANTIATED']}}}},
+                '_rule_fields': {'commitment': {'value': None, 'status': 'missing'}}})
+        case = SimpleNamespace(id=1, task_code='COMMITMENT-OFFLINE', borrower='synthetic',
+            drawdown_currency='CNY', drawdown_amount='100', documents=[document])
+        original = copy.deepcopy(document.fields)
+        findings = [{'rule_id': RID, 'raw_status': 'warn', 'status': 'needs_review',
+                     'why': '标准全文未提供', 'automation_blocked': False}]
+        captured = []
+
+        def sdk(operation, payload):
+            captured.append(copy.deepcopy(payload))
+            # Transport fixture, not evidence of a real model decision.
+            return {'items': [{'id': RID, 'status': 'needs_review',
+                'reason': 'synthetic fixture: standard text is not supplied',
+                'reminder': ['standard missing']}], 'model_trace': [], 'error': None}
+
+        client = C1Client('https://jev.test/v1', 'synthetic', '', '',
+                          transport=httpx.MockTransport(lambda _: httpx.Response(400)))
+        self.addCleanup(client.close)
+        with patch('app.business_review.c1.run_business_analysis', side_effect=sdk):
+            review_rules(case, findings, client)
+        self.assertEqual(len(captured), 1)
+        received = captured[0]['documents'][0]
+        self.assertEqual(received['source_context'], source)
+        self.assertIsNone(received['fields']['commitment']['value'])
+        self.assertEqual(document.fields, original)
+        self.assertEqual(findings[0]['status'], 'needs_review')
+        proposition = json.dumps(captured[0]['items'], ensure_ascii=False)
+        self.assertIn('规范键为commitment', proposition)
+        self.assertIn('缺标准时如实needs_review', proposition)
+        self.assertNotIn('STANDARD_COMMITMENT_TEXT', received['source_context'])
+
+    def test_commitment_batch_keeps_context_without_matching_field_keys(self):
+        source = self.source_context()
+        base = {'documents': [
+            {'doc_code': 'OTHER', 'type_code': 'COMMERCIAL_CONTRACT', 'fields': {'amount': '1'}},
+            {'doc_code': 'DD-01', 'type_code': 'DRAWDOWN_INSTRUCTION', 'fields': {},
+             'source_context': source}]}
+        state = json.loads(_sdk_state(base, [], [{'rule_id': RID, 'amount': '1'}]))
+        received = next(d for d in state['documents'] if d['doc_code'] == 'DD-01')
+        self.assertEqual(received['source_context'], source)
+        self.assertEqual(received['fields'], {})
+
+    def test_missing_source_context_does_not_generate_original_text(self):
+        base = {'documents': [{'doc_code': 'DD-01', 'type_code': 'DRAWDOWN_INSTRUCTION',
+                              'fields': {'commitment': None}}]}
+        state = json.loads(_sdk_state(base, [], [{'rule_id': RID}]))
+        self.assertNotIn('source_context', state['documents'][0])
+        self.assertIsNone(state['documents'][0]['fields']['commitment']['value'])
+
+
+if __name__ == '__main__':
+    unittest.main()
