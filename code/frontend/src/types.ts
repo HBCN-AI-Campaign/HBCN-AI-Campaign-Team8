@@ -164,6 +164,7 @@ export interface BusinessReviewFinding {
   status: BusinessFindingStatus
   raw_status: string
   requires_resolution: boolean
+  completion_blocked_reason?: string | null
   why: string
   suggestion: string
   reason?: string | null
@@ -464,6 +465,7 @@ export interface ParseRunStatus {
   progress?: ParseRunProgress
   result?: ParseResult | null
   error?: string | null
+  error_detail?: string | null
 }
 
 export interface ParseRunProgress {
