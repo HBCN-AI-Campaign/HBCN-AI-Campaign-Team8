@@ -232,7 +232,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
         return <Space direction="vertical" size={2}>
         <Typography.Text strong>{row.label}</Typography.Text>
         <Tooltip title={autoAdopted
-          ? '基础字段（日期/币种/金额/数量/账号/编号）由规则自动采信，未经人工确认；可以直接修改，改动会留痕。'
+          ? '该字段的值由规则自动采信（原文可核、格式可过、无互相矛盾），未经人工确认；可以直接修改，改动会留痕。真出错由后续规则和跨单据比对发现。'
           : row.status === 'verified'
             ? '这是系统对字段的核对结果，不代表人工确认、业务规则通过或最终批准。'
             : undefined}>

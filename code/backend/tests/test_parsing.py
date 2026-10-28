@@ -131,10 +131,11 @@ class EvidenceTests(unittest.TestCase):
         quality=page_quality(p)
         self.assertEqual((quality['valid_box_count'],quality['missing_box_count']),(0,1))
     def test_review_candidate_keeps_suggestion_separate_from_effective_value(self):
-        # 复杂字段（借款人）带坐标缺失时，建议值必须与生效值分开保留。
+        # 值本身可疑（识别值与原文对不上）时，建议值必须与生效值分开保留。
         borrower=FIELDS['FACILITY_LETTER'][0]
-        p=page(text='ABCD有限公司');p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
+        p=page(text='ABCD有限公司')
         c=validate_candidate(candidate('ABCD有限公司','ABCD有限公司'),borrower,[p],'vision')
+        c['issues']=['VALUE_SOURCE_MISMATCH']
         result=resolve(borrower,[c])
         self.assertEqual(result['suggested_value'],'ABCD有限公司')
         self.assertIsNone(result['effective_value'])
@@ -162,11 +163,14 @@ class EvidenceTests(unittest.TestCase):
                     path,'payment.pdf',type_code='PAYMENT_INSTRUCTION')
         fields={field['key']:field for field in doc['fields']}
         self.assertEqual(doc['issues'],[])
-        # 金额是基础字段：坐标缺失也直接落表；日期因 OCR 分数低仍待人工核实。
+        # 金额是基础字段：坐标缺失也直接落表。
         self.assertEqual(fields['amount']['status'],'accepted')
         self.assertEqual(fields['amount']['adoption_basis'],'auto_basic_field')
-        self.assertEqual(fields['payment_date']['status'],'needs_review')
-        self.assertIn('LOW_OCR_SCORE',fields['payment_date']['issues'])
+        # 低 OCR 分数不再拦落表（2026-10-28 口径：先落表，错了靠跨单据比对发现），
+        # 但分数本身仍留在候选上供抽查。
+        self.assertEqual(fields['payment_date']['status'],'accepted')
+        self.assertTrue(any('LOW_OCR_SCORE' in (c.get('issues') or [])
+                            for c in fields['payment_date']['candidates']))
         self.assertEqual(fields['payee']['status'],'accepted')
         self.assertEqual(fields['payee']['value'],'Example Payee Limited')
     def test_structured_row_without_bbox_is_returned_for_review(self):
