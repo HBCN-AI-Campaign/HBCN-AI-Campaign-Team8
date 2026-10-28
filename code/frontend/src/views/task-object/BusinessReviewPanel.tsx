@@ -31,6 +31,11 @@ const statusColor: Record<BusinessReviewFinding['status'], string> = {
   not_applicable: 'default',
 }
 
+function aiExecutionError(finding: BusinessReviewFinding): string | undefined {
+  const error = finding.c1_review?.service_error
+  return typeof error === 'string' && error.length > 0 ? error : undefined
+}
+
 function shortAdvice(value: string): string {
   const sentences = value.match(/[^。！？.!?]+[。！？.!?]?/g) ?? [value]
   return sentences.slice(0, 2).join('').trim()
@@ -164,6 +169,8 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
 
   const current = review.is_current
   const pending = review.findings.filter((finding) => finding.completion_blocked_reason || (finding.requires_resolution && !finding.resolution)).length
+  const executionFailures = review.findings.filter(finding => aiExecutionError(finding)).length
+  const parsingDiagnostics = review.findings.filter(finding => finding.rule_id === 'PARSING_READY').length
   const modelStatus = review.decision_model.status
   const modelStatusText: Record<string, string> = {
     not_run: '此版本尚无AI审核结果',
@@ -197,7 +204,8 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
     return {
       key: finding.finding_id,
       label: <Space wrap>
-        <Tag color={statusColor[finding.status]}>{statusLabel[finding.status]}</Tag>
+        <Tag color={statusColor[finding.status]}>{aiExecutionError(finding) ? 'AI执行失败' : statusLabel[finding.status]}</Tag>
+        {finding.rule_id === 'PARSING_READY' && <Tag>识别诊断</Tag>}
         <Typography.Text strong>{finding.rule_name}</Typography.Text>
         <Typography.Text code>{finding.rule_id}</Typography.Text>
         <Typography.Text type="secondary">{finding.dimension}</Typography.Text>
@@ -207,11 +215,12 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
       children: <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Typography.Text type="secondary">规则标识：{finding.rule_id} · Finding：{finding.finding_id} · 来源层级：{finding.tier}</Typography.Text>
         <Typography.Paragraph style={{ margin: 0 }}>{finding.reason ?? finding.why}</Typography.Paragraph>
+        {aiExecutionError(finding) && <Typography.Text type="secondary">AI执行失败：{aiExecutionError(finding)}；本项未形成有效AI初判，不代表材料已证实不通过。业务状态：{finding.status}</Typography.Text>}
         {finding.reminder && <Alert type="warning" showIcon message="人工提醒"
           description={Array.isArray(finding.reminder) ? finding.reminder.join('；') : finding.reminder} />}
         {typeof finding.confidence === 'number' && <Typography.Text type="secondary">初判置信度：{(finding.confidence * 100).toFixed(0)}%</Typography.Text>}
         {finding.route && <Typography.Text type="secondary">初判路径：{finding.route}</Typography.Text>}
-        {finding.c1_review && <Typography.Text>C1 复核：{statusLabel[finding.c1_review.status]}{(finding.c1_review.reason ?? finding.c1_review.why) && ` · ${finding.c1_review.reason ?? finding.c1_review.why}`}</Typography.Text>}
+        {finding.c1_review && <Typography.Text>C1 复核：{aiExecutionError(finding) ? 'AI执行失败' : statusLabel[finding.c1_review.status]}{(finding.c1_review.reason ?? finding.c1_review.why) && ` · ${finding.c1_review.reason ?? finding.c1_review.why}`}</Typography.Text>}
         {!!finding.hard_rule_difference && <Alert type="warning" showIcon message="硬规则与 AI 初判存在差异"
           description="保留本次初判状态及代码规则原始结果；终态操作仍需按权限完成留痕处置。" />}
         {finding.rule_result_before_c1 != null && <Collapse size="small" items={[{
@@ -301,6 +310,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
       <Typography.Text type="secondary">
         检查项 {review.findings.length} · 待处置 {pending} · AI 已执行 {review.decision_model.executed_nodes ?? 0} · 明确结论 {review.decision_model.decided_nodes ?? 0} · 未核实参考 {review.decision_model.provisional_nodes ?? 0}
       </Typography.Text>
+      <Typography.Text type="secondary">其中 AI执行失败 {executionFailures} 项 · 识别诊断 {parsingDiagnostics} 项；技术失败不等于材料缺口。</Typography.Text>
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
@@ -337,7 +347,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
       description={[
         review.decision_model.executed_nodes != null && `已执行 ${review.decision_model.executed_nodes} 个节点`,
         review.decision_model.decided_nodes != null && `已形成 ${review.decision_model.decided_nodes} 个结论`,
-        review.decision_model.unknown_nodes != null && `待核实 ${review.decision_model.unknown_nodes} 个节点`,
+        review.decision_model.unknown_nodes != null && `待核实 ${review.decision_model.unknown_nodes} 个节点（技术失败见上方分项计数）`,
       ].filter(Boolean).join('；') || '具体节点状态见各条规则与待处理事项。'}
     />}
     {modelStatus === 'no_eligible_nodes' && <Alert
