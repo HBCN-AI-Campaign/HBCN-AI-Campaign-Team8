@@ -1,5 +1,6 @@
 import unittest
 import asyncio
+import hashlib
 import json
 import httpx
 from unittest.mock import patch
@@ -135,6 +136,63 @@ class BusinessTransportTests(unittest.TestCase):
         result, _ = self.execute("rule_review", {"items": [{"id": "R1"}]}, [{"event": "assistant_result", "answer": '{"items":['}])
         self.assertTrue(result["error"])
         self.assertEqual(result["items"], [])
+
+    def test_invalid_json_keeps_only_safe_diagnostics_and_does_not_retry(self):
+        for answer in ('{"items":["PRIVATE_KEY与原文",}',
+                       '```json\n{"items":["PRIVATE_KEY与原文",}\n```',
+                       'PRIVATE_KEY与原文 {"items":[]}'):
+            with self.subTest(fenced=answer.startswith("```")):
+                upstream = {"model": "offline-provider", "finish_reason": "stop"}
+                result, requests = self.execute("rule_review", {"items": [{"id": "R1"}]}, [
+                    {"event": "model_trace", "trace": upstream},
+                    {"event": "assistant_result", "answer": answer, "structured": None},
+                ])
+                self.assertEqual(result["error"], "business AI execution failed: JSONDecodeError")
+                self.assertEqual(result["items"], [])
+                self.assertEqual([r.url.path for r in requests], ["/readyz", "/runs"])
+                self.assertEqual(result["model_trace"][0], upstream)
+                trace = result["model_trace"][1]
+                self.assertEqual(trace["runtime_event"], "structured_parse_failed")
+                self.assertEqual(trace["output_chars"], len(answer))
+                self.assertEqual(trace["output_bytes"], len(answer.encode("utf-8")))
+                self.assertEqual(trace["output_sha256"], hashlib.sha256(answer.encode("utf-8")).hexdigest())
+                self.assertEqual(trace["position_basis"], "json_text")
+                text = answer.split("\n", 1)[1].rsplit("```", 1)[0].strip() if answer.startswith("```") else answer
+                try:
+                    json.loads(text)
+                except json.JSONDecodeError as exc:
+                    self.assertEqual((trace["json_chars"], trace["position"], trace["line"], trace["column"]),
+                                     (len(exc.doc), exc.pos, exc.lineno, exc.colno))
+                self.assertNotIn("PRIVATE_KEY", json.dumps(result, ensure_ascii=False))
+                self.assertNotIn("原文", json.dumps(result, ensure_ascii=False))
+
+    def test_invalid_structured_envelope_retains_trace_without_text_fallback(self):
+        for envelope in ({}, {"items": None}, {"items": "PRIVATE_KEY"}):
+            trace = {"finish_reason": "stop"}
+            result, requests = self.execute("rule_review", {"items": [{"id": "R1"}]}, [
+                {"event": "model_trace", "trace": trace},
+                {"event": "assistant_result", "structured": envelope,
+                 "answer": '{"items":[{"id":"R1","status":"pass","reason":"must not replace envelope"}]}'},
+            ])
+            self.assertEqual(result["error"], "business AI execution failed: ValueError")
+            self.assertEqual(result["model_trace"], [trace])
+            self.assertEqual(result["items"], [])
+            self.assertEqual(len(requests), 2)
+            self.assertNotIn("PRIVATE_KEY", json.dumps(result))
+
+    def test_partial_valid_result_preserves_independent_success_without_retry(self):
+        result, requests = self.execute("rule_review", {"items": [{"id": "OK"}, {"id": "BAD"}]}, [
+            {"event": "assistant_result", "structured": {"items": [
+                {"id": "OK", "status": "fail", "reason": "violation", "confidence": 0.0,
+                 "reminder": "independent pending check"},
+                {"id": "BAD", "status": "invented", "reason": "invalid"},
+            ]}},
+        ])
+        self.assertEqual(result["items"][0]["status"], "fail")
+        self.assertEqual(result["items"][0]["reminder"], "independent pending check")
+        self.assertEqual(result["items"][1]["error"], "invalid_item")
+        self.assertEqual(result["error"], "invalid_items:BAD")
+        self.assertEqual(len(requests), 2)
 
     def test_runtime_warning_is_retained_as_safe_trace_when_result_is_missing(self):
         payload = {"items": [{"id": "R1"}]}
