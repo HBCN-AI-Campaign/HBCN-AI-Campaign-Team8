@@ -79,7 +79,11 @@ FIELDS = {
         spec("payment_account", "放款账号", "account", ("放款账号", "放款指示", "Payment Instructions"), True),
         spec("disbursement_method", "放款方式", required=True, visual=True,
              choices={"银行受托支付":["Bank entrusted payment"],"借款人自主支付":["Borrower autonomous payment"]},
-             note="勾选、叉号、划线删除必须结合填表说明及同组选项判断；叉号不恒等于否，横线不恒等于未选，不确定置空。")],
+             note="勾选、叉号、划线删除必须结合填表说明及同组选项判断；叉号不恒等于否，横线不恒等于未选，不确定置空。"),
+        spec("commitment", "承诺内容", aliases=("我司兹此确认", "We confirm that"), visual=True,
+             note="出处：字段识别（授信部分）中英文授信使用申请书第16行、A16既定承诺内容字段。"
+                  "读取第2章（2. 我司兹此确认 / We confirm that）及其跨页续文，保留原文子项、适用条件、删改与证据block_ids。"
+                  "不得以预设标准承诺或其他文件代替当前原文；本批仅有部分页面时保留原文片段及范围/缺口，不宣称完整。")],
     "PAYMENT_INSTRUCTION": [C, A, spec("amount_in_words", "金额大写"),
         spec("payee", "收款人", required=True), spec("payee_account", "收款账号", "account", required=True),
         spec("payment_account", "汇款人账号", "account",
