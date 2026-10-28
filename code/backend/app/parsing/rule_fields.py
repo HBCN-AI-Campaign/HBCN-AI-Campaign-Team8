@@ -13,6 +13,19 @@ from .current import current_parsing
 
 RULE_FIELD_SCHEMA_VERSION = "rule-fields/1.0"
 
+# Spec (2026-10-26 §字段落表) fixes the verification vocabulary; the legacy parser used
+# ``accepted``/``confirmed``/``provisional``. The projection reports the spec state while the
+# legacy ``status`` key stays as it was, so existing consumers keep working.
+_VERIFICATION_STATES = {
+    "accepted": "verified", "confirmed": "verified", "verified": "verified",
+    "needs_review": "needs_review", "provisional": "needs_review",
+    "conflict": "conflict", "missing": "missing", "unreadable": "unreadable",
+}
+
+
+def _verification_status(status) -> str:
+    return _VERIFICATION_STATES.get(str(status or ""), "needs_review")
+
 # Seeded from the three shared field/rule workbooks. These are business labels,
 # not model instructions; the canonical parser keys remain the stable interface.
 WORKBOOK_ALIASES = {
@@ -120,6 +133,14 @@ WORKBOOK_EXTRA_FIELDS = {
 }
 
 
+# Machine-side facts that travel with a field whenever they exist: a suggestion, its origin and
+# verification state, the explanation and the evidence. They must survive even when there is no
+# working value, otherwise a real candidate would be invisible downstream.
+PROJECTED_MACHINE_KEYS = ('suggested_value', 'effective_value', 'value_origin', 'verification_status',
+                          'verification_issues', 'confidence', 'confidence_source', 'reason', 'reminder',
+                          'evidence_refs', 'location_status', 'candidates')
+
+
 def _norm(value) -> str:
     return re.sub(r"[\s_\-/:：]+", "", str(value or "").strip().lower())
 
@@ -223,12 +244,34 @@ def project_rule_fields(type_code: str, fields: dict) -> dict:
                 issues=list((source_audit or {}).get("issues") or []) if isinstance(source_audit, dict) else [],
             )
             if entry["value"] is None:
-                entry["status"] = "missing"
+                # An empty value must not erase *why* it is empty: "conflicting candidates" and
+                # "the original carries nothing" are different facts (consensus 2026-10-26 §二.1).
+                if entry["status"] not in {"conflict", "unreadable"}:
+                    entry["status"] = "missing"
                 entry["issues"] = list(dict.fromkeys([*entry["issues"], "RULE_FIELD_EMPTY"]))
-            for key in ('effective_value', 'value_origin', 'verification_status',
-                        'confidence', 'confidence_source', 'reason', 'reminder',
-                        'evidence_refs', 'location_status', 'candidates'):
+            for key in PROJECTED_MACHINE_KEYS:
                 if isinstance(machine, dict) and key in machine:
                     entry[key] = deepcopy(machine[key])
+        else:
+            # No working value, but the field may still carry a suggestion, reason, reminder and
+            # evidence; dropping them would hide a real candidate from every downstream reader.
+            fallback = (audit.get(target) or {}).get('machine') if isinstance(audit, dict) else None
+            if isinstance(fallback, dict):
+                for key in PROJECTED_MACHINE_KEYS:
+                    if key in fallback:
+                        entry[key] = deepcopy(fallback[key])
+                # A presentation candidate is not the same fact as "the original has nothing":
+                # the spec keeps "not yet verified" separate from "missing".
+                if (fallback.get('suggested_value') not in (None, '', [])
+                        and not fallback.get('verification_status')):
+                    entry['status'] = 'needs_review'
+        # The working value must never be conflated with its origin or verification state: an
+        # unresolved field still carries an explicit origin/state instead of a value. The key for a
+        # suggestion always exists — ``null`` means "no candidate", which is not the same as
+        # "not looked at", and ``value`` must never stand in for a suggestion.
+        entry.setdefault('suggested_value', None)
+        entry.setdefault('value_origin', 'unknown')
+        entry['verification_status'] = _verification_status(
+            entry.get('verification_status') or entry.get('status'))
         projection[target] = entry
     return projection

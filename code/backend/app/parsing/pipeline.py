@@ -525,6 +525,11 @@ def _project_document_fields(document):
     document['unresolved_required']=[f['key'] for f in fields if f.get('required') and f.get('value') in (None,'',[])]
     pending=any(f.get('verification_status',f.get('status')) in {'needs_review','conflict','unreadable'} for f in fields)
     document['status']='needs_review' if document['unresolved_required'] or pending or document.get('issues') else 'ready'
+    # Quality facts are diagnostics (consensus 2026-10-26 §二.1): reported in their own
+    # structure; the display summary above is unchanged.
+    document['quality']=dict(unresolved_required=list(document['unresolved_required']),
+                             pending=[f['key'] for f in fields if f.get('verification_status',f.get('status')) in {'needs_review','conflict','unreadable'}],
+                             errors=list(document.get('issues') or []))
 
 
 def _source_evidence_boxes(document):
