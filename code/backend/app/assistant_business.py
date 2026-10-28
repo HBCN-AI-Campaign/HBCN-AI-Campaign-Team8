@@ -8,6 +8,7 @@ writes task or review tables and it never applies an acceptance threshold.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from typing import Any, Literal
 from decimal import Decimal
@@ -137,7 +138,28 @@ def _parse_json_answer(answer: str) -> dict[str, Any]:
     return value
 
 
+def _safe_json_failure(answer: str, exc: json.JSONDecodeError) -> dict[str, Any]:
+    """Describe a parse failure without retaining model text or exception details."""
+    encoded = answer.encode("utf-8")
+    return {
+        "runtime_event": "structured_parse_failed",
+        "type": "invalid_json",
+        "output_chars": len(answer),
+        "output_bytes": len(encoded),
+        "output_sha256": hashlib.sha256(encoded).hexdigest(),
+        # Positions refer to the exact text passed to json.loads, after the
+        # existing whitespace/code-fence handling, not the raw answer offsets.
+        "position_basis": "json_text",
+        "json_chars": len(exc.doc),
+        "position": exc.pos,
+        "line": exc.lineno,
+        "column": exc.colno,
+    }
+
+
 def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], trace: list[dict[str, Any]]) -> dict[str, Any]:
+    if not isinstance(result.get("items"), list):
+        raise ValueError("business runtime returned an invalid structured envelope")
     requested = {item["id"]: item for item in payload["items"]}
     returned: dict[str, list[dict]] = {}
     for item in result["items"]:
@@ -190,6 +212,7 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
     if not settings.ASSISTANT_RUNTIME_URL or not settings.ASSISTANT_RUNTIME_TOKEN:
         return _error_result("OpenCode runtime is not configured")
     trace: list[dict[str, Any]] = []
+    answer: str | None = None
     try:
         async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
             ready = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
@@ -211,7 +234,6 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
                 timeout=httpx.Timeout(None, connect=5.0, write=10.0, pool=10.0),
             )
             response.raise_for_status()
-            answer: str | None = None
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -232,7 +254,11 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
             if not answer:
                 return dict(_error_result("OpenCode runtime returned no structured result"), model_trace=trace)
             return _normalize(operation, payload, _parse_json_answer(answer), trace)
-    except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+    except json.JSONDecodeError as exc:
+        if answer is not None:
+            trace.append(_safe_json_failure(answer, exc))
+        return dict(_error_result("business AI execution failed: JSONDecodeError"), model_trace=trace)
+    except (httpx.HTTPError, ValueError) as exc:
         return dict(_error_result(f"business AI execution failed: {exc.__class__.__name__}"), model_trace=trace)
     except Exception:
         return _error_result("business AI execution failed")
