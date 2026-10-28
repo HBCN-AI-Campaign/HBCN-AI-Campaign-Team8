@@ -62,4 +62,5 @@ def health():
 def meta():
     """当前部署的版本标识，供前端显示与回追。"""
     from .version import meta as version_meta
-    return version_meta()
+    from .parsing.field_policy import policy_summary
+    return {**version_meta(), "field_policy": policy_summary()}

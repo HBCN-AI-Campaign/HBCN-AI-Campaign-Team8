@@ -13,6 +13,7 @@ import uuid
 from .config import ParserSettings, get_settings
 from .cache import ResultCache, file_digest, context_version
 from .contracts import ParseError
+from .field_policy import AUTO_ADOPTION_BASIS, auto_accept, is_auto_field
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
 from .preprocess import prepare
 from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
@@ -499,9 +500,12 @@ def resolve(spec,candidates,page_failed=False):
     elif chosen is None:
         status="missing"
     elif blocking(chosen):
-        status="needs_review"
+        # 基础字段（日期/币种/金额/数量/账号/编号）只要值本身没有被判定为可疑，
+        # 就直接成为工作值，不再要求人工点一遍；人仍可修改。
+        status="accepted" if auto_accept(spec,chosen) else "needs_review"
     else:
         status="accepted"
+    auto_accepted=status=="accepted" and bool(blocking(chosen))
     # Keep a usable suggestion separate from the effective rule value.  A field
     # with evidence but unresolved issues must remain prefillable without becoming
     # an accepted fact.
@@ -516,11 +520,15 @@ def resolve(spec,candidates,page_failed=False):
         ])
     pages=sorted({e.get("page") for e in (chosen.get("evidence") or []) if isinstance(e,dict) and isinstance(e.get("page"),int)}) if chosen else []
     kind={"money":"currency","decimal":"number","list":"list","rows":"json"}.get(spec["data_type"],"text")
+    adoption_basis=chosen.get('adoption_basis') if chosen else None
+    if auto_accepted:
+        # 留痕：这个值是"基础字段自动采信"，不是人工确认过的。
+        adoption_basis=AUTO_ADOPTION_BASIS
     return dict(key=spec["key"],label=spec["label"],value=value,
         suggested_value=suggested_value,effective_value=value,
         verification_status=status,value_origin='code' if chosen and chosen.get('method')=='code_mapping' else 'unknown',
         verification_issues=chosen.get('verification_issues',[]) if chosen else [],
-        adoption_basis=chosen.get('adoption_basis') if chosen else None,
+        adoption_basis=adoption_basis,
         confidence_source=chosen.get('confidence_source') if chosen else None,
         adoption_threshold=chosen.get('adoption_threshold') if chosen else None,
         location_status=chosen.get('location_status') if chosen else None,
@@ -705,7 +713,34 @@ def refresh_cached_decisions(document):
             if 'MEASUREMENT_UNIT_UNRESOLVED' not in issues:
                 issues.append('MEASUREMENT_UNIT_UNRESOLVED')
     apply_facility_applicability(document.get("fields") or [])
+    _promote_basic_fields(document)
     return document
+
+
+def _promote_basic_fields(document):
+    """把基础字段里"值已从原文取到、只是带轻微瑕疵"的待核实项提升为已采信。
+
+    采信策略变化后，已经解析过的回执不需要重新 OCR 也应该体现新规则：原件没变，
+    变的只是"这个值要不要人再点一遍"。这里只做状态提升，不重新挑选候选，
+    因此不会改动已选中的值、来源或派生关系（例如扣款日期→付款日期的映射）。
+    """
+    specs={s["key"]:s for s in FIELDS.get(document.get("type_code"), [])}
+    for field in document.get("fields") or []:
+        if field.get("status")=="accepted" or field.get("value_origin") in {"ai","human"}:
+            continue
+        spec=specs.get(field.get("key"))
+        if not spec or not is_auto_field(spec):
+            continue
+        value=field.get("suggested_value")
+        if value in (None,"",[]):
+            continue
+        matched=next((c for c in (field.get("candidates") or [])
+                      if not c.get("superseded") and c.get("normalized_value")==value
+                      and c.get("source")==field.get("source")), None)
+        if matched is None or not auto_accept(spec,matched):
+            continue
+        field.update(status="accepted",verification_status="accepted",value=value,
+                     effective_value=value,adoption_basis=AUTO_ADOPTION_BASIS)
 
 
 def _project_document_fields(document):
@@ -762,11 +797,18 @@ def _prefill_unresolved_candidates(document):
 
     Policy (AGENTS.md 2026-10-26): a usable candidate must not be blocked by a
     conflict, a missing BBox or an unresolved semantic check; AI should write the
-    working value whenever it has one.  A prefill here is never a verified fact:
-    it stays needs_review, records adoption_basis='prefill_unverified' and keeps an
-    explicit issue so the reviewer can confirm or return it.
+    working value whenever it has one.
+
+    在这之上（2026-10-28，肖瑶）：**基础字段**（日期、币种、金额、数量、账号、编号）
+    只要能取到原文值、且没有被判成可疑，就直接成为已采信的工作值，不再占据人工核实
+    清单；人仍然可以改。复杂字段（法律主体、勾选、条款、明细）保持 needs_review，
+    记录 adoption_basis='prefill_unverified' 与 AI_UNRESOLVED_PREFILL，供业务判断退回。
     """
     filled=0
+    from .rule_fields import rule_field_catalog
+    specs={s['key']:s for s in FIELDS.get(document.get('type_code'),[])}
+    for definition in rule_field_catalog(document.get('type_code')):
+        specs.setdefault(definition['rule_field'],{**definition,'key':definition['rule_field']})
     for field in document.get('fields') or []:
         if field.get('value') not in (None,'',[]):
             continue
@@ -780,6 +822,20 @@ def _prefill_unresolved_candidates(document):
             if 'LABEL_TEXT_NOT_VALUE' not in issues:
                 issues.append('LABEL_TEXT_NOT_VALUE')
             continue
+        spec=specs.get(field.get('key'))
+        # 基础字段（日期/币种/金额/数量/账号/编号）：值能从原文取到、格式站得住，
+        # 就直接成为工作值，不必等人工点确认；有人改过仍以人工为准（上面已跳过）。
+        # 取值冲突（多个不同候选）不在此列，冲突仍交人工判断。
+        if spec and field.get('status')!='conflict' and is_auto_field(spec):
+            candidate=next((c for c in (field.get('candidates') or [])
+                            if not c.get('superseded') and c.get('normalized_value')==suggested
+                            and c.get('source')==field.get('source')),None)
+            if candidate is not None and auto_accept(spec,candidate):
+                field.update(value=suggested,effective_value=suggested,status='accepted',
+                             verification_status='accepted',adoption_basis=AUTO_ADOPTION_BASIS,
+                             absence_kind=None)
+                filled+=1
+                continue
         field.update(value=suggested,effective_value=suggested,status='needs_review',
                      verification_status='needs_review',adoption_basis='prefill_unverified',
                      absence_kind=None)
@@ -1258,6 +1314,8 @@ class ParsingPipeline:
             if record is not None:
                 doc=cache.reused(record,item["filename"],item.get("pdf_url"))
                 refresh_cached_decisions(doc)
+                # 重判后必须重算文档级未决项与状态，否则缓存回执会继续显示旧的"待核实"。
+                _project_document_fields(doc)
             else:
                 try:
                     doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))

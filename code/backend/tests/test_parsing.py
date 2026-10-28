@@ -116,22 +116,27 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("INVALID_EVIDENCE_COORDINATES",c["issues"])
         self.assertIsNone(c["source"])
         self.assertIsNone(resolve(A,[c])["value"])
-    def test_missing_bbox_keeps_candidate_for_review_without_inventing_source(self):
+    def test_missing_bbox_never_invents_source_but_basic_value_still_lands(self):
+        # v2.4 采信策略：金额属于基础字段，坐标缺失不再阻断落表；
+        # 但依然不得凭空生成坐标，且要留"自动采信"的痕迹。
         p=page();p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
         c=validate_candidate(candidate(),A,[p],"vision")
         result=resolve(A,[c])
         self.assertIn('EVIDENCE_BBOX_MISSING',c['issues'])
         self.assertEqual(c['normalized_value'],'123456.78')
-        self.assertEqual(result['status'],'needs_review')
-        self.assertIsNone(result['value'])
+        self.assertEqual(result['status'],'accepted')
+        self.assertEqual(result['value'],'123456.78')
+        self.assertEqual(result['adoption_basis'],'auto_basic_field')
         self.assertIsNone(result['source'])
         quality=page_quality(p)
         self.assertEqual((quality['valid_box_count'],quality['missing_box_count']),(0,1))
     def test_review_candidate_keeps_suggestion_separate_from_effective_value(self):
-        p=page();p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
-        c=validate_candidate(candidate(),A,[p],'vision')
-        result=resolve(A,[c])
-        self.assertEqual(result['suggested_value'],'123456.78')
+        # 复杂字段（借款人）带坐标缺失时，建议值必须与生效值分开保留。
+        borrower=FIELDS['FACILITY_LETTER'][0]
+        p=page(text='ABCD有限公司');p.blocks[0].bbox=None;p.blocks[0].bbox_issue='EVIDENCE_BBOX_MISSING'
+        c=validate_candidate(candidate('ABCD有限公司','ABCD有限公司'),borrower,[p],'vision')
+        result=resolve(borrower,[c])
+        self.assertEqual(result['suggested_value'],'ABCD有限公司')
         self.assertIsNone(result['effective_value'])
         self.assertEqual(result['verification_status'],'needs_review')
         self.assertEqual(result['scope'],{'pages':[1]})
@@ -157,8 +162,9 @@ class EvidenceTests(unittest.TestCase):
                     path,'payment.pdf',type_code='PAYMENT_INSTRUCTION')
         fields={field['key']:field for field in doc['fields']}
         self.assertEqual(doc['issues'],[])
-        self.assertEqual(fields['amount']['status'],'needs_review')
-        self.assertIn('EVIDENCE_BBOX_MISSING',fields['amount']['issues'])
+        # 金额是基础字段：坐标缺失也直接落表；日期因 OCR 分数低仍待人工核实。
+        self.assertEqual(fields['amount']['status'],'accepted')
+        self.assertEqual(fields['amount']['adoption_basis'],'auto_basic_field')
         self.assertEqual(fields['payment_date']['status'],'needs_review')
         self.assertIn('LOW_OCR_SCORE',fields['payment_date']['issues'])
         self.assertEqual(fields['payee']['status'],'accepted')
@@ -181,7 +187,10 @@ class EvidenceTests(unittest.TestCase):
         c=validate_candidate(candidate(ids=["p1b0","p2b0"]),A,[first,second],"vision")
         self.assertIn("EVIDENCE_SPANS_MULTIPLE_PAGES",c["issues"])
         self.assertIsNone(c["source"])
-        self.assertIsNone(resolve(A,[c])["value"])
+        # 基础字段（金额）跨页证据照样落表，但坐标不得被压到第一页。
+        landed=resolve(A,[c])
+        self.assertEqual(landed['value'],'123456.78')
+        self.assertIsNone(landed['source'])
     def test_model_cannot_override_amount(self):
         c=validate_candidate(candidate("999999"),A,[page()],"vision")
         self.assertIn("VALUE_SOURCE_MISMATCH",c["issues"])

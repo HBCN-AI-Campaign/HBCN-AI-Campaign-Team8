@@ -4,10 +4,11 @@
 并在 PARSE_ENGINE_CHANGELOG 里留一行说明，前端顶栏会显示这个号。
 """
 
-APP_VERSION = "xy-parse-2.3"
-PARSE_ENGINE_VERSION = "2.3.0"
+APP_VERSION = "xy-parse-2.4"
+PARSE_ENGINE_VERSION = "2.4.0"
 
 PARSE_ENGINE_CHANGELOG = {
+    "2.4.0": "基础字段（日期/币种/金额/数量/账号/编号）直接落表，不再逐个人工确认；复杂字段仍人工核实",
     "2.3.0": "OCR 改为逐页上报真实进度（长文档不再停在最后一页假死）；解析失败时显示具体原因",
     "2.2.0": "拒绝表单标签当值（如「利率:按以下第(iii)项计算:」），避免噪声落表",
     "2.1.0": "证据反查定位 + 原文恢复取值 + 分段/模糊 grounding",
