@@ -55,7 +55,7 @@ class CommitmentSourceContextTests(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         received = captured[0]['documents'][0]
         self.assertEqual(received['source_context'], source)
-        self.assertIsNone(received['fields']['commitment']['value'])
+        self.assertIsNone(received['fields']['commitment'])
         self.assertEqual(document.fields, original)
         self.assertEqual(findings[0]['status'], 'needs_review')
         proposition = json.dumps(captured[0]['items'], ensure_ascii=False)
@@ -79,7 +79,7 @@ class CommitmentSourceContextTests(unittest.TestCase):
                               'fields': {'commitment': None}}]}
         state = json.loads(_sdk_state(base, [], [{'rule_id': RID}]))
         self.assertNotIn('source_context', state['documents'][0])
-        self.assertIsNone(state['documents'][0]['fields']['commitment']['value'])
+        self.assertIsNone(state['documents'][0]['fields']['commitment'])
 
 
 if __name__ == '__main__':

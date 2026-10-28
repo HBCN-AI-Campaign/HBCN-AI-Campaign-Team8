@@ -68,7 +68,7 @@ class SDKRouteTests(unittest.TestCase):
         for key in ('value', 'effective_value', 'status', 'verification_status', 'absence_kind',
                     'required', 'issues', 'reason', 'reminder'):
             self.assertEqual(received['machine_fields']['amount'][key], machine[key])
-        self.assertIsNone(received['fields']['amount']['value'])
+        self.assertIsNone(received['fields']['amount'])
         self.assertIn('不是批准闸门', payload['field_metadata_context'])
         self.assertEqual(document.fields, original_fields)
         self.assertEqual(result['items'][rid]['status'], 'needs_review')
@@ -243,7 +243,7 @@ class SDKRouteTests(unittest.TestCase):
         self.assertIn('amount', compact)
         self.assertIn('bbox', compact)
 
-    def test_sdk_context_keeps_rule_evidence_and_excludes_unrelated_fields(self):
+    def test_sdk_context_keeps_all_document_dependencies_and_evidence(self):
         base = {'task_id': 6, 'task_version': 'v1', 'documents': [
             {'doc_code': 'FOL-1', 'type_code': 'FACILITY_LETTER',
              'fields': {'facility': None, 'borrower': None, 'unrelated': 'drop'},
@@ -258,10 +258,10 @@ class SDKRouteTests(unittest.TestCase):
              'machine_fields': {}, 'document_errors': []}]}
         compact = json.loads(_sdk_state(base, [Question('FACILITY_APPLICABILITY', 'condition')],
                                         [{'rule_id': 'FACILITY_APPLICABILITY', 'source_definition': {'x': 'y'}}]))
-        self.assertEqual([d['doc_code'] for d in compact['documents']], ['FOL-1'])
+        self.assertEqual([d['doc_code'] for d in compact['documents']], ['FOL-1', 'WAYBILL-1'])
         self.assertIn('facility', compact['documents'][0]['fields'])
-        self.assertNotIn('unrelated', compact['documents'][0]['fields'])
-        self.assertEqual(compact['documents'][0]['fields']['facility']['verification_status'], 'conflict')
+        self.assertIn('unrelated', compact['documents'][0]['fields'])
+        self.assertEqual(compact['documents'][0]['machine_fields']['facility']['verification_status'], 'conflict')
         self.assertEqual(compact['documents'][0]['machine_fields']['facility']['evidence'][0]['page'], 3)
         self.assertEqual(compact['documents'][0]['machine_fields']['facility']['evidence'][0]['bbox'], [.1, .2, .3, .4])
         self.assertEqual(compact['rules'][0]['rule_id'], 'FACILITY_APPLICABILITY')
@@ -293,15 +293,16 @@ class SDKRouteTests(unittest.TestCase):
             with self.subTest(rules=[rule['rule_id'] for rule in batch]):
                 compact = _sdk_state(base, [], batch)
                 context = json.loads(compact)
-                self.assertLess(len(compact), len(json.dumps({**base, 'rules': batch})) / 2)
+                self.assertEqual(context, {**base, 'rules': batch})
                 self.assertEqual(context['rules'], batch)
                 document = context['documents'][0]
                 self.assertEqual(document['document_errors'], ['PAGE_FAILED'])
                 for key, field in document['fields'].items():
-                    self.assertEqual(field['value'], base['documents'][0]['fields'][key])
-                    self.assertEqual(field['source'], evidence)
-                    self.assertEqual(field['verification_status'], 'conflict')
-                    self.assertEqual(document['machine_fields'][key], machine)
+                    self.assertEqual(field, base['documents'][0]['fields'][key])
+                    if key in keys:
+                        self.assertEqual(document['sources'][key], evidence)
+                        self.assertEqual(document['field_decisions'][key]['verification_status'], 'conflict')
+                        self.assertEqual(document['machine_fields'][key], machine)
         self.assertEqual(base, original)
         # One unresolved rule retains the whole batch, even beside a known rule.
         mixed = [rules[0], {'rule_id': 'UNKNOWN_CHECK'}]
