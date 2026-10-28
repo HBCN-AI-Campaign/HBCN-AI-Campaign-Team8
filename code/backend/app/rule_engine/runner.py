@@ -28,7 +28,13 @@ _VERIFICATION_NO_PASS = {"absent_in_source", "masked_in_source"}
 
 
 class _DocTracker:
-    """一份单据的"不得判 PASS"字段集合 + 本次规则读过什么。"""
+    """一份单据的"不得判 PASS"字段集合 + 本次规则读过什么。
+
+    2026-10-26 共识后：`run_all` **不再**用 `hits()`/`no_pass` 把判定降级为未核验
+    （见文件顶部说明）。`seen`/`reset` 仍由 `build_bundle` 的 `_TrackedFields` 记录，
+    供字段键守卫与诊断；`hits()`/`touched_unverified` 保留为追踪器的读取 API，
+    当前无生产消费方，供后续按需读取，勿据此恢复旧降级。
+    """
 
     __slots__ = ("doc_code", "no_pass", "terminal", "seen", "whole")
 
@@ -207,7 +213,8 @@ def _parsing_ready(pending: list[str]) -> RuleResult:
     return RuleResult(
         "PARSING_READY", "原件识别待核实", "F", Status.WARN,
         why="以下单据存在未决识别字段或不完整页面：" + "、".join(pending) +
-            "；业务规则已照跑，取自这些单据未核实字段的规则判为未核验。",
+            "；业务规则已照跑；未核实字段仅作提示与诊断列出，"
+            "不再据此把相关规则判为未核验。",
         suggestion="先核实识别问题或补充原件；未核实金额不得当作0，也不得据此判通过。",
     )
 
@@ -221,36 +228,23 @@ def _facility_applicability(issues: list) -> RuleResult:
     )
 
 
-def _unverified_result(result: RuleResult, tainted: list) -> RuleResult:
-    """把取自未核实/终态字段的判定降级为"无法比较"的 WARN。
+def preload_verifications(task) -> None:
+    """调用方辅助：在 `run_all` 之前把人工核实层随对象预加载好。
 
-    **两种阻断原因分开表述**（审核员下一步动作不同）：
-      - 字段**尚未核实**（机器未定论 / 人还没核）→ 去核实或要求补件；
-      - 字段**已声明原件不存在**（终态）→ 原件确实没有，**不必再找**，不属于"待补件"。
-    两者同时存在时并列列出，可区分。**只改文案与归因，判定/状态/聚合不变。**
+    规则层只读已加载属性，不触发查询（见本文件末条契约）。拿不到 `db` 的调用点
+    （`review_agent._handoff_items`、`rule_orchestrator.run_rules`）可用 `task` 反查
+    会话后自足预加载，避免 `run_all` 因关系处于 unloaded 而**静默当作"无核实记录"**。
+    无 DB 会话（纯对象 / 用例 SimpleNamespace）时静默跳过。
     """
-    unverified_docs = [code for code, unverified, _ in tainted if unverified]
-    terminal_docs = [code for code, _, terminal in tainted if terminal]
-    parts = []
-    if unverified_docs:
-        parts.append(f"取自「尚未核实」字段的单据（{'、'.join(unverified_docs)}）："
-                     f"该字段尚未核实，无法比较")
-    if terminal_docs:
-        parts.append(f"取自「已声明原件不存在」字段的单据（{'、'.join(terminal_docs)}）："
-                     f"该字段已声明原件不存在，无法比较（不属于「待补件」范畴，无需再找）")
-    if len(parts) == 2:
-        suggestion = "先核实「尚未核实」的字段；「已声明原件不存在」的字段无需补件。"
-    elif terminal_docs:
-        suggestion = "该字段已声明原件不存在，无需补件；如需更改该终态请走人工核实入口。"
-    else:
-        suggestion = result.suggestion or "先在原件上核实相关字段，再重跑规则。"
-    return RuleResult(
-        result.rule_id, result.rule_name, result.dimension, Status.WARN,
-        why=f"{'；'.join(parts)}。未核验不得当作通过。原判在被核实前不成立：{result.why}",
-        suggestion=suggestion,
-        detail=result.detail,
-        automation_blocked=True,
-    )
+    try:
+        from sqlalchemy.orm import object_session
+    except Exception:  # pragma: no cover - sqlalchemy 始终可用
+        return
+    session = object_session(task)
+    if session is None:
+        return
+    from ..business_review.service import eager_load_verifications
+    eager_load_verifications(session, task)
 
 
 def run_all(documents: list) -> list[RuleResult]:
@@ -321,15 +315,9 @@ def run_all(documents: list) -> list[RuleResult]:
     for rule in RULES:
         for tracker in trackers.values():
             tracker.reset()
-        result = rule.evaluate(bundle)
-        tainted = []
-        for tracker in trackers.values():
-            unverified, terminal = tracker.hits()
-            if unverified or terminal:
-                tainted.append((tracker.doc_code, unverified, terminal))
-        # Quality and verification metadata accompany C1; preserve actual
-        # deterministic arithmetic/results rather than replacing them with WARN.
-        results.append(result)
+        # 未核实字段仍会被追踪（build_bundle 的 _TrackedFields 记录 seen，供守卫/诊断），
+        # 但不再据此把判定降级为"未核验"：质量与核实状态随 C1 一并送交，不覆盖确定性原判。
+        results.append(rule.evaluate(bundle))
     return results
 
 

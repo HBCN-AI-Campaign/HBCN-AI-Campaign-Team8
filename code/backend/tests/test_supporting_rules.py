@@ -3,7 +3,8 @@ import unittest
 
 from app.business_review.service import _finding
 from app.rule_engine.base import DocBundle, Status
-from app.rule_engine.rules import R_SupportingAmountChain, R_SupportingBuyer, R_SupportingContractNo
+from app.rule_engine.rules import (R_SupportingAmountChain, R_SupportingBuyer, R_SupportingContractNo,
+                                   R_SupportingPaymentMethod)
 
 
 class SupportingRuleTests(unittest.TestCase):
@@ -77,6 +78,33 @@ class SupportingRuleTests(unittest.TestCase):
         self.assertTrue(finding["requires_resolution"])
         self.assertEqual(finding["business_conflict"], "BUYER_BORROWER_RULE_CONFLICT")
         self.assertEqual(finding["evidence"][0][3]["doc_id"], 11)
+
+
+class PaymentMethodFieldKeyTests(unittest.TestCase):
+    """② 修复：支付方式规则读注册表规范 key `payment_terms`（旧 `payment_method` 不存在）。
+
+    依据：解析注册表 COMMERCIAL_CONTRACT/PROFORMA 已注册 `payment_terms`；企业版 T13 同读
+    `payment_terms`（见 docs/business/history/.../业务审核实施规划.md:119）。
+    """
+
+    def test_contract_payment_terms_allows_pass(self):
+        docs = DocBundle(by_type={"COMMERCIAL_CONTRACT": [{"payment_terms": "转账"}]})
+        self.assertEqual(R_SupportingPaymentMethod().evaluate(docs).status, Status.PASS)
+
+    def test_order_payment_terms_is_used_when_contract_absent(self):
+        docs = DocBundle(by_type={"COMMERCIAL_ORDER": [{"payment_terms": "T/T"}]})
+        self.assertEqual(R_SupportingPaymentMethod().evaluate(docs).status, Status.PASS)
+
+    def test_non_allowed_terms_warn(self):
+        docs = DocBundle(by_type={"COMMERCIAL_CONTRACT": [{"payment_terms": "L/C"}]})
+        self.assertEqual(R_SupportingPaymentMethod().evaluate(docs).status, Status.WARN)
+
+    def test_legacy_payment_method_key_is_no_longer_read(self):
+        # 旧键恒 SKIP 的缺陷必须已修：只给 payment_method 时不再被读（结果仍是 SKIP 没读到值）
+        docs = DocBundle(by_type={"COMMERCIAL_CONTRACT": [{"payment_method": "转账"}]})
+        got = R_SupportingPaymentMethod().evaluate(docs)
+        self.assertEqual(got.status, Status.SKIP)
+        self.assertIn("未明确支付方式", got.why)
 
 
 if __name__ == "__main__":

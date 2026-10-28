@@ -108,21 +108,26 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         context=fol.get('_facility_context') or {}
         application=context.get('term_application')
         scoped=application is not None or 'facility_terms' in fol
+        # 授信关联状态只作提示，不再当闸门：不 ready 也照常计算，未就绪事实只写进 why。
+        # 生产者侧（parsing/facility.py）保留 status 原值并额外给出 reminder。
+        context_note = ""
+        if context.get('status') not in (None, 'ready'):
+            context_note = context.get('reminder') or "授信关联尚未就绪，相关条款尚未完整核实。"
         if scoped:
             permitted=(application or {}).get('facts',{}).get('permitted_currencies',{})
-            if context.get('status')!='ready' or (application or {}).get('status')!='accepted' or permitted.get('status')!='accepted':
-                return RuleResult(self.id,self.name,self.dimension,Status.WARN,
-                    why="所选授信的完整条款或允许提款币种尚未核实，不能回退使用全函币种或额度计价币种。")
             allowed=(permitted.get('value') or {}).get('currencies')
+            if (application or {}).get('status')!='accepted' or permitted.get('status')!='accepted':
+                context_note = context_note or "所选授信的完整条款或允许提款币种尚未核实。"
         elif fol.get("utilization_currency") == "any currency agreed by lender":
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
                               why="FOL要求贷款人同意提款币种，尚须核实本次币种的同意依据。")
         dd_ccy = _norm(dd.get("currency"))
         tranche = _norm(dd.get("tranche"))
         if not scoped:allowed = fol.get("allowed_currencies") or []
+        note = f"（{context_note}本判定按现有值照常计算，未就绪仅作提示，不阻断。）" if context_note else ""
         if not dd_ccy or not isinstance(allowed,list) or not allowed:
             return RuleResult(self.id,self.name,self.dimension,Status.WARN,
-                why="提款币种或FOL允许币种范围尚未核实，无法判定是否超出范围。")
+                why="提款币种或FOL允许币种范围尚未核实，无法判定是否超出范围。" + note)
         # 定位信息：提款币种来自提款指令、授信段/币种范围来自 FOL
         loc_ccy = docs.locate("DRAWDOWN_INSTRUCTION", "currency")
         loc_tranche = docs.locate("DRAWDOWN_INSTRUCTION", "tranche")
@@ -131,13 +136,13 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         if dd_ccy in allowed:
             return RuleResult(
                 self.id, self.name, self.dimension, Status.PASS,
-                why=f"提款币种 {dd_ccy} 在授信段“{tranche}”允许范围内。",
+                why=f"提款币种 {dd_ccy} 在授信段“{tranche}”允许范围内。" + note,
                 detail=[["提款币种", dd_ccy, "", loc_ccy], ["FOL 授信段", tranche, "", loc_tranche],
                         ["该段币种范围", "/".join(allowed), "", loc_allowed]],
             )
         return RuleResult(
             self.id, self.name, self.dimension, Status.FAIL,
-            why=f"提款指令选定授信段“{tranche}”限 {'/'.join(allowed) or '—'}，提款币种填 {dd_ccy} 超出条款范围。",
+            why=f"提款指令选定授信段“{tranche}”限 {'/'.join(allowed) or '—'}，提款币种填 {dd_ccy} 超出条款范围。" + note,
             suggestion="要求客户改用允许币种提款，或改选可用该币种的授信段后重新提交。",
             detail=[["提款币种", dd_ccy, "bad", loc_ccy], ["FOL 授信段", tranche, "", loc_tranche],
                     ["该段币种范围", "/".join(allowed) or "—", "bad", loc_allowed]],
@@ -1221,7 +1226,9 @@ class R_SupportingPaymentMethod(Rule):
     def evaluate(self, docs: DocBundle) -> RuleResult:
         ct = docs.first("COMMERCIAL_CONTRACT") or {}
         po = docs.first("COMMERCIAL_ORDER") or {}
-        method = _norm(ct.get("payment_method")) or _norm(po.get("payment_method"))
+        # 规范 key 是 `payment_terms`（解析注册表 COMMERCIAL_CONTRACT/PROFORMA 已注册；
+        # 企业版 T13 亦读 payment_terms）。旧 `payment_method` 不在任何 schema，恒 SKIP。
+        method = _norm(ct.get("payment_terms")) or _norm(po.get("payment_terms"))
         if not method:
             return _skip(self.id, self.name, self.dimension, "合同/订单未明确支付方式，跳过。")
         allowed = ["转账", "TT", "T/T", "现金"]

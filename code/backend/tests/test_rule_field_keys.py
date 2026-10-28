@@ -37,8 +37,11 @@ KNOWN_PENDING_DEAD_KEYS = {
     ("FACILITY_LETTER", "interest_rate"),            # 利率：同上
     ("FACILITY_LETTER", "latest_date"),              # FOL 最新日期：schema 缺该字段（此前台账已记"缺最新日期"）
     ("WAYBILL", "amount"),                           # 运单金额：运单 schema 无金额字段（明细金额链需要）
-    ("COMMERCIAL_CONTRACT", "payment_method"),       # 支付方式：schema 里是 payment_terms
-    ("COMMERCIAL_ORDER", "payment_method"),          # 同上
+    # 支付方式（SUPPORTING__PAYMENT_METHOD）：2026-10-27 已把 `payment_method` 改为规范 key
+    # `payment_terms`（企业版 T13 同读 payment_terms），故从本清单移除。**残留缺口**：
+    # COMMERCIAL_ORDER 的 `payment_terms` 注册表尚未登记（工作簿列了「支付方式」，需解析线补注册）；
+    # 因规则用 `ct.get(...) or po.get(...)` 短路，合成 bundle 里合同有值时不会读到订单键，
+    # 故本守卫当前观测不到——登记在此备忘，待订单注册后按实测再并入。
     ("COMMERCIAL_CONTRACT", "validity_seal_signature"),  # 盖章签字有效性：schema 缺该字段
     ("COMMERCIAL_ORDER", "validity_seal_signature"),     # 同上
     ("PROFORMA_INVOICE", "validity_seal_signature"),     # 同上
