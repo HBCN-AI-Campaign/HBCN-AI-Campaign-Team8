@@ -102,6 +102,8 @@ def validate_candidate(candidate,spec,pages,method):
     result=dict(candidate)
     result["method"]=method
     result["issues"]=[]
+    result["source"]=None
+    result["evidence"]=[]
     result.pop('identifier_boundary', None)
     ids=result.get("block_ids",[])
     if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i in by_id for i in ids):
@@ -199,11 +201,27 @@ def validate_candidate(candidate,spec,pages,method):
         result["issues"].append("LOW_OCR_SCORE")
     result["evidence"]=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,
         text=by_id[i][1].text,score=by_id[i][1].score,method=by_id[i][1].method) for i in ids]
-    result["source"]=None
     if ids and not invalid_coordinates and len(source_pages)==1:
         page=by_id[ids[0]][0].number
         boxes=[by_id[i][1].bbox for i in ids if by_id[i][0].number==page]
         result["source"]=dict(page=page,bbox=[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)])
+    if method=="vision" and (not grounded or not ids):
+        # A visual reading can supplement missing or incorrect OCR. Record the
+        # submitted image, not a fabricated OCR block/box or a verified quote.
+        number=result.get("page")
+        if "page" not in result and len(pages)==1:
+            number=pages[0].number
+        image_page=next((p for p in pages if type(number) is int and p.number==number),None)
+        if image_page is None:
+            result["issues"].append("IMAGE_EVIDENCE_PAGE_MISSING")
+        elif isinstance(raw,str) and raw.strip() and image_page.image:
+            result["evidence"].append(dict(block_id=None,page=number,bbox=None,
+                text=raw,score=None,method="vision_image",text_origin="model_transcription",
+                image_sha256=hashlib.sha256(image_page.image).hexdigest()))
+            result["issues"].append("IMAGE_TRANSCRIPTION_UNVERIFIED")
+            # A mismatched OCR block cannot locate the image reading's value.
+            result["source"]=None
+        result["location_status"]="unavailable"
     return result
 
 
@@ -223,6 +241,10 @@ _READ_FAILURE_CODES = {
     "TEXTIN_INVALID_RESPONSE","TEXTIN_INVALID_BLOCK","TEXTIN_INVALID_PAGE",
     "IFC_OCR_HAS_NO_TEXT","VISION_IMAGE_NOT_AUTHORIZED","SEMANTIC_MODEL_NOT_CONFIGURED",
 }
+
+# Capability diagnostics: they tell the reader that a channel was unavailable, not
+# that the original failed to parse. They never qualify a retry and never block caching.
+_NONFATAL_ERROR_CODES = {"VISION_IMAGE_NOT_AUTHORIZED"}
 
 
 def absence_kind(spec,candidates,page_failed=False):
@@ -626,7 +648,7 @@ def resolve_parse_fields(result, runner=None):
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
                  'field_source_context':field_source_context(document['type_code']),
-                 'field_evidence_instruction':'Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document.',
+                 'field_evidence_instruction':'Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document. Evidence with method=vision_image is a model transcription of the submitted page image, not an OCR quote or independent verification. It may support a working value with an explanation/reminder; never fabricate a block ID, BBox, or human confirmation.',
                  'items':[{'id':identity,'definition':deepcopy(definition),'current_value':field.get('value'),
                            'gaps':deepcopy(field.get('issues') or [])}
                           for identity,(field,definition) in pending.items()],
@@ -865,7 +887,9 @@ class ParsingPipeline:
         if numbered_goods:
             specs=[dict(s,note=s.get('note','')+' 提取本文件完整合同编号（包括所有后缀），不要截短编号，也不要用正文引用的发票号替代合同号。')
                    if s['key']=='contract_no' else s for s in specs]
-        visual_pages=set()
+        # Review every prepared page, including native-text pages where the text
+        # mapper produced no candidate. OCR success is not an image-call gate.
+        visual_pages={p.number for p in pages}
         pending=list(_chunks(pages,self.cfg.max_vision_pages_per_call))
         while pending:
             chunk=pending.pop(0)
@@ -927,7 +951,7 @@ class ParsingPipeline:
         regional_attempts.extend(self._correct_from_pixels(pages,specs,candidates))
         fields=[]
         error_pages={e.get('page') for e in errors if isinstance(e,dict) and isinstance(e.get('page'),int)}
-        nonfatal_error_codes={'VISION_IMAGE_NOT_AUTHORIZED'}
+        nonfatal_error_codes=_NONFATAL_ERROR_CODES
         for spec in specs:
             all_candidates=candidates[spec["key"]]
             active=[c for c in all_candidates if not c.get("superseded")]
@@ -1040,7 +1064,10 @@ class ParsingPipeline:
                 else:
                     # A receipt that recorded a parse-level error is never cached: re-uploading the
                     # file must actually retry it, otherwise the error could never be cleared.
-                    if not doc.get("issues"):
+                    # Capability diagnostics are excluded: they are not retried by re-uploading.
+                    blocking=[issue for issue in (doc.get("issues") or [])
+                              if not (isinstance(issue,dict) and issue.get("code") in _NONFATAL_ERROR_CODES)]
+                    if not blocking:
                         try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
                         except OSError: pass
             type_seq[doc["type_code"]]+=1

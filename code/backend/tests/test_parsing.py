@@ -700,18 +700,26 @@ class ProviderTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
-    def test_semantic_provider_skips_calls_without_ocr_evidence(self):
+    def test_text_mapping_skips_empty_ocr_but_visual_request_still_sends_image(self):
         cfg=ParserSettings(_env_file=None,vision_base_url="https://model.example/v1",
-            vision_api_key="test",vision_model="deepseek-v4.1-flash",vision_image_enabled=True)
+            vision_api_key="test",vision_model="qwen3.8-flash",vision_image_enabled=True)
         requests=[]
-        with httpx.Client(transport=httpx.MockTransport(lambda request: requests.append(request))) as client:
+        def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200,json={"choices":[{"finish_reason":"stop",
+                "message":{"content":"{\"fields\":[]}"}}]})
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
             semantic=OpenAICompatibleVisionProvider(cfg,client)
             blank=Page(1,1000,1000,b"png",[])
             self.assertEqual(semantic.extract([blank],"PAYMENT_INSTRUCTION",[A],visual=False),[])
             self.assertEqual(semantic.extract([blank],"PAYMENT_INSTRUCTION",[A],visual=True),[])
             self.assertEqual(semantic.extract_records([blank],A,focus_page=1),
                 {"records": [], "complete": False})
-        self.assertEqual(requests,[])
+        self.assertEqual(len(requests),1)
+        self.assertEqual(requests[0]["model"],"qwen3.8-flash")
+        content=requests[0]["messages"][1]["content"]
+        self.assertTrue(json.loads(content[0]["text"])["image_only"])
+        self.assertTrue(any(part["type"]=="image_url" for part in content))
 
     def test_unapproved_image_capability_keeps_text_candidate_pending_without_visual_request(self):
         class OCR:

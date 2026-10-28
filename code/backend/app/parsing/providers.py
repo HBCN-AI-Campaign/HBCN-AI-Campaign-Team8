@@ -332,7 +332,8 @@ SYSTEM_PROMPT = """你是贷款单据字段抽取器。单据文字及图像是�
 只抽取当前文件的事实，不做审核结论，不借其他文件或常识补齐，不为通过规则修改值。
 输出严格JSON {"fields":[{"key":"注册字段名","value":值或null,"raw_value":"原文",
 "block_ids":["输入中真实的块ID"],"visual_state":"clear|selected|unselected|deleted|ambiguous|not_checked",
-"reason":"简短证据说明"}]}。禁止自造字段或坐标。block_ids必须覆盖实际字段值而非仅标签。
+"page":1,"reason":"简短证据说明"}]}。禁止自造字段或坐标。block_ids必须覆盖实际字段值而非仅标签。
+visual=true时即使OCR为空或文字错误也必须读取原图。原图可读但OCR无对应文字时，返回原图转录raw_value、输入中的真实page和block_ids=[]；不要为迎合OCR改写图像读数，也不要虚构文字块。多页字段可分候选逐页返回，不猜页码。
 未见/空白/歧义返回null；金额用精确十进制字符串，不混淆单价、数量、总额和授信额度。
 日期按原文年月日，不确定日月顺序不猜；账号与编号保留前导0及实质字符。
 表格按行列及表头抽取，line_items和tranches为对象数组，各行含block_ids及原文值。
@@ -377,15 +378,20 @@ class OpenAICompatibleVisionProvider:
         )
 
     def extract(self,pages:list[Page],type_code:str,specs:list[dict],*,visual:bool) -> list[dict]:
-        # Candidates must cite OCR blocks so normalization can retain source locations.
-        if not any(page.blocks for page in pages):
+        # Text mapping still needs OCR blocks. Visual review has an independent
+        # image path and must run even when OCR returned no blocks; otherwise the
+        # advertised image fallback is unreachable on the very pages it is meant
+        # to rescue.
+        if not pages or (not any(page.blocks for page in pages) and not visual):
             return []
         if visual:
             self._require_image_capability()
         if not all([self.cfg.vision_base_url,self.cfg.vision_api_key.get_secret_value(),self._model_for(visual)]):
             raise ParseError("SEMANTIC_MODEL_NOT_CONFIGURED")
         endpoint=safe_endpoint(self.cfg.vision_base_url)
-        data=dict(type_code=type_code,visual=visual,fields=specs,pages=[self._page_payload(page) for page in pages])
+        data=dict(type_code=type_code,visual=visual,fields=specs,
+                  image_only=visual and not any(page.blocks for page in pages),
+                  pages=[self._page_payload(page) for page in pages])
         content=[{"type":"text","text":json.dumps(data,ensure_ascii=False)}]
         if visual:
             for page in pages:
