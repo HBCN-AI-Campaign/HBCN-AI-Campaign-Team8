@@ -702,7 +702,9 @@ class ProviderTests(unittest.TestCase):
         self.assertIn("不代表选中状态",seen["payload"]["messages"][0]["content"])
 
     def test_image_input_requires_explicit_capability_flag(self):
-        cfg=ParserSettings(vision_base_url="https://model.example/v1",vision_api_key="test",vision_model="test")
+        # 显式关掉，不读本地 .env：本机测试环境可能已获业务授权开启图像核实。
+        cfg=ParserSettings(_env_file=None,vision_base_url="https://model.example/v1",
+            vision_api_key="test",vision_model="test",vision_image_enabled=False)
         with httpx.Client(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError("image request must be blocked")))) as client:
             provider=OpenAICompatibleVisionProvider(cfg,client)
             with self.assertRaisesRegex(ParseError,"VISION_IMAGE_NOT_AUTHORIZED"):

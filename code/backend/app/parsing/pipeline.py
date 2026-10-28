@@ -1013,6 +1013,18 @@ def refresh_parse_result(result, *, resolve_with_ai=False, runner=None):
     return refreshed
 
 
+def _settled(spec,candidates):
+    """是否已经"看清"这个字段，不需要再做区域重读/像素盲读。
+
+    不能拿 ``resolve()['status']=='accepted'`` 判断：采信口径已放宽成"只要值站得住
+    就先落表"，accepted 表示"可以先落到表里给人改"，不表示"已经核实清楚"。混用会
+    让只有 LOW_OCR_SCORE 的勾选类字段跳过整页重读，把没看清的勾直接落成事实。
+    这里的口径是：已采信，且至少有一个候选本身没有留下任何瑕疵。
+    """
+    return (resolve(spec,candidates)['status']=='accepted'
+            and any(not c.get('issues') and c.get('normalized_value') is not None for c in candidates))
+
+
 class ParsingPipeline:
     def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None):
         self.cfg=cfg or get_settings()
@@ -1032,7 +1044,7 @@ class ParsingPipeline:
             choices=bool(spec.get('choices'))
             if spec['data_type'] not in {'money','decimal','unit','date','account'} and not choices:continue
             active=[c for c in candidates[spec['key']] if not c.get('superseded')]
-            if resolve(spec,active)['status']=='accepted':continue
+            if _settled(spec,active):continue
             for c in reversed(active):
                 if choices and not (c.get('method')=='vision' and c.get('visual_state')=='selected'
                     and set(c['issues'])=={'LOW_OCR_SCORE'}):continue
@@ -1086,7 +1098,7 @@ class ParsingPipeline:
             active=[c for c in candidates[spec['key']] if not c.get('superseded')]
             if spec['data_type'] not in {'money','decimal','unit'} and not any(
                 c.get('identifier_boundary', {}).get('kind') == 'possible_following_field_merge' for c in active):continue
-            if resolve(spec,active)['status'] in {'accepted','conflict'}:continue
+            if _settled(spec,active) or resolve(spec,active)['status']=='conflict':continue
             for original in reversed(active):
                 prepared=correction_crop(original,spec,pages,self.cfg.max_pixels)
                 if prepared is None:continue

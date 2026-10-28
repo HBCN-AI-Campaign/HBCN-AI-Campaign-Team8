@@ -29,9 +29,10 @@ class ParserSettings(BaseSettings):
     # Text semantic extraction and image verification use separate approved models.
     semantic_model: str = APPROVED_SEMANTIC_MODEL
     vision_model: str = ""
-    # Image input is a separately authorized capability. Keep it fail-closed
-    # unless enabled for the approved deployment/material scope. Only the approved
-    # multimodal model may verify images; document quality is tested separately.
+    # 图像输入是单独授权的能力，默认关闭。2026-10-28 业务负责人（肖瑶）批准开启，
+    # 用途限于"读原件像素判断勾选/删除/划线"；开启前已用合成勾选框截图做过可用性验证
+    # （qwen3.8-flash 正确认出方框内的叉，HTTP 200）。要整体回退改回 False 即可，
+    # 关闭时视觉字段会自动落回 VISUAL_REVIEW_REQUIRED 交人工。
     vision_image_enabled: bool = False
     request_timeout: float = Field(default=120, gt=0, le=600)
     auto_adopt_threshold: float = Field(default=.9, ge=.9, le=1)
