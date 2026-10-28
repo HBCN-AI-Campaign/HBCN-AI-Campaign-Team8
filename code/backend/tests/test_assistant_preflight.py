@@ -11,7 +11,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
 from app.assistant_preflight import check_database, preflight
-from app.assistant_readiness import ASSISTANT_PROTOCOL, rag_readiness, runtime_readiness
+from app.assistant_readiness import ASSISTANT_PROTOCOL, rag_connection, rag_readiness, runtime_readiness
 from app.config import settings
 from app import models
 from app.database import Base
@@ -231,3 +231,17 @@ class AssistantRagReadinessTests(unittest.TestCase):
         report = self.probe('1.2.0', status=503, readiness='degraded')
         self.assertFalse(report['ready'])
         self.assertEqual(report['code'], 'not_ready')
+
+    def test_connection_probe_uses_fast_capabilities_contract(self):
+        async def probe(version, *, status=200, service='hbcn-rag-service'):
+            headers = {'X-RAG-Contract-Version': version} if version is not None else {}
+            async with httpx.AsyncClient(transport=httpx.MockTransport(
+                lambda _: httpx.Response(status, json={
+                    'service': service,
+                }, headers=headers)
+            )) as client:
+                return await rag_connection(client, 'http://rag', 'rag-token')
+
+        self.assertTrue(asyncio.run(probe('1.3.3'))['ready'])
+        self.assertEqual(asyncio.run(probe('1.3.3', service='other'))['code'], 'not_ready')
+        self.assertEqual(asyncio.run(probe('1.1.9'))['code'], 'contract_mismatch')

@@ -89,3 +89,34 @@ async def rag_readiness(client: httpx.AsyncClient, base_url: str, token: str) ->
                 "http_status": response.status_code, "contract_version": version}
     except (httpx.HTTPError, ValueError):
         return {"ready": False, "code": "unreachable_or_invalid"}
+
+
+async def rag_connection(client: httpx.AsyncClient, base_url: str, token: str) -> dict:
+    """Check that the RAG API is reachable without running deep DB readiness.
+
+    The full ``/api/v1/ready`` and ``/api/v1/capabilities`` probes perform
+    synchronous remote checks and are intentionally reserved for deployment
+    preflight.  The browser-facing capability badge only needs a fast service
+    liveness and contract check; otherwise a healthy service is shown as
+    disconnected whenever a remote readiness query takes longer than the
+    short UI probe budget.
+    """
+    if not base_url or not token:
+        return {"ready": False, "code": "unconfigured"}
+    try:
+        response = await client.get(f"{base_url.rstrip('/')}/health")
+        if response.status_code in (401, 403):
+            return {"ready": False, "code": "token_rejected", "http_status": response.status_code}
+        version, version_problem = rag_contract_version_status(response.headers)
+        if version_problem:
+            return {"ready": False, "code": version_problem, "http_status": response.status_code}
+        info = response.json()
+        ready = response.is_success and isinstance(info, dict) and info.get("service") == "hbcn-rag-service"
+        return {
+            "ready": ready,
+            "code": "ready" if ready else "not_ready",
+            "http_status": response.status_code,
+            "contract_version": version,
+        }
+    except (httpx.HTTPError, ValueError):
+        return {"ready": False, "code": "unreachable_or_invalid"}

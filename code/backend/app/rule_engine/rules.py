@@ -5,11 +5,11 @@
 
 职责边界（重要）：
   ✅ 规则引擎（本文件）：凡能靠已识别字段做确定性比较/格式校验的，一律在此判 pass/fail/warn。
-  ➡️ 专项审核 Agent（review_agent.py）：凡 checklist 的 logic 依赖外部能力的
+  ➡️ C1 业务审核编排：凡 checklist 的 logic 依赖外部能力的
      —— 节假日判定 is_holiday、汇率折算 fx_convert、提单真伪 verify_authenticity、
         海关联网 query_customs_website、制裁名单、法规检索、语义翻译/研判 ——
      规则引擎无法下定论，这里返回 Status.SKIP 且 why 以「[专项]」开头并给出移交说明，
-     由 review_agent 读取这些 [专项] 项，转为"专项审核步骤 + 待处置项"继续处理。
+     由业务审核 C1/Jev/SDK 链路继续处理，无法核实时保留待核实。
 
 维度（dimension）：
   A 授信层（提款 ↔ FOL）
@@ -26,7 +26,7 @@ from decimal import Decimal
 
 from .base import DocBundle, Rule, RuleResult, Status, register
 
-# 专项审核移交标记：why 以此开头的 SKIP 项会被 review_agent 识别为"需专项审核"
+# 专项审核标记：why 以此开头的 SKIP 项会进入业务审核 C1 编排
 HANDOFF = "[专项]"
 
 # 禁止用途清单（取自 checklist_rules.json，可在规则内直接文本匹配，属硬核对）
@@ -78,7 +78,7 @@ def _field_row(docs: DocBundle, type_code: str, field_key: str, label: str, valu
 
 
 def _handoff(rid, name, dim, why, suggestion=""):
-    """移交专项审核：规则引擎做不到，交给 review_agent。"""
+    """标记需要业务审核 C1 编排的专项项。"""
     return RuleResult(rid, name, dim, Status.SKIP, why=f"{HANDOFF} {why}", suggestion=suggestion)
 
 
@@ -220,9 +220,10 @@ class R_DrawdownBranch(Rule):
                               why=f"FOL 约定可通过任一/多个分支行行事（{fol_branch}），请人工确认分行。",
                               suggestion="请审核人核对本次提款分行是否属于 FOL 允许的分支行。")
         if not dd_branch:
-            return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"提款指令未单列分行，默认沿用 FOL 指定分行“{fol_branch}”。",
-                              detail=[["FOL 分行", fol_branch, ""]])
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why=f"提款指令未单列分行；不能据此确认实际提款分行与 FOL 指定分行“{fol_branch}”一致。",
+                              suggestion="核对实际办理分行；确认后再完成本项。",
+                              detail=[["提款分行", "未提供", "bad"], ["FOL 分行", fol_branch, ""]])
         if dd_branch == fol_branch:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                               why=f"提款分行与 FOL 指定分行一致（{fol_branch}）。",
@@ -307,10 +308,11 @@ class R_DrawdownPurpose(Rule):
                               suggestion="核对提款用途是否属于 FOL 约定用途范围；措辞差异较大时由专项审核语义研判。",
                               detail=[["提款用途", purpose, "bad", loc_dd],
                                       ["FOL 用途范围", fol_purpose, "bad", loc_fol]])
-        # FOL 未提供用途范围 → 仅完成禁止清单硬核对，范围比对交专项
-        return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                          why=f"提款用途“{purpose}”未命中禁止用途清单；FOL 未列明用途范围，范围比对由专项审核研判。",
-                          detail=[["提款用途", purpose, "", loc_dd], ["FOL 用途范围", "—", ""]])
+        # Missing FOL scope cannot establish that the drawdown is within scope.
+        return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                          why=f"提款用途“{purpose}”未命中禁止用途清单，但 FOL 未提供可核对的用途范围，不能确认其符合授信条件。",
+                          suggestion="核实并补充适用 FOL 用途条款后重新审核。",
+                          detail=[["提款用途", purpose, "", loc_dd], ["FOL 用途范围", "未提供", "bad"]])
 
 
 @register

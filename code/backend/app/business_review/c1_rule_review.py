@@ -269,7 +269,7 @@ def review_rules(task, findings, client):
         status = row.get('status', 'needs_review')
         finding['rule_result_before_c1'] = {k: rule[k] for k in ('raw_status', 'status', 'why', 'automation_blocked')}
         finding['c1_review'] = {**row, 'final_approval': False}
-        finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status in {'pass', 'not_applicable'}
+        finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status != 'fail'
         finding.update(status=status, confidence=row.get('confidence'), reason=row.get('reason'),
             reminder=row.get('reminder') or [], evidence_refs=row.get('evidence_refs') or [],
             route=row.get('route'), model_trace=row.get('trace') or [],

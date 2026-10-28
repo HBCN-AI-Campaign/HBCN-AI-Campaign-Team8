@@ -21,13 +21,9 @@ from ..business_review.service import (
 from ..database import get_db
 from ..models import Role, TaskStatus, User
 from ..parse_agent import parse_files
-from ..review_agent import build_session
 from ..rule_engine import run_all, summarize
 from ..rule_engine.rule_meta import get_rule_meta
 from ..schemas import (
-    AIResolveIn,
-    AIResolveOut,
-    AISession,
     BusinessReviewAdviceIn,
     BusinessReviewResolutionIn,
     CheckResultOut,
@@ -302,23 +298,6 @@ def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | Non
         db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=actor_id,
             action='resolve_fields_ai', reason='现有写入主链自动完成未处理字段并继续初审', detail=field_resolution))
     return persisted
-
-
-def _handoff_meta(task: models.ReviewTask, rule_id: str) -> dict | None:
-    """按 rule_id 取专项审核项（规则引擎 [专项] 移交）的元数据，用于首次处置时补建记录。"""
-    from ..rule_engine import run_all
-    from ..rule_engine.rules import HANDOFF
-    from ..rule_engine.runner import preload_verifications
-    # 规则层不得触发查询：先预加载人工核实层（调用方 ai_resolve 已加载，此处幂等兜底），
-    # 避免 _handoff_meta 内的 run_all 在关系被 expire/unloaded 时静默读空。
-    preload_verifications(task)
-    for r in run_all(task.documents):
-        if r.rule_id == rule_id and r.status.value == "skip" and (r.why or "").startswith(HANDOFF):
-            return {
-                "rule_id": r.rule_id, "rule_name": r.rule_name, "dimension": r.dimension,
-                "why": (r.why or "").removeprefix(HANDOFF).strip(), "suggestion": r.suggestion or "",
-            }
-    return None
 
 
 @router.get("/{task_code}", response_model=TaskDetail)
@@ -657,160 +636,6 @@ def supplement_task(
     return _task_out(task)
 
 
-# ======================= 智能审核 Agent =======================
-@router.post("/{task_code}/ai/start", response_model=AISession)
-def ai_start(
-    task_code: str,
-    db: Session = Depends(get_db),
-    # 智能审核由审核人员发起
-    user: User = Depends(require_role(Role.REVIEWER)),
-):
-    """启动 / 重跑智能处理：返回归集树、思考流与待处置项。
-
-    若该任务尚无规则结果，则先执行一次规则核对（后端完成），
-    再据此合成智能处理会话。真实环境此处会驱动 LLM/推理引擎流式输出。
-    """
-    task = _get_task(db, task_code)
-    task = lock_task_inputs(db, task)
-    # 本请求后续会经过 run_all（_run_and_persist / build_session 的 [专项] 移交），
-    # 预加载核实层，避免规则层惰性加载触发查询
-    eager_load_verifications(db, task)
-
-    # 无结果则先跑规则，保证思考流有内容
-    if not task.results:
-        _run_and_persist(db, task, actor_id=user.id)
-        task.needs_recheck = False
-        db.commit()
-        db.refresh(task)
-
-    business_run = latest_review_run(db, task.id)
-    if business_run is None or not is_current(business_run, task):
-        _run_and_persist(db, task, actor_id=user.id)
-        db.commit()
-        db.refresh(task)
-
-    # 启动智能审核 → 任务进入「智能审核中」
-    task = lock_task_inputs(db, task)
-    if task.status != models.TaskStatus.COMPLETED:
-        task.status = models.TaskStatus.AI_REVIEWING
-        db.commit()
-        db.refresh(task)
-
-    session = build_session(task)
-    return AISession(task_code=task_code, **session)
-
-
-@router.post("/{task_code}/ai/complete", response_model=TaskOut)
-def ai_complete(
-    task_code: str,
-    db: Session = Depends(get_db),
-    # 智能审核播放完成后，由审核人端触发
-    user: User = Depends(require_role(Role.REVIEWER)),
-):
-    """智能审核完成：生成需处理队列后，任务进入「待复核」。
-
-    无论需处理队列是否为空都停在「待复核」，由审核人手动点「完成」归档。
-    """
-    task = _get_task(db, task_code)
-    task = lock_task_inputs(db, task)
-    if task.status not in (models.TaskStatus.COMPLETED, models.TaskStatus.NEED_SUPPLEMENT):
-        task.status = models.TaskStatus.TO_RECHECK
-        db.commit()
-        db.refresh(task)
-    return _task_out(task)
-
-
-@router.post("/{task_code}/ai/resolve", response_model=AIResolveOut)
-def ai_resolve(
-    task_code: str,
-    payload: AIResolveIn,
-    db: Session = Depends(get_db),
-    # 审核人对挂起项回复意见，智能处理方可继续
-    user: User = Depends(require_role(Role.REVIEWER)),
-):
-    """审核人处置某待处理项：
-      - accept：确认无实质影响 → 该项判定为 pass（保留原始差异留痕于 why）
-      - keep  ：保留异常 → 维持 fail
-      - ack   ：已知悉提示 → warn 保持不变
-    专项审核项（规则引擎移交、库中原本无记录）在首次处置时按审核人意见落库，
-    并同步到「规则审核结果」。返回处置后的最新计数，前端据此继续播放思考流。
-    """
-    task = _get_task(db, task_code)
-    task = lock_task_inputs(db, task)
-    if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能更改审核意见")
-    eager_load_verifications(db, task)   # _handoff_meta 内会跑 run_all
-    row = (
-        db.query(models.CheckResult)
-        .filter_by(task_id=task.id, rule_id=payload.pending_id)
-        .first()
-    )
-    if not row:
-        # 可能是专项审核项（run_all 中以 [专项] SKIP 移交、未落库）——据实时规则元数据补建
-        meta = _handoff_meta(task, payload.pending_id)
-        if not meta:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="待处置项不存在")
-        row = models.CheckResult(
-            task_id=task.id, rule_id=meta["rule_id"], rule_name=meta["rule_name"],
-            dimension=meta["dimension"], status="warn",
-            why=f"【专项审核】{meta['why']}", suggestion=meta["suggestion"], detail=[],
-        )
-        db.add(row)
-
-    # 改判通过的理由是"可空但必须留痕"：不强制填写，但一律记录是谁、何时、
-    # 把哪条判定从什么状态改成了什么；未填理由也会被标注出来，便于事后追溯。
-    reason_text = payload.comment.strip()
-
-    previous_status = row.status if isinstance(row.status, str) else row.status.value
-    if payload.kind == "accept":
-        row.status = "pass"
-        note = f"【人工判定】{user.display_name} 确认该处异常无实质影响，判定为通过。"
-        if reason_text:
-            note += f" 理由：{reason_text}。"
-        else:
-            note += "（未填写理由）"
-        row.why = note + f"（原始判定：{row.why}）"
-    # keep / ack 不改变 status，仅记录意见
-    elif payload.comment:
-        row.why = f"{row.why}【{user.display_name} 审核意见：{payload.comment}】"
-
-    # 人工处置一律留痕：谁、把什么状态改成了什么、依据是什么
-    review_run = latest_review_run(db, task.id)
-    if review_run is not None:
-        db.add(models.BusinessReviewEvent(
-            run_id=review_run.id,
-            task_id=task.id,
-            finding_id=payload.pending_id,
-            actor_id=user.id,
-            action=f"ai_{payload.kind}",
-            reason=reason_text,
-            detail={
-                "rule_id": payload.pending_id,
-                "actor_name": user.display_name,
-                "previous_status": previous_status,
-                "new_status": row.status if isinstance(row.status, str) else row.status.value,
-                # 未填理由的改判要能被筛出来复核
-                "reason_provided": bool(reason_text),
-            },
-        ))
-
-    db.commit()
-
-    # 最新计数
-    counts = {"pass": 0, "fail": 0, "warn": 0}
-    for r in task.results:
-        key = r.status.value if hasattr(r.status, "value") else str(r.status)
-        if key in counts:
-            counts[key] += 1
-
-    return AIResolveOut(
-        pending_id=payload.pending_id,
-        kind=payload.kind,
-        new_status=row.status if isinstance(row.status, str) else row.status.value,
-        counts=counts,
-    )
-
-
 @router.get("/{task_code}/results", response_model=list[CheckResultOut])
 def get_results(
     task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
@@ -932,6 +757,9 @@ def run_business_review(
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
     _run_and_persist(db, task, actor_id=user.id)
+    # A real review run, rather than a client-side playback event, advances the
+    # task into the reviewer decision stage.
+    task.status = models.TaskStatus.TO_RECHECK
     task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)

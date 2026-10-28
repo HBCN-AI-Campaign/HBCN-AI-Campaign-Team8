@@ -10,6 +10,7 @@ import json
 import math
 import re
 import time
+import unicodedata
 from dataclasses import dataclass
 
 import httpx
@@ -163,6 +164,94 @@ def run_business_analysis(operation, payload):
     return execute(operation, payload)
 
 
+def _normalise_quote(value):
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def _source_spans(document):
+    """Collect material-derived excerpts and their real page numbers."""
+    spans = []
+
+    def add(value, page):
+        if isinstance(value, str) and value.strip():
+            spans.append((_normalise_quote(value), page))
+
+    def walk_source(value, inherited_page=None):
+        if isinstance(value, dict):
+            page = value.get("page", inherited_page)
+            for key, item in value.items():
+                if key in {"text", "quote", "excerpt", "clause_text"}:
+                    add(item, page)
+                else:
+                    walk_source(item, page)
+        elif isinstance(value, list):
+            for item in value:
+                walk_source(item, inherited_page)
+
+    walk_source({"sources": document.get("sources") or {},
+                 "machine_fields": document.get("machine_fields") or {},
+                 "source_context": document.get("source_context") or {}})
+    return [(text, page) for text, page in spans if text]
+
+
+def _evidence_refs_supported(refs, documents):
+    if not isinstance(refs, list) or not refs:
+        return False
+    by_code = {doc.get("doc_code"): doc for doc in documents if isinstance(doc, dict)}
+    for ref in refs:
+        if not isinstance(ref, dict):
+            return False
+        doc_code = ref.get("doc_code")
+        document = by_code.get(doc_code)
+        quote = ref.get("text") or ref.get("quote")
+        page = ref.get("page")
+        if (document is None or not isinstance(quote, str) or not quote.strip() or
+                (page is not None and (type(page) is not int or page < 1))):
+            return False
+        field_key = ref.get("field_key") or ref.get("field")
+        if field_key is not None and field_key not in (document.get("fields") or {}):
+            return False
+        quote = _normalise_quote(quote)
+        if not any(quote in source and (page is None or source_page == page)
+                   for source, source_page in _source_spans(document)):
+            return False
+    return True
+
+
+def _consistent_group_result(item, rule_result, documents):
+    definition = rule_result.get("source_definition") if isinstance(rule_result, dict) else None
+    subrules = definition.get("sub_rules") if isinstance(definition, dict) else None
+    if not isinstance(subrules, list) or not subrules:
+        return True
+    results = item.get("subrule_results")
+    if not isinstance(results, list) or len(results) != len(subrules):
+        return False
+    expected = {sub.get("seq") for sub in subrules if isinstance(sub, dict)}
+    actual = set()
+    statuses = []
+    for result in results:
+        if not isinstance(result, dict) or type(result.get("seq")) is not int or result["seq"] in actual:
+            return False
+        if result["seq"] not in expected or result.get("status") not in {"pass", "fail", "needs_review", "not_applicable"}:
+            return False
+        if not isinstance(result.get("reason"), str) or not result["reason"].strip():
+            return False
+        if result["status"] != "needs_review" and not _evidence_refs_supported(result.get("evidence_refs"), documents):
+            return False
+        actual.add(result["seq"])
+        statuses.append(result["status"])
+    if actual != expected:
+        return False
+    group_status = item.get("status")
+    if group_status == "pass" and any(status in {"fail", "needs_review"} for status in statuses):
+        return False
+    if group_status == "fail" and "fail" not in statuses:
+        return False
+    if group_status == "not_applicable" and any(status != "not_applicable" for status in statuses):
+        return False
+    return True
+
+
 def decide(state: str, questions: list[Question], client: C1Client, *, jev_state: str | None = None,
            sdk_state: str | None = None) -> dict:
     if not state.strip() or not questions or len({q.id for q in questions}) != len(questions):
@@ -240,12 +329,28 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             if item.get("reason") is not None and not isinstance(item["reason"], str):
                 row.update(reason="SDK reason类型无效", service_error="invalid_sdk_item")
                 continue
+            reason = item.get("reason")
+            refs = item.get("evidence_refs")
+            rule_result = definitions.get(q.id)
+            if not isinstance(reason, str) or not reason.strip():
+                row.update(reason="SDK缺少具体判定依据", service_error="invalid_sdk_item")
+                continue
+            if status in {"pass", "fail", "not_applicable"} and not _evidence_refs_supported(
+                    refs, sdk_context.get("documents", [])):
+                row.update(reason="SDK结论未能引用并匹配原件证据", service_error="unsupported_evidence")
+                continue
+            if not _consistent_group_result(item, rule_result, sdk_context.get("documents", [])):
+                row.update(reason="SDK分组结论与子规则结果不完整或矛盾", service_error="inconsistent_group_result")
+                continue
             reminder = item.get("reminder") or []
             if isinstance(reminder, str):
                 reminder = [reminder]
+            if not isinstance(reminder, list) or any(not isinstance(value, str) for value in reminder):
+                row.update(reason="SDK reminder类型无效", service_error="invalid_sdk_item")
+                continue
             row.update(status=status, value={"pass": True, "fail": False}.get(status),
-                confidence=confidence, reason=item.get("reason") or "SDK初判", reminder=reminder,
-                evidence_refs=item.get("evidence_refs") or [])
+                confidence=confidence, reason=reason, reminder=reminder,
+                evidence_refs=refs or [])
             # Preserve SDK subrule assessments for audit without a local coverage gate.
             if isinstance(item.get("subrule_results"), list):
                 row["subrule_results"] = item["subrule_results"]

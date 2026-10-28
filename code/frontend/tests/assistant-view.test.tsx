@@ -116,7 +116,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     await screen.findByText('模型服务就绪')
     fireEvent.click(screen.getByRole('radio', { name: '查知识库' }))
     await send('查询业务规则')
-    await waitFor(() => expect(ragApi.retrieval).toHaveBeenCalledWith('查询业务规则'))
+    await waitFor(() => expect(ragApi.retrieval).toHaveBeenCalledWith('查询业务规则', 'law'))
     await screen.findByText('知识库返回 1 条原文依据')
     expect(assistantApi.createSession).not.toHaveBeenCalled()
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()

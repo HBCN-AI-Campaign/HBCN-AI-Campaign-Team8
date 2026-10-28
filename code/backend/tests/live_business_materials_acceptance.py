@@ -85,7 +85,8 @@ def _local_documents(
     required_types = TARGET_DOCUMENT_TYPES[set_key] if target_only else None
     found_types = set()
     for source in pdfs:
-        doc_type = parse_agent.guess_type(source.name)
+        from app.parsing.registry import guess_type
+        doc_type = guess_type(source.name)
         if not doc_type:
             raise ValueError(f"{set_key} contains a file whose type is not recognized")
         if required_types is None or doc_type in required_types:

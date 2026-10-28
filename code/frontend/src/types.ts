@@ -382,48 +382,6 @@ export interface FacilityTermApplication {
   date_span?: { status: 'needs_review'; elapsed_days: number | null; drawdown_date?: string; maturity_date?: string; issue: string }
 }
 
-// --- 智能审核 Agent ---
-export interface AITreeNode {
-  doc_code: string
-  type_code: string
-  level: number
-  summary: string
-}
-
-export interface AIThought {
-  kind: 'phase' | 'parse' | 'pass' | 'warn' | 'fail' | 'special'
-  tag: string
-  text: string
-  pending_id: string | null
-  pause: boolean
-  parse_index: number | null
-  parse_total: number | null
-}
-
-export interface AIPending {
-  id: string
-  rule_name: string
-  dimension: string
-  status: 'fail' | 'warn' | 'special'
-  why: string
-  suggestion: string
-}
-
-export interface AISession {
-  task_code: string
-  tree: AITreeNode[]
-  thoughts: AIThought[]
-  pendings: AIPending[]
-  counts: Record<string, number>
-}
-
-export interface AIResolveOut {
-  pending_id: string
-  kind: 'accept' | 'keep' | 'ack'
-  new_status: CheckStatus
-  counts: Record<string, number>
-}
-
 // --- 创建任务入参 ---
 export interface DocumentIn {
   doc_code: string

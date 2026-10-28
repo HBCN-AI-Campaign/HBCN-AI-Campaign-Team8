@@ -78,13 +78,13 @@ class BusinessReviewApiTests(unittest.TestCase):
                 rule_id="SYNTHETIC_HUMAN_JUDGEMENT", rule_name="合成语义待复核项",
                 dimension="语义", status=Status.WARN, why="语义需人工判断", suggestion="核实后登记",
             )])
+            task.status = models.TaskStatus.TO_RECHECK
             db.commit()
         fetched = self.client.get(f"/api/tasks/{code}/business-review", headers=self.operator)
         self.assertEqual(fetched.status_code, 200)
         self.assertEqual(fetched.json()["decision_model"]["status"], "not_configured")
         self.assertEqual(self.client.post(f"/api/tasks/{code}/business-review/run", headers=self.operator).status_code, 403)
 
-        self.assertEqual(self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer).status_code, 200)
         blocked = self.client.post(f"/api/tasks/{code}/complete", headers=self.reviewer, json={"comment": ""})
         self.assertEqual(blocked.status_code, 409)
         self.assertIn("未处置", blocked.json()["detail"])
@@ -138,10 +138,6 @@ class BusinessReviewApiTests(unittest.TestCase):
         self.assertEqual(advice_after_archive.status_code, 409)
         returned = self.client.post(f"/api/tasks/{code}/return", headers=self.reviewer, json={"comment": "归档后不应退回"})
         self.assertEqual(returned.status_code, 409)
-        ai_resolution = self.client.post(f"/api/tasks/{code}/ai/resolve", headers=self.reviewer, json={
-            "pending_id": "R04", "kind": "accept", "comment": "归档后不应处置",
-        })
-        self.assertEqual(ai_resolution.status_code, 409)
         detail = self.client.get(f"/api/tasks/{code}", headers=self.reviewer).json()
         doc_id = detail["documents"][0]["id"]
         field_update = self.client.patch(f"/api/tasks/{code}/documents/{doc_id}/fields", headers=self.reviewer, json={
@@ -156,7 +152,6 @@ class BusinessReviewApiTests(unittest.TestCase):
 
     def test_changed_input_invalidates_existing_snapshot(self):
         code = self.create_task()
-        self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer)
         with self.sessions() as db:
             task = db.query(models.ReviewTask).filter_by(task_code=code).first()
             task.documents[0].fields = {**task.documents[0].fields, "borrower": "变更后的借款人"}
@@ -210,7 +205,6 @@ class BusinessReviewApiTests(unittest.TestCase):
             reviewer = db.query(models.User).filter_by(username="br-reviewer").first()
             run = db.query(models.BusinessReviewRun).filter_by(task_id=task.id).order_by(models.BusinessReviewRun.id.desc()).first()
             self.assertEqual(run.created_by, reviewer.id)
-        self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer)
         review = self.client.get(f"/api/tasks/{code}/business-review", headers=self.reviewer).json()
         finding = next(item for item in review["findings"] if item["rule_id"] == "OCR_PARSE_QUALITY_REVIEW")
         self.assertTrue(finding["requires_resolution"])
@@ -244,7 +238,6 @@ class BusinessReviewApiTests(unittest.TestCase):
                 self.assertTrue(finding["requires_resolution"])
                 self.assertIn("缺少可核验", finding["why"])
 
-                self.assertEqual(self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer).status_code, 200)
                 for other in run.json()["findings"]:
                     if not other["requires_resolution"] or other["finding_id"] == finding["finding_id"]:
                         continue
@@ -295,7 +288,6 @@ class BusinessReviewApiTests(unittest.TestCase):
         self.assertTrue(finding["requires_resolution"])
         self.assertIn("缺少必需支付指令", finding["why"])
 
-        self.assertEqual(self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer).status_code, 200)
         for other in run.json()["findings"]:
             if not other["requires_resolution"] or other["finding_id"] == finding["finding_id"]:
                 continue
@@ -387,7 +379,6 @@ class BusinessReviewApiTests(unittest.TestCase):
             if item["rule_id"] == "OCR_PARSE_QUALITY_REVIEW"
         )
         self.assertIn("42%", finding["why"])
-        self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer)
         blocked = self.client.post(f"/api/tasks/{code}/complete", headers=self.reviewer, json={"comment": ""})
         self.assertEqual(blocked.status_code, 409)
         self.assertIn(finding["finding_id"], blocked.json()["detail"])
@@ -407,7 +398,6 @@ class BusinessReviewApiTests(unittest.TestCase):
             run = self.client.post(f"/api/tasks/{code}/business-review/run", headers=self.reviewer)
         self.assertEqual(run.status_code, 200, run.text)
         self.assertEqual(run.json()["findings"][0]["status"], "fail")
-        self.assertEqual(self.client.post(f"/api/tasks/{code}/ai/complete", headers=self.reviewer).status_code, 200)
 
         async def fake_advice(*_args, **_kwargs):
             yield {
@@ -501,7 +491,6 @@ class BusinessReviewPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="business-review-fingerprint-") as directory:
             root = Path(directory)
             uploads = root / "uploads"
-            samples = root / "samples"
             pdf = uploads / "batch-1" / "source.pdf"
             pdf.parent.mkdir(parents=True)
             pdf.write_bytes(b"synthetic pdf version one")
@@ -515,7 +504,7 @@ class BusinessReviewPersistenceTests(unittest.TestCase):
                     field_sources={}, pdf_file="uploads/batch-1/source.pdf",
                 )],
             )
-            with patch("app.config.UPLOAD_DIR", uploads), patch("app.config.SAMPLE_PDF_DIR", samples):
+            with patch("app.config.UPLOAD_DIR", uploads):
                 original = input_fingerprint(task)
                 pdf.write_bytes(b"synthetic pdf version two")
                 replaced = input_fingerprint(task)

@@ -10,6 +10,11 @@ class CompletionGateTests(unittest.TestCase):
         self.assertIsNotNone(blocking_reason(finding))
         self.assertEqual(completion_blockers([finding]), [finding])
 
+    def test_unresolved_raw_failure_blocks_even_when_c1_downgrades_to_review(self):
+        finding = {"tier": "c1_initial_review", "status": "needs_review", "raw_status": "fail",
+                   "hard_rule_difference": True, "resolution": None}
+        self.assertIn("原确定性失败", blocking_reason(finding))
+
     def test_missing_evidence_and_unverified_input_cannot_be_acknowledged(self):
         for finding in [
             {"automation_blocked": True},

@@ -1,7 +1,7 @@
 # 境外贷款单据智能审核平台 · 后端
 
-Python (FastAPI) + SQLAlchemy + SQLite/PostgreSQL 的后端服务，打通
-「文件解析(OCR) → 数据库 → 规则核对 → API → 鉴权」全链路。
+Python (FastAPI) + SQLAlchemy + SQLite/PostgreSQL 的后端服务，提供
+文件解析、字段保存、规则与 AI 初判、API 和鉴权。实际服务与真实材料验收范围见集成记录，不凭源码结构声明全链路通过。
 
 > 配套：前端 `../frontend/`（React18 + antd5 + Vite） · OCR 服务 `../ocr_service/`
 > 规则核对对接文档：[`docs/RULE_CHECK_API.md`](docs/RULE_CHECK_API.md)
@@ -12,11 +12,11 @@ Python (FastAPI) + SQLAlchemy + SQLite/PostgreSQL 的后端服务，打通
 
 | 层 | 内容 |
 |---|---|
-| 数据库 | 10 张表（`t_` 前缀，对齐 `database/schema_postgres.sql`）：用户/客户/单据类型/任务/单据/字段/补件/规则结果/待办/汇总 |
-| 文件解析 | `parse_agent.py` 调 OCR 服务（`/file/detailed`、`/extract`）识别 PDF → 按单据类型提取结构化字段并落库 |
-| 规则引擎 | 注册表模式，内置 **33 条**规则（`rules.py`）；作为对方服务不可用时的本地回退 |
+| 数据库 | 以 `app/models.py` 和实际迁移为准；历史设计 SQL 不是当前运行表结构证明 |
+| 文件解析 | `parse_agent.py` 适配解析流水线；TextIn 主、Paddle 备用，字段与来源以真实解析回执为准 |
+| 规则引擎 | 注册表模式（`rules.py`）；实际启用项和执行结果以配置及运行回执为准 |
 | 规则核对对接 | `rule_check_client.py` + `rule_orchestrator.py`：优先调用对方 rule_check API，不可用时回退本地引擎 |
-| API | 登录、仪表盘、任务 CRUD、解析、触发核对、字段更正、AI 审核流、退回/完成/补件、结果查询 |
+| API | 登录、仪表盘、任务 CRUD、解析、触发核对、字段更正、业务审核运行、退回/完成/补件、结果查询 |
 | 鉴权 | JWT + bcrypt + 角色权限（operator 经办人 / reviewer 审核人） |
 
 ---
@@ -27,25 +27,24 @@ Python (FastAPI) + SQLAlchemy + SQLite/PostgreSQL 的后端服务，打通
 # 1. 安装依赖（已有 .venv）
 ../.venv/bin/pip install -r requirements.txt
 
-# 2. 启动服务（首次启动自动建表 + 灌入种子数据）
+# 2. 本地开发账号初始化（不创建演示客户或业务任务）
+python -m app.seed
+# 3. 启动服务（lifespan 仅自动建表）
 cd backend
 ../.venv/bin/python -m uvicorn app.main:app --app-dir "$(pwd)" --port 8000
 # 交互式 API 文档：http://127.0.0.1:8000/docs
 ```
 
-> 应用启动的 `lifespan` 会自动执行 `create_all` + `seed()`，无需手动初始化数据库。
-> 改动 ORM 表结构 / 加列后需**删库重建**：`rm loan_review.db` 后重启（`create_all` 不改已存在表）。
+> 应用启动的 `lifespan` 只执行 `create_all`，不执行 `seed()`。已有数据库变更须保留数据并使用迁移；`create_all` 不会修改已有列。
 
 ### 默认账号（种子）
 
 | 用户名 | 密码 | 角色 | 显示名 | 权限 |
 |---|---|---|---|---|
 | operator | operator123 | 业务经办人 | 张三 | 上传解析、创建任务、更正字段 |
-| reviewer | reviewer123 | 审核人员 | 李四 | 启动智能审核、触发核对、看结果、退回/完成 |
+| reviewer | reviewer123 | 审核人员 | 李四 | 运行业务审核、查看结果、退回/完成 |
 
-### 样本任务
-
-种子内置任务 `2026-0001`（7 份单据：授信函 / 提款指令 / 支付指令 / 商业合同 / 形式发票 / 报关单 / 运单）。
+种子脚本只初始化本地开发账号，不创建客户、任务、单据或审核结果。业务数据必须从经授权的真实材料上传和解析流程进入。
 
 ### 调用示例
 
@@ -55,8 +54,8 @@ TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/auth/login \
   --data-urlencode "username=reviewer" --data-urlencode "password=reviewer123" \
   | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 
-# 触发核对
-curl -X POST "http://127.0.0.1:8000/api/tasks/2026-0001/run" \
+# 读取真实上传流程返回的 task_code 后，运行完整业务审核
+curl -X POST "http://127.0.0.1:8000/api/tasks/<task_code>/business-review/run" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -67,17 +66,16 @@ curl -X POST "http://127.0.0.1:8000/api/tasks/2026-0001/run" \
 ```
 backend/
   app/
-    main.py              FastAPI 入口 + CORS + 建表
-    config.py            配置（DB 路径绝对化，默认 SQLite）
-    rag_service.py       RAG 服务适配层（调用独立 hbcn-rag-service）
-    main.py              FastAPI 入口（lifespan 建表+种子、CORS、静态托管 /pdf 与 /uploads）
+    assistant_knowledge.py 当前助手知识库检索适配
+    rag_service.py       保留的 RAG 适配（非当前助手生产检索入口）
+    main.py              FastAPI 入口（lifespan 仅建表、CORS；不托管样本 PDF）
     config.py            配置（DB / OCR_BASE_URL / RULE_CHECK_* / JWT）
     database.py          SQLAlchemy engine / session
-    models.py            ORM 模型（10 张 t_ 表）
+    models.py            当前 ORM 模型（以源码和实际迁移为准）
     schemas.py           Pydantic DTO
     security.py          JWT + bcrypt + require_role 依赖
-    seed.py              种子数据（用户 / 客户 / 样本任务 2026-0001）
-    parse_agent.py       文件解析 Agent：OCR 识别 + 字段提取 + 落库
+    seed.py              仅初始化本地账号；不生成业务数据
+    parse_agent.py       解析流水线适配；任务保存由业务接口负责
     rule_check_client.py 对接对方 rule_check API（health / check / to_payload）
     rule_orchestrator.py 核对编排：对方可用→远程，否则回退本地 rule_engine
     rule_engine/
@@ -88,7 +86,7 @@ backend/
     routers/
       auth.py            登录 / me
       customers.py       客户搜索
-      tasks.py           任务 CRUD / 解析 / run / 字段更正 / AI 流 / 结果
+      tasks.py           任务 CRUD / 解析 / run / 字段更正 / 业务审核运行 / 结果
   docs/
     RULE_CHECK_API.md    规则核对服务接口文档（给对方同事）
   requirements.txt
@@ -100,19 +98,17 @@ backend/
 ## 接入 RAG 知识库服务（可选）
 
 助手默认使用任务本地证据（规则结果 + 单据字段）。配置独立 RAG 服务后，
-`app/rag_service.py` 适配层会把 `business_rules` / `project_design` 的检索证据
-追加为「知识库」引用，供证据溯源使用，不会改写规则引擎结论。
+助手的 `app/assistant_knowledge.py` 适配器获取 `business_rules` 证据供引用；知识工作台的范围选择走独立代理。`app/rag_service.py` 不是当前助手检索的生产入口。知识库配置、健康响应和真实对话验收须分开记录。
 
-1. 先启动独立服务 `../rag-service`（端口 8010，见其 `README.md`）。
+1. 独立服务配置见 `../rag-service/README.md`；当前本机 RAG 使用 8011，已有用户服务不得按本例重复启停。
 2. 在本目录 `.env` 配置（模板见 `.env.example`）：
 
    ```
-   RAG_BASE_URL=http://127.0.0.1:8010
+   RAG_BASE_URL=http://127.0.0.1:8011
    RAG_SERVICE_TOKEN=<与 rag-service/.env 的 SERVICE_TOKEN 一致>
    ```
 
-3. 重启后端。`GET /api/assistant/capabilities` 的 `rag_available` 变为 `true`；
-   未配置或服务不可用时，助手自动回退本地证据，不阻断对话。
+3. 配置后须核对目标服务实际加载配置，再读取能力检查；`rag_available` 不保证下一次检索或对话成功。未配置/失败时保留本地任务证据及明确提醒，不能声称已检索知识库。
 ## 主要接口（`/api/tasks` 前缀）
 
 | 方法 | 路径 | 说明 |
@@ -124,16 +120,13 @@ backend/
 | GET  | `/{task_code}` | 任务详情（含单据字段 / 定位 / 置信度 / 结果统计） |
 | POST | `/{task_code}/run` | 触发规则核对（reviewer） |
 | PATCH| `/{task_code}/documents/{doc_id}/fields` | 更正字段值，保存后自动重核 |
-| POST | `/{task_code}/ai/start` | 启动智能审核（reviewer） |
-| POST | `/{task_code}/ai/complete` | 智能审核播放完成 |
-| POST | `/{task_code}/ai/resolve` | 处置 AI 待决项 |
 | POST | `/{task_code}/return` | 退回补件（reviewer） |
 | POST | `/{task_code}/complete` | 完成审核（reviewer） |
 | POST | `/{task_code}/supplement` | 经办人补件 |
 | GET  | `/{task_code}/results` | 查询核对结果明细 |
 
 > 另有 `/api/auth/*`（登录/me）、`/api/customers`（客户搜索）。
-> 任务状态机：`pending → ai_reviewing → to_recheck → need_supplement → completed`。
+> 业务审核以 `business-review` 运行记录、finding 和审计事件为准；旧 `/ai/*` 播放接口已移除，不能用动画推进任务状态。
 
 ---
 

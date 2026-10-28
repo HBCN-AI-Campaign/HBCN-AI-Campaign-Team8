@@ -16,8 +16,6 @@ import type {
   TaskDetail,
   RefreshParsingResponse,
   TaskOut,
-  AISession,
-  AIResolveOut,
   SupplementIn,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
@@ -400,30 +398,4 @@ export const api = {
     return data
   },
 
-  // 智能审核：启动 / 重跑，返回归集树 + 思考流 + 待处置项
-  async aiStart(code: string): Promise<AISession> {
-    const { data } = await http.post<AISession>(
-      `/api/tasks/${encodeURIComponent(code)}/ai/start`, {}, { timeout: 60000 },
-    )
-    return data
-  },
-
-  // 智能审核：播放完成后，任务进入「待复核」
-  async aiComplete(code: string): Promise<TaskOut> {
-    const { data } = await http.post<TaskOut>(
-      `/api/tasks/${encodeURIComponent(code)}/ai/complete`, {},
-    )
-    return data
-  },
-
-  // 智能审核：审核人处置某待处理项（accept/keep/ack + 意见）
-  async aiResolve(
-    code: string, pendingId: string, kind: 'accept' | 'keep' | 'ack', comment = '',
-  ): Promise<AIResolveOut> {
-    const { data } = await http.post<AIResolveOut>(
-      `/api/tasks/${encodeURIComponent(code)}/ai/resolve`,
-      { pending_id: pendingId, kind, comment },
-    )
-    return data
-  },
 }

@@ -11,7 +11,7 @@ import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
 import { SkillLibraryDrawer } from '@/assistant/SkillLibraryDrawer'
 import { collaborationApi } from '@/assistant/collaboration'
-import { ragApi } from '@/assistant/ragApi'
+import { ragApi, type RagScope } from '@/assistant/ragApi'
 import { useAuthStore } from '@/stores/auth'
 import './AssistantView.css'
 
@@ -24,6 +24,11 @@ const suggestions = [
 type RagDocState = 'processing' | 'ready' | 'review'
 type RagDoc = { id: string; name: string; state: RagDocState; stage: number; reason?: string }
 const ragStages = ['文件已接收', '正在提取原文', '正在切分片段', '正在生成向量', '正在提交索引', '已可检索']
+const ragScopeOptions: Array<{ value: RagScope; label: string }> = [
+  { value: 'law', label: '法规与政策' },
+  { value: 'business_rules', label: '业务规则' },
+  { value: 'project_design', label: '项目方案' },
+]
 const stageIndex: Record<string, number> = { received: 0, parsing: 1, splitting: 2, embedding: 3, indexing: 4, ready: 5 }
 const mapRagDoc = (item: Record<string, unknown>): RagDoc => {
   const rawState = String(item.state || item.ingestion_status || 'processing')
@@ -52,6 +57,7 @@ function ReviewModal({ doc, onClose }: { doc: RagDoc; onClose: () => void }) {
 
 function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState('processing')
+  const [scope, setScope] = useState<RagScope>('law')
   const [reviewDoc, setReviewDoc] = useState<RagDoc | null>(null)
   const [docs, setDocs] = useState<RagDoc[]>([])
   const [listState, setListState] = useState<'loading' | 'loaded' | 'error'>('loading')
@@ -77,13 +83,19 @@ function RagToolbox({ open, onClose }: { open: boolean; onClose: () => void }) {
     void refreshDocs()
     return () => { listRequest.current += 1 }
   }, [open])
+  const hasProcessing = docs.some((doc) => doc.state === 'processing')
+  useEffect(() => {
+    if (!open || !hasProcessing) return
+    const timer = window.setInterval(() => void refreshDocs(false), 5000)
+    return () => window.clearInterval(timer)
+  }, [open, hasProcessing])
   const addFiles = (files: File[]) => {
     setError('')
-    void Promise.all(files.map((file) => ragApi.upload(file).catch((cause: Error) => { setError(cause.message); return null }))).then(() => refreshDocs(false))
+    void Promise.all(files.map((file) => ragApi.upload(file, scope).catch((cause: Error) => { setError(cause.message); return null }))).then(() => refreshDocs(false))
   }
   const tabDocs = docs.filter((doc) => doc.state === tab)
   const counts = { processing: docs.filter((doc) => doc.state === 'processing').length, ready: docs.filter((doc) => doc.state === 'ready').length, review: docs.filter((doc) => doc.state === 'review').length }
-  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${listState === 'loaded' ? counts.processing : '…'}` }, { key: 'ready', label: `可检索 ${listState === 'loaded' ? counts.ready : '…'}` }, { key: 'review', label: `待复核 ${listState === 'loaded' ? counts.review : '…'}` }]} /><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger>{listState === 'loading' && <p role="status">正在读取文档列表…</p>}{listState === 'loaded' && <p role="status">文档列表已读取</p>}<List loading={listState === 'loading'} dataSource={listState === 'loaded' ? tabDocs : []} locale={{ emptyText: listState !== 'loaded' ? ' ' : tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
+  return <><Drawer title="工具箱" placement="right" width={430} open={open} onClose={onClose} className="hy-tools-drawer">{error && <Alert type="error" showIcon message={error} />}<Tabs activeKey={tab} onChange={setTab} items={[{ key: 'processing', label: `处理中 ${listState === 'loaded' ? counts.processing : '…'}` }, { key: 'ready', label: `可检索 ${listState === 'loaded' ? counts.ready : '…'}` }, { key: 'review', label: `待复核 ${listState === 'loaded' ? counts.review : '…'}` }]} /><label className="hy-rag-scope">资料范围<select aria-label="资料范围" value={scope} onChange={(event) => setScope(event.target.value as RagScope)}>{ragScopeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><Upload.Dragger multiple showUploadList={false} beforeUpload={(_file, files) => { addFiles(files); return false }} className="hy-rag-drop"><UploadOutlined /><div>点击选择文件，或拖入文件</div></Upload.Dragger>{listState === 'loading' && <p role="status">正在读取文档列表…</p>}{listState === 'loaded' && <p role="status">文档列表已读取 · 每 5 秒刷新处理中状态</p>}<List loading={listState === 'loading'} dataSource={listState === 'loaded' ? tabDocs : []} locale={{ emptyText: listState !== 'loaded' ? ' ' : tab === 'review' ? '暂无待复核资料' : '暂无资料' }} renderItem={(doc) => <List.Item className="hy-rag-item"><List.Item.Meta title={doc.name} description={doc.state === 'processing' ? <><Progress percent={Math.round((doc.stage / 5) * 100)} showInfo={false} status="active" /><span>{ragStages[Math.min(doc.stage, ragStages.length - 1)]} · {Math.min(doc.stage + 1, 6)}/6</span></> : doc.state === 'review' ? <span className="hy-review-reason">{doc.reason || 'OCR 结果需与原文核对'}</span> : '已可检索'} />{doc.state === 'review' && <Button type="link" onClick={() => setReviewDoc(doc)}>打开复核</Button>}{doc.state === 'ready' && <Button type="link" onClick={() => setReviewDoc(doc)}>浏览原文</Button>}</List.Item>} /></Drawer>{reviewDoc && <ReviewModal doc={reviewDoc} onClose={() => setReviewDoc(null)} />}</>
 }
 
 function AssistantReply({ message }: { message: AssistantMessage }) {
@@ -227,6 +239,7 @@ export default function AssistantView() {
   const [collaborationOpen, setCollaborationOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [messageMode, setMessageMode] = useState('问 AI')
+  const [knowledgeScope, setKnowledgeScope] = useState<RagScope>('law')
   const [knowledgeResult, setKnowledgeResult] = useState<{ sources: Array<Record<string, unknown>>; warnings?: string[] } | null>(null)
   const role = useAuthStore((state) => state.role)
   const scrollArea = useRef<HTMLDivElement>(null)
@@ -342,7 +355,7 @@ export default function AssistantView() {
     setShowJumpToLatest(false)
     if (messageMode === '查知识库') {
       setKnowledgeResult(null)
-      void ragApi.retrieval(value).then((result) => setKnowledgeResult(result)).catch((cause: Error) => assistant.setError(cause.message))
+      void ragApi.retrieval(value, knowledgeScope).then((result) => setKnowledgeResult(result)).catch((cause: Error) => assistant.setError(cause.message))
       setDraft('')
     } else if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
     else void assistant.send(value, () => { setDraft(''); assistant.setSkillId(undefined) })
@@ -467,7 +480,7 @@ export default function AssistantView() {
             actions={(_, { components: { SendButton, LoadingButton } }) => assistant.sending
               ? <LoadingButton aria-label="停止接收" title="停止接收" />
               : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun} />}
-            header={<div className="hy-sender-options"><Segmented size="small" options={['问 AI', '查知识库']} value={messageMode === '发给成员' ? '问 AI' : messageMode} onChange={(value) => setMessageMode(String(value))} />{activeSkill && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
+            header={<div className="hy-sender-options"><Segmented size="small" options={['问 AI', '查知识库']} value={messageMode === '发给成员' ? '问 AI' : messageMode} onChange={(value) => setMessageMode(String(value))} />{messageMode === '查知识库' && <Select aria-label="查询资料范围" size="small" value={knowledgeScope} options={ragScopeOptions} onChange={setKnowledgeScope} disabled={assistant.sending} />}{activeSkill && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
           <div className="hy-composer-footer"><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>
         </div>

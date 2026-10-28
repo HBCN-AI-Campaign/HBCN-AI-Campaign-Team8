@@ -8,10 +8,10 @@ afterEach(() => {
 })
 
 describe('原件预览契约', () => {
-  it('上传原件走受保护路由并携带当前JWT，仓库样本仍走静态PDF路由', async () => {
+  it('上传原件走受保护路由并携带当前JWT，拒绝用仓库样本替代', async () => {
     useAuthStore.getState().setAuth('operator-token', 'operator', 'Operator')
     expect(originalUrl('uploads/a1b2/payment file.pdf')).toBe('/uploads/a1b2/payment%20file.pdf')
-    expect(originalUrl('facility_letter.pdf')).toBe('/pdf/facility_letter.pdf')
+    expect(() => originalUrl('facility_letter.pdf')).toThrow('原件路径无效')
     expect(originalHeaders()).toEqual({ Authorization: 'Bearer operator-token' })
     const fetch = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['pdf']) })
     vi.stubGlobal('fetch', fetch)

@@ -91,21 +91,19 @@ def _pdf_content_fingerprint(pdf_file: str | None) -> str | None:
     if not pdf_file:
         return None
 
-    from ..config import SAMPLE_PDF_DIR, UPLOAD_DIR
+    from ..config import UPLOAD_DIR
 
     relative = Path(pdf_file)
     if relative.is_absolute():
         return "invalid-path"
 
     upload_root = Path(UPLOAD_DIR).resolve()
-    sample_root = Path(SAMPLE_PDF_DIR).resolve()
     parts = relative.parts
     if parts and parts[0].lower() == "uploads":
         root = upload_root
         candidate = root.joinpath(*parts[1:]).resolve()
     else:
-        root = sample_root
-        candidate = root.joinpath(*parts).resolve()
+        return "invalid-path"
 
     try:
         candidate.relative_to(root)

@@ -143,7 +143,7 @@ def task_context(task: models.ReviewTask | None, db=None) -> dict[str, Any]:
 
 
 def search_evidence(context: dict[str, Any], query: str) -> list[dict[str, Any]]:
-    """本地证据适配器，供无 RAG 配置时演示和 SDK tool 使用。
+    """授权任务本地证据适配器，供 SDK tool 读取真实任务上下文。
 
     配置 RAG 服务后，外部 HTTP 协议由助手侧 assistant_knowledge 适配，
     RAG 索引/检索由独立知识库模块负责。

@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from app import models
 from app.database import Base
-from app.business_review.c1 import C1Client, Question, decide
+from app.business_review.c1 import C1Client, Question, decide, _consistent_group_result, _evidence_refs_supported
 from app.business_review.c1_rule_review import _jev_state, _sdk_state, _source_rule, review_rules
 from app.business_review.c1_workflow import run_c1
 from app.business_review.service import create_review_run, input_fingerprint, _has_complete_source_location
@@ -117,8 +117,9 @@ class SDKRouteTests(unittest.TestCase):
                 sdk.assert_called_once()
                 self.assertEqual(sdk.call_args.args[0],'rule_review')
                 self.assertEqual(sdk.call_args.args[1]['task_version'],'v1')
-                self.assertEqual(row['status'],'fail')
-                self.assertEqual(row['reminder'],['verify later'])
+                self.assertEqual(row['status'],'needs_review')
+                self.assertEqual(row['service_error'],'unsupported_evidence')
+                self.assertEqual(row['reminder'],[])
                 self.assertEqual(row['trace'][-1]['provider'],'opencode_sdk')
 
     def test_jev_execution_has_no_read_deadline_but_transport_failures_are_bounded(self):
@@ -174,7 +175,8 @@ class SDKRouteTests(unittest.TestCase):
         self.assertEqual(sdk_payload['documents'][0]['doc_code'], 'DOC-1')
         self.assertNotIn('machine_fields', sdk_payload['documents'][0])
         self.assertLess(len(json.dumps(sdk_payload, ensure_ascii=False)), len(full))
-        self.assertEqual(row['status'], 'pass')
+        self.assertEqual(row['status'], 'needs_review')
+        self.assertEqual(row['service_error'], 'unsupported_evidence')
 
     def test_sdk_unknown_or_transaction_batch_keeps_full_context(self):
         base = {'task_id': 7, 'task_version': 'v1', 'documents': [
@@ -313,7 +315,8 @@ class SDKRouteTests(unittest.TestCase):
         with patch('app.business_review.c1.run_business_analysis',return_value={'items':[
             {'id':'r','status':'fail','reason':'actual mismatch','confidence':.4}], 'model_trace':[], 'error':None}) as sdk:
             row=decide('{}',[Question('r','condition')],client)['items']['r']
-        self.assertEqual(row['status'],'fail')
+        self.assertEqual(row['status'],'needs_review')
+        self.assertEqual(row['service_error'],'unsupported_evidence')
         self.assertEqual(row['route'],'llm_middle')
         self.assertEqual(len(client.calls),2)
         sdk.assert_called_once()
@@ -324,9 +327,54 @@ class SDKRouteTests(unittest.TestCase):
             {'id':'good','status':'not_applicable','reason':'not required','confidence':None},
             {'id':'bad','status':'pass','confidence':True}], 'error':None}):
             rows=decide('{}',[Question(x,'condition') for x in ['good','bad','missing']],client)['items']
-        self.assertEqual(rows['good']['status'],'not_applicable')
+        self.assertEqual(rows['good']['status'],'needs_review')
+        self.assertEqual(rows['good']['service_error'],'unsupported_evidence')
         self.assertEqual(rows['bad']['status'],'needs_review')
         self.assertEqual(rows['missing']['status'],'needs_review')
+
+    def test_sdk_pass_requires_a_quote_bound_to_actual_source_evidence(self):
+        source_doc = {'doc_code': 'DOC-1', 'fields': {'amount': '100'}, 'sources': {},
+            'machine_fields': {'amount': {'evidence': [{'page': 1, 'text': 'Amount due: USD 100.00'}]}}}
+        evidence = [{'doc_code': 'DOC-1', 'page': 1, 'text': 'Amount due: USD 100.00'}]
+        self.assertTrue(_evidence_refs_supported(evidence, [source_doc]))
+        self.assertFalse(_evidence_refs_supported([], [source_doc]))
+        self.assertFalse(_evidence_refs_supported([
+            {'doc_code': 'DOC-1', 'page': 1, 'text': 'Amount due: USD 900.00'}], [source_doc]))
+        self.assertFalse(_evidence_refs_supported([
+            {'doc_code': 'DOC-1', 'page': 2, 'text': 'Amount due: USD 100.00'}], [source_doc]))
+        self.assertFalse(_evidence_refs_supported([
+            {'doc_code': 'OTHER', 'page': 1, 'text': 'Amount due: USD 100.00'}], [source_doc]))
+
+    def test_unsupported_sdk_pass_is_downgraded_but_matching_source_quote_is_kept(self):
+        state = json.dumps({'documents': [{'doc_code': 'DOC-1', 'fields': {}, 'sources': {},
+            'machine_fields': {'amount': {'evidence': [{'page': 1, 'text': 'Amount due: USD 100.00'}]}}}]})
+        client = self.client(lambda request: httpx.Response(200, json={'answers': {'r': {'noul': .5}}}))
+        for refs, expected in [([], 'needs_review'),
+            ([{'doc_code': 'DOC-1', 'page': 1, 'text': 'Amount due: USD 900.00'}], 'needs_review'),
+            ([{'doc_code': 'DOC-1', 'page': 1, 'text': 'Amount due: USD 100.00'}], 'pass')]:
+            response = {'items': [{'id': 'r', 'status': 'pass', 'reason': 'Amount matches',
+                'confidence': .99, 'evidence_refs': refs}], 'model_trace': [], 'error': None}
+            with patch('app.business_review.c1.run_business_analysis', return_value=response):
+                row = decide(state, [Question('r', 'amounts match')], client)['items']['r']
+            self.assertEqual(row['status'], expected)
+            if expected == 'needs_review':
+                self.assertEqual(row['service_error'], 'unsupported_evidence')
+
+    def test_group_pass_cannot_hide_unresolved_or_failed_subrule(self):
+        definition = {'source_definition': {'sub_rules': [{'seq': 1}, {'seq': 2}]}}
+        documents = [{'doc_code': 'DOC-1', 'fields': {}, 'sources': {},
+            'machine_fields': {'terms': {'evidence': [{'page': 1, 'text': 'Term confirmed'}]}}}]
+        refs = [{'doc_code': 'DOC-1', 'page': 1, 'text': 'Term confirmed'}]
+        item = {'status': 'pass', 'subrule_results': [
+            {'seq': 1, 'status': 'pass', 'reason': 'Met', 'evidence_refs': refs},
+            {'seq': 2, 'status': 'needs_review', 'reason': 'Missing condition', 'evidence_refs': []}]}
+        self.assertFalse(_consistent_group_result(item, definition, documents))
+        item['subrule_results'][1] = {
+            'seq': 2, 'status': 'fail', 'reason': 'Contradiction', 'evidence_refs': refs}
+        self.assertFalse(_consistent_group_result(item, definition, documents))
+        item['subrule_results'][1] = {
+            'seq': 2, 'status': 'pass', 'reason': 'Met', 'evidence_refs': refs}
+        self.assertTrue(_consistent_group_result(item, definition, documents))
 
     def test_sdk_unavailable_records_gap_instead_of_http_model_fallback(self):
         client=self.client(lambda request:httpx.Response(400))
@@ -370,13 +418,13 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
         self.assertEqual(set(ids),{str(i) for i in range(14)})
         self.assertEqual([len(p['items']) for p in payloads],[3,3,3,3,2])
         self.assertEqual(out['executed_nodes'],14)
-        self.assertEqual(out['decided_nodes'],11)
-        self.assertEqual(out['unknown_nodes'],3)
-        self.assertEqual(findings[1]['status'],'pass')
+        self.assertEqual(out['decided_nodes'],0)
+        self.assertEqual(out['unknown_nodes'],14)
+        self.assertEqual(findings[1]['status'],'needs_review')
         self.assertTrue(findings[1]['hard_rule_difference'])
         self.assertIn('原确定性失败',blocking_reason(findings[1]))
-        self.assertEqual(findings[0]['reminder'],['check source later'])
-        self.assertFalse(findings[0]['requires_resolution'])
+        self.assertEqual(findings[0]['reminder'],[])
+        self.assertTrue(findings[0]['requires_resolution'])
         self.assertEqual(findings[3]['status'],'needs_review')
         self.assertEqual(findings[0]['rule_result_before_c1']['why'],'original computation')
 

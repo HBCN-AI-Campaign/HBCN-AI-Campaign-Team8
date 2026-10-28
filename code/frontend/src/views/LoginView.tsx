@@ -146,7 +146,7 @@ export default function LoginView() {
         <div style={{ marginTop: 18, fontSize: 12, color: 'var(--muted)' }}>
           <p style={{ margin: '0 0 8px' }}>{publicTrialLogin
             ? '公开试用账号已预填，点击下方标签可切换角色。该账号由所有访问者共用。'
-            : accounts.length ? '演示账号（点击填入）：' : '请使用本环境分配的账号和密码。'}</p>
+            : accounts.length ? '本地开发账号（点击填入）：' : '请使用本环境分配的账号和密码。'}</p>
           <Space wrap>
             {accounts.map((a) => (
               <Tag key={a.u} style={{ cursor: 'pointer' }} onClick={() => fill(a)}>

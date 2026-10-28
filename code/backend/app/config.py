@@ -20,8 +20,7 @@ from pydantic import SecretStr
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 _DEFAULT_SQLITE = f"sqlite:///{_BACKEND_DIR / 'loan_review.db'}"
 
-# 样本 PDF（随仓库分发） / 上传件（运行时落盘）目录
-SAMPLE_PDF_DIR = _BACKEND_DIR / "sample_pdfs"
+# 上传原件（运行时落盘）目录；仓库演示样本不作为运行时原件来源。
 UPLOAD_DIR = _BACKEND_DIR / "uploads"
 
 

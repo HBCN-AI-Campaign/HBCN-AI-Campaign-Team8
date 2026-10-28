@@ -24,7 +24,7 @@ from ..assistant_schemas import (
     AssistantRunDetail,
 )
 from ..assistant_service import _safe_final_answer, sdk_configured, stream_assistant, task_for_user
-from ..assistant_readiness import rag_readiness, runtime_readiness, runtime_problem
+from ..assistant_readiness import rag_connection, runtime_readiness, runtime_problem
 from ..assistant_skills import get_skill_for_user, list_available_skills
 from ..config import settings
 from ..database import get_db
@@ -109,7 +109,7 @@ async def capabilities(user: models.User = Depends(get_current_user)):
         runtime_info = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
         runtime_available = runtime_info["ready"]
         runtime_model = runtime_info["model"]
-        rag_info = await rag_readiness(client, settings.RAG_BASE_URL, settings.RAG_SERVICE_TOKEN)
+        rag_info = await rag_connection(client, settings.RAG_BASE_URL, settings.RAG_SERVICE_TOKEN)
         rag_available = rag_info['ready']
 
     assistant_available = sdk_configured() and runtime_available
