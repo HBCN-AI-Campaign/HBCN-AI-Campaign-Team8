@@ -163,7 +163,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
   if (!review) return <Alert type="error" showIcon message="业务审核结果暂不可用" />
 
   const current = review.is_current
-  const pending = review.findings.filter((finding) => finding.requires_resolution && !finding.resolution).length
+  const pending = review.findings.filter((finding) => finding.completion_blocked_reason || (finding.requires_resolution && !finding.resolution)).length
   const modelStatus = review.decision_model.status
   const modelStatusText: Record<string, string> = {
     not_run: '此版本尚无AI审核结果',
@@ -174,13 +174,13 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
-    partial: '部分 AI 节点已完成',
+    partial: 'AI 已执行，部分结果待核实',
     awaiting_review: 'AI 已执行，等待人工复核',
     no_eligible_nodes: '本轮没有适用 AI 节点',
   }
   const modelStatusColor: Record<string, string> = {
     configured: 'blue', completed: 'success', partial: 'processing', awaiting_review: 'warning',
-    no_eligible_nodes: 'default', not_configured: 'default', unknown: 'warning', failed: 'error', error: 'error',
+    no_eligible_nodes: 'default', not_configured: 'default',
   }
   const statusLabelText = review.status === 'not_run'
     ? '尚未运行审核'
@@ -219,6 +219,9 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
           children: <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(finding.rule_result_before_c1, null, 2)}</pre>,
         }]} />}
         {finding.suggestion && <Typography.Text type="secondary">处理建议：{finding.suggestion}</Typography.Text>}
+        {finding.completion_blocked_reason && <Alert type="warning" showIcon
+          message={finding.completion_blocked_reason}
+          description="请在材料中核实、更正或补充证据，然后重新运行审核。此项不能通过登记已处理解除。" />}
         {evidence.length === 0 && <Typography.Text type="secondary">本项未提供材料证据，无法定位。</Typography.Text>}
         {evidence.length > 0 && <div>
           <Typography.Text strong>{hasReviewRefs ? "AI 引用与证据说明" : "材料证据（原规则记录，不代表 AI 已核验）"}</Typography.Text>
@@ -279,7 +282,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
           <Button icon={<QuestionCircleOutlined />} loading={acting} disabled={acting || !(questions[finding.finding_id] ?? defaultQuestion).trim()}
             onClick={() => void askAdvice(finding)}>请求 AI 参考</Button>
           <Space wrap>
-          {finding.requires_resolution && !finding.resolution && <Button
+          {finding.requires_resolution && !finding.resolution && !finding.completion_blocked_reason && <Button
             type={finding.status === 'fail' ? 'default' : 'primary'}
             danger={finding.status === 'fail'}
             icon={<CheckOutlined />}
@@ -296,7 +299,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
     <Space wrap style={{ marginBottom: 12 }}>
       <Tag color={statusColorName}>{statusLabelText}</Tag>
       <Typography.Text type="secondary">
-        检查项 {review.findings.length} · 待处置 {pending} · AI 已执行 {review.decision_model.executed_nodes ?? 0} · 正式判定 {review.decision_model.decided_nodes ?? 0} · 未核实参考 {review.decision_model.provisional_nodes ?? 0}
+        检查项 {review.findings.length} · 待处置 {pending} · AI 已执行 {review.decision_model.executed_nodes ?? 0} · 明确结论 {review.decision_model.decided_nodes ?? 0} · 未核实参考 {review.decision_model.provisional_nodes ?? 0}
       </Typography.Text>
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
