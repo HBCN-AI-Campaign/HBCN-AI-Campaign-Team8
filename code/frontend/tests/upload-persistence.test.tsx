@@ -30,10 +30,31 @@ beforeEach(() => {
 })
 
 describe('已接收材料的持久进度', () => {
+  it.each(['operator', 'reviewer'] as const)('失活投影：%s退出重登从服务端恢复中断与等待恢复说明，不自动提交', async role => {
+    useAuthStore.setState({ token: token(role), role })
+    const first = dashboard()
+    await screen.findByText('隔离合成材料.pdf')
+    first.unmount()
+    const detail = '后台执行进程已失活，等待后台恢复。'
+    vi.mocked(api.listParseRuns).mockResolvedValue([{ ...run, execution: {
+      id: run.id, job_id: 1, stage: 'parse', status: 'interrupted', attempts: 1,
+      retryable: false, detail, native_status: 'doing', recovery_pending: true,
+      last_heartbeat: '2026-10-29T00:00:00Z',
+    } }])
+    useAuthStore.setState({ token: token(role, 2) })
+    dashboard()
+    await screen.findByText(detail)
+    expect(screen.getByText('解析已中断')).toBeTruthy()
+    expect(screen.queryByText(/后台正在处理|正在识别文字/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /重试解析|继续保存/ })).toBeNull()
+    expect(api.listParseRuns).toHaveBeenCalledTimes(2)
+    expect(api.continueParseTask).not.toHaveBeenCalled()
+  })
+
   it('离开后重新进入从服务器找回进度，不把正在处理误报成第一笔尚未提交', async () => {
     const first = dashboard()
     await screen.findByText('隔离合成材料.pdf')
-    expect(screen.getByText('材料处理中，任务保存后将在此显示')).toBeTruthy()
+    expect(screen.getByText('暂无可显示的审核任务，请查看上方材料处理记录')).toBeTruthy()
     expect(screen.queryByText('暂无审核任务')).toBeNull()
     expect(screen.queryByRole('button', { name: '发起第一笔审核' })).toBeNull()
     first.unmount()
@@ -50,6 +71,7 @@ describe('已接收材料的持久进度', () => {
     vi.mocked(api.continueParseTask).mockReturnValue(new Promise(() => {}))
     dashboard()
     await screen.findByText('隔离测试：保存失败，解析仍保留')
+    expect(screen.getByText('暂无可显示的审核任务，请查看上方材料处理记录')).toBeTruthy()
     const resume = screen.getByRole('button', { name: '继续保存' }) as HTMLButtonElement
     fireEvent.click(resume)
     await waitFor(() => expect(api.continueParseTask).toHaveBeenCalledWith(run.id))
@@ -62,6 +84,7 @@ describe('已接收材料的持久进度', () => {
     vi.mocked(api.listParseRuns).mockResolvedValue([{ ...run, state: 'completed', task_state: 'failed', detail: '隔离测试：保存失败，解析仍保留' }])
     dashboard()
     await screen.findByText('隔离测试：保存失败，解析仍保留')
+    expect(screen.getByText('暂无可显示的审核任务，请查看上方材料处理记录')).toBeTruthy()
     expect(screen.getByText('隔离合成材料.pdf')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '继续保存' })).toBeNull()
     expect(api.continueParseTask).not.toHaveBeenCalled()
@@ -101,6 +124,19 @@ describe('已接收材料的持久进度', () => {
     await screen.findByText('SYNTHETIC-SAVED')
     expect(screen.queryByText('隔离合成材料.pdf')).toBeNull()
     expect(screen.queryByRole('button', { name: '继续保存' })).toBeNull()
+  })
+
+  it('统一后端状态：已有正式任务也保留尚未完成的初审阶段', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 1, task_code: 'SYNTHETIC-SAVED', borrower: '隔离主体', status: 'pending' } as TaskOut])
+    vi.mocked(api.listParseRuns).mockResolvedValue([{ ...run, state: 'completed', task_state: 'completed', task_code: 'SYNTHETIC-SAVED',
+      execution: { id: run.id, job_id: 1, stage: 'parse', status: 'completed', attempts: 1, retryable: false },
+      task_execution: { id: 'b'.repeat(32), job_id: 2, stage: 'review', status: 'failed', attempts: 3, retryable: true },
+    }])
+    dashboard()
+    await screen.findByText('SYNTHETIC-SAVED')
+    expect(screen.getByText('隔离合成材料.pdf')).toBeTruthy()
+    expect(screen.getByText('初审失败')).toBeTruthy()
+    expect(api.continueParseTask).not.toHaveBeenCalled()
   })
 })
 

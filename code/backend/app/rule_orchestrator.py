@@ -6,7 +6,7 @@
      调用过程若异常，自动回退本地引擎（不阻断流程）。
   2. 否则（未配置 / 不健康）→ 使用本地内置 rule_engine.run_all。
 
-返回统一的 RuleResult 列表，上层（routers.tasks._run_and_persist）据此落 CheckResult 库，
+返回统一的 RuleResult 列表，上层（business_review.orchestration.run_and_persist）据此落 CheckResult 库，
 无需关心结果来自哪一侧。
 """
 from __future__ import annotations

@@ -21,6 +21,13 @@ describe('解析上传类别元数据', () => {
     transport.get.mockResolvedValue({ data: { state: 'completed', result: { documents: [] } } })
   })
 
+  it.each(['failed', 'interrupted'])('统一错误原因：%s接受结构化诊断，保留真实错误不误报trim异常', async state => {
+    transport.get.mockResolvedValue({ data: { state, error: 'EXECUTION_FAILED',
+      error_detail: { message: '隔离服务端失败原因', exception_type: 'RuntimeError' },
+    } })
+    await expect(api.resumeParseRun('a'.repeat(32))).rejects.toThrow('隔离服务端失败原因')
+  })
+
   it('自动入口只提交一次后台建单标记，202后不在浏览器轮询或建单', async () => {
     transport.post.mockClear(); transport.get.mockClear()
     const file = new File(['isolated bytes'], 'synthetic.pdf')
@@ -30,6 +37,16 @@ describe('解析上传类别元数据', () => {
     expect(path).toBe('/api/parsing/runs')
     expect(form.getAll('files')).toEqual([file])
     expect(form.get('create_task')).toBe('true')
+    expect(transport.get).not.toHaveBeenCalled()
+  })
+
+  it('自动入口透传同一受理编号和真实任务号，不自行推断解析已完成', async () => {
+    const uploadId = 'b'.repeat(32)
+    transport.post.mockResolvedValue({ data: { run_id: uploadId, task_code: '2031-0001', state: 'queued' } })
+    transport.get.mockClear()
+    const accepted = await api.submitTaskFiles([new File(['synthetic'], 'isolated.pdf')], uploadId)
+    expect((transport.post.mock.lastCall![1] as FormData).get('upload_id')).toBe(uploadId)
+    expect(accepted).toEqual({ run_id: uploadId, task_code: '2031-0001', state: 'queued' })
     expect(transport.get).not.toHaveBeenCalled()
   })
 

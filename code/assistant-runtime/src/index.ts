@@ -4,7 +4,8 @@ import { timingSafeEqual } from "node:crypto"
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { businessDelivery, businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
+import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
+import { prepareBusinessEvidence, queryBusinessEvidence, type EvidenceQuery, type PreparedBusinessEvidence } from "./business-evidence"
 import { finalAnswer } from './final-answer'
 import { executionWarning } from './execution-warning'
 import { compactionTrace } from './compaction-trace'
@@ -33,6 +34,7 @@ type RunInput = {
   mode: "chat" | "business"
   operation?: "field_resolution" | "rule_review"
   business_payload?: Record<string, unknown>
+  business_evidence?: PreparedBusinessEvidence
   evidence_reads?: Array<Record<string, unknown>>
   business_read_offsets?: number[]
   message: string
@@ -126,7 +128,9 @@ function parseRun(value: unknown): RunInput | null {
   const operation = input.operation === "field_resolution" || input.operation === "rule_review" ? input.operation : undefined
   const business_payload = input.business_payload && typeof input.business_payload === "object" ? input.business_payload as Record<string, unknown> : undefined
   if (mode === "business" && (!operation || !business_payload)) return null
-  return { mode, operation, business_payload, message: input.message, instructions: input.instructions, conversation, evidence }
+  return { mode, operation, business_payload,
+    business_evidence: mode === "business" ? prepareBusinessEvidence(business_payload!) : undefined,
+    message: input.message, instructions: input.instructions, conversation, evidence }
 }
 
 async function readLimitedBody(request: Request): Promise<string | null> {
@@ -164,10 +168,17 @@ function runtimePlugin() {
       await context.tool.transform((tools) => {
         tools.add({
           name: EVIDENCE_TOOL,
-          description: "Return evidence already retrieved by the authorized assistant API for this request.",
+          description: "Read authorized evidence for this request. In business mode use literal keywords, document/page filters or source_ref; empty query lists the selected evidence. Explicit offset keeps the legacy raw JSON reader.",
           input: {
             type: "object",
-            properties: { query: { type: "string", description: "The evidence question to inspect." }, offset: { type: "integer", minimum: 0, description: "Business manifest offset; omit for the next unread slice. Stop reading when complete=true." } },
+            properties: {
+              query: { type: "string", description: "Business: literal keywords separated by spaces; empty string reads the selected document/page/source. Chat: evidence question." },
+              doc_code: { type: "string", description: "Document code from the evidence directory." },
+              page: { type: "integer", minimum: 1, description: "Actual source page number." },
+              source_ref: { type: "string", description: "Source ID from the evidence directory." },
+              start: { type: "integer", minimum: 0, description: "Use next_start to continue matching whole evidence objects." },
+              offset: { type: "integer", minimum: 0, description: "Legacy raw JSON character offset; use next_offset for subsequent slices." },
+            },
             required: ["query"],
             additionalProperties: false,
           } as const,
@@ -176,26 +187,15 @@ function runtimePlugin() {
             const run = activeRuns.get(toolContext.sessionID)
             if (!run) throw new Error("No authorized evidence context is attached to this session")
             if (run.mode === "business") {
-              // An inline run already carries the whole authorized input in its prompt.
-              // Returning slice text here is what fed the real-model tool loop, so these
-              // runs get a terminal, content-free answer instead: there is nothing to read.
-              const delivered = businessDelivery(run.business_payload!)
-              if (delivered.input_delivery === "inline") {
-                const read = {
-                  sha256: delivered.input_sha256, total_chars: delivered.input_chars, delivery: "inline",
-                  offset: null, end: null, complete: true, remaining_offsets: 0, returned_chars: 0, already_complete: true,
-                }
+              const input = _input as EvidenceQuery & { offset?: number }
+              if (input.offset === undefined) {
+                const result = queryBusinessEvidence(run.business_evidence!, input)
+                const read = { delivery: "query", match_count: result.match_count,
+                  result_count: result.evidence.length, source_refs: result.evidence.map(item => item.source_ref) }
                 ;(run.evidence_reads ||= []).push(read)
-                return {
-                  content: JSON.stringify({
-                    input_delivery: "inline", complete: true,
-                    note: "本轮完整授权输入已内联在这条提示中，没有可读取的分片。请直接依据提示内容输出JSON。",
-                  }),
-                  metadata: { operation: run.operation, ...read },
-                }
+                return { content: JSON.stringify(result), metadata: { operation: run.operation, ...read } }
               }
-              const requestedOffset = (_input as { offset?: number }).offset
-              const slice = readBusinessEvidence(run.business_payload!, run, requestedOffset)
+              const slice = readBusinessEvidence(run.business_payload!, run, input.offset)
               const read = { sha256: slice.sha256, offset: slice.offset, end: slice.end, total_chars: slice.total_chars, complete: slice.complete, remaining_offsets: slice.remaining_offsets, returned_chars: slice.text.length, already_complete: slice.already_complete, delivery: "sliced" }
               ;(run.evidence_reads ||= []).push(read)
               return { content: JSON.stringify(slice), metadata: { operation: run.operation, ...read } }
@@ -409,7 +409,7 @@ async function handleRun(request: Request) {
           })
         }
         const sendEvidenceTrace = () => {
-          if (input!.mode === "business") sendSse(controller, "model_trace", { trace: { operation: input!.operation, model: modelID, route: "opencode-sdk", evidence_reads: input!.evidence_reads || [], ...businessInputInfo(input!.business_payload!) } })
+          if (input!.mode === "business") sendSse(controller, "model_trace", { trace: { operation: input!.operation, model: modelID, route: "opencode-sdk", evidence_reads: input!.evidence_reads || [], ...businessInputInfo(input!.business_payload!, input!.business_evidence) } })
         }
 
         const pump = async () => {
@@ -460,7 +460,7 @@ async function handleRun(request: Request) {
           }
         }
 
-        const prompt = input!.mode === "business" ? businessPrompt(input!.operation!, input!.business_payload!, input!.instructions) : [
+        const prompt = input!.mode === "business" ? businessPrompt(input!.operation!, input!.business_payload!, input!.instructions, input!.business_evidence) : [
           "已审核技能指引（若有）：",
           input!.instructions,
           "\n历史对话（仅作上下文）：",

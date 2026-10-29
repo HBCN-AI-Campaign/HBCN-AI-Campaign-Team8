@@ -71,7 +71,7 @@ describe('real supplement workflow', () => {
     vi.mocked(api.supplementTask).mockReturnValue(new Promise(resolve => { finish = resolve }))
     vi.mocked(api.taskDetail).mockResolvedValue({ task_code: 'CASE' } as TaskDetail)
     const submitted = vi.fn()
-    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages, submitted))
+    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages, submitted, 'batch-digest'))
     await waitFor(() => expect(result.current.inputDigest).toBe('batch-digest'))
     act(() => result.current.setParsing(true))
     const docs: SupplementDocumentInput[] = [{ doc_code: 'PI1', type_code: 'PAYMENT_INSTRUCTION', parse_run_id: 'receipt', fields: {} }]
@@ -85,8 +85,7 @@ describe('real supplement workflow', () => {
   it('缺少当前材料摘要时不以历史审核hash代替版本检查', async () => {
     vi.mocked(api.businessReview).mockResolvedValue({ status: 'needs_review', is_current: false,
       input_hash: 'old-review', findings: [], decision_model: { status: 'pending', threshold: .9 }, advisories: {} })
-    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages))
-    await waitFor(() => expect(messages.error).toHaveBeenCalledWith('未取得当前材料版本，暂不能提交补件；请刷新后再操作。'))
+    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages, undefined, ''))
     expect(result.current.inputDigest).toBe('')
     await act(async () => result.current.doSupplement())
     expect(api.supplementTask).not.toHaveBeenCalled()
@@ -94,7 +93,7 @@ describe('real supplement workflow', () => {
   it('说明可空，仍携带当前版本提交补件', async () => {
     vi.mocked(api.supplementTask).mockResolvedValue({ task_code: 'CASE' } as never)
     vi.mocked(api.taskDetail).mockResolvedValue({ task_code: 'CASE' } as TaskDetail)
-    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages))
+    const { result } = renderHook(() => useSupplement('CASE', vi.fn(), messages, undefined, 'before'))
     await waitFor(() => expect(result.current.inputDigest).toBe('before'))
     await act(async () => result.current.doSupplement())
     expect(api.supplementTask).toHaveBeenCalledWith('CASE', expect.objectContaining({ note: '', input_digest: 'before' }))
@@ -149,7 +148,7 @@ describe('real supplement workflow', () => {
     const fresh = { task_code: 'CASE' } as TaskDetail
     vi.mocked(api.taskDetail).mockResolvedValue(fresh)
     const refresh = vi.fn()
-    const { result } = renderHook(() => useSupplement('CASE', refresh, messages))
+    const { result } = renderHook(() => useSupplement('CASE', refresh, messages, undefined, 'before'))
     await waitFor(() => expect(result.current.inputDigest).toBe('before'))
     const docs: SupplementDocumentInput[] = [{ doc_code: 'PAYMENT_INSTRUCTION-01', type_code: 'PAYMENT_INSTRUCTION',
       pdf_file: 'uploads/test/incoming.pdf', parse_run_id: 'receipt', replaces_doc_code: 'PI1', fields: { amount: '12000000.00' } }]
@@ -169,7 +168,8 @@ describe('real supplement workflow', () => {
     vi.mocked(api.supplementTask).mockResolvedValue({ task_code: 'OLD' } as never)
     vi.mocked(api.taskDetail).mockReturnValue(new Promise(resolve => { finish = resolve }))
     const refresh = vi.fn()
-    const { result, rerender } = renderHook(({ code }) => useSupplement(code, refresh, messages), { initialProps: { code: 'OLD' } })
+    const { result, rerender } = renderHook(({ code }) => useSupplement(code, refresh, messages, undefined,
+      code === 'OLD' ? 'before' : 'new-materials'), { initialProps: { code: 'OLD' } })
     await waitFor(() => expect(result.current.inputDigest).toBe('before'))
     act(() => result.current.setSuppNote('旧案件已核对材料需要审核人员重新复核'))
     let pending!: Promise<void>
@@ -179,5 +179,16 @@ describe('real supplement workflow', () => {
     await act(async () => { finish({ task_code: 'OLD' } as TaskDetail); await pending })
     expect(result.current.suppNote).toBe('')
     expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('共用页面材料摘要，不读取审核GET；现有草稿不被轮询换版', async () => {
+    const { result, rerender } = renderHook(({ digest }) => useSupplement('CASE', vi.fn(), messages, undefined, digest),
+      { initialProps: { digest: 'version-1' } })
+    await waitFor(() => expect(result.current.inputDigest).toBe('version-1'))
+    act(() => result.current.setSuppNote('isolated synthetic draft'))
+    rerender({ digest: 'version-2' })
+    expect(result.current.inputDigest).toBe('version-1')
+    expect(result.current.suppNote).toBe('isolated synthetic draft')
+    expect(api.businessReview).not.toHaveBeenCalled()
   })
 })

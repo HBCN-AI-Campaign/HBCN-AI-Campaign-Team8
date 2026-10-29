@@ -104,6 +104,7 @@ class TaskOut(BaseModel):
     created_at: datetime | None = None
     review_comment: str | None = None      # 审核人退回补件说明
     supplement_note: str | None = None     # 经办人补件说明
+    execution: dict | None = None          # Read-only native queue projection
 
 
 # --- check results ---
@@ -131,6 +132,7 @@ class RunSummary(BaseModel):
     task_code: str
     counts: dict
     results: list[CheckResultOut]
+    execution: dict | None = None
 
 
 # --- 状态流转（审核人操作）---

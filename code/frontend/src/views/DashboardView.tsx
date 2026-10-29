@@ -24,6 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { TaskOut, ParseRunSummary } from '@/types'
 import { fmt, statusText, statusType } from '@/utils'
 import UploadRunsPanel from '@/components/UploadRunsPanel'
+import { uploadExecutionState } from '@/parsing/progress'
 
 // ---- 搜索条件下拉（底层状态值，label 在组件内按角色渲染）----
 const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'need_supplement', 'completed']
@@ -81,7 +82,8 @@ export default function DashboardView() {
   const [snapshot, setSnapshot] = useState<{ token: string; tasks: TaskOut[]; runs: ParseRunSummary[] }>({ token, tasks: [], runs: [] })
   const tasks = snapshot.token === token ? snapshot.tasks : []
   const taskCodes = new Set(tasks.map(task => task.task_code))
-  const runs = snapshot.token === token ? snapshot.runs.filter(run => !run.task_code || !taskCodes.has(run.task_code)) : []
+  const runs = snapshot.token === token ? snapshot.runs.filter(run => !run.task_code || !taskCodes.has(run.task_code)
+    || uploadExecutionState(run) !== 'completed') : []
   const [tab, setTab] = useState('all')
   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [appliedSearch, setAppliedSearch] = useState<SearchState>(EMPTY_SEARCH)
@@ -178,11 +180,9 @@ export default function DashboardView() {
       setLoadError(taskRows === null)
       setRunsError(runRows === null)
       setLoading(false)
-      const taskCodes = new Set(taskRows?.map(task => task.task_code))
-      const hasWork = taskRows?.some(task => task.status === 'ai_reviewing') || runRows?.some(run =>
-        run.task_code ? !taskCodes.has(run.task_code)
-          : run.state === 'running' || run.state === 'queued' || run.task_state === 'running' || run.task_state === 'queued'
-            || (run.create_task && run.state === 'completed' && !run.task_state))
+      const hasWork = taskRows?.some(task => task.execution
+        ? ['queued', 'running'].includes(task.execution.status) : task.status === 'ai_reviewing') || runRows?.some(run =>
+        ['queued', 'running'].includes(uploadExecutionState(run)))
       if (hasWork) timer = window.setTimeout(() => void load(), 5000)
     }
     void load()
@@ -196,7 +196,7 @@ export default function DashboardView() {
       const resumed = await api.continueParseTask(id)
       if (!mounted.current || useAuthStore.getState().token !== token) return
       if (resumed.task_code) goTask(resumed.task_code)
-      else message.success('后台继续保存本批解析结果，无需重新上传')
+      else message.success('已提交继续保存请求，请查看服务端处理状态')
       setRefreshKey(value => value + 1)
     } catch {
       if (mounted.current && useAuthStore.getState().token === token) message.error('未能继续保存，请刷新处理记录后重试')
@@ -405,7 +405,7 @@ export default function DashboardView() {
           loading={loading}
           scroll={{ x: 1200 }}
           rowKey="task_code"
-          dataSource={filteredTasks}
+          dataSource={loadError ? [] : filteredTasks}
           columns={columns}
           pagination={{ defaultPageSize: 10, hideOnSinglePage: true, showSizeChanger: true,
             showTotal: total => `共 ${total} 条任务` }}
@@ -415,7 +415,7 @@ export default function DashboardView() {
           })}
           locale={{ emptyText: loading ? '正在加载任务…' : loadError ? '任务数据暂不可用' : (
             <Empty description={hasFilters ? '没有符合筛选条件的任务'
-              : runs.length ? '材料处理中，任务保存后将在此显示' : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
+              : runs.length ? '暂无可显示的审核任务，请查看上方材料处理记录' : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
               {hasFilters ? <Button onClick={resetSearch}>清除全部筛选</Button>
                 : isOperator && !runs.length && !runsError ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
                   : <span className="muted">经办人提交材料后，任务会显示在这里。</span>}

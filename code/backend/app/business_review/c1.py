@@ -11,12 +11,17 @@ import math
 import re
 import time
 import unicodedata
+from copy import deepcopy
 from dataclasses import dataclass
 
 import httpx
 
 
 VERSION = "c1-sdk-v1-20261026"
+
+
+class ReviewInputMismatch(ValueError):
+    """A response for different inputs cannot be applied to this review."""
 
 _HTTP_ERROR_TYPES = {
     "invalid_request_error": "invalid_request",
@@ -252,12 +257,42 @@ def _consistent_group_result(item, rule_result, documents):
     return True
 
 
+def _jev_input_evidence(documents):
+    """Link the actual input sources, not an invented Jev explanation."""
+    refs = []
+    for document in documents:
+        if not isinstance(document, dict):
+            continue
+        sources = document.get("sources")
+        if sources is None:
+            sources = {field: item.get("source") for field, item in (document.get("fields") or {}).items()
+                       if isinstance(item, dict)}
+        source_document = {**document, "sources": sources}
+        for field, source in (sources or {}).items():
+            if field not in (document.get("fields") or {}) or not isinstance(source, dict):
+                continue
+            ref = {**source, "doc_code": document.get("doc_code"), "field_key": field}
+            if _evidence_refs_supported([ref], [source_document]):
+                refs.append(ref)
+    return refs
+
+
 def decide(state: str, questions: list[Question], client: C1Client, *, jev_state: str | None = None,
            sdk_state: str | None = None) -> dict:
     if not state.strip() or not questions or len({q.id for q in questions}) != len(questions):
         raise ValueError("C1 requires nonempty state and unique questions")
     digest = hashlib.sha256(json.dumps([state, [(q.id, q.proposition) for q in questions]],
         ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+    try:
+        context = json.loads(state)
+        context = context if isinstance(context, dict) else {"context": context}
+    except (ValueError, TypeError):
+        context = {"context": state}
+    try:
+        jev_context = json.loads(jev_state) if jev_state is not None else context
+    except (ValueError, TypeError):
+        jev_context = {}
+    jev_refs = _jev_input_evidence(jev_context.get("documents") or []) if isinstance(jev_context, dict) else []
     try:
         probabilities, jtrace = client.jev(jev_state if jev_state is not None else state, questions)
     except Exception as exc:
@@ -269,19 +304,19 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
         row = {"value": None, "status": "needs_review", "stage": "sdk", "p_jev": p if valid else None,
                "confidence": None, "reason": "", "reminder": [], "evidence_refs": [], "trace": [jtrace]}
         rows[q.id] = row
-        if valid and (p <= .1 or p >= .9) and not jtrace.get("error"):
+        if valid and (p <= .1 or p >= .9) and not jtrace.get("error") and jev_refs:
             row.update(value=p >= .9, status="pass" if p >= .9 else "fail", stage="jev",
-                       route="jev", confidence=p if p >= .9 else 1-p, reason="Jev有效概率达到既有路由边界")
+                       route="jev", confidence=p if p >= .9 else 1-p,
+                       reason="Jev依据本轮材料输入给出初判，概率达到既有路由边界；非最终审批",
+                       evidence_refs=jev_refs,
+                       reminder=["引用为本轮输入原文，Jev未返回逐条文字解释；不代表人工已核实"])
         else:
-            row["route"] = "llm_middle" if valid and not jtrace.get("error") else "llm_fallback"
-            row["route_reason"] = "middle_probability" if row["route"] == "llm_middle" else jtrace.get("error") or "invalid_or_missing_probability"
+            middle = valid and .1 < p < .9 and not jtrace.get("error")
+            row["route"] = "llm_middle" if middle else "llm_fallback"
+            row["route_reason"] = ("middle_probability" if middle else jtrace.get("error") or
+                                   ("jev_missing_source_evidence" if valid else "invalid_or_missing_probability"))
             pending.append(q)
     if pending:
-        try:
-            context = json.loads(state)
-            context = context if isinstance(context, dict) else {"context": context}
-        except (ValueError, TypeError):
-            context = {"context": state}
         sdk_context = context
         if sdk_state is not None:
             try:
@@ -300,7 +335,7 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
         if not isinstance(result, dict):
             result = {"items": [], "error": "invalid_sdk_response"}
         if any(name in result and result[name] != payload.get(name) for name in ("task_id", "task_version")):
-            result = {"items": [], "error": "sdk_identity_or_version_mismatch"}
+            raise ReviewInputMismatch('SDK_IDENTITY_OR_VERSION_MISMATCH')
         sdk_trace = {"model_requested": "opencode_sdk", "operation": "rule_review",
             "request_chars": len(json.dumps(payload, ensure_ascii=False, default=str)),
             "error": result.get("error"), "model_trace": result.get("model_trace") or []}
@@ -335,18 +370,27 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             if not isinstance(reason, str) or not reason.strip():
                 row.update(reason="SDK缺少具体判定依据", service_error="invalid_sdk_item")
                 continue
-            if status in {"pass", "fail", "not_applicable"} and not _evidence_refs_supported(
-                    refs, sdk_context.get("documents", [])):
-                row.update(reason="SDK结论未能引用并匹配原件证据", service_error="unsupported_evidence")
-                continue
-            if not _consistent_group_result(item, rule_result, sdk_context.get("documents", [])):
-                row.update(reason="SDK分组结论与子规则结果不完整或矛盾", service_error="inconsistent_group_result")
-                continue
             reminder = item.get("reminder") or []
             if isinstance(reminder, str):
                 reminder = [reminder]
             if not isinstance(reminder, list) or any(not isinstance(value, str) for value in reminder):
                 row.update(reason="SDK reminder类型无效", service_error="invalid_sdk_item")
+                continue
+            issue, gap = None, None
+            if status in {"pass", "fail", "not_applicable"} and not _evidence_refs_supported(
+                    refs, sdk_context.get("documents", [])):
+                issue, gap = "unsupported_evidence", "SDK结论未能引用并匹配原件证据"
+            elif not _consistent_group_result(item, rule_result, sdk_context.get("documents", [])):
+                issue, gap = "inconsistent_group_result", "SDK分组结论与子规则结果不完整或矛盾"
+            if issue:
+                # A usable analysis with an evidence/consistency doubt is not a
+                # failed service call. Keep its original answer for audit, but
+                # do not expose unmatched quotations as verified citations.
+                row.update(confidence=confidence, reason=reason + "；待核实：" + gap,
+                           reminder=[*reminder, gap],
+                           evidence_refs=refs if issue == 'inconsistent_group_result' else [])
+                row['trace'].append({'operation': 'rule_review', 'analysis_issue': issue,
+                                     'original_result': deepcopy(item)})
                 continue
             row.update(status=status, value={"pass": True, "fail": False}.get(status),
                 confidence=confidence, reason=reason, reminder=reminder,

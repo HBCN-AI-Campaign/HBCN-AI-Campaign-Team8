@@ -23,10 +23,13 @@ def document(filename, type_code, fields):
 
 
 def run_parse(by_filename):
-    pipeline = ParsingPipeline(ParserSettings(), ocr=object(), semantic=object())
-    with patch.object(ParsingPipeline, "parse_document",
+    pipeline = ParsingPipeline(ParserSettings(result_cache_enabled=False), ocr=object(), semantic=object())
+    with patch("app.parsing.pipeline.file_digest", return_value='0' * 64), \
+         patch.object(ParsingPipeline, "parse_document",
                       lambda self, path, filename, pdf_url=None, type_code=None: document(
                           filename, *by_filename[filename])), \
+         patch("app.parsing.pipeline.resolve_parse_fields", side_effect=lambda output, **kwargs:
+               {**output, 'field_resolution': {'errors': [], 'model_trace': []}}), \
          patch("app.parsing.facility.analyze_facility",
                return_value=dict(status="needs_review", issues=[], borrowers=[], allocations=[],
                                  selected_borrower_id=None, selected_allocation_id=None)):

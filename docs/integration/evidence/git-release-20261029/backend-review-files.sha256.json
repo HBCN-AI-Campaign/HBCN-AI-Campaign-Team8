@@ -1,0 +1,340 @@
+{
+  "at": "2026-10-29T15:53:56.219047+08:00",
+  "branch": "lfc",
+  "head": "d73acf32d36457b3a39e4707b4394f1abdf00180",
+  "dirty": true,
+  "readiness": "SOURCE_READY_FOR_INDEPENDENT_REVIEW_READ_ACCEPTANCE",
+  "scope": "Prior 46-file prerequisites plus supplements.py and focused test; three production read-path changes. Not a full release manifest.",
+  "previous_source_manifest": {
+    "path": "docs/integration/evidence/backend-review-simplification-20261029/task-read-projection-files.sha256.json",
+    "sha256": "566505c633112ed3a4a200f0bd249975b871c27df52a7cc304a4aea620c411ba"
+  },
+  "active_candidate_unchanged_by_this_work": "exec-20261029-c844e46e07c62db4",
+  "real_run_unchanged": "e45d46905c9e44d59ce9e2d3743042a7",
+  "task_code": "2026-0001",
+  "migration_configuration_dependency_changes": false,
+  "deployed": false,
+  "real_ai_ocr_or_review_calls": 0,
+  "formal_develop_held": true,
+  "verification": {
+    "focused_author_isolated_tests": {
+      "run": 8,
+      "passed": 8,
+      "seconds": 3.037,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "expanded_author_isolated_tests": {
+      "run": 66,
+      "passed": 65,
+      "seconds": 29.434,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 0,
+      "failure": "Existing migration assertion expects 001_supplement_batches; current migration head is 002_execution_requests. No migration files changed in this increment."
+    },
+    "postgres_read_only_synthetic_select_equivalence": 5,
+    "local_read_only_real_task_profile": "before/after; local PDF originals unavailable, not candidate HTTP/browser acceptance",
+    "independent_regression": "pending",
+    "real_page_acceptance": "pending",
+    "python_ast_files": 47,
+    "diff_check": "passed"
+  },
+  "read_contract": {
+    "default_get": "/api/tasks/{task_code}/business-review; full conclusions/current source evidence/errors/dispositions/version metadata",
+    "full_audit_get": "/api/tasks/{task_code}/business-review?include_audit=true; same existing authentication",
+    "excluded_default_keys": [
+      "findings[].c1",
+      "findings[].model_trace",
+      "findings[].c1_review.trace",
+      "findings[].c1_review.model_trace",
+      "decision_model.runs",
+      "decision_model.calls",
+      "decision_model.field_resolution.model_trace"
+    ],
+    "write_responses": "unchanged",
+    "database_evidence_deleted": false,
+    "fingerprint_algorithm_reports_and_permissions": "unchanged; one computed digest reused within GET"
+  },
+  "files": [
+    {
+      "path": "code/backend/app/business_review/c1.py",
+      "sha256": "535e88536b605323ad0ef3d318640ca66e238719bf24070714e984c2d2b1d228",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/c1_rule_review.py",
+      "sha256": "1f3acccb1f635217abad42ac39cf7b8a862acafc71240c49aa5265529a21d8ff",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/c1_workflow.py",
+      "sha256": "a97d261d9740bd591c0e26b7eb52f6a5f96df2912ccbf188743048eb3fdc8a8e",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/completion_gate.py",
+      "sha256": "9bd56f8cb6060b9acfd7fc7da60517d5852cb651013f0ab3fefbb1d30c781fe0",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/execution.py",
+      "sha256": "365811816c1a3658a9601af0ed89d60f86da01e470ecfa1249e47fa28321f2ea",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/orchestration.py",
+      "sha256": "e3073bfaea2b9a0e36dcdd76723d3971c98eddf03fac613cfc2a041df98e8b76",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/parsing_refresh.py",
+      "sha256": "9bb6efbaee8f8f530b02f65cd10c64b9cb3673db6f67be0e8758675b79e95ad5",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/service.py",
+      "sha256": "1769fde27ec5a477a6ef3fb326fd689aa759d091ad4c164abc4e0cad220d7887",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/task_creation.py",
+      "sha256": "c763e4d3754a2e32242b96b2a6046478606b28acb8b83b20962ecdffd1755422",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/config.py",
+      "sha256": "bcbf96bd0f0428ec9baf9590a9a8e8d2c4633f642a2ea8698b4dc23db0c35319",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/database.py",
+      "sha256": "1f46d273f03c5bd7f4f9062983a1f1d40ecd74dad175c05f94fb9d1357e05425",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/__init__.py",
+      "sha256": "101485db3b74b4cdf5d24c920084e83fd3c376b87c6ea9f11ce40265d20949af",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/migrate.py",
+      "sha256": "7b473bdddfc91f5bc1512c4d2ef2025b1cc4d82b85e67bda78f81b84a801406d",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/queue.py",
+      "sha256": "85eedb632fac556e600635c675f1ecc0971583274e2693b5d8511d63178150f9",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/registry.py",
+      "sha256": "e040c7b0b06644071fe04b47af3a9d7717115e3a818e045629e016a8db3f5068",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/service.py",
+      "sha256": "b389c6262fbc02cd0fa1e40cd04e36bc690c442702554e874bb26d699fdbd3a4",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/submission.py",
+      "sha256": "24a8e7e91f40b3c3c098525dfd9ba9f3c45fdf48051d674024c1c21a8f94e68e",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/execution/worker.py",
+      "sha256": "9b75ee424a1f42eb429a37b4f1f2859b8a9db460aacad8be8e8435ad35a38627",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/main.py",
+      "sha256": "48d104314ed95aca9b9a61625ae692c1e012b78bef14f334f01bc0d90307c64b",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/models.py",
+      "sha256": "a886091bf4e5ba739245bb454a3fe41777f38e07b04c6b6a093964651a482be7",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/parsing/borrower.py",
+      "sha256": "6d96a35d62dd286b9414146c28147f182989e4ac45e5b21caf0fc6faf8de5554",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/parsing/pipeline.py",
+      "sha256": "ea90b67c8e5f23981c0bb260a40e790cb19fd9705386f3e6f65d7bc55591b114",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/routers/tasks.py",
+      "sha256": "001c6ad06c3f84482ea6e2f9e12c7565990cf6a6198827dd428debb87f1ba2b5",
+      "increment": true
+    },
+    {
+      "path": "code/backend/app/rule_engine/base.py",
+      "sha256": "01ff9f6d6d95f33ea692fcee1a56443fafc8875b9f752769165171c2004df20b",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/rule_engine/rules.py",
+      "sha256": "06926493905515f5481eb9e0f3207561e2b81072d658f277d8bc90a1c8ede04b",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/rule_orchestrator.py",
+      "sha256": "79fa243f742f433237fbb3b20871e8f3076b89f12b2430c83ee897895e5dd945",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/schemas.py",
+      "sha256": "786eabd5952391907e5af0d2e0b9f1ce447f148e16c9485feff3e121f8dfc848",
+      "increment": false
+    },
+    {
+      "path": "code/backend/business_migrations/env.py",
+      "sha256": "12b9efb59d1a854150046f933e50375271b84540744c4aee722130f9b5cf1338",
+      "increment": false
+    },
+    {
+      "path": "code/backend/business_migrations/versions/002_execution_requests.py",
+      "sha256": "10a1a0fcc3e1d1c33dcbf3811fbadc18abe307c5fa9dc3b000b049f63f628ae8",
+      "increment": false
+    },
+    {
+      "path": "code/backend/requirements.txt",
+      "sha256": "a3ea1419ce1969abee8b038ee5db8cb701fa469b7bf18ead9109fc2f2e2d7d79",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/execution_connection_check.py",
+      "sha256": "473ec83522961467b8d1ccf7043a9a68f9ca69f7e5998e266d01c707e5e1d353",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_business_review.py",
+      "sha256": "d485bb39faa4c6a8be7ce0eb02a9808fa3e0b8f0c8bb9e8145d40cccf6c27e87",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_business_review_reference_inputs.py",
+      "sha256": "ebfd607a9e6af085d295e57dbcadc69efd3129e38a9172ea0042da64d805a2d1",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_business_review_subtraction.py",
+      "sha256": "f8dd64bd0113ad73034416e26ea40f13979878310851c4e5fb497e18556cf912",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_c1_completion_gate.py",
+      "sha256": "54ba48db55a428bcf622f179742b798f7d8c377a7cf555ae4539ab9c887c3702",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_c1_sdk_flow.py",
+      "sha256": "998c7ac73d7cea8148b7ae444e4ddf88028e044546bfb8648badeed1e5f0c3ed",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_execution_business_adapters.py",
+      "sha256": "1840400d4c275d0b85aaf5651ce7a09373cc4a0ea06adb9342607f2ec63b25b9",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_execution_postgres_contract.py",
+      "sha256": "27a5619690c58598dc898e45f8d2e5b13e73b20bfa4e747e91848e1ea63e5229",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_main_lfc_integration.py",
+      "sha256": "cbdb751ac64278166eed88a62a99daf2748103a7b72c4ff14cf9874f283fa1c7",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_parsing_borrower_fallback.py",
+      "sha256": "60cd3b552f3df44b42ee1a86e8d0fe36454e2d2d0128b6a633880a68e05cb06f",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_review_execution_completion.py",
+      "sha256": "b59c85ac19886155e24963723a9b541e1b41f667c119bffcf0b5bfa928f4deb0",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_task_money.py",
+      "sha256": "7239b81aeae2aaa05d061a2052c2dd2c90522b2fd810e381fb384928cec01624",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_tasks_automatic_contract.py",
+      "sha256": "4d77f4ba3f1181bc75c28adb3f4330df54180dc01573c9768ecd59b700ed80b5",
+      "increment": false
+    },
+    {
+      "path": "code/backend/tests/test_upload_persistence.py",
+      "sha256": "be9d8d9db913f4a0853e82ac4c72c632da20547fa99037e179f7389b2af5f180",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/read_projection.py",
+      "sha256": "7ff06981cde979a6f7d6daaf75a592456acd62a525719604381d84ba49e47848",
+      "increment": true
+    },
+    {
+      "path": "code/backend/tests/test_task_read_projection.py",
+      "sha256": "60beef9d86ae6062c04de932cd2de34f4d141dbfc6fe535c3fd8ccb3c12e4549",
+      "increment": false
+    },
+    {
+      "path": "code/backend/app/business_review/supplements.py",
+      "sha256": "6aea50569ca4ecb9e02c0dfe70093e22d667f546daad6fda4e21e273e5d5d163",
+      "increment": true
+    },
+    {
+      "path": "code/backend/tests/test_business_review_read_projection.py",
+      "sha256": "d6dec8f24a88988e2fa4a2eb466670ec0292922511d132070b794c134997dd6e",
+      "increment": true
+    }
+  ],
+  "evidence_files": [
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/business-review-readonly-profile-before.json",
+      "sha256": "13d7b703967044354f4bc041346e7fb65408b113f1c55020d7cf8dc0af60c5ef"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/business-review-readonly-profile-after.json",
+      "sha256": "ba4ed607c379188f9252ec00e5c7a20f4a2804c6663991a4145d5cc7d3ef31f4"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/review-projection-postgres-equivalence.json",
+      "sha256": "570a927b9cc5f565e2f7ff3ee04328f1ed75e76e1329d4f867c2a5ce520933e6"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/review-read-projection-focused.log",
+      "sha256": "9e95e85bc00f4fb0660f4ece23ce83e4d4abfa95db6f8a4d72749fd6decba023"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/review-read-projection-regression.log",
+      "sha256": "778005a32c22a8932bff6df9195f18a3a9d2ff3d8b77aa0aced179802045c676"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/profile-business-review-readonly.py",
+      "sha256": "355c2a6189b0af2ec6ecdf7879805ee05f5e38f470040fb6f5cff3a707e79895"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/validate-review-projection-readonly.py",
+      "sha256": "04e5331c3e3a11bd464a43b974bff6b2b3ad9c1de2fc20c2cd58be5a6016c6f4"
+    },
+    {
+      "path": "docs/integration/evidence/backend-review-simplification-20261029/freeze-review-read-projection.py",
+      "sha256": "0f3d523e53a20ba5815e242aa55920d052bbc5ed71523140e2e0547c966e1380"
+    }
+  ],
+  "unchanged_independently_owned_verification_input": {
+    "path": "code/backend/tests/test_task_parsing_refresh.py",
+    "sha256": "18740a0fdfaed459fe18a7949ee598bbfa92783be1fb28c3bc48041ae3cd7c5b"
+  }
+}

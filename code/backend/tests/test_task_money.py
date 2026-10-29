@@ -66,7 +66,7 @@ class TaskMoneyTests(unittest.TestCase):
                     self.assertEqual(task_context(task)['task']['amount'], expected)
 
     def test_sqlite_loss_rolls_back_entire_task_and_documents_before_rules(self):
-        with patch('app.routers.tasks._run_and_persist') as run:
+        with patch('app.business_review.orchestration.run_and_persist') as run:
             response = self.create('90071992547409.93')
         self.assertEqual(response.status_code, 503, response.text)
         self.assertEqual(response.json()['detail']['code'], 'TASK_AMOUNT_STORAGE_PRECISION')

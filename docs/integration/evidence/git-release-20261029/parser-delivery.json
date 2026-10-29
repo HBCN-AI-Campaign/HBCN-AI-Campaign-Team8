@@ -1,0 +1,38 @@
+{
+  "source_document": "C:\\Users\\28462\\AppData\\Local\\Temp\\hbcn-parser-durable-20261029-8v63crq0\\files.sha256.json",
+  "source_document_sha256": "3aeb5dc778dda4c93dce59af246184ad98ae1d3fd9705c1d1c4a3456d9edec9b",
+  "files": [
+    {
+      "path": "code/backend/app/parsing/jobs.py",
+      "sha256": "bcd5e5f8bc4fabc6a3bb21af279d390e7eab6d1a7bef1c6f6e5f403d8f9ceacd"
+    },
+    {
+      "path": "code/backend/app/parsing/task_submission.py",
+      "sha256": "b502c51fdd3405b50f7b9f7801063bbb4fb9bb2f519bda010de45305fa9ba366"
+    },
+    {
+      "path": "code/backend/app/routers/parsing.py",
+      "sha256": "8675b23490ce736e5552c9e5f6fe5a654867a5c42b17c2196e3ce7b8ca2118e0"
+    },
+    {
+      "path": "code/backend/app/parsing/migrate_receipts.py",
+      "sha256": "14dd360ba061fc721ffa913cfc376fdc4c5c251f31f0f5f5b746a84be9852a0e"
+    },
+    {
+      "path": "code/backend/tests/test_parsing_regional.py",
+      "sha256": "abf3fdc565454364e8ff5101bfa9e132bca16bbd29a48fa5246e229fd4d96bd0"
+    },
+    {
+      "path": "code/backend/tests/test_parsing_queue_recovery.py",
+      "sha256": "f0a0b729bb3e092a0798ef56534621b82e96e120485c9e360b38e9ba1c1c111d"
+    },
+    {
+      "path": "code/backend/tests/test_parser_subtraction_round.py",
+      "sha256": "dfb881fe1cb4198a6e3b7b3635731aae02d6bde04c9db736c196a25aa018f285"
+    },
+    {
+      "path": "code/backend/tests/test_parsing_execution_pg.py",
+      "sha256": "5fb0bfd377eb3d520558842120ecd8f27f825d0c74530319a4904d99c1a05822"
+    }
+  ]
+}

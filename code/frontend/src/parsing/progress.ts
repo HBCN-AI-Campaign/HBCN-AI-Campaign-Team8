@@ -1,5 +1,17 @@
 import type { ParseRunStatus } from '@/types'
 
+export function uploadExecutionState(run: ParseRunStatus) {
+  return run.task_execution?.status ?? run.execution?.status ?? run.task_state ?? run.state
+}
+
+export function parseRunErrorText(run: ParseRunStatus): string {
+  const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+  if (run.task_execution) return text(run.task_execution.detail) || text(run.task_error) || text(run.task_error_code)
+  return text(run.execution?.detail) || text(run.task_error) || text(run.detail) || text(run.error_detail)
+    || (typeof run.error_detail === 'object' && run.error_detail ? text(run.error_detail.message) : '')
+    || (run.error !== 'PARSING_FAILED' ? text(run.error) : '')
+}
+
 export function parsingProgressText(run: ParseRunStatus): string {
   if (run.state === 'queued') return '材料已进入解析队列，正在等待处理'
   const progress = run.progress

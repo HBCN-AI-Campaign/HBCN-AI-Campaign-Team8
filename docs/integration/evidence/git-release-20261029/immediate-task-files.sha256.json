@@ -1,0 +1,216 @@
+{
+  "at": "2026-10-29T16:49:22.595110+08:00",
+  "branch": "lfc",
+  "head": "d73acf32d36457b3a39e4707b4394f1abdf00180",
+  "dirty": true,
+  "readiness": "LOCAL_INCREMENT_FROZEN_FOR_SERVER_HANDOFF_DEVELOP_REAL_TEST_PENDING",
+  "scope": "11 production files and 6 tests for immediate real task identity at upload acceptance. Hashes cover full files including preserved earlier work. Not a complete frontend/backend release manifest or a claim that all HEAD diffs belong to this increment.",
+  "production_file_count": 11,
+  "test_file_count": 6,
+  "python_AST_passed": 8,
+  "previous_backend_source_manifest": {
+    "path": "docs/integration/evidence/backend-review-simplification-20261029/review-read-projection-files.sha256.json",
+    "sha256": "e0c5c0a5ccd488afcd63810aeae36219768b7c5a59a6f003ce78bd475c3ce8a5",
+    "changed_paths": [
+      "code/backend/app/business_review/execution.py",
+      "code/backend/app/business_review/task_creation.py",
+      "code/backend/app/execution/submission.py",
+      "code/backend/tests/test_upload_persistence.py"
+    ],
+    "all_other_44_files_unchanged": true
+  },
+  "protected_files_unchanged": [
+    {
+      "path": "code/backend/app/database.py",
+      "sha256": "1f46d273f03c5bd7f4f9062983a1f1d40ecd74dad175c05f94fb9d1357e05425"
+    },
+    {
+      "path": "code/backend/app/models.py",
+      "sha256": "a886091bf4e5ba739245bb454a3fe41777f38e07b04c6b6a093964651a482be7"
+    },
+    {
+      "path": "code/backend/app/schemas.py",
+      "sha256": "786eabd5952391907e5af0d2e0b9f1ce447f148e16c9485feff3e121f8dfc848"
+    },
+    {
+      "path": "code/backend/business_migrations/versions/002_execution_requests.py",
+      "sha256": "10a1a0fcc3e1d1c33dcbf3811fbadc18abe307c5fa9dc3b000b049f63f628ae8"
+    },
+    {
+      "path": "code/backend/requirements.txt",
+      "sha256": "a3ea1419ce1969abee8b038ee5db8cb701fa469b7bf18ead9109fc2f2e2d7d79"
+    }
+  ],
+  "acceptance_candidate_untouched": "exec-20261029-eb019690d4093c66",
+  "real_parse_run_untouched": "e45d46905c9e44d59ce9e2d3743042a7",
+  "real_task_untouched": "2026-0001",
+  "migration_dependency_model_schema_changes": false,
+  "deployed": false,
+  "real_ai_ocr_calls": 0,
+  "verification": {
+    "backend_final": {
+      "run": 45,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "external_connection_attempts": 0,
+      "database": "temporary isolated SQLite",
+      "real_ocr_ai_calls": 0,
+      "seconds": 27.816,
+      "log": "backend-delivery.log"
+    },
+    "frontend_final": {
+      "files": 6,
+      "run": 107,
+      "passed": 107,
+      "failures": 0,
+      "seconds": 420.6,
+      "log": "frontend-first.log",
+      "network": "API mocked; no running service or real OCR/AI"
+    },
+    "frontend_typecheck": "tsc -b exit 0; frontend-typecheck.log has no diagnostics",
+    "git_diff_check": "exit 0 on all 17 increment paths",
+    "intermediate_results": "43-test logs are retained as intermediate evidence; final delivery is the 45-test run after shared-task queue lock and both additional failure/unknown tests.",
+    "not_run": [
+      "Independent regression",
+      "Real PostgreSQL new acceptance transaction/concurrency test",
+      "Production Vite build",
+      "Real browser upload/relogin/parse/review flow on develop after authorized deployment"
+    ]
+  },
+  "files": [
+    {
+      "path": "code/backend/app/business_review/task_creation.py",
+      "sha256": "e195c3b1311fd35e1f788031f38a2803c6b4c5e54bf8c1b80158d7c664c90387",
+      "kind": "production",
+      "before_sha256": "c763e4d3754a2e32242b96b2a6046478606b28acb8b83b20962ecdffd1755422"
+    },
+    {
+      "path": "code/backend/app/parsing/jobs.py",
+      "sha256": "6aeb106c84c42d47abf88143466997e6ec3b5f93e30e0a31119b3cd60ddc1962",
+      "kind": "production",
+      "before_sha256": "bcd5e5f8bc4fabc6a3bb21af279d390e7eab6d1a7bef1c6f6e5f403d8f9ceacd"
+    },
+    {
+      "path": "code/backend/app/execution/submission.py",
+      "sha256": "902abc57ad5c8a075433311dc86f6cd2480855b5db7272c92bd8e7228f588291",
+      "kind": "production",
+      "before_sha256": "24a8e7e91f40b3c3c098525dfd9ba9f3c45fdf48051d674024c1c21a8f94e68e"
+    },
+    {
+      "path": "code/backend/app/routers/parsing.py",
+      "sha256": "823b34b027a1949e621c9e7a8e490913b9d9f2844972a564b21c6a363990e9ce",
+      "kind": "production",
+      "before_sha256": "8675b23490ce736e5552c9e5f6fe5a654867a5c42b17c2196e3ce7b8ca2118e0"
+    },
+    {
+      "path": "code/backend/app/business_review/execution.py",
+      "sha256": "4924ead22d8585da91ff6598c5965066b2fbfb4c4b9280ed7dd21258e00e15b2",
+      "kind": "production",
+      "before_sha256": "365811816c1a3658a9601af0ed89d60f86da01e470ecfa1249e47fa28321f2ea"
+    },
+    {
+      "path": "code/backend/app/parsing/task_submission.py",
+      "sha256": "ce26f1df04a557556535ab786c5b0faac5f0ef3321a917fe5d572b6feba869d6",
+      "kind": "production",
+      "before_sha256": "b502c51fdd3405b50f7b9f7801063bbb4fb9bb2f519bda010de45305fa9ba366"
+    },
+    {
+      "path": "code/frontend/src/api.ts",
+      "sha256": "e0089810c2288d0107cdbc500966f1db96449584f5735b661b45b8bb96c0a1bd",
+      "kind": "production",
+      "before_sha256": "a1dfdfcf2e5679b94bbde426ce485ccce91e6f7bf4d8803eb51c63b8a0090061"
+    },
+    {
+      "path": "code/frontend/src/views/CreateTaskView.tsx",
+      "sha256": "3330d435a20c8cd6b0cb863464060e39f844419e55c0592a84e781aa3b7c745b",
+      "kind": "production",
+      "before_sha256": "a7858a7075d25b3e7350673a149a3921c865110ab559908468da25c8171f8177"
+    },
+    {
+      "path": "code/frontend/src/components/UploadRunsPanel.tsx",
+      "sha256": "48aea5d4bb1dc18b870f339a6e3dfa7e90a6d852bf40409fd788822482ad5090",
+      "kind": "production",
+      "before_sha256": "8450cfe2bc5a21f2afeb8711aa1f599bf456312ef252f11c7d9e3f4bed414474"
+    },
+    {
+      "path": "code/frontend/src/views/TaskObjectView.tsx",
+      "sha256": "37583237b73e58f43e95848c2ee66d660a9cb89ef24831056d293140d11fec43",
+      "kind": "production",
+      "before_sha256": "29a9522d3f58f30786cead41a7a0b1f2829a965ea6cf1357641d489a78db0115"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/BusinessReviewPanel.tsx",
+      "sha256": "59e70355730f16dfbad62d1d465f7478de72d2251f46b70dfcaeea40c922179d",
+      "kind": "production",
+      "before_sha256": "a370c44366d81ce7363d6ddeefbe0b3ad9d6148338d601f292280f34eaca5f45"
+    },
+    {
+      "path": "code/backend/tests/test_upload_task_acceptance.py",
+      "sha256": "a9e07aafa7cd1457bdf9a583c91eef86c6161e4b72aa897ece4603c6d9a6ec6c",
+      "kind": "isolated_test"
+    },
+    {
+      "path": "code/backend/tests/test_upload_persistence.py",
+      "sha256": "25ea2416a5963962e923027d75d257723a0a44bc691c3040469b24658892343d",
+      "kind": "isolated_test",
+      "before_sha256": "be9d8d9db913f4a0853e82ac4c72c632da20547fa99037e179f7389b2af5f180"
+    },
+    {
+      "path": "code/frontend/tests/upload-entry.test.tsx",
+      "sha256": "cc85705283e8e2757c2b107d4530a43017f23b1d6d50237da2a9170df3d024c7",
+      "kind": "isolated_test",
+      "before_sha256": "e072a977ac771a8ab835047e6558571456c3016364eb69163d1edf65ae7c7c60"
+    },
+    {
+      "path": "code/frontend/tests/parsing-upload-api.test.ts",
+      "sha256": "77a8039df87bdf361c165bc49922b7459d703b13da91e9928f5cde3abc790db4",
+      "kind": "isolated_test"
+    },
+    {
+      "path": "code/frontend/tests/upload-runs-status.test.tsx",
+      "sha256": "34471d74c4405694d12e5ec4c4814b6f4e871d7ef6455e34fe06e71325bf9bc4",
+      "kind": "isolated_test"
+    },
+    {
+      "path": "code/frontend/tests/task-review-loading.test.tsx",
+      "sha256": "e3a63a8653982b16aa1fa30347d44ed848f700ac40747e0923c9e89ff660b2a4",
+      "kind": "isolated_test"
+    }
+  ],
+  "evidence_files": [
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/before-files.json",
+      "sha256": "6872b32439578c57fe62e0d149c74b0887a397ff1136ee121d48ef8cf4d456cd"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/backend-first.log",
+      "sha256": "d5cf21a0a51d2636505f8b8904c24cfa29cde1240944628c8d66eea020a47044"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/backend-regression.log",
+      "sha256": "eaca39151ddf947d68a341f762044f3fd6722b46ba8f7bd13132fe684e67096e"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/backend-final.log",
+      "sha256": "4a15fa3108304f5e2e3666347a273ae57c0e5a166f89ea501cc4f4b2aa8c62e3"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/backend-delivery.log",
+      "sha256": "5d98c8313602ac768daa90c43add244396ed22088a4b48601695712ba99cfd0f"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/frontend-first.log",
+      "sha256": "6f73440b0304ea5748c73262ba9660afe1ade1db07768234d239388099494df5"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/frontend-typecheck.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/integration/evidence/immediate-task-acceptance-20261029/run-offline-tests.py",
+      "sha256": "4b0aaaffea1aa36819099bf0eb96d4fd07e187e08b6b682fce36c7ceb83caf1f"
+    }
+  ],
+  "deployment_direction": "Latest user instruction: finish local checks, hand off explicit files to server, deploy develop only after release-owner checks, then real-test on develop. Do not schedule a new cloud acceptance candidate. Stop if dev has updates before release; main/preview protected; existing cloud data untouched."
+}

@@ -165,6 +165,7 @@ def _finding(result: RuleResult) -> dict:
         "raw_status": raw_status,
         "node_type": node_type(result.rule_id),
         "automation_blocked": result.automation_blocked,
+        "completion_cause": result.completion_cause,
         "requires_resolution": requires_resolution,
         "why": result.why,
         "suggestion": result.suggestion,
@@ -314,6 +315,31 @@ def persist_working_values(task, actor_id=None):
             doc.fields, doc.field_sources = fields, sources
 
 
+def evaluate_review(task, results, *, run_models=True, previous_run=None):
+    """Compute on a loaded snapshot; no database work or transaction required."""
+    from .c1 import VERSION
+    from .c1_workflow import run_c1
+    findings = [_finding(item) for item in results]
+    findings.extend(_parse_quality_findings(task))
+    reusable = (previous_run is not None and previous_run.input_hash == input_fingerprint(task)
+                and (previous_run.decision_model or {}).get('version') == VERSION)
+    previous_findings = previous_run.findings if reusable else None
+    options = {'previous_findings': previous_findings} if reusable else {}
+    decision = (run_c1(task, findings, _has_complete_source_location, review_all=True, **options) if run_models else
+                {"status": "pending", "runs": [], "calls": [], "skipped": [],
+                 "reason": "当前字段已刷新；待通过现有重新审核入口执行本轮C1，未沿用旧AI结论。"})
+    reused = set(decision.get('reused_rule_ids') or [])
+    if reused:
+        old = {f['rule_id']: f for f in previous_findings}
+        decision['reused_run_id'] = previous_run.id
+        for finding in findings:
+            if finding['rule_id'] in reused:
+                finding['reused_from_run_id'] = previous_run.id
+                if old[finding['rule_id']].get('resolution'):
+                    finding['resolution'] = deepcopy(old[finding['rule_id']]['resolution'])
+    return findings, decision
+
+
 def create_review_run(
     db: Session,
     task: models.ReviewTask,
@@ -321,26 +347,23 @@ def create_review_run(
     results: list[RuleResult] | None = None,
     actor_id: int | None = None,
     run_models: bool = True,
+    evaluation: tuple | None = None,
 ) -> models.BusinessReviewRun:
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
     persist_working_values(task, actor_id)
-    findings = [_finding(item) for item in (results if results is not None else run_all(task.documents))]
-    findings.extend(_parse_quality_findings(task))
-    from .c1_workflow import run_c1
-    decision = (run_c1(task, findings, _has_complete_source_location, review_all=True) if run_models else
-                {"status": "pending", "runs": [], "calls": [], "skipped": [],
-                 "reason": "当前字段已刷新；待通过现有重新审核入口执行本轮C1，未沿用旧AI结论。"})
-    blocked = any(item["requires_resolution"] for item in findings)
+    findings, decision = evaluation if evaluation is not None else evaluate_review(
+        task, results if results is not None else run_all(task.documents), run_models=run_models)
     row = models.BusinessReviewRun(
         task_id=task.id,
         input_hash=input_fingerprint(task),
-        status="needs_review" if blocked else "ready_for_approval",
+        status="needs_review",
         findings=findings,
         decision_model=decision,
         advisories={},
         created_by=actor_id,
     )
+    refresh_run_status(row)
     db.add(row)
     db.flush()
     return row
@@ -417,12 +440,13 @@ def refresh_run_status(run: models.BusinessReviewRun) -> None:
 
 
 def run_response(run: models.BusinessReviewRun | None, task: models.ReviewTask) -> dict:
-    from .completion_gate import blocking_reason
+    from .completion_gate import blocking_reason, resolution_blocking_reason
     current_input_digest = input_fingerprint(task)
     if run is None:
         return {
             "status": "not_run",
             "is_current": False,
+            "retryable": False,
             "current_input_digest": current_input_digest,
             "findings": [],
             "decision_model": {"status": "not_configured", "threshold": 0.9},
@@ -431,12 +455,16 @@ def run_response(run: models.BusinessReviewRun | None, task: models.ReviewTask) 
     return {
         "run_id": run.id,
         "task_code": task.task_code,
-        "status": run.status,
+        "status": "needs_review" if unresolved_findings(run) else "ready_for_approval",
         "is_current": run.input_hash == current_input_digest,
+        "retryable": (run.input_hash == current_input_digest and task.status != models.TaskStatus.COMPLETED
+                      and bool(any((f.get('c1_review') or {}).get('service_error') for f in (run.findings or []))
+                               or ((run.decision_model or {}).get('field_resolution') or {}).get('errors'))),
         "current_input_digest": current_input_digest,
         "input_hash": run.input_hash,
         "created_at": run.created_at,
-        "findings": [{**item, "completion_blocked_reason": blocking_reason(item)}
+        "findings": [{**item, "completion_blocked_reason": blocking_reason(item),
+                      "resolution_blocked_reason": resolution_blocking_reason(item)}
                      for item in (run.findings or [])],
         "decision_model": run.decision_model or {"status": "not_configured", "threshold": 0.9},
         "advisories": run.advisories or {},
@@ -462,10 +490,7 @@ def record_resolution(
     if finding is None:
         raise LookupError("审核项不存在")
     from .completion_gate import blocking_reason
-    blocked = blocking_reason(finding)
-    if blocked:
-        raise ValueError(blocked + "；不能通过登记处置解除该阻断")
-    if not finding.get("requires_resolution"):
+    if not finding.get("requires_resolution") and not finding.get("hard_rule_difference"):
         raise ValueError("该审核项无需处置")
     if finding.get("resolution"):
         raise ValueError("该审核项已处置，请重新运行审核后再操作")
@@ -483,6 +508,11 @@ def record_resolution(
         "recorded_at": now,
         "reason_provided": bool(reason_text),
     }
+    # Check the proposed disposition before persisting it. The missing
+    # disposition must not reject itself; independent hard blockers remain.
+    blocked = blocking_reason(finding)
+    if blocked:
+        raise ValueError(blocked + "；不能通过登记处置解除该阻断")
     run.findings = findings
     refresh_run_status(run)
     db.add(models.BusinessReviewEvent(

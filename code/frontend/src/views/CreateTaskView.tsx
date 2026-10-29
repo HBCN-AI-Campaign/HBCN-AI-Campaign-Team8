@@ -407,6 +407,7 @@ export default function CreateTaskView() {
       return
     }
     setParseError('')
+    setParseProgress('正在读取服务端处理状态')
     setParsing(true)
     try {
       const result = await api.resumeParseRun(runId, setParseProgress, waiting.current.signal)
@@ -417,7 +418,7 @@ export default function CreateTaskView() {
         return
       }
       if (result.create_task) {
-        message.info('本批材料由后台继续保存和初审，请在我的待办查看进度')
+        message.info('解析结果已恢复，请到我的待办查看任务状态')
         navigate('/dashboard')
         return
       }
@@ -501,7 +502,8 @@ export default function CreateTaskView() {
     setPdfVisible(true)
   }
 
-  // Accepted uploads continue on the server; leaving this page cannot skip task creation.
+  const uploadSubmission = useRef<{ files: File[]; id: string } | null>(null)
+  // Reuse the same acceptance identity if a response is lost, without a second task.
   const uploadAndCreate = async () => {
     if (!sessionIsCurrent(token) || !files.length || creating || parsing) return
     setParseError('')
@@ -509,12 +511,17 @@ export default function CreateTaskView() {
     setCreating(true)
     setParsing(true)
     try {
-      const accepted = await api.submitTaskFiles(files)
+      if (!uploadSubmission.current || files.length !== uploadSubmission.current.files.length
+        || files.some((file, index) => file !== uploadSubmission.current!.files[index])) {
+        uploadSubmission.current = { files: [...files], id: crypto.randomUUID().replace(/-/g, '') }
+      }
+      const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id)
       if (!sessionIsCurrent(token)) return
       if (!isParseRunId(accepted.run_id)) throw new Error('未取得服务端处理编号，请先刷新我的待办核对提交结果')
       keepParseRun(accepted.run_id)
-      message.success('材料已接收，后台将继续解析和初审；退出后可在我的待办查看进度')
-      navigate('/dashboard')
+      message.success(accepted.task_code ? `任务 ${accepted.task_code} 已保存，后台继续解析和初审`
+        : '材料已接收，后台将继续解析和初审；退出后可在我的待办查看进度')
+      navigate(accepted.task_code ? `/tasks/${encodeURIComponent(accepted.task_code)}` : '/dashboard')
     } catch (error) {
       if (!sessionIsCurrent(token)) return
       const detail = `${parseErrorMessage(error)} 请先查看我的待办，核对是否已接收，避免重复上传。`
@@ -730,7 +737,7 @@ export default function CreateTaskView() {
           closable
           onClose={() => setParseError('')}
           style={{ marginBottom: 16 }}
-          message="材料处理未完成"
+          message="材料处理状态待确认"
           description={parseError}
           action={files.length > 0 && (
             <Button size="small" danger onClick={() => void doParse()} loading={parsing}>
@@ -745,7 +752,7 @@ export default function CreateTaskView() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message={parseProgress || '材料已提交，正在排队解析'}
+          message={parseProgress || '正在提交或读取材料处理状态'}
           description={parseRunId ? `解析任务编号：${parseRunId}` : undefined}
         />
       )}
@@ -755,7 +762,7 @@ export default function CreateTaskView() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="正在保存任务并执行首次AI初审，期间请勿重复提交；解析编号已保留"
+          message="正在提交任务，请查看服务端返回状态；解析编号已保留"
           description={`解析任务编号：${parseRunId || parsed?.parse_run_id || ''}`}
         />
       )}

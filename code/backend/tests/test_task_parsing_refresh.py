@@ -14,8 +14,35 @@ RUN = 'a' * 32
 SOURCE = {'page': 1, 'bbox': [.1, .1, .3, .3], 'confidence': .99}
 
 
+def offline_c1(*args, **kwargs):
+    return {'status': 'completed', 'runs': [], 'calls': [], 'skipped': []}
+
+
+def offline_field_decisions(values=None):
+    values = values or {}
+
+    def answer(operation, payload):
+        assert operation == 'field_resolution'
+        return {'items': [dict(id=item['id'], value=values.get(item['id']), value_origin='ai',
+            verification_status='needs_review' if item['id'] in values else 'missing',
+            confidence=.5 if item['id'] in values else None, reason='isolated fixture result',
+            reminder=[], evidence_refs=[{'doc_code': item['id'].split(':', 1)[0],
+                'page': 1, 'text': str(values[item['id']])}] if item['id'] in values else [])
+            for item in payload['items']], 'model_trace': [{'model': 'isolated-fixture'}], 'error': None}
+
+    return answer
+
+
 class TaskParsingRefreshTests(unittest.TestCase):
-    setUp = fixtures.FieldVerificationTests.setUp
+    def setUp(self):
+        fixtures.FieldVerificationTests.setUp(self)
+        rule_patch = patch('app.business_review.c1_workflow.run_c1', side_effect=offline_c1)
+        model_patch = patch('app.assistant_business.run_business_analysis',
+                            side_effect=AssertionError('undeclared external model call in isolated test'))
+        rule_patch.start(); model_patch.start()
+        self.addCleanup(model_patch.stop)
+        self.addCleanup(rule_patch.stop)
+
     tearDown = fixtures.FieldVerificationTests.tearDown
     make_task = fixtures.FieldVerificationTests.make_task
 
@@ -101,7 +128,9 @@ class TaskParsingRefreshTests(unittest.TestCase):
                 self.assertEqual(audit['status'], 'partial_error')
                 self.assertEqual(audit['preserved_fields'][0]['key'], 'amount')
                 self.assertEqual(result['field_resolution']['status'], 'partial_error')
-                self.assertEqual(result['field_resolution']['attempted_ids'], ['DD-1:amount'])
+                self.assertIn('DD-1:amount', result['field_resolution']['attempted_ids'])
+                self.assertTrue(all(identity.startswith('DD-1:')
+                                    for identity in result['field_resolution']['attempted_ids']))
                 self.assertEqual(result['field_resolution']['applied_ids'], [])
 
     def test_offline_empty_redecision_keeps_existing_work_value_and_source(self):
@@ -158,7 +187,9 @@ class TaskParsingRefreshTests(unittest.TestCase):
         self.assertEqual([d['doc_code'] for d in sdk.call_args.args[1]['documents']], ['DD-1'])
         self.assertEqual(result['changed_documents'], ['DD-1'])
         self.assertEqual(result['scope'], {'mode': 'document', 'document_ids': [doc_id], 'doc_codes': ['DD-1']})
-        self.assertEqual(result['field_resolution']['attempted_ids'], ['DD-1:amount'])
+        self.assertIn('DD-1:amount', result['field_resolution']['attempted_ids'])
+        self.assertTrue(all(identity.startswith('DD-1:')
+                            for identity in result['field_resolution']['attempted_ids']))
         self.assertEqual(result['field_resolution']['applied_ids'], ['DD-1:amount'])
         with self.sessions() as db:
             self.assertEqual(db.get(models.Document, doc_id).fields['amount'], '123.45')
@@ -213,33 +244,46 @@ class TaskParsingRefreshTests(unittest.TestCase):
             task_id = db.get(models.Document, doc_id).task_id
             before_count = db.query(models.BusinessReviewRun).filter_by(task_id=task_id).count()
         with patch('app.business_review.parsing_refresh.recover_run', return_value=dto) as recover, \
-                patch('app.business_review.c1_workflow.run_c1') as model:
+                patch('app.assistant_business.run_business_analysis',
+                      side_effect=offline_field_decisions({'DD-1:amount': '100'})) as sdk, \
+                patch('app.business_review.c1_workflow.run_c1', side_effect=offline_c1) as model:
             url = f'/api/tasks/{code}/refresh-parsing'
             response = self.client.post(url, headers=self.reviewer)
             self.assertEqual(response.status_code, 200, response.text)
             data = response.json()
             self.assertEqual(data['status'], 'changed')
-            self.assertEqual(data['decision_model']['status'], 'pending')
+            self.assertEqual(data['decision_model']['status'], 'completed')
             doc = data['task']['documents'][0]
             self.assertEqual(doc['fields']['amount'], '100')
             self.assertEqual(doc['field_decisions']['amount']['effective_value'], '100')
             self.assertEqual(doc['fields']['_rule_fields']['amount']['value'], '100')
             self.assertEqual(doc['fields']['_parsing'], raw)
             self.assertEqual(doc['fields']['_parsing_current']['field_diagnostics']['amount']['status'], 'accepted')
+            first_source = doc['field_sources']['amount']
             repeated = self.client.post(url, headers=self.reviewer)
             self.assertEqual(repeated.status_code, 200, repeated.text)
             self.assertEqual(repeated.json()['status'], 'noop')
             self.assertEqual(repeated.json()['review_run_id'], data['review_run_id'])
-            model.assert_not_called()
+            self.assertEqual(repeated.json()['task']['documents'][0]['fields']['amount'], '100')
+            self.assertEqual(repeated.json()['task']['documents'][0]['field_sources']['amount'], first_source)
+            model.assert_called_once()
+            sdk.assert_called_once()
             self.assertEqual(recover.call_count, 2)
         with self.sessions() as db:
             saved = db.get(models.Document, doc_id)
             self.assertEqual(saved.fields['_parsing'], raw)
             task = db.get(models.ReviewTask, saved.task_id)
             self.assertEqual(db.query(models.BusinessReviewRun).filter_by(task_id=task.id).count(), before_count + 1)
+            first_run = db.get(models.BusinessReviewRun, data['review_run_id'])
+            self.assertIn('DD-1:amount', first_run.decision_model['field_resolution']['attempted_ids'])
+            ai_events = db.query(models.BusinessReviewEvent).filter_by(
+                task_id=task.id, run_id=first_run.id, action='resolve_fields_ai').all()
+            self.assertTrue(any('DD-1:amount' in event.detail['attempted_ids'] for event in ai_events))
             from app.rule_engine.runner import build_bundle, _field_state
             self.assertEqual(build_bundle([saved]).first('DRAWDOWN_INSTRUCTION')['amount'], '100')
-            self.assertEqual(_field_state(saved.fields, {}), (set(), set()))
+            pending, unresolved = _field_state(saved.fields, {})
+            self.assertIn('amount', pending)
+            self.assertIn('amount', unresolved)
         report = self.client.get(f'/api/tasks/{code}/business-review/process-report', headers=self.operator)
         self.assertEqual(report.status_code, 200, report.text)
 
@@ -272,7 +316,7 @@ class TaskParsingRefreshTests(unittest.TestCase):
             self.assertEqual(event.actor_id, db.query(models.User).filter_by(username='fv-reviewer').one().id)
             self.assertEqual(event.detail['errors'], result['field_resolution']['errors'])
 
-    def test_opt_in_applies_valid_sdk_value_and_default_refresh_never_calls_sdk(self):
+    def test_automatic_refresh_applies_sdk_value_without_reapplying_cached_item(self):
         code, doc_id, raw, dto = self.prepare()
         field = dto['documents'][0]['fields'][0]
         field.update(status='needs_review', verification_status='needs_review', method='ocr_semantic')
@@ -284,35 +328,39 @@ class TaskParsingRefreshTests(unittest.TestCase):
                  'items':[decision], 'model_trace':[{'model':'offline-fixture'}], 'error':None}) as sdk:
             plain = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
             self.assertEqual(plain.status_code, 200, plain.text)
-            sdk.assert_not_called()
+            sdk.assert_called_once()
             response = self.client.post(f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true', headers=self.reviewer)
             self.assertEqual(response.status_code, 200, response.text)
-            sdk.assert_called_once()
+            self.assertTrue(sdk.called)
         data = response.json()
         saved = data['task']['documents'][0]
         self.assertEqual(saved['fields']['amount'], '123.45')
         self.assertEqual(saved['fields']['_parsing'], raw)
         self.assertEqual(saved['fields']['_parsing_current']['fields']['amount']['machine']['value_origin'], 'ai')
         self.assertEqual(saved['field_decisions']['amount']['verification_status'], 'needs_review')
-        self.assertEqual(data['field_resolution']['errors'], [])
-        self.assertEqual(data['field_resolution']['attempted_ids'], ['DD-1:amount'])
-        self.assertEqual(data['field_resolution']['applied_ids'], ['DD-1:amount'])
+        self.assertIn('DD-1:amount', plain.json()['field_resolution']['applied_ids'])
+        self.assertIn('DD-1:amount', plain.json()['field_resolution']['attempted_ids'])
         self.assertIsNotNone(sdk.call_args.args[1]['task_version'])
         # An old cached AI marker is neither a current attempt nor an application.
         field.update(value='999', effective_value='999', value_origin='ai',
                      ai_resolution_applied=True, method='sdk_field_resolution', status='accepted')
         with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), patch(
-                'app.assistant_business.run_business_analysis') as cached_sdk:
+                'app.assistant_business.run_business_analysis', side_effect=offline_field_decisions()) as cached_sdk:
             cached = self.client.post(f'/api/tasks/{code}/refresh-parsing?resolve_with_ai=true',
                                       headers=self.reviewer)
         self.assertEqual(cached.status_code, 200, cached.text)
-        cached_sdk.assert_not_called()
-        self.assertEqual(cached.json()['field_resolution']['attempted_ids'], [])
-        self.assertEqual(cached.json()['field_resolution']['applied_ids'], [])
+        self.assertFalse(any(item['id'] == 'DD-1:amount' for call in cached_sdk.call_args_list
+                             for item in call.args[1]['items']))
+        self.assertNotIn('DD-1:amount', cached.json()['field_resolution']['applied_ids'])
         self.assertEqual(cached.json()['task']['documents'][0]['field_decisions']['amount']['effective_value'], '123.45')
 
     def test_manual_edit_confirmation_and_absent_override_machine_and_remain_current(self):
         code, doc_id, raw, dto = self.prepare()
+        recovery = patch('app.business_review.parsing_refresh.recover_run', return_value=dto)
+        sdk = patch('app.assistant_business.run_business_analysis',
+                    side_effect=offline_field_decisions({'DD-1:amount': '100'}))
+        recovery.start(); sdk.start()
+        self.addCleanup(sdk.stop); self.addCleanup(recovery.stop)
         with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
             edit = self.client.patch(f'/api/tasks/{code}/documents/{doc_id}/fields', headers=self.operator,
                 json={'updates': [{'field_key': 'amount', 'value': '75', 'source': SOURCE, 'source_sha256': 'same-source'}]})
@@ -330,6 +378,18 @@ class TaskParsingRefreshTests(unittest.TestCase):
         self.assertEqual(doc['field_decisions']['amount']['effective_value'], '75')
         self.assertEqual(doc['fields']['_field_edits'], before['fields']['_field_edits'])
         self.assertEqual(doc['fields']['_parsing'], raw)
+        with self.sessions() as db:
+            from app.business_review.c1_workflow import semantic_inputs
+            from app.business_review.service import _has_complete_source_location
+
+            confirmed = db.get(models.Document, doc_id)
+            task = db.get(models.ReviewTask, confirmed.task_id)
+            evidence, gaps = semantic_inputs(task, {'DRAWDOWN_INSTRUCTION': 'amount'},
+                                            _has_complete_source_location, [],
+                                            {0: {'amount': 'confirmed'}})
+            self.assertEqual(evidence[0]['value'], '75')
+            self.assertEqual(evidence[0]['verification_status'], 'verified')
+            self.assertFalse(any(gap['field_key'] == 'amount' for gap in gaps))
         # Explicit absence must also keep priority over a later machine value.
         with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', False):
             self.client.patch(f'/api/tasks/{code}/documents/{doc_id}/fields', headers=self.operator,
@@ -347,9 +407,14 @@ class TaskParsingRefreshTests(unittest.TestCase):
     def test_identity_mismatch_rolls_back_without_partial_application(self):
         code, doc_id, raw, dto = self.prepare()
         dto['documents'][0]['source_sha256'] = 'different-source'
-        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), patch(
+                'app.assistant_business.run_business_analysis') as sdk:
             response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
-        self.assertEqual(response.status_code, 409, response.text)
+            sdk.assert_not_called()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()['field_resolution']['status'], 'partial_error')
+        self.assertIn('SOURCE_BINDING_MISMATCH',
+                      [error['code'] for error in response.json()['field_resolution']['errors']])
         with self.sessions() as db:
             doc = db.get(models.Document, doc_id)
             self.assertIsNone(doc.fields['amount'])
@@ -373,16 +438,31 @@ class TaskParsingRefreshTests(unittest.TestCase):
 
     def test_suggestion_fallback_reads_current_adjudication_instead_of_original_machine(self):
         code, doc_id, raw, dto = self.prepare()
+        current_source = {'page': 2, 'bbox': [.2, .2, .4, .4], 'confidence': .8}
         machine = dto['documents'][0]['fields'][0]
         machine.update(value=None, effective_value=None, suggested_value='200',
-                       status='needs_review', verification_status='needs_review')
-        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto):
+                       status='needs_review', verification_status='needs_review',
+                       method='ocr_semantic', source=deepcopy(current_source),
+                       candidates=[{'normalized_value': '200', 'source': deepcopy(current_source),
+                                    'issues': ['VISUAL_AMBIGUOUS']}], issues=['VISUAL_AMBIGUOUS'])
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=dto), patch(
+                'app.assistant_business.run_business_analysis', side_effect=offline_field_decisions()):
             response = self.client.post(f'/api/tasks/{code}/refresh-parsing', headers=self.reviewer)
         self.assertEqual(response.status_code, 200, response.text)
-        doc = response.json()['task']['documents'][0]
+        result = response.json()
+        doc = result['task']['documents'][0]
         self.assertEqual(doc['field_decisions']['amount']['suggested_value'], '200')
-        self.assertIsNone(doc['field_decisions']['amount']['effective_value'])
+        self.assertEqual(doc['fields']['amount'], '200')
+        self.assertEqual(doc['field_decisions']['amount']['effective_value'], '200')
+        self.assertEqual(doc['field_decisions']['amount']['verification_status'], 'needs_review')
+        self.assertNotEqual(doc['field_decisions']['amount']['value_origin'], 'ai')
+        self.assertEqual(doc['field_sources']['amount'], current_source)
+        self.assertEqual(doc['field_decisions']['amount']['source'], current_source)
+        self.assertEqual(doc['fields']['_parsing_current']['fields']['amount']['machine']['method'], 'ocr_semantic')
+        self.assertIn('DD-1:amount', result['field_resolution']['attempted_ids'])
+        self.assertNotIn('DD-1:amount', result['field_resolution']['applied_ids'])
         self.assertEqual(doc['fields']['_parsing']['fields']['amount']['machine']['suggested_value'], '100')
+        self.assertEqual(doc['fields']['_parsing']['fields']['amount']['machine']['source'], SOURCE)
         with self.sessions() as db:
             from app.business_review.c1_workflow import semantic_inputs
             from app.business_review.service import _has_complete_source_location
@@ -395,6 +475,11 @@ class TaskParsingRefreshTests(unittest.TestCase):
 
     def test_patch_then_verify_commit_current_input_without_implicit_ai_and_explicit_run_consumes_it(self):
         code, doc_id, raw, dto = self.prepare()
+        recovery = patch('app.business_review.parsing_refresh.recover_run', return_value=dto)
+        sdk = patch('app.assistant_business.run_business_analysis',
+                    side_effect=offline_field_decisions({'DD-1:amount': '100'}))
+        recovery.start(); sdk.start()
+        self.addCleanup(sdk.stop); self.addCleanup(recovery.stop)
         with patch.object(settings, 'BUSINESS_REVIEW_C1_ENABLED', True), \
                 patch('app.business_review.c1_workflow.run_c1', return_value={
                     'status': 'no_eligible_nodes', 'runs': [], 'calls': [], 'skipped': []}) as ai:
@@ -402,7 +487,7 @@ class TaskParsingRefreshTests(unittest.TestCase):
                 json={'updates': [{'field_key': 'amount', 'value': '75', 'source': SOURCE, 'source_sha256': 'same-source'}]})
             self.assertEqual(edit.status_code, 200, edit.text)
             snapshot = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
-            self.assertEqual(snapshot['decision_model']['status'], 'pending')
+            self.assertEqual(snapshot['decision_model']['status'], 'no_eligible_nodes')
             verify = self.client.post(f'/api/tasks/{code}/documents/{doc_id}/field-verifications',
                 headers=self.reviewer, json=[{'field_key': 'amount', 'status': 'confirmed'}])
             self.assertEqual(verify.status_code, 200, verify.text)
@@ -412,9 +497,9 @@ class TaskParsingRefreshTests(unittest.TestCase):
             self.assertEqual(doc['verification_statuses']['amount'], 'confirmed')
             self.assertEqual(doc['field_decisions']['amount']['effective_value'], '75')
             self.assertTrue(verify.json()['result_counts'])
-            ai.assert_not_called()
+            self.assertGreaterEqual(ai.call_count, 2)
             snapshot = self.client.get(f'/api/tasks/{code}/business-review', headers=self.reviewer).json()
-            self.assertEqual(snapshot['decision_model']['status'], 'pending')
+            self.assertTrue(snapshot['is_current'])
             run = self.client.post(f'/api/tasks/{code}/run', headers=self.reviewer)
             self.assertEqual(run.status_code, 200, run.text)
-            ai.assert_called_once()
+            self.assertGreaterEqual(ai.call_count, 3)

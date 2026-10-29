@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { businessEvidenceCatalog, prepareBusinessEvidence, type PreparedBusinessEvidence } from "./business-evidence"
 
 const SLICE_CHARS = 16_000
 /** Payloads above this are not inlined. A prompt that large gets compacted or clipped
@@ -36,8 +37,11 @@ export function businessOffsets(payload: Record<string, unknown>) {
   return Array.from({ length: Math.ceil(text.length / SLICE_CHARS) }, (_, i) => i * SLICE_CHARS)
 }
 
-export function businessInputInfo(payload: Record<string, unknown>) {
-  return businessDelivery(payload)
+export function businessInputInfo(payload: Record<string, unknown>, prepared = prepareBusinessEvidence(payload)) {
+  return { ...businessDelivery(payload), model_input_chars: prepared.model_chars,
+    model_input_sha256: digest(JSON.stringify(prepared.view)),
+    model_input_delivery: prepared.model_chars <= INLINE_LIMIT ? "inline" : "catalog",
+    referenced_sources: prepared.referenced_sources, available_sources: prepared.entries.length }
 }
 
 export type BusinessEvidenceState = { business_read_offsets?: number[] }
@@ -58,25 +62,26 @@ export function readBusinessEvidence(payload: Record<string, unknown>, state: Bu
   return { ...slice, next_offset: remaining[0] ?? null, complete: remaining.length === 0, remaining_offsets: remaining.length, already_complete: offset === undefined }
 }
 
-export function businessPrompt(operation: string, payload: Record<string, unknown>, instructions: string) {
+export function businessPrompt(operation: string, payload: Record<string, unknown>, instructions: string,
+  prepared: PreparedBusinessEvidence = prepareBusinessEvidence(payload)) {
   const head = [
     "业务结构化执行：只输出JSON，完整保留所有items.id；不输出思维链。不写数据库、不作最终贷款批准。",
     `operation=${operation}`, instructions,
   ]
-  const delivery = businessDelivery(payload)
-  if (delivery.input_delivery === "inline") {
-    // The model must not spend the turn re-reading what it already has. The prompt says so,
-    // and the evidence tool returns nothing readable for these runs.
+  const delivery = businessInputInfo(payload, prepared)
+  const sourceInstructions = "证据对象中的$source_ref指向evidence_sources同名source_ref的完整原文，来源ID只是读取索引；输出evidence_refs仍用真实doc_code/page/text及可用BBox。可随时按query关键词、doc_code、page或source_ref调用read_authorized_evidence查原文；关键词查询为字面匹配，空query配合文档/页码可直接读取。知识库和法宝仍可自主调用。"
+  if (delivery.model_input_delivery === "inline") {
     return [...head,
-      "完整授权输入已全部内联在下面，无需重复读取本轮证据；可按审核需要自主检索知识库或法规，结合完整输入输出JSON。",
-      `完整授权输入（共 ${delivery.input_chars} 字符，sha256=${delivery.input_sha256}）：\n${JSON.stringify(payload)}`,
+      "完整授权输入已全部内联在下面，无需重复读取本轮证据；相同原文只保留一份引用。",
+      sourceInstructions,
+      `完整授权输入（原始 ${delivery.input_chars} 字符，sha256=${delivery.input_sha256}；去重视图 ${prepared.model_chars} 字符）：\n${JSON.stringify(prepared.view)}`,
     ].join("\n")
   }
-  const offsets = businessOffsets(payload)
   return [...head,
-    `授权输入共 ${delivery.input_chars} 字符（sha256=${delivery.input_sha256}），超出单次内联预算，因此没有内联。`,
-    `必须先用证据读取工具按 offset 读完全部分片，再输出JSON：分片大小 ${SLICE_CHARS} 字符，共 ${delivery.required_slices} 片，offsets=[${offsets.join(", ")}]；每次读取后按 next_offset 继续，读到 complete=true 表示读完。`,
-    "只依据实际读到的分片作答，不臆造未读取的内容。",
+    `授权输入原始 ${delivery.input_chars} 字符（sha256=${delivery.input_sha256}）；下面是分析条目、当前值和证据目录，不是全部原文。完整输入保留在本次证据工具中。`,
+    sourceInstructions,
+    "按业务需要自主查阅相关原文、候选及适用授信范围，已知冲突和缺口据实说明，独立项继续。不需要按字符遍历全部输入。旧offset接口保留：显式传offset时每次返回16000字符和next_offset，用于查看未索引的完整JSON。",
+    `材料与证据目录：\n${JSON.stringify(businessEvidenceCatalog(payload, prepared))}`,
   ].join("\n")
 }
 

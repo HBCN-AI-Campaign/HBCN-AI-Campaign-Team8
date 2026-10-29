@@ -4,6 +4,22 @@
 EVIDENCE_RULES = {"PARSING_READY", "FACILITY_APPLICABILITY"}
 
 
+def _completion_cause(finding):
+    """Read current structured causes; adapt only unversioned historical rows.
+
+    An explicit null marks a current result with no additional evidence cause.
+    The legacy test is kept exactly as it was, without rewriting its explanation
+    or inferring a pass from an ambiguous old result.
+    """
+    if "completion_cause" in finding:
+        return finding["completion_cause"]
+    if finding.get("status") == "needs_review" and not finding.get("business_conflict"):
+        why = finding.get("why") or ""
+        if any(text in why for text in ("未核验不得当作通过", "缺少必需", "字段或必需文件不完整")):
+            return "required_evidence_missing"
+    return None
+
+
 def blocking_reason(finding):
     # Initial AI results can explain a different input/unit/scope. Final
     # approval still requires a recorded disposition of original hard failures.
@@ -19,14 +35,16 @@ def blocking_reason(finding):
         return "原文定位或识别质量尚未满足，须核实后重新审核"
     if finding.get("tier") == "strong_rule" and finding.get("status") == "fail":
         return "确定性硬规则失败，须更正或补证后重新审核"
-    # Legacy snapshots predate automation_blocked. Preserve their explicit
-    # unverified/evidence gaps rather than allowing acknowledge to erase them.
-    why = finding.get("why") or ""
     if finding.get("status") == "needs_review" and not finding.get("business_conflict"):
-        if any(text in why for text in ("未核验不得当作通过", "缺少必需", "字段或必需文件不完整")):
+        if _completion_cause(finding) == "required_evidence_missing":
             return "必需证据不完整或未核验，须补证后重新审核"
     return None
 
 
 def completion_blockers(findings):
     return [item for item in findings if blocking_reason(item)]
+
+
+def resolution_blocking_reason(finding):
+    """A missing disposition can block approval without blocking its own entry."""
+    return blocking_reason({**finding, "resolution": finding.get("resolution") or {"pending": True}})

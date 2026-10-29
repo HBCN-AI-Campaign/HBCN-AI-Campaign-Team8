@@ -103,6 +103,21 @@ describe("OpenCode assistant runtime", () => {
           if (JSON.stringify(body.messages).includes("FAILED_BUSINESS_MARKER")) {
             return Response.json({ error: { message: "Maximum context length exceeded; synthetic-secret PRIVATE_DOCUMENT", type: "invalid_request_error" } }, { status: 400 })
           }
+          if (JSON.stringify(body.messages).includes("QUERY_BUSINESS_MARKER")) {
+            const latest = (body.messages || []).filter(message => message.role === "tool").at(-1)
+            if (!latest) return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: "call-page-evidence",
+              type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "Beneficiary", doc_code: "PAY", page: 2 }) } }] }, "tool_calls")]),
+              { headers: { "Content-Type": "text/event-stream" } })
+            let read = JSON.parse(latest.content || "{}")
+            if (typeof read.content === "string") read = JSON.parse(read.content)
+            expect(read.evidence).toHaveLength(1)
+            expect(read.evidence[0]).toMatchObject({ doc_code: "PAY", page: 2,
+              source: { text: "Beneficiary synthetic account 000123456" } })
+            return new Response(chunks([responseChunk({ content: JSON.stringify({ items: [{ id: "PAY:account",
+              value: "000123456", verification_status: "needs_review", reason: "合成读取夹具", reminder: "",
+              evidence_refs: [{ doc_code: "PAY", page: 2, text: read.evidence[0].source.text }] }] }) }, "stop")]),
+              { headers: { "Content-Type": "text/event-stream" } })
+          }
           if (JSON.stringify(body.messages).includes("INLINE_CONTEXT_MARKER")) {
             inlineRequests += 1
             inlineContext = (body.messages || []).map(message => message.content || "").join("\n")
@@ -123,7 +138,7 @@ describe("OpenCode assistant runtime", () => {
           if (delayedBusiness) await Bun.sleep(5_500)
           if (!latest?.complete && !(delayedBusiness && latest)) {
             return new Response(chunks([
-              responseChunk({ tool_calls: [{ index: 0, id: `call-business-${businessRequests}`, type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "next business evidence" }) } }] }, "tool_calls"),
+              responseChunk({ tool_calls: [{ index: 0, id: `call-business-${businessRequests}`, type: "function", function: { name: toolName, arguments: JSON.stringify({ query: "legacy raw evidence", offset: latest?.next_offset ?? 0 }) } }] }, "tool_calls"),
             ]), { headers: { "Content-Type": "text/event-stream" } })
           }
           businessEvidenceText = reads.map(read => read.text || "").join("")
@@ -311,6 +326,13 @@ describe("OpenCode assistant runtime", () => {
         // prompt, so a marker inside the payload body would never reach the model.
         body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution", message: "Execute authorized business analysis", instructions: "Return every item" + note, conversation: [], evidence: [], business_payload: payload }),
       })
+      const queryStream = await (await executeBusiness({ items: [{ id: "PAY:account" }], documents: [
+        { doc_code: "PAY", sources: [{ page: 1, text: "Unrelated synthetic page" }, { page: 2, text: "Beneficiary synthetic account 000123456" }] },
+        { doc_code: "OTHER", sources: [{ page: 2, text: "Beneficiary another document" }] },
+      ] }, " QUERY_BUSINESS_MARKER")).text()
+      expect(queryStream).toContain('"value":"000123456"')
+      expect(queryStream).toContain('"delivery":"query"')
+      expect(queryStream).toContain('"result_count":1')
       // Inline delivery: the payload fits the 128000 budget, so it is handed over whole and the
       // model can finish without unnecessary reads, while retrieval tools remain available.
       const inlinePayload = { source_scope: { doc_code: "inline-doc", source_sha256: "synthetic" }, task_version: "synthetic-version", items: Array.from({ length: 15 }, (_, i) => ({ id: `inline:${i}` })), documents: [{ text: "INLINE_CONTEXT_MARKER" + "END_CONTEXT_MARKER" }] }
@@ -365,7 +387,8 @@ describe("OpenCode assistant runtime", () => {
       expect(oversizePrompt).toBeDefined()
       expect(oversizePrompt).not.toContain("x".repeat(1_000))
       expect(oversizePrompt).toContain("sha256=")
-      expect(oversizePrompt).toContain("必须先用证据读取工具")
+      expect(oversizePrompt).toContain("按业务需要自主查阅")
+      expect(oversizePrompt).not.toContain("必须先用证据读取工具")
       expect(oversizeTrace.input_chars).toBe(oversizeLength)
       expect(oversizeTrace.input_delivery).toBe("sliced")
       expect(oversizeTrace.required_slices).toBe(oversizeSlices)

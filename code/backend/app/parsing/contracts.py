@@ -24,7 +24,25 @@ def validate_field_resolution(item: dict, spec: dict, doc_code: str) -> dict:
     data_type=spec['data_type']
     # Existing OCR vocabulary/choice normalizers must not become a semantic
     # approval list for SDK decisions (e.g. valid currencies outside that list).
-    if data_type in {'money','decimal','date','list','rows'}:
+    if data_type=='date':
+        raw=item.get('value')
+        if raw is not None and not isinstance(raw,str):
+            raise ValueError('INVALID_AI_FIELD_DATE_TYPE')
+        raw=raw.strip() if isinstance(raw,str) else raw
+        try:
+            value=normalize(raw,'date')
+        except ValueError:
+            # Preserve the SDK's nonempty working value without guessing DMY/MDY
+            # or treating a formatting failure as an independently verified date.
+            value=raw.strip()
+            item={**item,'verification_status':'needs_review'}
+            note='日期格式或月日顺序尚未确定；保留AI原值，未转换或核实。'
+            reminder=item.get('reminder')
+            if isinstance(reminder,list):
+                item['reminder']=[*reminder,note]
+            elif isinstance(reminder,str):
+                item['reminder']=(reminder+'\n'+note).strip()
+    elif data_type in {'money','decimal','list','rows'}:
         value=normalize(item.get('value'),data_type)
     else:
         value=item.get('value')

@@ -1,11 +1,13 @@
 """Parsing-run API; only operators upload and only the owner reads results."""
 from pathlib import Path
+import hashlib
 import json
 import shutil
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from ..config import UPLOAD_DIR
 from ..models import Role, User
@@ -48,21 +50,23 @@ async def _save_batch(files,folder,batch,cfg,owner_id):
             raise HTTPException(400,"请上传 PDF 或图片；其他格式请先转成 PDF")
         name=f"{i+1:02d}-{uuid.uuid4().hex[:12]}{extension}"
         dest=folder/name
-        size=0
+        size=0; digest=hashlib.sha256()
         with dest.open("wb") as target:
             while chunk:=await f.read(1024*1024):
                 size+=len(chunk);total+=len(chunk)
                 if size>cfg.max_file_bytes or total>cfg.max_batch_bytes:
                     raise HTTPException(413,"上传文件体积超限")
                 target.write(chunk)
+                digest.update(chunk)
         if not size: raise HTTPException(400,"文件不能为空")
-        saved.append(dict(filename=original,path=str(dest),pdf_url=f"uploads/{batch}/{name}"))
+        saved.append(dict(filename=original,path=str(dest),pdf_url=f"uploads/{batch}/{name}",
+                          source_sha256=digest.hexdigest()))
     (folder/'.owner.json').write_text(json.dumps({'owner_id':owner_id}),encoding='utf-8')
     return saved
 
 
 @router.post("/runs",status_code=202)
-async def create_run(files:list[UploadFile]=File(...),document_types:str|None=Form(default=None),create_task:bool=Form(default=False),user:User=Depends(require_role(Role.OPERATOR))):
+async def create_run(files:list[UploadFile]=File(...),document_types:str|None=Form(default=None),create_task:bool=Form(default=False),upload_id:str|None=Form(default=None,pattern=r'^[a-f0-9]{32}$'),user:User=Depends(require_role(Role.OPERATOR))):
     from ..parsing.classification import parse_selections
     try:selections=parse_selections(document_types,len(files))
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
@@ -72,14 +76,31 @@ async def create_run(files:list[UploadFile]=File(...),document_types:str|None=Fo
             item['type_code']=selection.type_code
             item['classification']=dict(method='operator_selected',type_code=selection.type_code,
                 reason=selection.reason,selected_by=user.id,selected_at=jobs.now())
-    try:run_id=jobs.submit(saved,user.id,create_task=create_task)
-    except Exception:
-        _remove_batch(Path(saved[0]['path']).parent)
-        raise
-    if run_id is None:
-        _remove_batch(Path(saved[0]['path']).parent)
-        raise HTTPException(429,"解析队列已满，请稍后提交")
-    return dict(run_id=run_id,state="queued")
+    # Source facts only, never a second queued/running/completed status store.
+    folder=Path(saved[0]['path']).parent
+    try:
+        (folder/'.manifest.json').write_text(json.dumps({
+            'owner_id':user.id,'batch_id':folder.name,'saved_at':jobs.now(),
+            'uploads':[{key:value for key,value in item.items() if key!='path'} for item in saved],
+        },ensure_ascii=False),encoding='utf-8')
+    except OSError:
+        _remove_batch(folder)  # No acceptance transaction has started yet.
+        raise HTTPException(503,detail={'code':'ORIGINAL_MANIFEST_SAVE_FAILED',
+            'message':'原件清单保存失败，本批材料尚未受理。'}) from None
+    # A lost commit response does not prove rollback. Preserve saved originals and
+    # their manifest for reconciliation; never delete an accepted worker's input.
+    try:
+        kwargs={'create_task':create_task}
+        if upload_id is not None:kwargs['upload_id']=upload_id
+        run_id=await run_in_threadpool(jobs.submit,saved,user.id,**kwargs)
+    except (OSError,jobs.ParseError):
+        raise HTTPException(503,detail={'code':'ORIGINAL_STORAGE_UNAVAILABLE',
+            'message':'已保存原件暂不可读取，材料保留；请检查存储后继续。'}) from None
+    except ValueError:
+        raise HTTPException(409,'上传编号已关联其他材料，请先核对我的待办中的原任务。') from None
+    accepted=await run_in_threadpool(jobs.read_run,run_id,user.id)
+    return dict(run_id=run_id,state=accepted['state'],task_code=accepted.get('task_code'),
+        execution=accepted.get('execution'),task_execution=accepted.get('task_execution'))
 
 
 @router.get('/runs')
@@ -97,7 +118,8 @@ def continue_task(run_id:str,user:User=Depends(require_role(Role.OPERATOR))):
         raise HTTPException(404,'解析任务不存在') from None
     except ValueError as exc:
         raise HTTPException(409,str(exc)) from None
-    return dict(run_id=run_id,task_code=run.get('task_code'),task_state=run.get('task_state'))
+    return {key:run.get(key) for key in ('run_id','state','task_code','task_state',
+        'execution','task_execution','task_error','task_error_code')}
 
 
 @router.get("/runs/{run_id}")

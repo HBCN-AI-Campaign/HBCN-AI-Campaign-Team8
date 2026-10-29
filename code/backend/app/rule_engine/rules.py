@@ -1010,7 +1010,7 @@ class R_SupportingAmountChain(Rule):
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
                               why=f"{reason_prefix}金额字段或必需文件不完整，不能判定金额链：{'、'.join(missing)}。",
                               suggestion="补交缺失单据并核实原文金额与币种；有分货或多单据时按货品和编号拆分后复核。",
-                              detail=rows)
+                              detail=rows, completion_cause="required_evidence_missing")
         return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                           why="金额链满足 合同 ≥ 订单 ≥ 发票 ≥ 支付。", detail=rows)
 

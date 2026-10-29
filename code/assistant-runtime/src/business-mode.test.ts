@@ -37,7 +37,8 @@ describe("business execution input and JSON", () => {
     expect(businessDelivery(overLimit)).toMatchObject({ input_delivery: "sliced", required_slices: 9 })
     const slicedPrompt = businessPrompt("field_resolution", overLimit, "schema")
     expect(slicedPrompt).not.toContain(JSON.stringify(overLimit))
-    expect(slicedPrompt).toContain("必须先用证据读取工具")
+    expect(slicedPrompt).toContain("按业务需要自主查阅")
+    expect(slicedPrompt).not.toContain("必须先用证据读取工具")
     expect(slicedPrompt).toContain(`sha256=${businessDelivery(overLimit).input_sha256}`)
   })
   test("cursor reads converge before the complete item envelope is accepted", () => {

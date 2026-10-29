@@ -13,11 +13,77 @@ vi.mock('@/api', () => ({ api: {
   materialSets: vi.fn().mockResolvedValue({ configured: true, sets: [{
     case_code: 'set_8', title: '第8套材料', focus: '跨境贸易融资', expected_documents: 7, available: true,
   }] }),
+  materialDocuments: vi.fn(), materialDocumentBlob: vi.fn(),
 } }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('上传入口减法回归', () => {
+  it('上传受理即打开真实任务，不等待解析或再次调用建单', async () => {
+    vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: 'd'.repeat(32), state: 'queued', task_code: '2031-0007' })
+    const { container } = render(<App><CreateTaskView /></App>)
+    const file = new File(['isolated synthetic bytes'], 'isolated.pdf')
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+    const button = screen.getByRole('button', { name: /上传并自动初审/ }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/tasks/2031-0007'))
+    expect(api.parseFiles).not.toHaveBeenCalled()
+    expect(api.resumeParseRun).not.toHaveBeenCalled()
+    expect(api.createTask).not.toHaveBeenCalled()
+    expect(api.submitTaskFiles).toHaveBeenCalledWith([file], expect.stringMatching(/^[a-f0-9]{32}$/))
+  })
+
+  it('响应丢失后同一批文件沿用同一上传受理编号', async () => {
+    vi.mocked(api.submitTaskFiles).mockRejectedValueOnce(new Error('isolated lost response'))
+      .mockResolvedValue({ run_id: 'e'.repeat(32), state: 'running', task_code: '2031-0008' })
+    const { container } = render(<App><CreateTaskView /></App>)
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['synthetic'], 'isolated.pdf')] } })
+    const button = screen.getByRole('button', { name: /上传并自动初审/ }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(api.submitTaskFiles).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(button.className).not.toContain('ant-btn-loading'))
+    fireEvent.click(button)
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/tasks/2031-0008'))
+    expect(api.submitTaskFiles).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(api.submitTaskFiles).mock.calls[0][1]).toMatch(/^[a-f0-9]{32}$/)
+    expect(vi.mocked(api.submitTaskFiles).mock.calls[1]).toEqual(vi.mocked(api.submitTaskFiles).mock.calls[0])
+    expect(api.createTask).not.toHaveBeenCalled()
+  })
+
+  it('统一后端状态：材料套字节和原文件名原样进入同一个上传入口（隔离合成）', async () => {
+    const bytes = new Uint8Array([37, 80, 68, 70, 45, 0, 255, 10])
+    vi.mocked(api.materialSets).mockResolvedValue({ configured: true, reason: '', sets: [{
+      case_code: '08', title: '隔离合成第8套', focus: '字节透传验证', expected_documents: 1, available: true, reason: '',
+    }] })
+    vi.mocked(api.materialDocuments).mockResolvedValue({ case_code: '08', focus: '隔离', documents: [
+      { index: 0, filename: '隔离合成原件.pdf', type_code: 'UNKNOWN' },
+    ] })
+    vi.mocked(api.materialDocumentBlob).mockResolvedValue(new Blob([bytes], { type: 'application/pdf' }))
+    vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: 'c'.repeat(32), state: 'queued' })
+    render(<App><CreateTaskView /></App>)
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '本机真实材料套' }))
+    fireEvent.click(await screen.findByText('隔离合成第8套 · 1 份', { selector: '.ant-select-item-option-content' }))
+    fireEvent.click(screen.getByRole('button', { name: '载入这套真实材料' }))
+    await screen.findByText('隔离合成原件.pdf')
+    fireEvent.click(screen.getByRole('button', { name: /上传并自动初审/ }))
+    await waitFor(() => expect(api.submitTaskFiles).toHaveBeenCalledTimes(1))
+    const [file] = vi.mocked(api.submitTaskFiles).mock.lastCall![0]
+    expect(file.name).toBe('隔离合成原件.pdf')
+    expect(file.type).toBe('application/pdf')
+    const copied = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as ArrayBuffer)
+      reader.onerror = reject
+      reader.readAsArrayBuffer(file)
+    })
+    expect(new Uint8Array(copied)).toEqual(bytes)
+    expect(api.materialDocumentBlob).toHaveBeenCalledExactlyOnceWith('08', 0)
+    expect(api.parseFiles).not.toHaveBeenCalled()
+    expect(api.createTask).not.toHaveBeenCalled()
+  })
+
   it('后台接受上传后回待办，浏览器不再负责解析后建单', async () => {
     const runId = 'a'.repeat(32)
     let accept!: (value: Awaited<ReturnType<typeof api.submitTaskFiles>>) => void
@@ -31,7 +97,7 @@ describe('上传入口减法回归', () => {
     expect(await screen.findByText('正在上传材料，接收后将由后台继续解析和初审')).toBeTruthy()
     await act(async () => accept({ run_id: runId, state: 'queued' }))
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard'))
-    expect(api.submitTaskFiles).toHaveBeenCalledWith([file])
+    expect(api.submitTaskFiles).toHaveBeenCalledWith([file], expect.stringMatching(/^[a-f0-9]{32}$/))
     expect(api.parseFiles).not.toHaveBeenCalled()
     expect(api.createTask).not.toHaveBeenCalled()
   })

@@ -1,4 +1,5 @@
 from io import BytesIO
+from copy import deepcopy
 import unittest
 from unittest.mock import Mock
 from PIL import Image
@@ -30,12 +31,17 @@ class RegionalTests(unittest.TestCase):
         self.assertEqual(block.bbox[:2],[.15,.15])
         self.assertTrue(all(.08<=v<=.22 for v in block.bbox))
 
-    def test_valid_retry_keeps_old_evidence_and_replaces_only_same_hypothesis(self):
+    def test_valid_retry_keeps_both_candidates_and_selects_better_grounded_value(self):
         pipeline,p,candidates=self.setup_pipeline()
+        old=deepcopy(candidates['quantity_unit'][0])
         attempts=pipeline._retry_regions([p],'WAYBILL',[QUNIT],candidates)
         self.assertEqual(attempts[0]['status'],'completed')
         self.assertEqual(p.blocks[0].text,'NT')
-        self.assertTrue(candidates['quantity_unit'][0]['superseded'])
+        self.assertEqual(len(candidates['quantity_unit']),2)
+        self.assertEqual(candidates['quantity_unit'][0],old)
+        self.assertFalse(candidates['quantity_unit'][0].get('superseded',False))
+        self.assertEqual(candidates['quantity_unit'][1]['block_ids'],['p1r1b0'])
+        self.assertEqual(candidates['quantity_unit'][1]['issues'],[])
         self.assertEqual(resolve(QUNIT,[c for c in candidates['quantity_unit'] if not c.get('superseded')])['value'],'MT')
 
     def test_different_hypothesis_remains_conflict(self):
@@ -51,9 +57,20 @@ class RegionalTests(unittest.TestCase):
 
     def test_optional_retry_failure_is_reported_without_losing_old_evidence(self):
         pipeline,p,candidates=self.setup_pipeline();pipeline.ocr.analyze.side_effect=ParseError('OCR_REQUEST_FAILED')
+        old=deepcopy(candidates['quantity_unit'][0])
         attempts=pipeline._retry_regions([p],'WAYBILL',[QUNIT],candidates)
         self.assertEqual(attempts[0]['code'],'OCR_REQUEST_FAILED')
-        self.assertEqual(len(candidates['quantity_unit']),1)
+        self.assertEqual(attempts[0]['ocr_error'],'OCR_REQUEST_FAILED')
+        self.assertEqual(attempts[0]['status'],'completed')
+        pipeline.semantic.extract.assert_called_once()
+        self.assertTrue(pipeline.semantic.extract.call_args.kwargs['visual'])
+        self.assertEqual(len(candidates['quantity_unit']),2)
+        self.assertEqual(candidates['quantity_unit'][0],old)
+        visual=candidates['quantity_unit'][1]
+        self.assertEqual(visual['verification'],'pixels_without_regional_ocr')
+        self.assertIn('IMAGE_TRANSCRIPTION_UNVERIFIED',visual['issues'])
+        self.assertEqual(visual['evidence'][-1]['method'],'vision_image')
+        self.assertIsNone(visual['evidence'][-1]['bbox'])
 
     def test_budget_zero_makes_no_extra_provider_calls(self):
         pipeline,p,candidates=self.setup_pipeline();pipeline.cfg.regional_retry_pages=0
@@ -75,13 +92,18 @@ class RegionalTests(unittest.TestCase):
 
     def test_low_score_selected_choice_retries_entire_page_with_same_budget(self):
         pipeline,p,spec,candidates=self.choice_pipeline()
+        old=deepcopy(candidates[spec['key']][0])
         attempts=pipeline._retry_regions([p],'DRAWDOWN_INSTRUCTION',[spec],candidates)
         self.assertEqual(len(attempts),1)
         self.assertEqual(attempts[0]['bbox'],[0,0,1,1])
         self.assertEqual(attempts[0]['context'],'full_page_choices')
         self.assertEqual(pipeline.ocr.analyze.call_args.args[0].width,2000)
         self.assertEqual(pipeline.semantic.extract.call_args.args[0][0].image,p.image)
-        self.assertTrue(candidates[spec['key']][0]['superseded'])
+        self.assertEqual(len(candidates[spec['key']]),2)
+        self.assertEqual(candidates[spec['key']][0],old)
+        self.assertIn('LOW_OCR_SCORE',candidates[spec['key']][0]['issues'])
+        self.assertEqual(candidates[spec['key']][1]['issues'],[])
+        self.assertEqual(candidates[spec['key']][1]['block_ids'],['p1r1b0'])
         self.assertEqual(resolve(spec,[c for c in candidates[spec['key']] if not c.get('superseded')])['value'],'3个月')
 
     def test_choice_retry_does_not_resolve_ambiguous_mark_or_skip_new_evidence(self):

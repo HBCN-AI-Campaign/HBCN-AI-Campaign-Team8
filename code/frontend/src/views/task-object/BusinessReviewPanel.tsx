@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   App,
   Alert,
@@ -16,6 +16,7 @@ import { CheckOutlined, QuestionCircleOutlined, ReloadOutlined } from '@ant-desi
 import { api } from '@/api'
 import type { BusinessReviewFinding, BusinessReviewRun, FieldSource } from '@/types'
 import { reviewEvidenceRows, validReviewLocation, type EvidenceDocument } from './reviewEvidence'
+import { findingNeedsAction } from './reviewSnapshot'
 
 const statusLabel: Record<BusinessReviewFinding['status'], string> = {
   pass: '通过',
@@ -43,141 +44,140 @@ function shortAdvice(value: string): string {
 
 interface Props {
   code: string
-  refreshKey?: number
+  review: BusinessReviewRun | null
+  loading: boolean
+  onRefresh: (silent?: boolean, afterChange?: boolean) => Promise<BusinessReviewRun | null>
   canReview: boolean
   documents?: EvidenceDocument[]
   onLocate?: (source?: FieldSource | null) => void
-  onReviewChanged?: (review: BusinessReviewRun) => void
+  onReviewChanged: (review: BusinessReviewRun) => void
   onProcessingFinished?: () => Promise<void>
 }
 
-export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
+export default function BusinessReviewPanel({ code, review, loading, onRefresh, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
   const { message } = App.useApp()
-  const [review, setReview] = useState<BusinessReviewRun | null>(null)
-  const [loading, setLoading] = useState(true)
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
   const [reason, setReason] = useState('')
   const defaultQuestion = '请依据本项规则原文和材料证据，区分可确定结论与待人工核实内容。'
   const [questions, setQuestions] = useState<Record<string, string>>({})
   const [expandedAnswers, setExpandedAnswers] = useState<Record<string, boolean>>({})
-  const readVersion = useRef(0)
-  const notifyReview = useRef(onReviewChanged)
-  notifyReview.current = onReviewChanged
-
-  const applyReview = (next: BusinessReviewRun) => {
-    readVersion.current += 1
-    setLoading(false)
-    setReview(next)
-    onReviewChanged?.(next)
-  }
-
-  const load = useCallback(async () => {
-    const requestVersion = ++readVersion.current
-    setLoading(true)
-    try {
-      const next = await api.businessReview(code)
-      if (requestVersion !== readVersion.current) return
-      setReview(next)
-      notifyReview.current?.(next)
-    } catch {
-      if (requestVersion === readVersion.current) setReview(null)
-    } finally {
-      if (requestVersion === readVersion.current) setLoading(false)
-    }
-  }, [code, refreshKey])
-
+  const generation = useRef(0)
   useEffect(() => {
-    void load()
-    return () => { readVersion.current += 1 }
-  }, [load])
+    setResolving(null); setReason(''); setQuestions({}); setExpandedAnswers({}); setActing(false)
+    return () => { generation.current += 1 }
+  }, [code])
 
   const runReview = async () => {
     if (acting) return
+    const current = generation.current
     const startedRunId = review?.run_id ?? null
     setActing(true)
-    message.info('智能审核正在处理，请勿重复提交')
+    message.info('已提交审核请求，请等待返回；勿重复提交')
     try {
-      applyReview(await api.runBusinessReview(code))
-      message.success('已读取本次初审结果')
+      const next = await api.runBusinessReview(code)
+      if (current !== generation.current) return
+      onReviewChanged(next)
+      message.success(['queued', 'running'].includes(next.execution?.status ?? '')
+        ? '审核请求已接收，请查看服务端执行状态' : '已读取服务端审核状态')
     } catch {
+      if (current !== generation.current) return
       // The POST may time out after the backend has already persisted a run.
       // Read the current snapshot only; never retry the mutating POST here.
       let recovered: BusinessReviewRun | null = null
       let newRun: BusinessReviewRun | null = null
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
-          const snapshot = await api.businessReview(code)
-          recovered = snapshot
-          const isNewRun = snapshot.run_id != null && snapshot.run_id !== startedRunId
-          if (isNewRun && snapshot.decision_model.status !== 'pending') {
-            newRun = snapshot
-            break
+          const snapshot = await onRefresh(true, attempt === 0)
+          if (current !== generation.current) return
+          if (snapshot) {
+            recovered = snapshot
+            const isNewRun = snapshot.run_id != null && snapshot.run_id !== startedRunId
+            if (isNewRun && snapshot.decision_model.status !== 'pending') {
+              newRun = snapshot
+              break
+            }
           }
         } catch {
           // Keep the last known snapshot and try the bounded read once more.
         }
         await new Promise((resolve) => window.setTimeout(resolve, 1000))
+        if (current !== generation.current) return
       }
       if (newRun) {
-        applyReview(newRun)
-        message.warning('请求响应超时，已读取本次新的审核结果；未重复提交审核')
+        onReviewChanged(newRun)
+        message.warning('审核请求未正常返回，已读取本次新的审核结果；未重复提交审核')
       } else if (recovered) {
-        applyReview(recovered)
-        message.warning('仍显示上轮审核结果，本次审核完成待确认；未重复提交审核')
+        onReviewChanged(recovered)
+        message.warning('已读取服务端审核状态，请以当前版本和执行结果确认是否完成；未重复提交审核')
       } else {
         message.warning('审核请求未返回，当前结果未改变；请稍后刷新查看')
       }
     } finally {
-      await onProcessingFinished?.().catch(() => {}) // Read snapshots only; never repeat the POST.
-      setActing(false)
+      if (current === generation.current) {
+        await onProcessingFinished?.().catch(() => {}) // Read snapshots only; never repeat the POST.
+        setActing(false)
+      }
     }
   }
 
   const submit = async () => {
     if (!resolving) return
+    const current = generation.current
     setActing(true)
     try {
       const action = resolving.status === 'fail' ? 'approve_exception' : 'acknowledge'
-      applyReview(await api.resolveBusinessReview(code, resolving.finding_id, action, reason.trim()))
+      const next = await api.resolveBusinessReview(code, resolving.finding_id, action, reason.trim())
+      if (current !== generation.current) return
+      onReviewChanged(next)
       message.success('审核处置和理由已记录')
       setResolving(null)
     } catch {
       // The shared API interceptor displays the server error.
     } finally {
-      setActing(false)
+      if (current === generation.current) setActing(false)
     }
   }
 
   const askAdvice = async (finding: BusinessReviewFinding) => {
     const prompt = (questions[finding.finding_id] ?? defaultQuestion).trim()
     if (!prompt) return
+    const current = generation.current
     setActing(true)
     try {
       await api.businessReviewAdvice(code, finding.finding_id, prompt)
-      applyReview(await api.businessReview(code))
+      if (current !== generation.current) return
+      const snapshot = await onRefresh(false, true)
+      if (current !== generation.current) return
+      if (!snapshot) return
       message.success('AI 参考意见已更新；该意见不构成审批结论')
     } catch {
       // The shared API interceptor displays the server error.
     } finally {
-      setActing(false)
+      if (current === generation.current) setActing(false)
     }
   }
 
   if (loading) return <Spin />
-  if (!review) return <Alert type="error" showIcon message="业务审核结果暂不可用" />
+  if (!review) return <Alert type="error" showIcon message="业务审核结果暂不可用"
+    action={<Button onClick={() => void onRefresh()}>刷新审核状态</Button>} />
 
   const current = review.is_current
-  const pending = review.findings.filter((finding) => finding.completion_blocked_reason || (finding.requires_resolution && !finding.resolution)).length
+  const pending = review.findings.filter(findingNeedsAction).length
   const executionFailures = review.findings.filter(finding => aiExecutionError(finding)).length
   const parsingDiagnostics = review.findings.filter(finding => finding.rule_id === 'PARSING_READY').length
   const modelStatus = review.decision_model.status
+  const executing = ['queued', 'running'].includes(review.execution?.status ?? '')
+  const preparing = ['parse', 'submit'].includes(review.execution?.stage ?? '')
+  const retryable = review.execution ? review.execution.retryable
+    : current && (review.retryable ?? (['partial', 'failed', 'error', 'interrupted', 'unknown'].includes(modelStatus) || executionFailures > 0))
   const modelStatusText: Record<string, string> = {
     not_run: '此版本尚无AI审核结果',
     pending: '此版本尚无AI审核结果',
     unknown: '结果未知，待核实',
-    failed: 'AI 请求失败，可重试',
-    error: 'AI 请求失败，可重试',
+    failed: 'AI 请求失败',
+    error: 'AI 请求失败',
+    interrupted: 'AI 处理已中断',
     configured: '已配置',
     not_configured: '未配置',
     completed: 'AI 节点已完成',
@@ -229,8 +229,9 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
         }]} />}
         {finding.suggestion && <Typography.Text type="secondary">处理建议：{finding.suggestion}</Typography.Text>}
         {finding.completion_blocked_reason && <Alert type="warning" showIcon
-          message={finding.completion_blocked_reason}
-          description="请在材料中核实、更正或补充证据，然后重新运行审核。此项不能通过登记已处理解除。" />}
+          message={finding.completion_blocked_reason} />}
+        {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason
+          && <Typography.Text type="secondary">处置限制：{finding.resolution_blocked_reason}</Typography.Text>}
         {evidence.length === 0 && <Typography.Text type="secondary">本项未提供材料证据，无法定位。</Typography.Text>}
         {evidence.length > 0 && <div>
           <Typography.Text strong>{hasReviewRefs ? "AI 引用与证据说明" : "材料证据（原规则记录，不代表 AI 已核验）"}</Typography.Text>
@@ -291,7 +292,7 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
           <Button icon={<QuestionCircleOutlined />} loading={acting} disabled={acting || !(questions[finding.finding_id] ?? defaultQuestion).trim()}
             onClick={() => void askAdvice(finding)}>请求 AI 参考</Button>
           <Space wrap>
-          {finding.requires_resolution && !finding.resolution && !finding.completion_blocked_reason && <Button
+          {finding.requires_resolution && !finding.resolution && !finding.resolution_blocked_reason && <Button
             type={finding.status === 'fail' ? 'default' : 'primary'}
             danger={finding.status === 'fail'}
             icon={<CheckOutlined />}
@@ -304,6 +305,12 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
   })
 
   return <div>
+    {review.execution && <Alert style={{ marginBottom: 12 }} showIcon
+      type={['failed', 'interrupted'].includes(review.execution.status) ? 'warning' : 'info'}
+      message={`${{ parse: '解析执行', submit: '保存解析结果', review: '审核执行', refresh: '更新解析' }[review.execution.stage]}：${{ queued: '排队中', running: '处理中', completed: '已结束', failed: '失败', interrupted: '已中断' }[review.execution.status]}`}
+      description={review.execution.detail || '执行状态来自服务器队列；执行结束不代表业务审核通过。'} />}
+    {preparing && review.execution?.retryable && <Alert style={{ marginBottom: 12 }} type="warning" showIcon
+      message="任务与原件已保留，请经办人在我的待办处理记录中重试当前步骤，无需重新上传。" />}
     <Typography.Paragraph type="secondary">审核批次：{review.run_id ?? "未提供"} · {current ? "当前材料版本" : "历史材料版本"}</Typography.Paragraph>
     <Space wrap style={{ marginBottom: 12 }}>
       <Tag color={statusColorName}>{statusLabelText}</Tag>
@@ -314,20 +321,22 @@ export default function BusinessReviewPanel({ code, refreshKey = 0, canReview, d
       <Tag color={modelStatusColor[modelStatus] ?? 'default'}>
         AI审核：{modelStatusText[modelStatus] ?? modelStatus}
       </Tag>
-      {canReview && (!current || ['pending', 'not_run', 'failed', 'error'].includes(modelStatus) || review.status === 'not_run') && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
-        {['failed', 'error'].includes(modelStatus) ? '重试审核' : '开始初审'}
+      {canReview && !executing && !preparing && (review.execution
+        ? retryable || (!current && review.execution.status === 'completed')
+        : !current || retryable || ['pending', 'not_run'].includes(modelStatus) || review.status === 'not_run') && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
+        {retryable ? '重试审核' : '开始初审'}
       </Button>}
-      <Button loading={loading} disabled={acting} onClick={() => void load()}>刷新审核状态</Button>
+      <Button loading={loading} disabled={acting} onClick={() => void onRefresh()}>刷新审核状态</Button>
     </Space>
-    {modelStatus === 'pending' && <Alert
+    {modelStatus === 'pending' && !review.execution && <Alert
       type="info"
       showIcon
       style={{ marginBottom: 12 }}
       message="此版本尚无AI审核结果"
       description="当前未提供正在处理的状态。刷新仅查看已有结果；开始初审会处理字段并执行规则审核。"
     />}
-    {(modelStatus === 'unknown' || modelStatus === 'failed' || modelStatus === 'error' || review.decision_model.reason) && review.status !== 'not_run' && modelStatus !== 'pending' && <Alert
-      type={modelStatus === 'failed' || modelStatus === 'error' ? 'warning' : 'info'}
+    {(modelStatus === 'unknown' || modelStatus === 'failed' || modelStatus === 'error' || modelStatus === 'interrupted' || review.decision_model.reason) && review.status !== 'not_run' && modelStatus !== 'pending' && <Alert
+      type={modelStatus === 'failed' || modelStatus === 'error' || modelStatus === 'interrupted' ? 'warning' : 'info'}
       showIcon
       style={{ marginBottom: 12 }}
       message={modelStatusText[modelStatus] ?? 'AI 结果待核实'}

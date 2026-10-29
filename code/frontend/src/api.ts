@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { appBase } from '@/deployment'
-import { parsingProgressText } from '@/parsing/progress'
+import { parseRunErrorText, parsingProgressText } from '@/parsing/progress'
 import { message as staticMessage } from 'antd'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { useAuthStore } from '@/stores/auth'
@@ -110,17 +110,12 @@ async function pollParsingRun(
       ...(run.create_task ? { create_task: true } : {}),
     }
     if (run.state === 'failed' || run.state === 'interrupted') {
-      // 优先展示后端给出的具体原因（如「OCR 服务未返回文字」），只有拿不到原因时
-      // 才回退到笼统提示，避免让经办人无从判断。detail 是中文提示（xy），
-      // error_detail 是排障分类（dev），都没有才看 error 码。
-      const reason = (run.detail ?? '').trim()
-        || (run.error_detail ?? '').trim()
-        || (run.error && run.error !== 'PARSING_FAILED' ? run.error.trim() : '')
+      const reason = parseRunErrorText(run)
       const detail = run.state === 'interrupted'
-        ? '解析服务处理期间重启，请重新提交材料。'
+        ? `解析已中断${reason ? `：${reason}` : ''}。请查看处理记录。`
         : reason
-          ? `这批材料没有完成解析：${reason}。请处理后重新提交。`
-          : '这批材料没有完成解析，请检查 OCR 服务后重新提交。'
+          ? `这批材料没有完成解析：${reason}。请查看处理记录及可用操作。`
+          : '这批材料没有完成解析，请查看处理记录及可用操作。'
       message.error(detail)
       throw new Error(detail)
     }
@@ -265,11 +260,12 @@ export const api = {
     return data
   },
 
-  async submitTaskFiles(files: File[]): Promise<{ run_id: string; state: 'queued' }> {
+  async submitTaskFiles(files: File[], uploadId?: string): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
     const form = new FormData()
     files.forEach(file => form.append('files', file))
     form.append('create_task', 'true')
-    const { data } = await http.post<{ run_id: string; state: 'queued' }>('/api/parsing/runs', form, { timeout: 120000 })
+    if (uploadId) form.append('upload_id', uploadId)
+    const { data } = await http.post<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }>('/api/parsing/runs', form, { timeout: 120000 })
     return data
   },
 

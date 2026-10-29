@@ -11,6 +11,7 @@ export function useSupplement(
   onDetailRefresh: (d: TaskDetail) => void,
   message: MessageInstance,
   onSubmitted?: () => void,
+  currentInputDigest = '',
 ) {
   const [supping, setSupping] = useState(false)
   const [suppNote, setSuppNote] = useState('')
@@ -23,17 +24,15 @@ export function useSupplement(
   const submitting = useRef(false)
   const submitted = useRef(onSubmitted); submitted.current = onSubmitted
   useEffect(() => {
-    const current = ++generation.current
+    generation.current += 1
     submitting.current = false
     setSuppEdits({}); setSuppDocuments([]); setSuppNote(''); setInputDigest(''); setSupping(false); setParsing(false)
-    api.businessReview(code).then(data => {
-      if (current !== generation.current) return
-      const digest = data.current_supplement_digest ?? data.current_input_digest
-      setInputDigest(typeof digest === 'string' ? digest : '')
-      if (!digest) message.error('未取得当前材料版本，暂不能提交补件；请刷新后再操作。')
-    }).catch(() => { if (current === generation.current) message.error('未能读取材料版本，请刷新页面后补件') })
     return () => { generation.current++ }
-  }, [code, message])
+  }, [code])
+  // Bind the draft once; polling must not silently rebase edits onto new materials.
+  useEffect(() => {
+    if (!inputDigest && currentInputDigest) setInputDigest(currentInputDigest)
+  }, [inputDigest, currentInputDigest])
 
   // 取字段当前显示值：优先改过的，否则原值
   const fieldVal = useCallback(
@@ -82,11 +81,6 @@ export function useSupplement(
       setSuppDocuments([])
       setSuppNote('')
       setInputDigest('')
-      // A successful save cleared this draft; read the next version only now.
-      void api.businessReview(code).then(data => {
-        if (current !== generation.current) return
-        setInputDigest(data.current_supplement_digest ?? data.current_input_digest ?? '')
-      }).catch(() => { if (current === generation.current) message.warning('补件已保存；未取得新材料版本，请刷新后再补件。') })
       message.success('补件已提交，已读取最新任务；请查看字段和审核结果')
       submitted.current?.()
     } catch {

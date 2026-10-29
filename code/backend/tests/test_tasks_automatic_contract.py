@@ -41,6 +41,9 @@ class AutomaticTaskContracts(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
         fixtures.FieldVerificationTests.setUp(self)
+        receipt_sessions = patch('app.parsing.jobs._sessions', return_value=self.sessions)
+        receipt_sessions.start()
+        self.addCleanup(receipt_sessions.stop)
 
     tearDown = fixtures.FieldVerificationTests.tearDown
 
@@ -291,7 +294,7 @@ class AutomaticTaskContracts(unittest.TestCase):
             db.commit()
             before = deepcopy(document.fields)
         current = self.client.get(f'/api/tasks/{code}/business-review', headers=self.operator).json()
-        with patch('app.routers.tasks._run_and_persist', side_effect=RuntimeError('synthetic review failure')):
+        with patch('app.business_review.orchestration.run_and_persist', side_effect=RuntimeError('synthetic review failure')):
             with self.assertRaises(RuntimeError):
                 self.client.post(f'/api/tasks/{code}/supplement', headers=self.operator,
                     json={'note': 'Synthetic rollback check', 'input_digest': current['current_supplement_digest'],

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -42,8 +42,9 @@ import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, fmt, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import type { BusinessReviewFinding, CheckResult, DocumentOut, FieldSource } from '@/types'
+import type { CheckResult, DocumentOut, ExecutionInfo, FieldSource } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
+import { useBusinessReview } from './task-object/hooks/useBusinessReview'
 import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
@@ -70,19 +71,20 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
   const displayName = useAuthStore((s) => s.displayName)
-  const [reviewLoaded, setReviewLoaded] = useState(false)
-  const [reviewPending, setReviewPending] = useState(0)
-  const [reviewVerified, setReviewVerified] = useState(false)
-  const [reviewFindings, setReviewFindings] = useState<BusinessReviewFinding[]>([])
-  const [reviewRefreshKey, setReviewRefreshKey] = useState(0)
+  const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview } = useBusinessReview(code)
+  const reviewLoaded = !reviewLoading && review !== null
+  const reviewVerified = reviewLoaded && review.is_current
+  const reviewFindings = review?.findings ?? []
+  const reviewPending = reviewFindings.filter(findingNeedsAction).length
+  const reviewVersion = useMemo(() => review ? reviewVersionKey(review) : '', [review])
   const [refreshingParsing, setRefreshingParsing] = useState(false)
   const [resolvingFieldsWithAi, setResolvingFieldsWithAi] = useState(false)
   const [fieldResolutionError, setFieldResolutionError] = useState<string | null>(null)
   const [fieldResolutionNotice, setFieldResolutionNotice] = useState<FieldResolutionSummary | null>(null)
-  const [reviewFieldErrors, setReviewFieldErrors] = useState<Record<string, unknown>[]>([])
-  const [reviewVersion, setReviewVersion] = useState('')
-  const reviewReadVersion = useRef(0)
-  const [activeTab, setActiveTab] = useState('review')
+  const reviewFieldErrors = review?.decision_model?.field_resolution?.errors ?? []
+  const previousExecution = useRef<{ code: string; execution: ExecutionInfo | null } | null>(null)
+  const [activeTab, setActiveTab] = useState(() =>
+    requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
   useEffect(() => {
     setActiveTab(requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
   }, [code, requestedTab])
@@ -98,6 +100,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setDetail,
     results,
     loading,
+    loadError,
     acting,
     comment,
     setComment,
@@ -119,13 +122,16 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     doReturn,
     doComplete,
   } = checks
+  const reviewExecution = review?.execution ?? (detail?.task_code === code ? detail.execution : null) ?? null
+  const serverProcessing = ['queued', 'running'].includes(reviewExecution?.status ?? '')
 
   const pdf = usePdfLocator(detail, message)
   const supp = useSupplement(code, (d) => {
     setDetail(d)
     void refreshResults().catch(() => {})
-    setReviewRefreshKey(value => value + 1)
-  }, message, () => setActiveTab('parsing-evidence'))
+    void loadReview(false, true)
+  }, message, () => setActiveTab('parsing-evidence'), reviewLoaded
+    ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '')
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results)
@@ -190,29 +196,20 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   // 初始加载：详情 + 结果
   useEffect(() => {
     setSelectedDocumentId(null)
-    void load()
+    void load().catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code])
 
   useEffect(() => {
-    let active = true
-    const readVersion = ++reviewReadVersion.current
-    setReviewVerified(false)
-    setReviewLoaded(false)
-    setReviewFieldErrors([])
-    void api.businessReview(code).then((run) => {
-      if (!active || readVersion !== reviewReadVersion.current) return
-      setReviewLoaded(true)
-      setReviewFieldErrors(run.decision_model?.field_resolution?.errors ?? [])
-      setReviewFindings(run.findings)
-      setReviewVerified(run.is_current)
-      setReviewVersion(reviewVersionKey(run))
-      setReviewPending(run.findings.filter(findingNeedsAction).length)
-    }).catch(() => {
-      if (active && readVersion === reviewReadVersion.current) { setReviewLoaded(true); setReviewPending(1); setReviewFindings([]); setReviewVerified(false) }
-    })
-    return () => { active = false }
-  }, [code, results])
+    const execution = review?.execution ?? null
+    if (!execution) return
+    const previous = previousExecution.current
+    previousExecution.current = { code, execution }
+    if (previous?.code === code && previous.execution
+      && (previous.execution.id !== execution.id
+        || (['queued', 'running'].includes(previous.execution.status)
+          && !['queued', 'running'].includes(execution.status)))) void load().catch(() => {})
+  }, [code, review?.execution, load])
 
   // ======= Tab 1：规则审核结果 =======
   // 字段编辑（经办人/审核人皆可更正抓取内容）
@@ -264,14 +261,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         { field_key: editRow.fieldKey, value: parseFieldValue(editValue) },
       ])
       setDetail(updated) // 后端已自动重跑核对
-      setReviewVerified(false)
-      setReviewFindings([])
       setEditRow(null)
-      await refreshResults()
-      setReviewRefreshKey((value) => value + 1)
+      await Promise.all([refreshResults(), loadReview(false, true)])
       message.success('已更新并自动重新核对')
     } catch {
-      await refreshSnapshot()
+      await refreshSnapshot(true)
       message.warning('字段保存响应未确认，已尝试读取最新结果；未重复提交，请核对后再操作。')
     } finally {
       setSavingEdit(false)
@@ -297,21 +291,19 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         source_ref: `第${source.page}页 ${source.bbox.join(',')}`,
       }])
       setDetail(updated)
-      await refreshResults()
-      setReviewRefreshKey((value) => value + 1)
+      await Promise.all([refreshResults(), loadReview(false, true)])
       message.success('字段已确认，并刷新规则与审核状态')
     } catch {
-      await refreshSnapshot()
+      await refreshSnapshot(true)
       message.warning('字段核实响应未确认，已尝试读取最新结果；未重复提交。')
     }
   }
 
-  const refreshSnapshot = async () => {
+  const refreshSnapshot = async (afterChange = false) => {
     setRefreshingParsing(true)
     try {
-      await load()
-      setReviewRefreshKey((value) => value + 1)
-      message.success('已读取最新字段与审核状态')
+      const [, snapshot] = await Promise.all([load(), loadReview(false, afterChange)])
+      if (snapshot) message.success('已读取最新字段与审核状态')
     } catch {
       // Shared API interceptor displays the server error.
     } finally {
@@ -320,15 +312,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }
 
   const resolveFieldsWithAi = async (documentId?: number) => {
-    if (resolvingFieldsWithAi || refreshingParsing) return
+    if (resolvingFieldsWithAi || refreshingParsing || serverProcessing) return
     setFieldResolutionError(null)
     setFieldResolutionNotice(null)
     setResolvingFieldsWithAi(true)
     try {
       const response = await api.refreshParsing(code, documentId != null ? { documentId } : undefined)
       setDetail(response.task)
-      await refreshResults()
-      setReviewRefreshKey((value) => value + 1)
+      await Promise.all([refreshResults(), loadReview(false, true)])
+      if (response.status === 'queued' || ['queued', 'running'].includes(response.execution?.status ?? '')) {
+        message.info('字段处理请求已接收，请查看服务端执行状态')
+        return
+      }
       const summary = summarizeFieldResolution(documentId == null ? response : {
         ...response, task: { ...response.task, documents: response.task.documents.filter(doc => doc.id === documentId) },
       })
@@ -338,7 +333,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       else message.error(summary.message)
     } catch (error) {
       if (axios.isAxiosError(error) && ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code || '')) {
-        await refreshSnapshot()
+        await refreshSnapshot(true)
         setFieldResolutionError('AI 补全等待超时；服务可能仍在处理，请刷新任务查看结果后再决定是否重试。')
       } else if (axios.isAxiosError(error) && error.response?.status) {
         setFieldResolutionError(`AI 补全未完成（HTTP ${error.response.status}）；当前任务和离线识别结果已保留。`)
@@ -509,20 +504,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <p className="muted review-actions-intro">规则内的 AI 参考、人工核实和补件事项都在这里汇总。处理后会与中间规则同步。</p>
           <BusinessReviewPanel
             code={code}
+            review={review}
+            loading={reviewLoading}
+            onRefresh={loadReview}
             documents={detail?.documents ?? []}
-            refreshKey={reviewRefreshKey}
             canReview={canReview && detail?.status !== 'completed'}
             onProcessingFinished={load}
             onLocate={pdf.locateRow}
-            onReviewChanged={(run) => {
-              // A panel refresh supersedes any earlier parent snapshot request.
-              reviewReadVersion.current += 1
-              setReviewLoaded(true)
-              setReviewFindings(run.findings)
-              setReviewVerified(run.is_current)
-              setReviewVersion(reviewVersionKey(run))
-              setReviewPending(run.findings.filter(findingNeedsAction).length)
-            }}
+            onReviewChanged={applyReview}
           />
         </Card>
       </aside>
@@ -692,7 +681,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 style={{ width: '100%', background: 'var(--green)', borderColor: 'var(--green)' }}
                 icon={<CheckOutlined />}
                 loading={acting}
-                disabled={acting || !reviewVerified || !results.length || counts.fail > 0 || detail?.needs_recheck || detail?.status === 'completed' || reviewPending > 0}
+                disabled={acting || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
                 onClick={() => Modal.confirm({ title: '提交审核通过并归档', content: '后端将再次校验权限、审核版本、硬规则和必需证据，并留下审核记录。', okText: '确认提交', cancelText: '取消', onOk: doComplete })}
               >
                 审核通过，归档
@@ -828,7 +817,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           message="字段识别存在技术失败"
           description="已有结果与原文证据保留；可重新识别失败材料。"
           action={<Button size="small" type="primary" loading={resolvingFieldsWithAi}
-            disabled={refreshingParsing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
+            disabled={refreshingParsing || serverProcessing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
         />}
         {!!persistedFieldErrors.length && <Collapse size="small" items={[{
           key: 'field-errors', label: '字段处理技术诊断',
@@ -873,6 +862,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       children: finalTab,
     },
   ]
+
+  if (loadError) return <Alert type="error" showIcon message="任务详情或核对结果暂不可用"
+    description="暂时无法确认当前任务状态，请刷新后查看，勿重复提交。"
+    action={<Button onClick={() => void load().catch(() => {})}>刷新任务详情</Button>} />
 
   return (
     <div>
@@ -930,7 +923,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         </div>
       </div>
 
-      {!reviewVerified && <Alert style={{ marginBottom: 12 }} type="warning"
+      {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
+        message="当前审核状态读取失败，暂时无法确认结论"
+        action={<Button onClick={() => void loadReview()}>刷新当前审核</Button>} />}
+      {!reviewReadError && reviewExecution && ['queued', 'running', 'failed', 'interrupted'].includes(reviewExecution.status) && <Alert
+        style={{ marginBottom: 12 }} showIcon type={reviewExecution.retryable ? 'warning' : 'info'}
+        message={`服务端执行状态：${{ queued: '排队中', running: '处理中', failed: '失败', interrupted: '已中断', completed: '已结束' }[reviewExecution.status]}`}
+        description={`${{ parse: '材料解析', submit: '保存解析结果', review: '业务初审', refresh: '更新解析' }[reviewExecution.stage]} · ${reviewExecution.detail || '状态来自服务器队列；现有材料和历史结果仍保留。'}`} />}
+      {!reviewVerified && !reviewReadError && <Alert style={{ marginBottom: 12 }} type="warning"
         message="当前材料尚无有效业务审核结论。可查看或下载含未决项的过程报告；最终审批仍须依据有效审核版本。" />}
       <div className="review-workspace">
         <aside className="workspace-materials" aria-label="客户与材料">

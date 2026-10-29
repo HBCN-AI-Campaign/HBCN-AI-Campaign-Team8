@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    BigInteger,
     DateTime,
     Enum,
     ForeignKey,
@@ -166,6 +167,24 @@ class ParsingTaskSubmission(Base):
     run_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), unique=True)
     task: Mapped["ReviewTask"] = relationship()
+
+
+class ExecutionRequest(Base):
+    """Immutable execution identity/input and result; queue owns all lifecycle state."""
+    __tablename__ = 'execution_requests'
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey('users.id'), index=True)
+    stage: Mapped[str] = mapped_column(String(16), index=True)
+    batch_id: Mapped[str] = mapped_column(String(64), index=True)
+    input_version: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
+    job_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey('review_tasks.id'), nullable=True, index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
 
 class Document(Base):

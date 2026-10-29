@@ -41,6 +41,8 @@ export function useChecks(
   const [detail, setDetail] = useState<TaskDetail | null>(null)
   const [results, setResults] = useState<CheckResult[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const loadVersion = useRef(0)
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
   const [comment, setComment] = useState('')
@@ -135,15 +137,24 @@ export function useChecks(
 
   // 初始化：并行拉取详情 + 结果
   const load = useCallback(async () => {
+    const version = ++loadVersion.current
     setLoading(true)
+    setLoadError(false)
     try {
       const [d, r] = await Promise.all([api.taskDetail(code), api.getResults(code)])
+      if (version !== loadVersion.current) return
       setDetail(d)
       setResults(r)
+    } catch (error) {
+      if (version !== loadVersion.current) return
+      setLoadError(true)
+      throw error
     } finally {
-      setLoading(false)
+      if (version === loadVersion.current) setLoading(false)
     }
   }, [code])
+
+  useEffect(() => () => { loadVersion.current += 1 }, [code])
 
   const refreshResults = useCallback(async () => {
     const r = await api.getResults(code)
@@ -176,8 +187,7 @@ export function useChecks(
     try {
       const res = await api.runChecks(code)
       setResults(res.results)
-      // 重新核对完成：清除「待重新核对」标记（后端已同步置 false，不改任务状态）
-      setDetail((prev) => (prev ? { ...prev, needs_recheck: false } : prev))
+      await load()
       message.success(
         `核对完成：${res.counts.pass || 0} 通过 / ${res.counts.fail || 0} 不通过 / ${
           res.counts.warn || 0
@@ -188,7 +198,7 @@ export function useChecks(
     } finally {
       setRunning(false)
     }
-  }, [code, message])
+  }, [code, load, message])
 
   const doReturn = useCallback(async () => {
     setActing(true)
@@ -221,6 +231,7 @@ export function useChecks(
     setDetail,
     results,
     loading,
+    loadError,
     running,
     acting,
     comment,

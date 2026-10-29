@@ -12,9 +12,9 @@ from .adapter import document_sha256
 from . import verifications
 
 
-def supplement_input_digest(task):
+def supplement_input_digest(task, *, input_digest=None):
     """Include the last submitted batch so a prior round cannot be replayed."""
-    digest = input_fingerprint(task)
+    digest = input_fingerprint(task) if input_digest is None else input_digest
     seq = max((batch.seq for batch in task.supplements), default=0)
     return hashlib.sha256(f'{digest}:{seq}'.encode('utf-8')).hexdigest() if seq else digest
 

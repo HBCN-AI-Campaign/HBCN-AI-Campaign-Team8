@@ -43,7 +43,7 @@ def page_quality(page):
         elif isinstance(block.score,(int,float)) and block.score<.95:bins['085_to_095']+=1
         elif isinstance(block.score,(int,float)):bins['ge_095']+=1
     if not page.needs_ocr:status='not_requested'
-    elif page.errors:status='failed'
+    elif any(code!='PDF_TEXT_EXTRACTION_FAILED' for code in page.errors):status='failed'
     elif page.blocks:status='completed'
     else:status='empty'
     checkbox_objects=[item for item in page.inline_objects if item.type=='checkbox']
@@ -159,12 +159,12 @@ def _recover_value(raw, spec):
         parts = [p.strip(" .。") for p in _SEGMENT_SPLIT.split(text) if p.strip(" .。")]
         return parts or None
     if dtype in {"money", "decimal"}:
-        for match in re.finditer(r"[+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?", unicodedata.normalize("NFKC", text)):
-            try:
-                return normalize(match.group(0), dtype)
-            except (ValueError, TypeError):
-                continue
-        return None
+        # Do not guess a number out of a quote containing invoice IDs, totals or
+        # a minus sign. Keep the full quote for the existing SDK to interpret.
+        try:
+            return normalize(text, dtype)
+        except (ValueError, TypeError):
+            return None
     if dtype == "date":
         iso = re.findall(r"\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?", unicodedata.normalize("NFKC", text))
         for chunk in iso:
@@ -824,7 +824,13 @@ def _bind_evidence_locations(document, evidence_refs):
     return bound
 
 
-def _prefill_unresolved_candidates(document):
+def has_field_resolution(field):
+    """A completed SDK diagnosis need not own the working candidate value."""
+    return bool(field.get('ai_resolution') or
+                (field.get('value_origin')=='ai' and field.get('ai_resolution_applied')))
+
+
+def _prefill_unresolved_candidates(document, prior_fields=None):
     """Carry the table forward with the best candidate while keeping it unverified.
 
     Policy (AGENTS.md 2026-10-26): a usable candidate must not be blocked by a
@@ -854,13 +860,38 @@ def _prefill_unresolved_candidates(document):
             if 'LABEL_TEXT_NOT_VALUE' not in issues:
                 issues.append('LABEL_TEXT_NOT_VALUE')
             continue
+        prior=(prior_fields or {}).get(f"{document['doc_code']}:{field['key']}",field)
+        candidates=[c for c in (field.get('candidates') or [])
+                    if not c.get('superseded') and c.get('normalized_value')==suggested]
+        candidate=next((c for c in candidates if c.get('source')==prior.get('source')),
+                       candidates[0] if candidates else None)
+        # The SDK's null diagnosis is retained separately. Its method, confidence
+        # and citations do not describe a value supplied by the parser instead.
+        method=(candidate or {}).get('method') or prior.get('method')
+        source=deepcopy((candidate or {}).get('source'))
+        if not (field.get('candidates') or []) and prior.get('suggested_value')==suggested:
+            source=deepcopy(prior.get('source'))
+        if source and (source.get('doc_code',document['doc_code'])!=document['doc_code'] or
+                       source.get('source_sha256',document.get('source_sha256'))!=document.get('source_sha256')):
+            source=None
+        field.update(method=method if method!='sdk_field_resolution' else 'candidate_prefill',
+                     value_origin='code' if method=='code_mapping' else 'unknown',
+                     source=source,raw_value=deepcopy((candidate or {}).get('raw_value')),
+                     selected_candidate_id=(candidate or {}).get('candidate_id'),
+                     confidence=(candidate or {}).get('confidence',prior.get('confidence')),
+                     confidence_source=(candidate or {}).get('confidence_source',prior.get('confidence_source')),
+                     evidence_refs=deepcopy((candidate or {}).get('evidence') or []),
+                     scope={'pages':[source['page']] if source and source.get('page') else []},
+                     location_status='available' if source and _valid_bbox(source.get('bbox')) else 'unavailable',
+                     reason=prior.get('reason',''))
+        if field.get('ai_resolution'):
+            field['ai_resolution_applied']=False
+        if prior.get('status')=='conflict':
+            field['status']='conflict'
         spec=specs.get(field.get('key'))
         # 值能从原文取到、格式站得住，就直接成为工作值，不必等人工点确认；
         # 有人改过仍以人工为准（上面已跳过）。取值冲突仍交人工判断。
         if spec and field.get('status')!='conflict' and is_auto_field(spec):
-            candidate=next((c for c in (field.get('candidates') or [])
-                            if not c.get('superseded') and c.get('normalized_value')==suggested
-                            and c.get('source')==field.get('source')),None)
             if candidate is not None and auto_accept(spec,candidate):
                 field.update(value=suggested,effective_value=suggested,status='accepted',
                              verification_status='accepted',adoption_basis=AUTO_ADOPTION_BASIS,
@@ -892,6 +923,7 @@ def resolve_parse_fields(result, runner=None):
     from .source_context import field_source_context
     output=deepcopy(result or {})
     traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[]
+    prior_fields={}
     for document in output.get('documents') or []:
         catalog=rule_field_catalog(document['type_code'])
         definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
@@ -923,7 +955,7 @@ def resolve_parse_fields(result, runner=None):
         for field in document.get('fields') or []:
             key=field['key']
             if field.get('value_origin')=='human':continue
-            if field.get('value_origin')=='ai' and field.get('ai_resolution_applied'):continue
+            if has_field_resolution(field):continue
             if (field.get('value') is not None and field.get('status')=='accepted' and
                     field.get('method')=='code_mapping' and field.get('adoption_basis')!='high_score_literal'):
                 field.setdefault('value_origin','code' if field.get('method')=='code_mapping' else 'unknown')
@@ -932,10 +964,16 @@ def resolve_parse_fields(result, runner=None):
         if not pending:
             _project_document_fields(document)
             continue
+        try:
+            source_context=field_source_context(document['type_code'])
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            source_context={'references':[]}
+            errors.append({'doc_code':document['doc_code'],'code':'FIELD_SOURCE_CONTEXT_UNAVAILABLE',
+                           'exception_type':type(exc).__name__})
         payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
-                 'field_source_context':field_source_context(document['type_code']),
+                 'field_source_context':source_context,
                  'field_evidence_instruction':'Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document. Evidence with method=vision_image is a model transcription of the submitted page image, not an OCR quote or independent verification. It may support a working value with an explanation/reminder; never fabricate a block ID, BBox, or human confirmation.',
                  'items':[{'id':identity,'definition':deepcopy(definition),'current_value':field.get('value'),
                            'gaps':deepcopy(field.get('issues') or [])}
@@ -982,12 +1020,15 @@ def resolve_parse_fields(result, runner=None):
                 errors.append({'id':identity,'code':'INVALID_AI_FIELD_DTO'})
                 continue
             decision['evidence_refs']=_bind_evidence_locations(document,decision['evidence_refs'])
+            if decision['value'] is None:
+                prior_fields[identity]=deepcopy(field)
             field.update(value=decision['value'],effective_value=decision['value'],value_origin='ai',
                          verification_status=decision['verification_status'],confidence=decision['confidence'],
                          confidence_source='sdk_ai',reason=decision['reason'],reminder=deepcopy(decision['reminder']),
                          evidence_refs=deepcopy(decision['evidence_refs']),ai_resolution_applied=True,
                          selected_candidate_id=None,raw_value=None,
                          method='sdk_field_resolution',status='accepted' if decision['value'] is not None else 'needs_review')
+            field['ai_resolution']=deepcopy(decision)
             if decision['value'] is not None:
                 field['absence_kind']=None
             # Evidence can lack BBox; retain real page/text and never fabricate a box.
@@ -1002,7 +1043,7 @@ def resolve_parse_fields(result, runner=None):
     # Final pass: whatever AI could not confirm but still has a usable candidate is
     # prefilled as an unverified working value so review can continue downstream.
     for document in output.get('documents') or []:
-        _prefill_unresolved_candidates(document)
+        _prefill_unresolved_candidates(document,prior_fields)
     output['field_resolution']={'model_trace':traces,'errors':errors}
     return output
 
@@ -1100,10 +1141,15 @@ class ParsingPipeline:
                          keys=[s['key'] for s in region['specs']],status='started')
             if region.get('full_page_choices'):attempt['context']='full_page_choices'
             attempts.append(attempt)
+            new_blocks=[]
             try:
                 self.progress(stage='ocr_region',page=number,total_pages=len(pages))
                 new_blocks=remap_blocks(self.ocr.analyze(crop),page,box,len(attempts))
                 page.blocks.extend(new_blocks)
+            except Exception as exc:
+                code=str(exc) if isinstance(exc,ParseError) else 'REGIONAL_OCR_FAILED'
+                attempt.update(ocr_error=code,code=code,exception_type=type(exc).__name__)
+            try:
                 self.progress(stage='vision_region',page=number,total_pages=len(pages))
                 raw=self.semantic.extract([page],tcode,region['specs'],visual=True)
                 for candidate in raw:
@@ -1111,9 +1157,9 @@ class ParsingPipeline:
                     spec=next((s for s in region['specs'] if s['key']==candidate.get('key')),None)
                     if spec is None:continue
                     c=validate_candidate(candidate,spec,[page],'vision')
-                    c['verification']='regional_ocr_and_pixels'
+                    c['verification']='regional_ocr_and_pixels' if new_blocks else 'pixels_without_regional_ocr'
                     # A successful retry must actually cite the new regional OCR.
-                    if not any(i in {b.id for b in new_blocks} for i in c['block_ids']):
+                    if new_blocks and not any(i in {b.id for b in new_blocks} for i in c['block_ids']):
                         c['issues'].append('REGIONAL_EVIDENCE_NOT_USED')
                     # Revalidation adds evidence; it does not discard an
                     # existing same-value candidate with a possibly better scope.
@@ -1364,30 +1410,22 @@ class ParsingPipeline:
         documents=[];type_seq=defaultdict(int)
         cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
         for item in uploads:
-            path=Path(item["path"])
-            try: digest=file_digest(path)
-            except OSError: digest=None
+            digest=None
             # A file already parsed by the same OCR provider and vision model is reused as-is;
             # never re-upload it just to obtain the same result again.
-            from .rule_fields import RULE_FIELD_SCHEMA_VERSION
-            cache_version=context_version(self.cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
-                item.get("type_code") or guess_type(item["filename"]))
-            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
-            if record is not None:
-                doc=cache.reused(record,item["filename"],item.get("pdf_url"))
-                refresh_cached_decisions(doc)
-                # 重判后必须重算文档级未决项与状态，否则缓存回执会继续显示旧的"待核实"。
-                _project_document_fields(doc)
-            else:
-                try:
-                    doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
-                except ParseError as exc:
-                    doc=dict(doc_code="",type_code=guess_type(item["filename"]) or "UNKNOWN",
-                        type_label="文件解析未完成",source_filename=item["filename"],pdf_file=item.get("pdf_url"),
-                    fields=[],status="needs_review",issues=[str(exc)],
-                    source_sha256=hashlib.sha256(Path(item["path"]).read_bytes()).hexdigest(),
-                    schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[])
+            try:
+                path=Path(item["path"])
+                digest=file_digest(path)
+                from .rule_fields import RULE_FIELD_SCHEMA_VERSION
+                cache_version=context_version(self.cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
+                    item.get("type_code") or guess_type(item["filename"]))
+                record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
+                if record is not None:
+                    doc=cache.reused(record,item["filename"],item.get("pdf_url"))
+                    refresh_cached_decisions(doc)
+                    _project_document_fields(doc)
                 else:
+                    doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
                     # A receipt that recorded a parse-level error is never cached: re-uploading the
                     # file must actually retry it, otherwise the error could never be cleared.
                     # Capability diagnostics are excluded: they are not retried by re-uploading.
@@ -1396,6 +1434,16 @@ class ParsingPipeline:
                     if not blocking:
                         try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
                         except OSError: pass
+            except Exception as exc:
+                # A file-local failure is not a batch failure. Reuse the digest
+                # already read; rereading a missing file here would abort again.
+                selected=item.get('type_code') or guess_type(item['filename'])
+                code=str(exc) if isinstance(exc,ParseError) else 'DOCUMENT_PARSE_FAILED'
+                doc=dict(doc_code='',type_code=selected if selected in FIELDS else 'UNKNOWN',
+                    type_label='文件解析未完成',source_filename=item['filename'],pdf_file=item.get('pdf_url'),
+                    fields=[],status='needs_review',issues=[code],source_sha256=digest,
+                    schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[],
+                    parse_error={'code':code,'exception_type':type(exc).__name__})
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             if item.get('classification'):
@@ -1410,20 +1458,8 @@ class ParsingPipeline:
         from .facility import analyze_facility
         context=analyze_facility(documents)
         association_pending=any(d['type_code']=='FACILITY_LETTER' for d in documents) and context['status']!='ready'
-        def suggested_borrower():
-            # (value, source). This is a prefill suggestion only, never a judgement. The payment
-            # remitter fallback is a business assumption — the rule table still asks where the
-            # borrower comes from — so it is labelled as such and decides nothing.
-            for tcode in ("DRAWDOWN_INSTRUCTION","FACILITY_LETTER"):
-                name=find(tcode,"borrower")
-                if name:return name,"document_field:"+tcode
-            selected=next((row for row in context["borrowers"] if row["id"]==context["selected_borrower_id"]),None)
-            row_value=(selected or {}).get("value") or {}
-            if row_value.get("name_local") or row_value.get("name"):
-                return (row_value.get("name_local") or row_value["name"]),"fol_borrower_registry"
-            remitter=find("PAYMENT_INSTRUCTION","remitter_name")
-            return (remitter,"payment_remitter_assumption") if remitter else ("","none")
-        borrower_value,borrower_source=suggested_borrower()
+        from .borrower import borrower_suggestion
+        borrower_value,borrower_source=borrower_suggestion(documents,context)
         return dict(suggested_task_code="OCR-"+uuid.uuid4().hex[:12].upper(),
             suggested_borrower=borrower_value,suggested_borrower_source=borrower_source,
             suggested_currency=find("DRAWDOWN_INSTRUCTION","currency") or "",

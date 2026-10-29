@@ -49,6 +49,9 @@ class MainLfcIntegrationTests(unittest.TestCase):
         app.dependency_overrides[get_db] = isolated_db
         self.engine_patch = patch("app.main.engine", self.engine)
         self.engine_patch.start()
+        receipt_sessions = patch('app.parsing.jobs._sessions', return_value=self.sessions)
+        receipt_sessions.start()
+        self.addCleanup(receipt_sessions.stop)
         self.client = TestClient(app)
         self.client.__enter__()
         self.operator = {"Authorization": "Bearer " + create_access_token("merge-operator", "operator")}
@@ -180,6 +183,12 @@ class MainLfcIntegrationTests(unittest.TestCase):
         self.assertEqual(fields["borrower"]["source"]["page"], 1)
         self.assertTrue(data["documents"][0]["pdf_file"].startswith("uploads/"))
         self.assertTrue(data["parse_run_id"])
+        from app.parsing.jobs import read_run
+        with self.sessions() as db:
+            owner = db.query(models.User).filter_by(username='merge-operator').one()
+            receipt = read_run(data['parse_run_id'], owner.id)
+        self.assertEqual(receipt['state'], 'completed')
+        self.assertEqual(receipt['result']['suggested_amount'], '1000.00')
         diagnostic = data["documents"][0]["page_diagnostics"][0]
         self.assertEqual(diagnostic["block_count"], 68)
         self.assertEqual(diagnostic["valid_box_count"], 68)

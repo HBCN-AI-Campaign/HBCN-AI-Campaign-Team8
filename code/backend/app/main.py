@@ -12,14 +12,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .config import UPLOAD_DIR as _UPLOAD_DIR
-from .database import Base, engine
+from .database import Base, engine, verify_business_schema
 from .routers import assistant, assistant_rag, auth, customers, files, materials, parsing, tasks
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 建表（POC 阶段用 create_all；生产应改用 Alembic 迁移）
-    Base.metadata.create_all(bind=engine)
+    verify_business_schema(engine)
     yield
 
 

@@ -100,7 +100,15 @@ def _business_instructions(operation: str) -> str:
             "Keep real page/text/BBox without inventing them; missing BBox does not prevent a value. "
             "Use only references belonging to this item's doc_code. Empty references are allowed when unavailable; "
             "explain the gap separately, without withholding an otherwise supported working value. "
-            "Do not invent values or evidence. Keep decimal amounts as exact strings."
+            "Do not invent values or evidence. Keep decimal amounts as exact strings, dates as YYYY-MM-DD "
+            "after interpreting the actual document context, and account/identifier values as strings preserving every digit. "
+            "Choose the working value yourself; reason and verification_status must describe that returned value, "
+            "not a rejected candidate. If a usable value remains uncertain, return it with needs_review and explain "
+            "the uncertainty in reminder; use null only when no supported working value is available. "
+            "OCR and vision transcriptions are fallible readings of the same source, not independent confirmation; "
+            "for accounts inspect the complete quoted value and report unresolved digit ambiguity instead of claiming verified. "
+            "Evidence with $source_ref is a lossless reference to evidence_sources; use the resolved original source "
+            "for citations, never treat a source_ref alone as the source text."
         )
     return (
         "Return JSON only, with object {items:[...]}. "

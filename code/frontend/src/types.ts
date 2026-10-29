@@ -21,6 +21,7 @@ export interface TaskOut {
   created_at?: string | null
   review_comment?: string | null
   supplement_note?: string | null
+  execution?: ExecutionInfo | null
 }
 
 // --- 客户主数据 ---
@@ -116,7 +117,8 @@ export interface TaskDetail extends TaskOut {
 }
 
 export interface RefreshParsingResponse {
-  status: 'changed' | 'noop'
+  status: 'changed' | 'noop' | 'queued'
+  execution?: ExecutionInfo | null
   changed: boolean
   task_code: string
   task_id: number
@@ -165,6 +167,7 @@ export interface BusinessReviewFinding {
   raw_status: string
   requires_resolution: boolean
   completion_blocked_reason?: string | null
+  resolution_blocked_reason?: string | null
   why: string
   suggestion: string
   reason?: string | null
@@ -194,6 +197,8 @@ export interface BusinessReviewAdvisory {
 export interface BusinessReviewRun {
   run_id?: number
   task_code?: string
+  retryable?: boolean | null
+  execution?: ExecutionInfo | null
   status: 'not_run' | 'needs_review' | 'ready_for_approval'
   is_current: boolean
   input_hash?: string
@@ -429,12 +434,30 @@ export interface ParseRunStatus {
   progress?: ParseRunProgress
   result?: ParseResult | null
   error?: string | null
-  error_detail?: string | null
+  error_detail?: string | Record<string, unknown> | null
   /** 后端给出的人类可读失败原因（如「OCR 服务未返回文字」），优先于 error_detail 展示 */
   detail?: string | null
   create_task?: boolean
   task_code?: string | null
   task_state?: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | null
+  execution?: ExecutionInfo | null
+  task_execution?: ExecutionInfo | null
+  task_error?: string | null
+  task_error_code?: string | null
+}
+
+/** Read-only projection of the backend's persistent queue record. */
+export interface ExecutionInfo {
+  id: string
+  job_id: number | null
+  stage: 'parse' | 'submit' | 'review' | 'refresh'
+  status: ParseRunState
+  attempts: number
+  retryable: boolean
+  detail?: string | null
+  recovery_pending?: boolean
+  native_status?: string | null
+  last_heartbeat?: string | null
 }
 
 export interface ParseRunSummary extends Omit<ParseRunStatus, 'result'> {
