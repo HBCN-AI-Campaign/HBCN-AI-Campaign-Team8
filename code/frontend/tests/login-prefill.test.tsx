@@ -1,16 +1,40 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from 'antd'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginView from '@/views/LoginView'
 
-const { login, setAuth } = vi.hoisted(() => ({ login: vi.fn(), setAuth: vi.fn() }))
-vi.mock('@/deployment', () => ({ appBase: '/trial/', appPath: (path: string) => `/trial${path}` }))
+const { login, setAuth, deployment } = vi.hoisted(() => ({ login: vi.fn(), setAuth: vi.fn(), deployment: { base: '/trial/' } }))
+vi.mock('@/deployment', () => ({ get appBase() { return deployment.base }, appPath: (path: string) => deployment.base === '/' ? path : `/trial${path}` }))
 vi.mock('@/api', () => ({ api: { login } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ setAuth }) }))
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+beforeEach(() => { deployment.base = '/trial/'; vi.stubEnv('VITE_PUBLIC_TRIAL_LOGIN', '') })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 describe('explicitly shared trial login preset', () => {
+  it('loads configured role shortcuts at a root deployment when explicitly enabled', async () => {
+    deployment.base = '/'
+    vi.stubEnv('VITE_PUBLIC_TRIAL_LOGIN', 'true')
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      accounts: [{ label: '业务经办人', username: 'synthetic-op', password: 'synthetic-password' }],
+    }) })
+    vi.stubGlobal('fetch', fetcher)
+    login.mockResolvedValue({ access_token: 'fixture-token', role: 'operator', display_name: '测试经办人' })
+    render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: '业务经办人' }))
+    await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith('synthetic-op', 'synthetic-password'))
+    expect(fetcher.mock.calls[0][0]).toBe('/login-prefill.json')
+    expect(setAuth).toHaveBeenCalledWith('fixture-token', 'operator', '测试经办人')
+  })
+
+  it('does not fetch shared credentials at the root when the option is off', () => {
+    deployment.base = '/'
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it('fills only the public preset and still authenticates through the real login API', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ username: 'trial-fixture', password: 'synthetic-fixture-only' }) })
     vi.stubGlobal('fetch', fetcher)
@@ -33,7 +57,7 @@ describe('explicitly shared trial login preset', () => {
     expect((screen.getByPlaceholderText('密码') as HTMLInputElement).value).toBe('')
   })
 
-  it('prefills the first shared account and lets the visitor switch role by tag', async () => {
+  it('authenticates the selected role with one click using the configured account', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -49,5 +73,6 @@ describe('explicitly shared trial login preset', () => {
     fireEvent.click(screen.getByText('审核人员 reviewer'))
     await waitFor(() => expect((screen.getByPlaceholderText('用户名') as HTMLInputElement).value).toBe('trial-rv'))
     expect((screen.getByPlaceholderText('密码') as HTMLInputElement).value).toBe('rv-secret')
+    await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith('trial-rv', 'rv-secret'))
   })
 })

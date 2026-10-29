@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Card, Form, Input, Button, Tag, Space, App } from 'antd'
+import { Card, Form, Input, Button, Space, App } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -50,7 +50,7 @@ export default function LoginView() {
   const [publicPresets, setPublicPresets] = useState<PresetAccount[]>([])
 
   useEffect(() => {
-    if (appBase !== '/trial/') return
+    if (appBase !== '/trial/' && import.meta.env.VITE_PUBLIC_TRIAL_LOGIN !== 'true') return
     const controller = new AbortController()
     // The deployer publishes only the explicitly shared trial accounts here.
     // Main-site credentials and service tokens never belong in this file.
@@ -69,7 +69,9 @@ export default function LoginView() {
   }, [form])
 
   const fill = (a: { u: string; p: string }) => {
+    if (loading) return
     form.setFieldsValue({ username: a.u, password: a.p })
+    form.submit()
   }
 
   const accounts: PresetAccount[] = publicPresets.length ? publicPresets : devAccounts
@@ -145,13 +147,13 @@ export default function LoginView() {
 
         <div style={{ marginTop: 18, fontSize: 12, color: 'var(--muted)' }}>
           <p style={{ margin: '0 0 8px' }}>{publicTrialLogin
-            ? '公开试用账号已预填，点击下方标签可切换角色。该账号由所有访问者共用。'
-            : accounts.length ? '本地开发账号（点击填入）：' : '请使用本环境分配的账号和密码。'}</p>
+            ? '试用账号已预填，点击下方角色直接登录。该账号由所有访问者共用。'
+            : accounts.length ? '本地开发账号（点击角色直接登录）：' : '请使用本环境分配的账号和密码。'}</p>
           <Space wrap>
             {accounts.map((a) => (
-              <Tag key={a.u} style={{ cursor: 'pointer' }} onClick={() => fill(a)}>
+              <Button key={a.u} disabled={loading} onClick={() => fill(a)}>
                 {a.label}
-              </Tag>
+              </Button>
             ))}
           </Space>
         </div>
