@@ -49,6 +49,9 @@ class MainLfcIntegrationTests(unittest.TestCase):
         app.dependency_overrides[get_db] = isolated_db
         self.engine_patch = patch("app.main.engine", self.engine)
         self.engine_patch.start()
+        receipt_sessions = patch('app.parsing.jobs._sessions', return_value=self.sessions)
+        receipt_sessions.start()
+        self.addCleanup(receipt_sessions.stop)
         self.client = TestClient(app)
         self.client.__enter__()
         self.operator = {"Authorization": "Bearer " + create_access_token("merge-operator", "operator")}
@@ -85,13 +88,10 @@ class MainLfcIntegrationTests(unittest.TestCase):
         self.assertEqual(customers.status_code, 200)
         self.assertEqual(customers.json()[0]["name"], "Integration Customer")
         task_code = self.create_task()
-        started = self.client.post(f"/api/tasks/{task_code}/ai/start", headers=self.reviewer)
+        started = self.client.post(f"/api/tasks/{task_code}/business-review/run", headers=self.reviewer)
         self.assertEqual(started.status_code, 200, started.text)
         detail = self.client.get(f"/api/tasks/{task_code}", headers=self.reviewer)
-        self.assertEqual(detail.json()["status"], "ai_reviewing")
-        finished = self.client.post(f"/api/tasks/{task_code}/ai/complete", headers=self.reviewer)
-        self.assertEqual(finished.status_code, 200, finished.text)
-        self.assertEqual(finished.json()["status"], "to_recheck")
+        self.assertEqual(detail.json()["status"], "to_recheck")
         session = self.client.post("/api/assistant/sessions", headers=self.reviewer,
                                    json={"title": "Merged review", "task_code": task_code})
         self.assertEqual(session.status_code, 201, session.text)
@@ -99,6 +99,28 @@ class MainLfcIntegrationTests(unittest.TestCase):
         dashboard = self.client.get("/api/tasks/dashboard", headers=self.reviewer)
         self.assertEqual(dashboard.json()["to_recheck"], 1)
         self.assertEqual(self.client.get("/api/assistant/sessions", headers=self.operator).status_code, 403)
+
+    def test_legacy_playback_routes_are_not_registered(self):
+        for path in ("/api/tasks/example/ai/start", "/api/tasks/example/ai/complete",
+                     "/api/tasks/example/ai/resolve"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.post(path, headers=self.reviewer, json={}).status_code, 404)
+
+    def test_seed_initializes_accounts_without_business_fixtures(self):
+        from app.seed import seed
+
+        with self.sessions() as db:
+            db.query(models.User).delete()
+            db.query(models.Customer).delete()
+            db.commit()
+        with patch("app.seed.engine", self.engine), patch("app.seed.SessionLocal", self.sessions), contextlib.redirect_stdout(io.StringIO()):
+            seed()
+        with self.sessions() as db:
+            self.assertEqual(db.query(models.User).count(), 2)
+            self.assertEqual(db.query(models.Customer).count(), 0)
+            self.assertEqual(db.query(models.ReviewTask).count(), 0)
+            self.assertEqual(db.query(models.Document).count(), 0)
+            self.assertEqual(db.query(models.CheckResult).count(), 0)
 
     def test_field_edit_rechecks_without_losing_customer_or_status(self):
         task_code = self.create_task()
@@ -161,6 +183,12 @@ class MainLfcIntegrationTests(unittest.TestCase):
         self.assertEqual(fields["borrower"]["source"]["page"], 1)
         self.assertTrue(data["documents"][0]["pdf_file"].startswith("uploads/"))
         self.assertTrue(data["parse_run_id"])
+        from app.parsing.jobs import read_run
+        with self.sessions() as db:
+            owner = db.query(models.User).filter_by(username='merge-operator').one()
+            receipt = read_run(data['parse_run_id'], owner.id)
+        self.assertEqual(receipt['state'], 'completed')
+        self.assertEqual(receipt['result']['suggested_amount'], '1000.00')
         diagnostic = data["documents"][0]["page_diagnostics"][0]
         self.assertEqual(diagnostic["block_count"], 68)
         self.assertEqual(diagnostic["valid_box_count"], 68)
@@ -180,15 +208,3 @@ class MainLfcIntegrationTests(unittest.TestCase):
         })
         self.assertEqual(document.page_diagnostics, [])
         self.assertEqual(document.field_diagnostics, [])
-
-    def test_seed_creates_initial_rule_results_and_is_repeatable(self):
-        from app.seed import seed
-
-        with patch("app.seed.engine", self.engine), patch("app.seed.SessionLocal", self.sessions), contextlib.redirect_stdout(io.StringIO()):
-            seed()
-            seed()
-        with self.sessions() as db:
-            tasks = db.query(models.ReviewTask).filter_by(task_code="2026-0001").all()
-            self.assertEqual(len(tasks), 1)
-            self.assertTrue(tasks[0].results)
-            self.assertEqual(tasks[0].status, models.TaskStatus.PENDING)

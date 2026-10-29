@@ -37,8 +37,11 @@ def main():
     from app.parsing.config import APPROVED_SEMANTIC_MODEL, APPROVED_VISION_MODEL
     os.environ['PARSER_OCR_PROVIDER'] = 'textin'
     os.environ['PARSER_TEXTIN_UPLOAD_AUTHORIZED'] = 'true'
-    os.environ['PARSER_VISION_IMAGE_ENABLED'] = 'false'
-    # Regional retries require image verification, which is not authorized here.
+    # Image verification is what decides checkbox state, handwritten values and
+    # every table/terms collection; with it off those fields can never be adopted.
+    os.environ['PARSER_VISION_IMAGE_ENABLED'] = 'true'
+    # Regional retries and pixel correction also need the image channel. They stay
+    # off for now so a failure is attributable to the channel itself.
     os.environ['PARSER_REGIONAL_RETRY_PAGES'] = '0'
     os.environ['PARSER_VISUAL_CORRECTION_FIELDS'] = '0'
     os.environ['PARSER_SEMANTIC_MODEL'] = APPROVED_SEMANTIC_MODEL

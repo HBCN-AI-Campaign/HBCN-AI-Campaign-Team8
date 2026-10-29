@@ -10,7 +10,8 @@ import re
 from .normalization import field_equivalent, normalize_source
 from .regional import crop_page
 
-CORRECTABLE = {'RAW_VALUE_NOT_GROUNDED','VALUE_SOURCE_MISMATCH','LOW_OCR_SCORE','IDENTIFIER_SOURCE_INCOMPLETE'}
+CORRECTABLE = {'RAW_VALUE_NOT_GROUNDED','VALUE_SOURCE_MISMATCH','LOW_OCR_SCORE','IDENTIFIER_SOURCE_INCOMPLETE',
+               'IMAGE_TRANSCRIPTION_UNVERIFIED'}
 
 
 def correction_crop(candidate,spec,pages,max_pixels):

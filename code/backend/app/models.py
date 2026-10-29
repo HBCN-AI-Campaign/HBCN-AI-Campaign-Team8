@@ -1,23 +1,8 @@
-"""ORM 模型 —— 兼并版（原有模型 + schema_postgres.sql v2）。
+"""ORM 模型 —— 垂直切片子集 + 权限雏形。
 
-合并策略：
-  · 保留全部已有类，字段/关系不变，向后兼容
-  · 为已有类补充 SQL v2 新增字段（均可空，平滑迁移）
-  · 新增 SQL v2 独有模型：DocType / DocField / Supplement / ReviewTodo / ReviewSummary
-
-表名对照（新模型使用 t_ 前缀与 schema_postgres.sql 对齐；旧表名保持不变）：
-  users              ← t_user
-  customers          ← t_customer
-  review_tasks       ← t_review_task   (+updated_at)
-  documents          ← t_doc           (+doc_category / file_name / supplement_id / updated_at；
-                                        fields / field_sources JSON 过渡期保留)
-  check_results      ← t_rule_result   (+dimension_label / compare_type / rule_logic /
-                                        doc1_* / value1 / doc2_* / value2; +SKIP 状态)
-  t_doc_type         ← 新增（文件类型字典）
-  t_doc_field        ← 新增（每字段一行）
-  t_supplement       ← 新增（一任务多次补件）
-  t_review_todo      ← 新增（智能审核待办项）
-  t_review_summary   ← 新增（多版本审核总结）
+完整 ER 图见 GeneratedACD/architecture.md（17 实体）。本切片只落地验证
+R04（提款币种校验）所需的最小实体 + 鉴权所需的用户/角色。
+后续扩展时在此文件按 ER 图继续补充其余实体即可。
 """
 import datetime as dt
 import enum
@@ -25,6 +10,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    BigInteger,
     DateTime,
     Enum,
     ForeignKey,
@@ -99,36 +85,25 @@ class AssistantMessage(Base):
 
 
 # ============================================================
-# 业务实体
+# 业务实体（切片子集）
 # ============================================================
-
 class Customer(Base):
-    """客户主数据（t_customer）。"""
+    """客户主数据：客户号 + 客户名称。
+
+    客户号 `customer_no` 为对外展示/检索的业务编号（唯一），`name` 为客户名称。
+    创建审核任务时按客户号关联到 ReviewTask。
+    """
     __tablename__ = "customers"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    customer_no: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    customer_no: Mapped[str] = mapped_column(String(32), unique=True, index=True)  # C0001
     name: Mapped[str] = mapped_column(String(256), index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     tasks: Mapped[list["ReviewTask"]] = relationship(back_populates="customer")
 
 
-class DocType(Base):
-    """文件类型字典（t_doc_type）：新增类型 INSERT 一行即可，无需改表结构。"""
-    __tablename__ = "t_doc_type"
-
-    code: Mapped[str] = mapped_column(String(32), primary_key=True)   # FACILITY_LETTER …
-    name_cn: Mapped[str] = mapped_column(String(128))
-    category: Mapped[str] = mapped_column(String(16))   # 核心业务文件 / 支持性文件
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    sort_order: Mapped[int] = mapped_column(Integer, default=0)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    create_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
-
-
 class DocumentType(str, enum.Enum):
-    """文件类型枚举（向后兼容；取值与 t_doc_type.code 一一对应）。"""
     FACILITY_LETTER = "FACILITY_LETTER"
     DRAWDOWN_INSTRUCTION = "DRAWDOWN_INSTRUCTION"
     PAYMENT_INSTRUCTION = "PAYMENT_INSTRUCTION"
@@ -140,35 +115,38 @@ class DocumentType(str, enum.Enum):
 
 
 class TaskStatus(str, enum.Enum):
-    PENDING = "pending"                    # 待处理
-    AI_REVIEWING = "ai_reviewing"          # 智能审核中
-    TO_RECHECK = "to_recheck"              # 待复核
-    NEED_SUPPLEMENT = "need_supplement"    # 待补件
-    COMPLETED = "completed"               # 已完成
+    PENDING = "pending"                     # 待处理：经办人创建后 / 补件后，等待审核人开始智能审核
+    AI_REVIEWING = "ai_reviewing"           # 智能审核中：审核人已启动 AI 智能审核
+    TO_RECHECK = "to_recheck"               # 待复核：智能审核完成，等待审核人复核并完成
+    NEED_SUPPLEMENT = "need_supplement"     # 待补件：审核人退回，需经办人补充材料
+    COMPLETED = "completed"                 # 已完成：审核通过，已归档
 
 
 class ReviewTask(Base):
-    """审核任务（t_review_task）。"""
     __tablename__ = "review_tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    task_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    task_code: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # 2026-0001（自增生成）
     customer_id: Mapped[int | None] = mapped_column(
         ForeignKey("customers.id"), index=True, nullable=True
     )
-    borrower: Mapped[str] = mapped_column(String(256))   # 冗余自 customer.name，便于直接展示
+    borrower: Mapped[str] = mapped_column(String(256))
     drawdown_currency: Mapped[str] = mapped_column(String(8))
+    # 金额未提取到时为 NULL；不允许用 0 冒充"没识别到"
     drawdown_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.PENDING)
+
+    # 字段被编辑（经办人/审核人修改抓取内容）后置 True，提示需重新核对；
+    # 重新核对（run_checks）完成后置回 False。
     needs_recheck: Mapped[bool] = mapped_column(Boolean, default=False)
+
     # 审核人退回补件时填写的说明（经办人补件时可见）
     review_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 经办人补件时填写的说明（审核人复核时可见）
     supplement_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     submitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
-    # 新增：与 t_review_task.update_time 对齐
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
     customer: Mapped["Customer | None"] = relationship(back_populates="tasks")
     documents: Mapped[list["Document"]] = relationship(
@@ -177,212 +155,104 @@ class ReviewTask(Base):
     results: Mapped[list["CheckResult"]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )
-    # 新增
     supplements: Mapped[list["Supplement"]] = relationship(
-        back_populates="task", cascade="all, delete-orphan"
+        back_populates="task", cascade="all, delete-orphan", order_by="Supplement.seq"
     )
-    todos: Mapped[list["ReviewTodo"]] = relationship(
-        back_populates="task", cascade="all, delete-orphan"
-    )
-    summaries: Mapped[list["ReviewSummary"]] = relationship(
-        back_populates="task", cascade="all, delete-orphan"
-    )
+
+
+class ParsingTaskSubmission(Base):
+    """One persisted task per automatic upload, including after a lost response."""
+    __tablename__ = "parsing_task_submissions"
+
+    run_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), unique=True)
+    task: Mapped["ReviewTask"] = relationship()
+
+
+class ExecutionRequest(Base):
+    """Immutable execution identity/input and result; queue owns all lifecycle state."""
+    __tablename__ = 'execution_requests'
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey('users.id'), index=True)
+    stage: Mapped[str] = mapped_column(String(16), index=True)
+    batch_id: Mapped[str] = mapped_column(String(64), index=True)
+    input_version: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
+    job_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey('review_tasks.id'), nullable=True, index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
 
 class Document(Base):
-    """单据文件主表（t_doc）。
-
-    fields / field_sources JSON 过渡期保留；
-    新增 doc_category / file_name / supplement_id / updated_at 与 SQL v2 对齐。
-    """
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
-    doc_code: Mapped[str] = mapped_column(String(64))
+    doc_code: Mapped[str] = mapped_column(String(64))  # F1 / PI-01 ...
     type_code: Mapped[DocumentType] = mapped_column(Enum(DocumentType))
-    # 过渡期保留的 JSON 字段
+    # 结构化抽取字段（OCR 产物）。切片阶段由种子数据直接填充。
     fields: Mapped[dict] = mapped_column(JSON, default=dict)
-    field_sources: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 上传原件相对路径（经 /uploads/<批次>/<文件名> 鉴权读取），可空
     pdf_file: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    # 新增：与 t_doc 对齐
-    doc_category: Mapped[str | None] = mapped_column(String(16), nullable=True)   # 核心业务文件 / 支持性文件
-    file_name: Mapped[str | None] = mapped_column(String(256), nullable=True)     # 中文名称
-    # use_alter=True 解决 Document ↔ Supplement 循环外键，生成时以 ALTER TABLE 补充
-    supplement_id: Mapped[int | None] = mapped_column(
-        ForeignKey("t_supplement.id", use_alter=True, name="fk_doc_supplement_id"),
-        nullable=True,
-    )
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+    # 字段级定位信息 {field_key: {page, bbox:[x0,y0,x1,y1]}}，供「定位原文」高亮
+    field_sources: Mapped[dict] = mapped_column(JSON, default=dict)
+    supplement_id: Mapped[int | None] = mapped_column(ForeignKey("t_supplement.id"), nullable=True, index=True)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="documents")
-    supplement: Mapped["Supplement | None"] = relationship(
-        "Supplement", back_populates="documents", foreign_keys=[supplement_id]
-    )
+    supplement: Mapped["Supplement | None"] = relationship(back_populates="documents")
+    # 人工核实层：追加式历史（规则门禁按 id 最大取当前态；随单据一并删除）
     field_verifications: Mapped[list["FieldVerification"]] = relationship(
         "FieldVerification",
         order_by="FieldVerification.id",
         cascade="all, delete-orphan",
     )
-    # 新增：逐字段明细行
-    doc_fields: Mapped[list["DocField"]] = relationship(
-        "DocField", back_populates="document", cascade="all, delete-orphan"
-    )
-
-
-class DocField(Base):
-    """文件字段明细表（t_doc_field）：每个识别字段一行，含置信度与定位框。"""
-    __tablename__ = "t_doc_field"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    doc_id: Mapped[int] = mapped_column(
-        ForeignKey("documents.id", ondelete="CASCADE"), index=True
-    )
-    doc_type: Mapped[str | None] = mapped_column(String(32), nullable=True)   # 冗余，减少关联
-    field_key: Mapped[str] = mapped_column(String(64), index=True)
-    field_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    field_value: Mapped[str | None] = mapped_column(Text, nullable=True)
-    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
-    page_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    bbox: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    is_edited: Mapped[bool] = mapped_column(Boolean, default=False)
-    source: Mapped[str] = mapped_column(String(16), default="ocr")   # ocr / manual
-    create_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
-    update_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
-
-    document: Mapped["Document"] = relationship("Document", back_populates="doc_fields")
 
 
 class Supplement(Base):
-    """补件记录（t_supplement）：一个任务可多次补件，区分字段值补件与文件补件。"""
+    """Submitted supplement batches; detailed prior originals remain in review events."""
     __tablename__ = "t_supplement"
-    __table_args__ = (
-        UniqueConstraint("task_id", "seq", name="uk_supp_task_seq"),
-    )
+    __table_args__ = (UniqueConstraint("task_id", "seq", name="uk_supp_task_seq"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
-    seq: Mapped[int] = mapped_column(Integer)                            # 第几次补件 1,2,3…
-    supplement_type: Mapped[str] = mapped_column(String(16))             # field / file
-    require_note: Mapped[str | None] = mapped_column(Text, nullable=True)   # 审核人填写
-    supply_note: Mapped[str | None] = mapped_column(Text, nullable=True)    # 经办人填写
-    field_value: Mapped[str | None] = mapped_column(Text, nullable=True)    # type=field 时
-    target_doc_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), nullable=True)
-    target_field_id: Mapped[int | None] = mapped_column(ForeignKey("t_doc_field.id"), nullable=True)
-    file_name: Mapped[str | None] = mapped_column(String(256), nullable=True)   # type=file 时
-    file_doc_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="requested")
-    # requested / supplied / accepted / rejected
-    required_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    supplement_type: Mapped[str] = mapped_column(String(16))
+    require_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    supply_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="supplied")
     supplied_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     create_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
     supply_time: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
-    task: Mapped["ReviewTask"] = relationship("ReviewTask", back_populates="supplements")
-    documents: Mapped[list["Document"]] = relationship(
-        "Document", back_populates="supplement", foreign_keys="Document.supplement_id"
-    )
-    target_doc: Mapped["Document | None"] = relationship(
-        "Document", foreign_keys=[target_doc_id]
-    )
-    file_doc: Mapped["Document | None"] = relationship(
-        "Document", foreign_keys=[file_doc_id]
-    )
-    target_field: Mapped["DocField | None"] = relationship("DocField")
+    task: Mapped["ReviewTask"] = relationship(back_populates="supplements")
+    documents: Mapped[list["Document"]] = relationship(back_populates="supplement")
 
 
 class CheckStatus(str, enum.Enum):
     PASS = "pass"
     FAIL = "fail"
     WARN = "warn"
-    SKIP = "skip"   # 新增：专项移交，对应 t_rule_result.status='skip'
 
 
 class CheckResult(Base):
-    """规则审核结果（t_rule_result）。
-
-    新增字段与 SQL v2 对齐：dimension_label / compare_type / rule_logic /
-    doc1_* / value1 / doc2_* / value2；原有 detail JSON 保留。
-    """
     __tablename__ = "check_results"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
-    rule_id: Mapped[str] = mapped_column(String(64))
+    rule_id: Mapped[str] = mapped_column(String(64))         # R04 / DRAWDOWN_VS_FACILITY_LETTER__CURRENCY
     rule_name: Mapped[str] = mapped_column(String(256))
-    dimension: Mapped[str] = mapped_column(String(8))
-    # 新增
-    dimension_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    compare_type: Mapped[str | None] = mapped_column(String(16), nullable=True)   # single / pairwise
-    rule_logic: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # 比对对象 1（主字段）
-    doc1_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), nullable=True)
-    doc1_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    field1_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    field1_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    value1: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # 比对对象 2（两两比对时有；单文件自校验时为空）
-    doc2_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"), nullable=True)
-    doc2_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    field2_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    field2_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    value2: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # 原有字段保留
+    dimension: Mapped[str] = mapped_column(String(8))         # A~F
     status: Mapped[CheckStatus] = mapped_column(Enum(CheckStatus))
     why: Mapped[str] = mapped_column(Text, default="")
     suggestion: Mapped[str] = mapped_column(Text, default="")
-    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)  # 判定明细 diff
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     task: Mapped["ReviewTask"] = relationship(back_populates="results")
-
-
-class ReviewTodo(Base):
-    """智能审核待办/待处理项（t_review_todo）：人工处置队列。"""
-    __tablename__ = "t_review_todo"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    task_id: Mapped[int] = mapped_column(
-        ForeignKey("review_tasks.id", ondelete="CASCADE"), index=True
-    )
-    todo_type: Mapped[str] = mapped_column(String(16))      # hint 提示 / special 专项审核
-    rule_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    title: Mapped[str] = mapped_column(String(256))
-    dimension: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    dimension_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    suggestion: Mapped[str | None] = mapped_column(Text, nullable=True)
-    detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    review_opinion: Mapped[str | None] = mapped_column(Text, nullable=True)
-    handle_status: Mapped[str] = mapped_column(String(16), default="pending")
-    # pending / acknowledged / kept / resolved
-    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    handle_time: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
-    create_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
-
-    task: Mapped["ReviewTask"] = relationship("ReviewTask", back_populates="todos")
-
-
-class ReviewSummary(Base):
-    """审核总结（t_review_summary）：一个任务可有多个版本。"""
-    __tablename__ = "t_review_summary"
-    __table_args__ = (
-        UniqueConstraint("task_id", "version", name="uk_summary_task_version"),
-    )
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    task_id: Mapped[int] = mapped_column(
-        ForeignKey("review_tasks.id", ondelete="CASCADE"), index=True
-    )
-    version: Mapped[int] = mapped_column(Integer)
-    title: Mapped[str] = mapped_column(String(256))
-    body: Mapped[str] = mapped_column(Text)
-    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
-    is_current: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    create_time: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
-
-    task: Mapped["ReviewTask"] = relationship("ReviewTask", back_populates="summaries")
 
 
 class BusinessReviewRun(Base):
@@ -400,9 +270,9 @@ class BusinessReviewRun(Base):
 
 
 class VerificationStatus(str, enum.Enum):
-    CONFIRMED = "confirmed"
-    ABSENT_IN_SOURCE = "absent_in_source"
-    MASKED_IN_SOURCE = "masked_in_source"
+    CONFIRMED = "confirmed"                     # 值已核实
+    ABSENT_IN_SOURCE = "absent_in_source"       # 原件不存在此字段（必须带 source_ref）
+    MASKED_IN_SOURCE = "masked_in_source"       # 原件被 mask，值由组织方补足（必须带 source_ref）
 
 
 class FieldVerification(Base):
@@ -420,8 +290,8 @@ class FieldVerification(Base):
     doc_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
     field_key: Mapped[str] = mapped_column(String(64), index=True)
     status: Mapped[VerificationStatus] = mapped_column(Enum(VerificationStatus))
-    basis_note: Mapped[str] = mapped_column(Text, default="")
-    source_ref: Mapped[str] = mapped_column(Text, default="")
+    basis_note: Mapped[str] = mapped_column(Text, default="")          # 理由可空，但必须留痕
+    source_ref: Mapped[str] = mapped_column(Text, default="")          # absent_*/masked_* 必填
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 

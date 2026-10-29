@@ -9,7 +9,7 @@ import { api } from '@/api'
 import type { ParseResult } from '@/types'
 
 vi.mock('react-router-dom', async original => ({ ...await original<object>(), useNavigate: () => vi.fn() }))
-vi.mock('@/api', () => ({ api: { parseFiles: vi.fn(), resumeParseRun: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(),
+vi.mock('@/api', () => ({ api: { parseFiles: vi.fn(), submitTaskFiles: vi.fn(), resumeParseRun: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(),
   materialSets: vi.fn().mockResolvedValue({ configured: false, sets: [] }) } }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
@@ -63,9 +63,8 @@ describe('文件类别选择与未知类型回退', () => {
     expect((screen.getByLabelText('第1份文件类别依据') as HTMLInputElement).value).toBe('销售合同标题')
   })
 
-  it('上传入口自动解析并送审未决材料，不要求先人工选择文件类别', async () => {
-    vi.mocked(api.parseFiles).mockResolvedValue(result)
-    vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-UNRESOLVED' } as Awaited<ReturnType<typeof api.createTask>>)
+  it('上传入口交给后台自动解析和建单，不要求先人工选择文件类别', async () => {
+    vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: 'a'.repeat(32), state: 'queued' })
     const { container } = render(<App><CreateTaskView /></App>)
     const file = new File(['synthetic bytes'], '合同.pdf', { type: 'application/pdf' })
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
@@ -73,12 +72,9 @@ describe('文件类别选择与未知类型回退', () => {
     await waitFor(() => expect(upload.disabled).toBe(false))
     expect(screen.queryByRole('combobox', { name: '第1份文件类别' })).toBeNull()
     fireEvent.click(upload)
-    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
-      documents: [expect.objectContaining({ parse_run_id: result.parse_run_id, type_code: 'UNKNOWN', fields: {}, field_confirmations: {} })],
-    })))
-    expect(api.parseFiles).toHaveBeenCalledWith([file], expect.any(Function), expect.any(Function))
-    expect(api.parseFiles).toHaveBeenCalledTimes(1)
-    expect(api.createTask).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(api.submitTaskFiles).toHaveBeenCalledWith([file]))
+    expect(api.parseFiles).not.toHaveBeenCalled()
+    expect(api.createTask).not.toHaveBeenCalled()
     expect(result.documents[0]).toMatchObject({ type_code: 'UNKNOWN', fields: [], issues: ['UNKNOWN_DOCUMENT_TYPE'] })
   })
 })

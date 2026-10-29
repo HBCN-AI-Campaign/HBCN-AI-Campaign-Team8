@@ -230,8 +230,7 @@ def _facility_applicability(issues: list) -> RuleResult:
 def preload_verifications(task) -> None:
     """在 `run_all` 之前随对象预加载人工核实层；规则计算本身不触发数据库查询。
 
-    拿不到 `db` 的调用点（`review_agent._handoff_items`、`rule_orchestrator.run_rules`、
-    `routers/tasks._handoff_meta`）用 `task` 反查会话后自足预加载，避免 `run_all` 因关系
+    拿不到 `db` 的调用点（`rule_orchestrator.run_rules`）用 `task` 反查会话后自足预加载，避免 `run_all` 因关系
     处于 unloaded 而**静默当作"无核实记录"**；无 DB 会话（纯对象 / SimpleNamespace）时静默跳过。
     """
     try:

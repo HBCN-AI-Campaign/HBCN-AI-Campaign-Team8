@@ -11,6 +11,7 @@ export type RagDocument = {
   pages?: unknown[]
   [key: string]: unknown
 }
+export type RagScope = 'business_rules' | 'project_design' | 'law'
 
 export type RagTextPage = { page?: number; text?: string }
 function textPages(value: unknown): RagTextPage[] | undefined {
@@ -38,8 +39,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 export const ragApi = {
   async documents(): Promise<RagDocument[]> {
-    const result = await request<{ documents?: RagDocument[] }>(`${base}/documents`, { headers: headers() })
-    return result.documents || []
+    const result = await request<unknown>(`${base}/documents`, { headers: headers() })
+    if (!result || typeof result !== 'object' || !('documents' in result) || !Array.isArray(result.documents)) {
+      throw new Error('知识库返回的文档列表格式无效，无法确认是否存在文档')
+    }
+    return result.documents
   },
   upload(file: File, scope = 'business_rules') {
     const body = new FormData(); body.append('file', file); body.append('scope', scope)
@@ -59,5 +63,9 @@ export const ragApi = {
     if (!response.ok) throw new Error(`原件读取失败（${response.status}）`)
     return response.blob()
   },
-  retrieval(query: string) { return request<{ sources: Array<Record<string, unknown>>; evidence_status: string; warnings?: string[] }>(`${base}/retrievals`, { method: 'POST', headers: headers(true), body: JSON.stringify({ query, top_k: 6 }) }) },
+  retrieval(query: string, scope: RagScope = 'business_rules') {
+    return request<{ sources: Array<Record<string, unknown>>; evidence_status: string; warnings?: string[] }>(`${base}/retrievals`, {
+      method: 'POST', headers: headers(true), body: JSON.stringify({ query, scope, top_k: 6 }),
+    })
+  },
 }

@@ -1,15 +1,19 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
+from copy import deepcopy
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from .. import models
-from ..business_review import verifications
+from ..business_review import orchestration, verifications
 from ..business_review.service import (
     BUYER_CONFLICT_EVIDENCE,
     archive_review_task,
     create_review_run,
     eager_load_verifications,
+    input_fingerprint,
     is_current,
     latest_review_run,
     lock_task_inputs,
@@ -19,15 +23,12 @@ from ..business_review.service import (
     unresolved_findings,
 )
 from ..database import get_db
+from ..config import settings
 from ..models import Role, TaskStatus, User
 from ..parse_agent import parse_files
-from ..review_agent import build_session
-from ..rule_engine import run_all, summarize
+from ..rule_engine import summarize
 from ..rule_engine.rule_meta import get_rule_meta
 from ..schemas import (
-    AIResolveIn,
-    AIResolveOut,
-    AISession,
     BusinessReviewAdviceIn,
     BusinessReviewResolutionIn,
     CheckResultOut,
@@ -46,11 +47,11 @@ from ..schemas import (
 from ..security import get_current_user, require_role
 
 
-def _loan_contract_numbers(task: "models.ReviewTask") -> list[str]:
+def _loan_contract_numbers(task: "models.ReviewTask", documents=None) -> list[str]:
     """Only actual facility contract fields; never substitute a task/commercial code."""
     numbers = []
-    for doc in task.documents:
-        if doc.type_code != models.DocumentType.FACILITY_LETTER:
+    for doc in task.documents if documents is None else documents:
+        if getattr(doc.type_code, 'value', doc.type_code) != 'FACILITY_LETTER':
             continue
         value = (doc.fields or {}).get("contract_no")
         if isinstance(value, str) and value.strip() and value.strip() not in numbers:
@@ -58,11 +59,14 @@ def _loan_contract_numbers(task: "models.ReviewTask") -> list[str]:
     return numbers
 
 
-def _task_out(task: "models.ReviewTask") -> TaskOut:
+def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None) -> TaskOut:
     """统一构建 TaskOut DTO，避免各处重复。"""
+    from sqlalchemy.orm import object_session
+    from ..business_review.execution import latest_execution
+    db = object_session(task)
     return TaskOut(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
-        loan_contract_numbers=_loan_contract_numbers(task),
+        loan_contract_numbers=_loan_contract_numbers(task) if loan_contract_numbers is None else loan_contract_numbers,
         customer_no=task.customer.customer_no if task.customer else None,
         customer_name=task.customer.name if task.customer else None,
         drawdown_currency=task.drawdown_currency,
@@ -71,31 +75,9 @@ def _task_out(task: "models.ReviewTask") -> TaskOut:
         created_at=task.created_at,
         review_comment=task.review_comment,
         supplement_note=task.supplement_note,
+        execution=latest_execution(db, task.id) if db is not None else None,
     )
 
-
-def _next_task_code(db: Session) -> str:
-    """生成自增任务编号，格式 `YYYY-NNNN`（按自然年内序号递增）。
-
-    以当前年份为前缀，取该年已有任务的最大序号 +1。无合同号依赖，纯库内自增。
-    """
-    import datetime as _dt
-
-    year = _dt.datetime.now().year
-    prefix = f"{year}-"
-    last = (
-        db.query(models.ReviewTask)
-        .filter(models.ReviewTask.task_code.like(f"{prefix}%"))
-        .order_by(models.ReviewTask.task_code.desc())
-        .first()
-    )
-    seq = 1
-    if last and last.task_code.startswith(prefix):
-        try:
-            seq = int(last.task_code.split("-", 1)[1]) + 1
-        except (ValueError, IndexError):
-            seq = 1
-    return f"{prefix}{seq:04d}"
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -113,7 +95,7 @@ async def parse_documents(
     saved=await save_uploads(files,user.id)
     result=await run_in_threadpool(parse_files,saved)
     from ..parsing.jobs import save_completed
-    result=save_completed(result,user.id)
+    result=await run_in_threadpool(save_completed,result,user.id)
 
     # 按识别出的借款人名称匹配客户主数据，作为客户号建议（经办人可在前端改选）
     borrower = result.get("suggested_borrower")
@@ -156,86 +138,10 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
 def create_task(
     payload: TaskCreate,
     db: Session = Depends(get_db),
-    # 仅业务经办人可创建任务
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
-    # 任务编号由后端自增生成（YYYY-NNNN），避免依赖贷款合同号
-    task_code = _next_task_code(db)
-
-    # 关联客户（按客户号）。客户号可空：经办人未选定时任务不绑定客户。
-    customer = None
-    if payload.customer_no:
-        customer = (
-            db.query(models.Customer)
-            .filter_by(customer_no=payload.customer_no)
-            .first()
-        )
-        if not customer:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="客户号不存在")
-
-    task = models.ReviewTask(
-        task_code=task_code,
-        customer_id=customer.id if customer else None,
-        borrower=payload.borrower,
-        drawdown_currency=payload.drawdown_currency,
-        drawdown_amount=payload.drawdown_amount,
-        submitted_by=user.id,
-    )
-    for d in payload.documents:
-        from ..parsing.jobs import verified_document
-        try:
-            fields,sources=verified_document(d,user.id)
-        except (ValueError,FileNotFoundError) as exc:
-            raise HTTPException(400,str(exc)) from None
-        task.documents.append(
-            models.Document(
-                doc_code=d.doc_code, type_code=d.type_code, fields=fields,
-                pdf_file=d.pdf_file, field_sources=sources,
-            )
-        )
-    from ..parsing.facility import attach_facility_context
-    try:
-        attach_facility_context(task.documents,
-            payload.facility_selection.model_dump() if payload.facility_selection else None,user.id,
-            payload.model_dump(mode='json', include={'borrower','drawdown_currency','drawdown_amount'}))
-    except ValueError as exc:
-        raise HTTPException(400,str(exc)) from None
-    db.add(task)
-    db.flush()  # 拿到 task.id / documents，便于立即核对
-    # 建单时的人工核实终态（写人工核实层；**不碰 `_parsing`**，回执保持机器证据）
-    docs_by_code = {doc.doc_code: doc for doc in task.documents}
-    for d in payload.documents:
-        doc = docs_by_code.get(d.doc_code)
-        if doc is None:
-            continue
-        for item in d.field_verifications:
-            try:
-                item_status = verifications.parse_status(item.status)
-                verifications.validate(item_status, item.source_ref)
-            except ValueError as exc:
-                db.rollback()
-                raise HTTPException(400, str(exc)) from None
-            verifications.record(
-                db, task=task, doc_id=doc.id, field_key=item.field_key, status=item_status,
-                basis_note=item.basis_note, source_ref=item.source_ref, actor=user,
-            )
-
-    # Numeric -> DBAPI -> Numeric may round on SQLite or a misconfigured driver.
-    # Verify actual storage, not the identity-map value, before running rules.
-    db.refresh(task, attribute_names=["drawdown_amount"])
-    if task.drawdown_amount != payload.drawdown_amount:
-        db.rollback()
-        raise HTTPException(503, detail={
-            "code": "TASK_AMOUNT_STORAGE_PRECISION",
-            "message": "当前数据库写入后金额精度发生变化，任务未保存；请配置支持精确金额的数据库及驱动后重试。",
-        })
-
-    # 经办人上传即创建：创建后立即执行首次规则核对（基础数据），
-    # 但任务状态为「待处理」，等待审核人启动智能审核。
-    _run_and_persist(db, task, actor_id=user.id)
-    task.status = models.TaskStatus.PENDING
-    task.needs_recheck = False
-
+    from ..business_review.task_creation import create_task as create_task_record
+    task = create_task_record(db, payload, user)
     db.commit()
     db.refresh(task)
     return _task_out(task)
@@ -248,7 +154,7 @@ def list_tasks(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    q = db.query(models.ReviewTask)
+    q = db.query(models.ReviewTask).options(selectinload(models.ReviewTask.customer))
     # mine=true：仅返回当前经办人提交的任务（工作台 tab 筛选用）
     if mine:
         q = q.filter_by(submitted_by=user.id)
@@ -256,7 +162,15 @@ def list_tasks(
     if customer_no:
         q = q.join(models.Customer).filter(models.Customer.customer_no == customer_no)
     tasks = q.order_by(models.ReviewTask.id.desc()).all()
-    return [_task_out(t) for t in tasks]
+    numbers = {}
+    if tasks:
+        rows = db.execute(select(models.Document.task_id, models.Document.fields['contract_no'])
+            .where(models.Document.task_id.in_([task.id for task in tasks]),
+                   models.Document.type_code == models.DocumentType.FACILITY_LETTER))
+        for task_id, value in rows:
+            if isinstance(value, str) and value.strip() and value.strip() not in numbers.get(task_id, []):
+                numbers.setdefault(task_id, []).append(value.strip())
+    return [_task_out(t, loan_contract_numbers=numbers.get(t.id, [])) for t in tasks]
 
 
 def _get_task(db: Session, task_code: str) -> models.ReviewTask:
@@ -266,75 +180,25 @@ def _get_task(db: Session, task_code: str) -> models.ReviewTask:
     return task
 
 
-def _run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None = None, *,
-                     run_models: bool = True, field_resolution: dict | None = None) -> list:
-    """对任务执行一次规则核对并落库（清空历史结果后重跑，幂等）。
-
-    返回实际落库（非 skip）的结果对象列表。调用方负责 commit。
-    """
-    task = lock_task_inputs(db, task)
-    if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
-    db.query(models.CheckResult).filter_by(task_id=task.id).delete()
-    eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
-    automatic_resolution = field_resolution is None
-    if run_models and field_resolution is None and any((doc.fields or {}).get('_parsing', {}).get('run_id')
-                                                       for doc in task.documents):
-        from ..business_review.parsing_refresh import refresh_task_documents
-        field_resolution = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True)['field_resolution']
-    from ..business_review.service import persist_working_values
-    persist_working_values(task, actor_id)
-    results = run_all(task.documents)
-    persisted = []
-    for r in results:
-        if r.status.value == "skip":
-            continue  # 不落库 skip，仅保留实际判定
-        db.add(models.CheckResult(
-            task_id=task.id, rule_id=r.rule_id, rule_name=r.rule_name,
-            dimension=r.dimension, status=r.status.value,
-            why=r.why, suggestion=r.suggestion, detail=r.detail,
-        ))
-        persisted.append(r)
-    review = create_review_run(db, task, results=results, actor_id=actor_id, run_models=run_models)
-    if field_resolution is not None:
-        review.decision_model = {**(review.decision_model or {}), 'field_resolution': field_resolution}
-    if field_resolution is not None and automatic_resolution:
-        db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=actor_id,
-            action='resolve_fields_ai', reason='现有写入主链自动完成未处理字段并继续初审', detail=field_resolution))
-    return persisted
-
-
-def _handoff_meta(task: models.ReviewTask, rule_id: str) -> dict | None:
-    """按 rule_id 取专项审核项（规则引擎 [专项] 移交）的元数据，用于首次处置时补建记录。"""
-    from ..rule_engine import run_all
-    from ..rule_engine.rules import HANDOFF
-    from ..rule_engine.runner import preload_verifications
-    # 规则层不得触发查询：先预加载人工核实层（调用方 ai_resolve 已加载，此处幂等兜底），
-    # 避免 _handoff_meta 内的 run_all 在关系被 expire/unloaded 时静默读空。
-    preload_verifications(task)
-    for r in run_all(task.documents):
-        if r.rule_id == rule_id and r.status.value == "skip" and (r.why or "").startswith(HANDOFF):
-            return {
-                "rule_id": r.rule_id, "rule_name": r.rule_name, "dimension": r.dimension,
-                "why": (r.why or "").removeprefix(HANDOFF).strip(), "suggestion": r.suggestion or "",
-            }
-    return None
-
-
 @router.get("/{task_code}", response_model=TaskDetail)
 def get_task_detail(
-    task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+    include_audit: bool = False,
 ):
+    """Current page data; include_audit=true reads the complete stored snapshots."""
     task = _get_task(db, task_code)
-    eager_load_verifications(db, task)
+    from ..business_review.read_projection import documents_for_display
+    documents = documents_for_display(db, task.id, include_audit=include_audit)
     counts = {"pass": 0, "fail": 0, "warn": 0}
-    for r in task.results:
-        key = r.status.value if hasattr(r.status, "value") else str(r.status)
+    for result_status, count in db.execute(select(models.CheckResult.status, func.count())
+            .where(models.CheckResult.task_id == task.id).group_by(models.CheckResult.status)):
+        key = getattr(result_status, 'value', result_status)
         if key in counts:
-            counts[key] += 1
+            counts[key] = count
+    from ..business_review.execution import latest_execution
     return TaskDetail(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
-        loan_contract_numbers=_loan_contract_numbers(task),
+        loan_contract_numbers=_loan_contract_numbers(task, documents),
         customer_no=task.customer.customer_no if task.customer else None,
         customer_name=task.customer.name if task.customer else None,
         drawdown_currency=task.drawdown_currency,
@@ -343,15 +207,17 @@ def get_task_detail(
         created_at=task.created_at,
         review_comment=task.review_comment,
         supplement_note=task.supplement_note,
+        execution=latest_execution(db, task.id),
         documents=[
             {"id": d.id, "doc_code": d.doc_code,
              "type_code": d.type_code.value if hasattr(d.type_code, "value") else str(d.type_code),
              "fields": d.fields,
+             "parse_run_id": ((d.fields or {}).get('_parsing') or {}).get('run_id'),
              "pdf_file": d.pdf_file,
              "field_sources": d.field_sources or {},
              "verification_statuses": verifications.effective_statuses(d),
              "field_decisions": verifications.field_decisions(d)}
-            for d in task.documents
+            for d in documents
         ],
         result_counts=counts,
     )
@@ -368,14 +234,16 @@ def run_checks(
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能重跑核对")
 
-    persisted = _run_and_persist(db, task, actor_id=user.id)
+    persisted = orchestration.run_and_persist(db, task, actor_id=user.id)
 
     # 仅重跑规则核对，不改变任务状态（状态由智能审核/退回/完成驱动）
     task.needs_recheck = False
     db.commit()
 
+    from ..business_review.execution import latest_execution
     return RunSummary(
         task_code=task_code,
+        execution=latest_execution(db, task.id),
         counts=summarize(persisted),
         results=[
             CheckResultOut(
@@ -397,29 +265,40 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     task = _get_task(db, task_code)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
         raise HTTPException(403, detail="无权修改其他经办人提交的任务")
-    task = lock_task_inputs(db, task)
-    if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(409, detail="已归档任务不能刷新解析字段")
-    eager_load_verifications(db, task)
     if document_id is not None and not any(doc.id == document_id for doc in task.documents):
         raise HTTPException(404, detail="单据不属于当前任务")
+    if settings.BUSINESS_EXECUTION_MODE == 'postgres':
+        if task.status == models.TaskStatus.COMPLETED:
+            raise HTTPException(409, detail='已归档任务不能刷新解析字段')
+        from ..business_review.execution import enqueue_review
+        from ..execution.service import get_execution
+        request = enqueue_review(db, task, user.id, stage='refresh', document_id=document_id)
+        db.commit()
+        return {'status': 'queued', 'changed': False, 'task_code': task.task_code, 'task_id': task.id,
+            'execution': get_execution(db, request.id, request.owner_id)['execution'],
+            'task': get_task_detail(task_code, db=db, user=user, include_audit=True)}
+    actor_id = user.id
+    snapshot, digest, previous = orchestration.prepare_review_snapshot(db, task)
     try:
-        refreshed = refresh_task_documents(task, actor_id=user.id, resolve_with_ai=True,
+        refreshed = refresh_task_documents(snapshot, actor_id=actor_id, resolve_with_ai=True,
                                            document_id=document_id)
     except (FileNotFoundError, ValueError) as exc:
         db.rollback()
         raise HTTPException(409, detail=str(exc) or "原解析回执不可用") from exc
-    current = latest_review_run(db, task.id)
     changed = bool(refreshed["changed_documents"])
-    if (changed or current is None or not is_current(current, task)
-            or (current.decision_model or {}).get('status') == 'pending'):
-        db.flush()
-        _run_and_persist(db, task, actor_id=user.id, field_resolution=refreshed['field_resolution'])
+    if (changed or previous is None or not is_current(previous, snapshot)
+            or (previous.decision_model or {}).get('status') == 'pending'):
+        results, evaluation, _ = orchestration.evaluate_snapshot(snapshot, previous, actor_id,
+            field_resolution=refreshed['field_resolution'])
+        orchestration.persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
+            field_resolution=refreshed['field_resolution'], automatic_resolution=False)
         current = latest_review_run(db, task.id)
-        db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
+        db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=actor_id,
             action="refresh_parsing", reason="应用原回执离线重裁决，保留人工覆盖",
             detail={"changed_documents": refreshed["changed_documents"], "scope": refreshed["scope"]}))
-    db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=user.id,
+    else:
+        task, current = orchestration.lock_review_snapshot(db, snapshot, digest, previous)
+    db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=actor_id,
         action="resolve_fields_ai", reason="基于缓存证据完成未处理字段并继续初审",
         detail={"task_version": refreshed["field_resolution"].get("task_version"),
                 "scope": refreshed["scope"],
@@ -433,7 +312,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     return {"status": "changed" if changed else "noop", "changed": changed,
             "task_code": task.task_code, "task_id": task.id, "review_run_id": current.id,
             "decision_model": current.decision_model,
-            "task": get_task_detail(task_code, db=db, user=user), **refreshed}
+            "task": get_task_detail(task_code, db=db, user=user, include_audit=True), **refreshed}
 
 
 @router.patch("/{task_code}/documents/{doc_id}/fields", response_model=TaskDetail)
@@ -475,12 +354,12 @@ def update_document_fields(
 
     # Save corrections and continue the existing field/rule/C1 chain together.
     db.flush()
-    _run_and_persist(db, task, actor_id=user.id)
+    orchestration.run_and_persist(db, task, actor_id=user.id)
     task.needs_recheck = False
     db.commit()
     db.refresh(task)
 
-    return get_task_detail(task_code, db=db, user=user)
+    return get_task_detail(task_code, db=db, user=user, include_audit=True)
 
 
 def _updated_document_fields(doc, updates):
@@ -562,11 +441,11 @@ def create_field_verifications(
             basis_note=basis_note, source_ref=source_ref, actor=user,
         )
 
-    _run_and_persist(db, task, actor_id=user.id)
+    orchestration.run_and_persist(db, task, actor_id=user.id)
     task.needs_recheck = False
     db.commit()
     db.refresh(task)
-    return get_task_detail(task_code, db=db, user=user)
+    return get_task_detail(task_code, db=db, user=user, include_audit=True)
 
 
 @router.get("/{task_code}/field-verifications", response_model=list[FieldVerificationOut])
@@ -642,199 +521,43 @@ def supplement_task(
     # 仅业务经办人可补件
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
-    """经办人补件：提交已完成流式解析的补件文件（含服务器解析回执），
-    后端据回执校验入库并对整任务重核。文字识别进度由前端解析流程展示。
-    """
+    """经办人提交当前版本的真实补件，自动完成字段与 C1 初审并留痕。"""
     task = _get_task(db, task_code)
     task = lock_task_inputs(db, task)
-    if user.role != Role.OPERATOR or task.submitted_by != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="只能为自己提交的任务补件")
-    if task.status != TaskStatus.NEED_SUPPLEMENT:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="仅待补件任务可以补件")
-    if not payload.documents:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="请至少上传并识别一个补件文件")
-
     from ..business_review.supplements import apply_supplement_locked
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
-    latest_seq = max((item.seq or 0 for item in task.supplements), default=0)
-    supplement = models.Supplement(
-        task_id=task.id,
-        seq=latest_seq + 1,
-        supplement_type="file",
-        require_note=task.review_comment,
-        supply_note=(payload.note or "").strip() or None,
-        status="supplied",
-        supplied_by=user.id,
-        supply_time=models._now(),
-    )
+    from sqlalchemy import func
+    latest_seq = db.query(func.max(models.Supplement.seq)).filter_by(task_id=task.id).scalar() or 0
+    supplement = models.Supplement(task=task, seq=latest_seq + 1,
+        supplement_type='file' if payload.documents else 'field',
+        require_note=task.review_comment, supply_note=payload.note.strip() or None,
+        status='supplied', supplied_by=user.id, supply_time=models._now())
     db.add(supplement)
     db.flush()
-    changed_codes = {change.get("doc_code") for change in supplement_detail.get("changes", []) if change.get("pdf_file")}
-    for doc in task.documents:
-        if doc.doc_code in changed_codes:
-            doc.supplement_id = supplement.id
-    _run_and_persist(db, task, actor_id=user.id)
+    changed_codes = {change['doc_code'] for change in supplement_detail['changes']}
+    for document in task.documents:
+        if document.doc_code in changed_codes:
+            document.supplement_id = supplement.id
+    # Preserve original material and the supplement receipt in the input commit,
+    # even when the following AI execution fails.
+    anchor = latest_review_run(db, task.id)
+    if anchor is None:
+        anchor = create_review_run(db, task, actor_id=user.id, run_models=False)
+    supplement_detail.update(supplement_id=supplement.id, supplement_seq=supplement.seq,
+        parse_run_ids=sorted({d.parse_run_id for d in payload.documents if d.parse_run_id}),
+        current_digest=input_fingerprint(task), review_pending=True)
+    audit = models.BusinessReviewEvent(run_id=anchor.id, task_id=task.id, actor_id=user.id,
+        action="supplement", reason=payload.note.strip() or "未填写理由", detail=deepcopy(supplement_detail))
+    db.add(audit)
+    orchestration.run_and_persist(db, task, actor_id=user.id)
     review = latest_review_run(db, task.id)
-    db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=user.id,
-        action="supplement", reason=payload.note.strip() or "未填写理由", detail=supplement_detail))
+    if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+        supplement_detail.update(current_digest=review.input_hash, review_run_id=review.id, review_pending=False)
+        audit.run_id, audit.detail = review.id, supplement_detail
     task.needs_recheck = False
     db.commit()
     db.refresh(task)
     return _task_out(task)
-
-
-# ======================= 智能审核 Agent =======================
-@router.post("/{task_code}/ai/start", response_model=AISession)
-def ai_start(
-    task_code: str,
-    db: Session = Depends(get_db),
-    # 智能审核由审核人员发起
-    user: User = Depends(require_role(Role.REVIEWER)),
-):
-    """启动 / 重跑智能处理：返回归集树、思考流与待处置项。
-
-    若该任务尚无规则结果，则先执行一次规则核对（后端完成），
-    再据此合成智能处理会话。真实环境此处会驱动 LLM/推理引擎流式输出。
-    """
-    task = _get_task(db, task_code)
-    task = lock_task_inputs(db, task)
-    # 本请求后续会经过 run_all（_run_and_persist / build_session 的 [专项] 移交），
-    # 预加载核实层，避免规则层惰性加载触发查询
-    eager_load_verifications(db, task)
-
-    # 无结果则先跑规则，保证思考流有内容
-    if not task.results:
-        _run_and_persist(db, task, actor_id=user.id)
-        task.needs_recheck = False
-        db.commit()
-        db.refresh(task)
-
-    business_run = latest_review_run(db, task.id)
-    if business_run is None or not is_current(business_run, task):
-        _run_and_persist(db, task, actor_id=user.id)
-        db.commit()
-        db.refresh(task)
-
-    # 启动智能审核 → 任务进入「智能审核中」
-    task = lock_task_inputs(db, task)
-    if task.status != models.TaskStatus.COMPLETED:
-        task.status = models.TaskStatus.AI_REVIEWING
-        db.commit()
-        db.refresh(task)
-
-    session = build_session(task)
-    return AISession(task_code=task_code, **session)
-
-
-@router.post("/{task_code}/ai/complete", response_model=TaskOut)
-def ai_complete(
-    task_code: str,
-    db: Session = Depends(get_db),
-    # 智能审核播放完成后，由审核人端触发
-    user: User = Depends(require_role(Role.REVIEWER)),
-):
-    """智能审核完成：生成需处理队列后，任务进入「待复核」。
-
-    无论需处理队列是否为空都停在「待复核」，由审核人手动点「完成」归档。
-    """
-    task = _get_task(db, task_code)
-    task = lock_task_inputs(db, task)
-    if task.status not in (models.TaskStatus.COMPLETED, models.TaskStatus.NEED_SUPPLEMENT):
-        task.status = models.TaskStatus.TO_RECHECK
-        db.commit()
-        db.refresh(task)
-    return _task_out(task)
-
-
-@router.post("/{task_code}/ai/resolve", response_model=AIResolveOut)
-def ai_resolve(
-    task_code: str,
-    payload: AIResolveIn,
-    db: Session = Depends(get_db),
-    # 审核人对挂起项回复意见，智能处理方可继续
-    user: User = Depends(require_role(Role.REVIEWER)),
-):
-    """审核人处置某待处理项：
-      - accept：确认无实质影响 → 该项判定为 pass（保留原始差异留痕于 why）
-      - keep  ：保留异常 → 维持 fail
-      - ack   ：已知悉提示 → warn 保持不变
-    专项审核项（规则引擎移交、库中原本无记录）在首次处置时按审核人意见落库，
-    并同步到「规则审核结果」。返回处置后的最新计数，前端据此继续播放思考流。
-    """
-    task = _get_task(db, task_code)
-    task = lock_task_inputs(db, task)
-    if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能更改审核意见")
-    eager_load_verifications(db, task)   # _handoff_meta 内会跑 run_all
-    row = (
-        db.query(models.CheckResult)
-        .filter_by(task_id=task.id, rule_id=payload.pending_id)
-        .first()
-    )
-    if not row:
-        # 可能是专项审核项（run_all 中以 [专项] SKIP 移交、未落库）——据实时规则元数据补建
-        meta = _handoff_meta(task, payload.pending_id)
-        if not meta:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="待处置项不存在")
-        row = models.CheckResult(
-            task_id=task.id, rule_id=meta["rule_id"], rule_name=meta["rule_name"],
-            dimension=meta["dimension"], status="warn",
-            why=f"【专项审核】{meta['why']}", suggestion=meta["suggestion"], detail=[],
-        )
-        db.add(row)
-
-    # 改判通过的理由是"可空但必须留痕"：不强制填写，但一律记录是谁、何时、
-    # 把哪条判定从什么状态改成了什么；未填理由也会被标注出来，便于事后追溯。
-    reason_text = payload.comment.strip()
-
-    previous_status = row.status if isinstance(row.status, str) else row.status.value
-    if payload.kind == "accept":
-        row.status = "pass"
-        note = f"【人工判定】{user.display_name} 确认该处异常无实质影响，判定为通过。"
-        if reason_text:
-            note += f" 理由：{reason_text}。"
-        else:
-            note += "（未填写理由）"
-        row.why = note + f"（原始判定：{row.why}）"
-    # keep / ack 不改变 status，仅记录意见
-    elif payload.comment:
-        row.why = f"{row.why}【{user.display_name} 审核意见：{payload.comment}】"
-
-    # 人工处置一律留痕：谁、把什么状态改成了什么、依据是什么
-    review_run = latest_review_run(db, task.id)
-    if review_run is not None:
-        db.add(models.BusinessReviewEvent(
-            run_id=review_run.id,
-            task_id=task.id,
-            finding_id=payload.pending_id,
-            actor_id=user.id,
-            action=f"ai_{payload.kind}",
-            reason=reason_text,
-            detail={
-                "rule_id": payload.pending_id,
-                "actor_name": user.display_name,
-                "previous_status": previous_status,
-                "new_status": row.status if isinstance(row.status, str) else row.status.value,
-                # 未填理由的改判要能被筛出来复核
-                "reason_provided": bool(reason_text),
-            },
-        ))
-
-    db.commit()
-
-    # 最新计数
-    counts = {"pass": 0, "fail": 0, "warn": 0}
-    for r in task.results:
-        key = r.status.value if hasattr(r.status, "value") else str(r.status)
-        if key in counts:
-            counts[key] += 1
-
-    return AIResolveOut(
-        pending_id=payload.pending_id,
-        kind=payload.kind,
-        new_status=row.status if isinstance(row.status, str) else row.status.value,
-        counts=counts,
-    )
 
 
 @router.get("/{task_code}/results", response_model=list[CheckResultOut])
@@ -867,9 +590,16 @@ def get_business_review(
     task_code: str,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    include_audit: bool = False,
 ):
+    """Page conclusions and evidence; include_audit=true reads full stored traces."""
     task = _get_task(db, task_code)
-    return run_response(latest_review_run(db, task.id), task)
+    from ..business_review.read_projection import review_for_display
+    from ..business_review.supplements import supplement_input_digest
+    from ..business_review.execution import latest_execution
+    result = run_response(review_for_display(db, task.id, include_audit=include_audit), task)
+    return {**result, 'execution': latest_execution(db, task.id),
+        'current_supplement_digest': supplement_input_digest(task, input_digest=result['current_input_digest'])}
 
 
 def _render_business_review_report(db: Session, task, review_run, *, process_report: bool) -> HTMLResponse:
@@ -957,11 +687,17 @@ def run_business_review(
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
-    _run_and_persist(db, task, actor_id=user.id)
+    orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True)
+    # A real review run, rather than a client-side playback event, advances the
+    # task into the reviewer decision stage.
+    from ..business_review.execution import latest_execution
+    execution = latest_execution(db, task.id)
+    task.status = (models.TaskStatus.AI_REVIEWING if settings.BUSINESS_EXECUTION_MODE == 'postgres'
+                   and execution and execution['status'] != 'completed' else models.TaskStatus.TO_RECHECK)
     task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)
-    return run_response(review_run, task)
+    return {**run_response(review_run, task), 'execution': latest_execution(db, task.id)}
 
 
 @router.post("/{task_code}/business-review/resolve")

@@ -4,7 +4,7 @@ from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
-from .c1 import Question, decide
+from .c1 import VERSION, Question, ReviewInputMismatch, decide
 from .verifications import field_decisions
 from ..parsing.current import current_parsing
 from ..parsing.source_context import field_source_context
@@ -157,7 +157,7 @@ def _sdk_state(base, batch_questions, batch_rules):
     return json.dumps({**base, "rules": batch_rules}, ensure_ascii=False, default=str)
 
 
-def review_rules(task, findings, client):
+def review_rules(task, findings, client, *, previous_findings=None):
     from .c1_workflow import node_type
     selected = {f['rule_id']: f for f in findings if
         f.get('tier') != 'parse_quality' and node_type(f['rule_id']) == 'business_c1'}
@@ -206,7 +206,7 @@ def review_rules(task, findings, client):
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
             "不得编造原件、金额或外部核验结果。"))
         rules.append({**{k: finding.get(k) for k in ('rule_id', 'rule_name', 'status', 'raw_status',
-            'why', 'suggestion', 'evidence', 'automation_blocked')},
+            'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')},
             "source_mapping": {k: v for k, v in source_mapping.items() if k not in {"source_definition", "mapping_rows"}},
             "source_mapping_rows": source_mapping.get("mapping_rows", []),
             "source_definition": source_definition,
@@ -239,19 +239,33 @@ def review_rules(task, findings, client):
                 '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
     outputs, all_rows = [], {}
+    previous = {f['rule_id']: f for f in (previous_findings or [])}
+    for rid in selected:
+        finding = previous.get(rid) or {}
+        row = finding.get('c1_review') or {}
+        if (finding.get('c1', {}).get('version') == VERSION and not row.get('service_error')
+                and (row.get('status') in {'pass', 'fail', 'not_applicable', 'needs_review'} or finding.get('resolution'))):
+            all_rows[rid] = deepcopy(row)
+    reused_ids = list(all_rows)
+    pending = [(q, rule) for q, rule in zip(questions, rules) if q.id not in all_rows]
     # Bounded transport batches, never a business-rule whitelist.  Keep the
     # batch small enough for the SDK to finish a structured response before
     # its context compactor spends the output budget; every rule still runs.
-    for offset in range(0, len(questions), 3):
-        batch_questions, batch_rules = questions[offset:offset+3], rules[offset:offset+3]
+    for offset in range(0, len(pending), 3):
+        batch = pending[offset:offset+3]
+        batch_questions = [q for q, _ in batch]
+        batch_rules = [rule for _, rule in batch]
         state = json.dumps({**base, 'rules': batch_rules}, ensure_ascii=False, default=str)
         jev_state = _jev_state(base, batch_questions)
         sdk_state = _sdk_state(base, batch_questions, batch_rules)
         try:
             output = decide(state, batch_questions, client, jev_state=jev_state, sdk_state=sdk_state)
+        except ReviewInputMismatch:
+            raise
         except Exception as exc:
             output = {'items': {q.id: {'value': None, 'status': 'needs_review', 'stage': 'sdk',
-                'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'llm_fallback'} for q in batch_questions}}
+                'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'llm_fallback',
+                'service_error': 'c1_batch_failed'} for q in batch_questions}}
         output['request_chars'] = len(state)
         output['jev_request_chars'] = len(jev_state)
         output['sdk_request_chars'] = output.get('sdk_request_chars', len(sdk_state))
@@ -261,22 +275,26 @@ def review_rules(task, findings, client):
     for rule in rules:
         rid = rule['rule_id']
         finding = selected[rid]
-        row = all_rows.get(rid) or {'status': 'needs_review', 'reason': 'C1缺少该ID结果'}
+        row = all_rows.get(rid) or {'status': 'needs_review', 'reason': 'C1缺少该ID结果',
+                                   'service_error': 'c1_missing_item'}
         if current_version != base['task_version']:
             row = {'status': 'needs_review', 'reason': '输入版本已变化，旧AI结果未应用',
                    'route': 'stale_input', 'trace': row.get('trace') or []}
-            all_rows[rid] = row
+        all_rows[rid] = row
         status = row.get('status', 'needs_review')
-        finding['rule_result_before_c1'] = {k: rule[k] for k in ('raw_status', 'status', 'why', 'automation_blocked')}
+        finding['rule_result_before_c1'] = {k: rule[k] for k in (
+            'raw_status', 'status', 'why', 'automation_blocked', 'completion_cause')}
         finding['c1_review'] = {**row, 'final_approval': False}
-        finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status in {'pass', 'not_applicable'}
+        finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status != 'fail'
         finding.update(status=status, confidence=row.get('confidence'), reason=row.get('reason'),
             reminder=row.get('reminder') or [], evidence_refs=row.get('evidence_refs') or [],
             route=row.get('route'), model_trace=row.get('trace') or [],
-            requires_resolution=status in {'fail', 'needs_review'}, automation_blocked=False)
+            requires_resolution=status in {'fail', 'needs_review'} or finding['hard_rule_difference'],
+            automation_blocked=False, completion_cause=None)
         finding['why'] = row.get('reason') or 'C1未决'
         finding['initial_review_basis'] = {'kind': 'c1_initial_review', 'task_version': base['task_version'],
                                           'stage': row.get('stage'), 'final_approval': False}
-        finding['c1'] = {'items': {rid: row}, 'version': outputs[0].get('version')}
+        finding['c1'] = {'items': {rid: row}, 'version': VERSION}
         finding['tier'] = 'c1_initial_review'
-    return {'items': all_rows, 'batches': outputs, 'request_chars': sum(o['request_chars'] for o in outputs)}
+    return {'items': all_rows, 'batches': outputs, 'reused_rule_ids': reused_ids,
+            'request_chars': sum(o['request_chars'] for o in outputs)}

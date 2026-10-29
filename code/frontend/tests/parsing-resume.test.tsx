@@ -7,7 +7,7 @@ import type { ParseResult } from '@/types'
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 vi.mock('react-router-dom', async importOriginal => ({ ...await importOriginal<object>(), useNavigate: () => navigate }))
-vi.mock('@/api', () => ({ api: { resumeParseRun: vi.fn(), parseFiles: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(), materialSets: vi.fn().mockResolvedValue({ sets: [] }) } }))
+vi.mock('@/api', () => ({ api: { resumeParseRun: vi.fn(), parseFiles: vi.fn(), submitTaskFiles: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(), materialSets: vi.fn().mockResolvedValue({ sets: [] }) } }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -66,7 +66,7 @@ describe('解析结果恢复', () => {
     await screen.findByLabelText('净重')
     expect((screen.getByLabelText('任务提款金额') as HTMLInputElement).value).toBe('90071992547409.93')
     fireEvent.change(screen.getByLabelText('任务提款金额'), { target: { value: '90071992547409.95' } })
-    expect(api.resumeParseRun).toHaveBeenCalledWith(runId, expect.any(Function))
+    expect(api.resumeParseRun).toHaveBeenCalledWith(runId, expect.any(Function), expect.any(AbortSignal))
     fireEvent.change(screen.getByLabelText('净重'), { target: { value: '89.860' } })
     fireEvent.change(screen.getByLabelText('净重核实说明'), { target: { value: '对照原件第1页净重，单位仍待核实' } })
     fireEvent.click(screen.getByRole('button', { name: /继续保存待处理任务/ }))
@@ -84,36 +84,17 @@ describe('解析结果恢复', () => {
     expect(navigate).toHaveBeenCalledWith('/tasks/2026-TEST')
   })
 
-  it.each(['ready', 'needs_review'] as const)('上传快捷入口在%s状态保持原金额字符串', async status => {
-    vi.mocked(api.parseFiles).mockResolvedValue({ ...result, suggested_amount: '90071992547409.93', status })
-    vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-TEST' } as Awaited<ReturnType<typeof api.createTask>>)
+  it('快捷入口只提交原件，由后台解析和保存，不在浏览器重新计算金额', async () => {
+    vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: runId, state: 'queued' })
     const { container } = render(<App><CreateTaskView /></App>)
-    const chooser = container.querySelector('input[type="file"]') as HTMLInputElement
-    fireEvent.change(chooser, { target: { files: [new File(['synthetic'], 'synthetic.pdf', { type: 'application/pdf' })] } })
-    const upload = screen.getByRole('button', { name: /上传并自动初审/ })
-    await waitFor(() => expect((upload as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(upload)
-    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
-      drawdown_amount: '90071992547409.93',
-      documents: [expect.objectContaining({ field_confirmations: {} })],
-    })))
-  })
-
-  it('原件未识别出字段或文字时仍提交单据供含未决初审，不要求先人工确认', async () => {
-    vi.mocked(api.parseFiles).mockResolvedValue({ ...result, documents: [{ ...result.documents[0], fields: [],
-      page_diagnostics: [{ block_count: 0, recognized_character_count: 0, error_codes: ['OCR_UNREADABLE'] }],
-    }] })
-    vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-UNRESOLVED' } as Awaited<ReturnType<typeof api.createTask>>)
-    const { container } = render(<App><CreateTaskView /></App>)
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: {
-      files: [new File(['synthetic unreadable'], 'synthetic.pdf', { type: 'application/pdf' })],
-    } })
+    const file = new File(['synthetic'], 'synthetic.pdf', { type: 'application/pdf' })
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
     const upload = screen.getByRole('button', { name: /上传并自动初审/ }) as HTMLButtonElement
     await waitFor(() => expect(upload.disabled).toBe(false))
     fireEvent.click(upload)
-    await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
-      documents: [expect.objectContaining({ parse_run_id: runId, fields: {} })],
-    })))
-    expect(navigate).toHaveBeenCalledWith('/tasks/2026-UNRESOLVED')
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard'))
+    expect(api.submitTaskFiles).toHaveBeenCalledWith([file])
+    expect(api.parseFiles).not.toHaveBeenCalled()
+    expect(api.createTask).not.toHaveBeenCalled()
   })
 })

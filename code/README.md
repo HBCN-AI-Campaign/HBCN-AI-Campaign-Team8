@@ -26,12 +26,11 @@ code/
 │   │   ├── models.py           ORM 模型
 │   │   ├── schemas.py          Pydantic DTO
 │   │   ├── security.py         JWT + bcrypt + 角色权限
-│   │   ├── seed.py             种子数据（默认账号 + 样本任务）
-│   │   ├── parse_agent.py      📌 文件解析 Agent（当前 Mock，待协作实现）
-│   │   ├── review_agent.py     📌 专项审核 Agent（流程编排，待协作实现）
-│   │   ├── rule_engine/        规则引擎（注册表模式，27 条规则）
+│   │   ├── seed.py             仅初始化本地开发账号，不生成业务记录
+│   │   ├── parse_agent.py      文件解析与字段来源适配（实际服务状态以运行配置和回执为准）
+│   │   ├── rule_engine/        规则引擎（注册表模式，实际启用项以运行记录为准）
 │   │   └── routers/            auth / tasks 路由
-│   ├── sample_pdfs/            样本单据 PDF（随仓库分发，经 /pdf/<file> 访问）
+│   ├── sample_pdfs/            历史离线测试样本（网站不托管、不回退读取）
 │   ├── uploads/                经办人上传的真实 PDF（运行时按批次落盘，不入库，经 /uploads/<批次>/<file> 访问）
 │   ├── requirements.txt
 │   └── .env.example
@@ -52,52 +51,42 @@ code/
 
 | 模块 | 文件 | 说明 |
 |---|---|---|
-| **解析 Agent** | `backend/app/parse_agent.py` | 上传单据 → 结构化字段识别（OCR/LLM），**并记录每个字段在原件 PDF 中的位置**。当前为 Mock 桩实现，由对应成员替换为真实解析逻辑。 |
-| **专项审核 Agent** | `backend/app/review_agent.py` | 承接规则引擎移交的 `[专项]` 项（节假日、汇率、提单验真、制裁名单、法规检索、语义翻译），调用外部能力/LLM。当前为 Mock，由对应成员实现。 |
-| 规则引擎 / API / 前端 | `rule_engine/` · `routers/` · `frontend/` | 已就绪，可直接运行。 |
+| **解析 Agent** | `backend/app/parse_agent.py` | 上传单据 → 结构化字段与原件位置适配。是否实际调用 OCR/视觉服务由运行配置和解析回执证明，不能凭本说明宣称完成。 |
+| **专项审核** | `business_review/` | 现行审核以业务审核运行记录、finding 和审计事件为准；旧的动画式专项审核适配已移除。 |
+| 规则引擎 / API / 前端 | `rule_engine/` · `routers/` · `frontend/` | 源码已集成；目标环境可用性与真实业务范围须看对应验收记录。 |
 
-> 两个 Agent 的输入/输出契约见各文件顶部的 docstring；替换实现时保持接口不变即可无缝对接。
+> 旧智能审核接口已从当前任务路由移除；业务审核以现行 `business_review` 运行记录为准。历史接口代码和文档只作迁移参考，不能作为真实执行证据。
 
 ---
 
-## � 多文件上传与「一键载入模板」
+## 多文件上传与真实材料解析
 
-创建任务第一步支持**一次上传多个 PDF**，前后端用标准 **multipart/form-data** 传输——
-与真人手动选文件上传完全同一条链路。
+创建任务支持一次上传多个文件，通过 `multipart/form-data` 提交到 `/api/parsing/runs`，再按运行编号读取状态与解析回执。可配置本机已获准的真实材料目录；未配置或加载失败时，页面提示原因并允许手动上传，不使用仓库样本替代。
 
 **传输机制：**
 
 ```
-前端 (api.ts · parseFiles)                后端 (routers/tasks.py · /parse)
+前端 (api.ts · parseFiles)                后端 (routers/parsing.py)
 ─────────────────────────                ────────────────────────────────
 const form = new FormData()              files: list[UploadFile] = File(...)
 files.forEach(f =>                        # 同名字段 files 自动收成文件数组
   form.append('files', f))               for f in files: await f.read()
-POST /api/tasks/parse                     → 落盘 uploads/<批次>/<文件名>
-  Content-Type: multipart/form-data       → 返回每单据 pdf_file 指向上传件
+POST /api/parsing/runs                    → 保存原件并返回 run_id
+GET /api/parsing/runs/{run_id}            → 返回实际状态、诊断和解析回执
 ```
 
-- **文件个数不限**：N 个文件都以**同名字段 `files`** 逐个 `append`，FastAPI 用
-  `list[UploadFile]` 自动收成数组。8 个、20 个都一样。
+- 多文件以同名字段 `files` 逐个提交；实际大小、类型、页数和服务额度限制以运行配置为准。
 - **落盘**：每次解析生成一个批次目录 `uploads/<batch_id>/`，保存本次上传的真实 PDF；
   `pdf_file` 记为 `uploads/<batch_id>/<文件名>`，「定位原文」预览到的即本次真实上传件。
 - `uploads/` 已在 `.gitignore` 中忽略（运行时产物，不入库）。
 
-**「一键载入模板 8 个文件」**（`CreateTaskView.tsx · loadTemplate`）：
-为方便演示，该按钮会**真的 `fetch` `/pdf/` 下的 8 个样本 PDF 二进制**，封装成 `File`
-（文件名用中文模板名）后放进上传列表——**走和真人上传完全一致的 multipart 流程**，
-不是占位空文件。因此后续「定位原文」高亮的就是真实 PDF 内容。
-
-> 接真实场景：`/parse` 已把上传的二进制落盘。当前 Mock 仅按文件名推断单据类型、
-> 不解析内容；替换 `parse_agent.parse_files` 为真实 OCR/LLM 时，可直接读取
-> `uploads/<批次>/` 下的文件二进制。
+解析是否调用 OCR/视觉服务、是否成功及字段是否有证据，以对应运行回执为准；上传成功或回执状态完成不代表全部字段正确、规则通过或贷款审批完成。
 
 ---
 
 ## �🔍 定位原文（字段级 PDF 高亮）
 
-规则核对出的每一项、以及解析出的每个字段，都能**一键跳回原件 PDF 并高亮出错位置**，
-便于审核人员核验证据、经办人复核识别结果。
+具备有效页码和真实坐标的字段/规则证据可定位并高亮原件；缺少坐标时显示“无法定位”，不能画示例框或据此声称已经核验。
 
 **数据链路：**
 
@@ -111,19 +100,16 @@ POST /api/tasks/parse                     → 落盘 uploads/<批次>/<文件名
 **字段定位结构（归一化坐标，与分辨率无关）：**
 
 ```python
-# parse_agent.py 中每个字段的 source：
+# 结构示意，数值不是任何真实材料的定位证据：
 source = {
     "page": 1,                        # 1-based 页码
     "bbox": [0.12, 0.30, 0.38, 0.34], # [x0,y0,x1,y1] 归一化 0~1，左上角原点
 }
 ```
 
-- 后端把 PDF 静态托管：仓库样本在 `/pdf/<file>`（`backend/sample_pdfs/`），
-  经办人上传件在 `/uploads/<批次>/<file>`（`backend/uploads/`）。`PdfSourceViewer.tsx`
-  依据 `pdf_file` 是否以 `uploads/` 开头自动选对应路径。
+- 网站只读取真实上传原件，走带鉴权的 `/uploads/<批次>/<file>` 接口；不再提供 `/pdf/<file>` 样本路由，也不把裸文件名回退到仓库样本。
 - 前端组件 `PdfSourceViewer.tsx` 用 `pdfjs-dist` 渲染指定页，并按 bbox 叠加高亮框。
-- **接真实 OCR 时**：Azure Document Intelligence / AWS Textract / PaddleOCR 等都会返回字段级坐标，
-  把 Mock 里手工标注的 `bbox` 换成服务返回值（归一化到 0~1）即可，前端无需改动。
+- 坐标只能来自真实解析回执或有审计的人工核实；模型文本结论和缺失坐标不能生成高亮。
 
 ---
 
@@ -144,7 +130,7 @@ python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-# 初始化数据库 + 种子数据（默认账号 + 样本任务）
+# 初始化本地开发账号（不会生成客户、任务、单据或审核结果）
 python -m app.seed
 
 # 启动服务（http://127.0.0.1:8000）
@@ -184,7 +170,7 @@ npm run dev        # 启动开发服务器（http://localhost:5173）
 
 | 操作 | 命令（在对应目录执行） |
 |---|---|
-| 后端：重建数据库 | `cd backend && python -m app.seed` |
+| 后端：初始化本地开发账号 | `cd backend && python -m app.seed`（不重建或灌入业务数据） |
 | 后端：启动服务 | `cd backend && uvicorn app.main:app --app-dir "$(pwd)" --port 8000` |
 | 前端：安装依赖 | `cd frontend && npm install` |
 | 前端：开发模式 | `cd frontend && npm run dev` |
@@ -223,4 +209,4 @@ cp .env.example .env
 - **端口被占用**：后端 `pkill -f "uvicorn app.main:app"`；前端改 `vite.config.ts` 的 `server.port`。
 - **改了后端代码没生效**：启动命令未加 `--reload`，需重启 uvicorn。
 - **登录接口**：使用 OAuth2 表单编码（`username=...&password=...`），非 JSON。
-- **数据库想重置**：删除 `backend/loan_review.db` 后重跑 `python -m app.seed`。
+- **数据库结构变化**：先核对实际连接目标和备份，再使用迁移；账号初始化不替代迁移，也不应删除已有业务库。

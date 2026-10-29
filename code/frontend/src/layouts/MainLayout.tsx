@@ -13,7 +13,7 @@ function VersionTag() {
   const [meta, setMeta] = useState<{ app_version?: string; parse_engine_version?: string; parse_engine_changelog?: Record<string, string> } | null>(null)
   useEffect(() => {
     let alive = true
-    http.get('/meta')
+    http.get('/api/meta')
       .then((res) => { if (alive) setMeta(res.data) })
       .catch(() => { /* 版本信息缺失不影响业务页面 */ })
     return () => { alive = false }

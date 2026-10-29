@@ -82,12 +82,12 @@ export function typeLabel(code: string): string {
   return TYPE_LABEL[code] || code
 }
 
-/** Build the API path used to load an uploaded or bundled PDF. */
+/** Build the authenticated original path; never substitute a bundled demo PDF. */
 export function documentUrl(pdfFile: string): string {
   if (pdfFile.startsWith('uploads/')) {
     return appPath('/' + pdfFile.split('/').map(encodeURIComponent).join('/'))
   }
-  return appPath(`/pdf/${encodeURIComponent(pdfFile)}`)
+  throw new Error('原件路径无效，无法读取；不会使用演示样本替代')
 }
 
 /**

@@ -3,13 +3,14 @@ import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
-import { oldRuleResults, syntheticRun } from './fixtures/synthetic-review'
+import { oldRuleResults, syntheticFinding, syntheticRun } from './fixtures/synthetic-review'
 
-const { downloadProcessReport, businessReview, taskDetail, getResults } = vi.hoisted(() => ({
+const { downloadProcessReport, businessReview, taskDetail, getResults, refreshParsing } = vi.hoisted(() => ({
   downloadProcessReport: vi.fn(),
   businessReview: vi.fn(),
   taskDetail: vi.fn(),
   getResults: vi.fn(),
+  refreshParsing: vi.fn(),
 }))
 
 vi.mock('@/api', () => ({
@@ -17,6 +18,7 @@ vi.mock('@/api', () => ({
     businessReview,
     taskDetail,
     getResults,
+    refreshParsing,
     downloadBusinessReviewProcessReport: downloadProcessReport,
   },
 }))
@@ -72,12 +74,12 @@ vi.mock('@/views/task-object/hooks/useObjectGraph', () => ({
 
 import TaskObjectView from '@/views/TaskObjectView'
 
-function mountTask() {
+function mountTask(path = '/') {
   return render(
     <StrictMode>
       <ConfigProvider theme={{ token: { motion: false } }}>
         <App>
-          <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <TaskObjectView taskCode="2026-0006" />
           </MemoryRouter>
         </App>
@@ -97,6 +99,7 @@ function expectActive(key: string) {
   expect(selected.getAttribute('aria-selected')).toBe('true')
   expect(document.querySelectorAll('[role="tab"][aria-selected="true"]')).toHaveLength(1)
   const panel = document.getElementById(selected.getAttribute('aria-controls')!)
+  expect(panel, `selected tab: ${selected.outerHTML}`).not.toBeNull()
   expect(panel?.classList.contains('ant-tabs-tabpane-active')).toBe(true)
   expect(panel?.getAttribute('aria-hidden')).not.toBe('true')
   return panel!
@@ -127,6 +130,49 @@ describe('TaskObjectView report download', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   })
 
+  it('补件链接直接进入最终回复页，不要求用户手动寻找补件入口', async () => {
+    mountTask('/tasks/2026-0006?tab=final')
+    await waitFor(() => expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）'))
+  })
+
+  it.each(['detail', 'results'])('统一后端状态：%s读取失败不渲染空任务，刷新后恢复', async failed => {
+    const request = failed === 'detail' ? taskDetail : getResults
+    request.mockRejectedValue(new Error('isolated read unavailable'))
+    mountTask('/tasks/2026-0006?tab=final')
+    await screen.findByText('任务详情或核对结果暂不可用')
+    expect(screen.queryByText('客户待核实')).toBeNull()
+    expect(screen.queryByRole('button', { name: /审核通过，归档/ })).toBeNull()
+    if (failed === 'detail') taskDetail.mockResolvedValue({
+      id: 6, task_code: '2026-0006', status: 'to_recheck', borrower: '读取恢复的客户',
+      documents: [], result_counts: {},
+    })
+    else getResults.mockResolvedValue([])
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务详情' }))
+    await waitFor(() => expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）'))
+    expect(screen.queryByText('任务详情或核对结果暂不可用')).toBeNull()
+  })
+
+  it('统一后端状态：字段重识别queued只确认受理，不误判无结果为失败', async () => {
+    const detail = { id: 6, task_code: '2026-0006', status: 'to_recheck', borrower: '隔离合成', documents: [], result_counts: {} }
+    const snapshot = { is_current: false, findings: [], advisories: {}, decision_model: {
+      status: 'partial', threshold: .9, field_resolution: { errors: [{ code: 'ISOLATED_PREVIOUS_ERROR' }] },
+    } }
+    businessReview.mockResolvedValue(snapshot)
+    refreshParsing.mockImplementation(async () => {
+      const execution = { id: 'a'.repeat(32), job_id: 1, stage: 'refresh', status: 'queued', attempts: 0, retryable: false }
+      businessReview.mockResolvedValue({ ...snapshot, execution })
+      return { status: 'queued', task: detail, task_code: detail.task_code, task_id: detail.id, changed: false, execution }
+    })
+    mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    fireEvent.click(tab('parsing-evidence'))
+    fireEvent.click(await screen.findByRole('button', { name: '重新识别字段' }))
+    await screen.findByText('服务端执行状态：排队中')
+    expect(refreshParsing).toHaveBeenCalledExactlyOnceWith('2026-0006', undefined)
+    expect((screen.getByRole('button', { name: '重新识别字段' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByText(/未收到可确认的 AI 字段处理结果/)).toBeNull()
+  })
+
   it('顶部、最终提示和草稿使用当前持久审核，原规则仍明确保留 (isolated synthetic)', async () => {
     businessReview.mockResolvedValue({ ...syntheticRun, task_code: '2026-0006' })
     getResults.mockResolvedValue(oldRuleResults)
@@ -140,6 +186,31 @@ describe('TaskObjectView report download', () => {
     await waitFor(() => expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value).toContain('当前理由 fail-0'))
     expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value).not.toContain('旧字段缺失')
     expect(screen.queryByText(/存在 7 项不通过/)).toBeNull()
+  })
+
+  it.each([
+    { name: '原规则fail计数不阻挡当前结果', raw: oldRuleResults, findings: [syntheticFinding('pass')], current: true, disabled: false },
+    { name: '原规则空表不另设门槛', raw: [], findings: [syntheticFinding('pass')], current: true, disabled: false },
+    { name: '后端未要求处置不从fail再裁决', raw: oldRuleResults,
+      findings: [{ ...syntheticFinding('fail'), requires_resolution: false }], current: true, disabled: false },
+    { name: '硬边界原因仍阻挡', raw: [],
+      findings: [{ ...syntheticFinding('pass'), completion_blocked_reason: '隔离硬边界原因' }], current: true, disabled: true },
+    { name: '后端未处置项仍阻挡', raw: [], findings: [syntheticFinding('needs_review')], current: true, disabled: true },
+    { name: '失效审核版本仍阻挡', raw: [], findings: [syntheticFinding('pass')], current: false, disabled: true },
+    { name: '空审核结果不认定完成', raw: [], findings: [], current: true, disabled: true },
+  ])('单轮减法：终审按钮遵循当前版本与后端原因：$name', async ({ raw, findings, current, disabled }) => {
+    businessReview.mockResolvedValue({ ...syntheticRun, status: disabled ? 'needs_review' : 'ready_for_approval',
+      is_current: current, findings })
+    getResults.mockResolvedValue(raw)
+    const view = mountTask()
+    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    await waitFor(() => expect(view.container.querySelector('.hdr-redline')?.textContent)
+      .toContain(current && findings.length ? '当前审核：' : '尚无当前有效审核结论'))
+    fireEvent.click(tab('final'))
+    expect((screen.getByRole('button', { name: /审核通过，归档/ }) as HTMLButtonElement).disabled).toBe(disabled)
+    if (findings.some(finding => finding.completion_blocked_reason)) {
+      expect(screen.getByText(/当前审核仍有 1 项待处置/)).toBeTruthy()
+    }
   })
 
   it('does not let an earlier parent GET replace a newer panel snapshot', async () => {

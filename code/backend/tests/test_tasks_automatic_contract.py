@@ -41,6 +41,9 @@ class AutomaticTaskContracts(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
         fixtures.FieldVerificationTests.setUp(self)
+        receipt_sessions = patch('app.parsing.jobs._sessions', return_value=self.sessions)
+        receipt_sessions.start()
+        self.addCleanup(receipt_sessions.stop)
 
     tearDown = fixtures.FieldVerificationTests.tearDown
 
@@ -212,9 +215,96 @@ class AutomaticTaskContracts(unittest.TestCase):
             self.assertEqual(event.detail['previous_digest'], digest)
             self.assertEqual(event.detail['previous_documents'][0]['pdf_file'], 'uploads/fixture.pdf')
             self.assertEqual(event.detail['changes'][0]['previous_document']['fields']['_parsing'], raw)
+            batch = db.query(models.Supplement).filter_by(task_id=saved.task_id).one()
+            self.assertEqual((batch.seq, batch.status, batch.supplement_type), (1, 'supplied', 'file'))
+            self.assertEqual(batch.supplied_by, owner)
+            self.assertEqual(saved.supplement_id, batch.id)
+            self.assertEqual(event.detail['supplement_id'], batch.id)
+            self.assertEqual(event.detail['parse_run_ids'], [new_run])
+            self.assertEqual(event.detail['review_run_id'], event.run_id)
         self.assertTrue(any(op == 'rule_review' for op, _ in self.sdk_inputs))
         stale = self.client.post(f'/api/tasks/{code}/supplement', headers=self.operator, json=payload)
         self.assertEqual(stale.status_code, 409)
+
+    def test_next_round_uses_new_batch_digest_even_when_material_values_are_unchanged(self):
+        code, identity, raw, receipt = self.prepare()
+        with self.sessions() as db:
+            task = db.get(models.Document, identity).task
+            task.status = models.TaskStatus.NEED_SUPPLEMENT
+            db.commit()
+        first = self.client.get(f'/api/tasks/{code}/business-review', headers=self.operator).json()
+        payload = {'note': 'Synthetic clarification without changing a field',
+            'input_digest': first['current_supplement_digest']}
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=receipt):
+            response = self.client.post(f'/api/tasks/{code}/supplement', headers=self.operator, json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        with self.sessions() as db:
+            task = db.get(models.Document, identity).task
+            task.status = models.TaskStatus.NEED_SUPPLEMENT
+            db.commit()
+        current = self.client.get(f'/api/tasks/{code}/business-review', headers=self.operator).json()
+        self.assertNotEqual(current['current_supplement_digest'], payload['input_digest'])
+        self.sdk_inputs.clear()
+        stale = self.client.post(f'/api/tasks/{code}/supplement', headers=self.operator, json=payload)
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(self.sdk_inputs, [])
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=receipt):
+            response = self.client.post(f'/api/tasks/{code}/supplement', headers=self.operator,
+                json={**payload, 'input_digest': current['current_supplement_digest'],
+                      'field_updates': [{'doc_code': 'DD-1', 'field_key': 'amount', 'value': '100'}]})
+        self.assertEqual(response.status_code, 200, response.text)
+        with self.sessions() as db:
+            batches = db.query(models.Supplement).order_by(models.Supplement.seq).all()
+            self.assertEqual([batch.seq for batch in batches], [1, 2])
+            self.assertEqual(db.get(models.Document, identity).supplement_id, batches[1].id)
+
+    def test_concurrent_supplement_requests_commit_only_one_batch(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import sqlite3
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        code, identity, raw, receipt = self.prepare()
+        with self.sessions() as db:
+            db.get(models.Document, identity).task.status = models.TaskStatus.NEED_SUPPLEMENT
+            db.commit()
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / 'isolated-concurrent-supplements.db'
+        source = self.engine.raw_connection()
+        destination = sqlite3.connect(path)
+        try: source.driver_connection.backup(destination)
+        finally: source.close(); destination.close()
+        engine = create_engine('sqlite:///' + str(path), connect_args={'check_same_thread': False})
+        self.addCleanup(engine.dispose)
+        self.sessions = sessionmaker(bind=engine, expire_on_commit=False)
+        current = self.client.get(f'/api/tasks/{code}/business-review', headers=self.operator).json()
+        payload = {'note': 'Synthetic concurrent clarification', 'input_digest': current['current_supplement_digest']}
+        with patch('app.business_review.parsing_refresh.recover_run', return_value=receipt), ThreadPoolExecutor(max_workers=2) as workers:
+            responses = list(workers.map(lambda _: self.client.post(f'/api/tasks/{code}/supplement',
+                headers=self.operator, json=payload), range(2)))
+        self.assertEqual(sorted(r.status_code for r in responses), [200, 409], [r.text for r in responses])
+        with self.sessions() as db:
+            self.assertEqual(db.query(models.Supplement).count(), 1)
+            self.assertEqual(db.query(models.BusinessReviewEvent).filter_by(action='supplement').count(), 1)
+
+    def test_failed_review_rolls_back_batch_and_task_changes_together(self):
+        code, identity, raw, receipt = self.prepare()
+        with self.sessions() as db:
+            document = db.get(models.Document, identity)
+            document.task.status = models.TaskStatus.NEED_SUPPLEMENT
+            db.commit()
+            before = deepcopy(document.fields)
+        current = self.client.get(f'/api/tasks/{code}/business-review', headers=self.operator).json()
+        with patch('app.business_review.orchestration.run_and_persist', side_effect=RuntimeError('synthetic review failure')):
+            with self.assertRaises(RuntimeError):
+                self.client.post(f'/api/tasks/{code}/supplement', headers=self.operator,
+                    json={'note': 'Synthetic rollback check', 'input_digest': current['current_supplement_digest'],
+                          'field_updates': [{'doc_code': 'DD-1', 'field_key': 'amount', 'value': '333'}]})
+        with self.sessions() as db:
+            document = db.get(models.Document, identity)
+            self.assertEqual(document.task.status, models.TaskStatus.NEED_SUPPLEMENT)
+            self.assertEqual(document.fields, before)
+            self.assertIsNone(document.supplement_id)
+            self.assertEqual(db.query(models.Supplement).count(), 0)
 
     def test_stale_supplement_rejected_before_receipt_or_models(self):
         code, identity, raw, receipt = self.prepare()

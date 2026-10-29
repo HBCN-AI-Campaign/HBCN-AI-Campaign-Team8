@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { appBase } from '@/deployment'
+import { parseRunErrorText, parsingProgressText } from '@/parsing/progress'
 import { message as staticMessage } from 'antd'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { useAuthStore } from '@/stores/auth'
@@ -10,14 +11,13 @@ import type {
   LoginResp,
   ParseResult,
   ParseRunStatus,
+  ParseRunSummary,
   DocumentTypeSelection,
   RunSummary,
   TaskCreate,
   TaskDetail,
   RefreshParsingResponse,
   TaskOut,
-  AISession,
-  AIResolveOut,
   SupplementIn,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
@@ -83,46 +83,39 @@ export function bindMessage(instance: MessageInstance) {
   message = instance
 }
 
-function parsingProgressText(run: ParseRunStatus): string {
-  if (run.state === 'queued') return '材料已进入解析队列，正在等待处理'
-  const progress = run.progress
-  const stage = progress?.stage === 'ocr' || progress?.stage === 'ocr_region'
-    ? '正在识别文字'
-    : progress?.stage === 'vision' || progress?.stage === 'vision_region'
-      || progress?.stage === 'vision_correction'
-      ? '正在核对原件内容'
-      : progress?.stage === 'structure'
-        ? '正在整理表格和跨页内容'
-        : progress?.stage === 'mapping'
-          ? '正在整理业务字段'
-          : '正在准备解析'
-  const location = progress?.page
-    ? ` · 第 ${progress.page}${progress.total_pages ? `/${progress.total_pages}` : ''} 页`
-    : ''
-  return `${stage}${progress?.filename ? ` · ${progress.filename}` : ''}${location}`
-}
 
 async function pollParsingRun(
   runId: string,
   onProgress?: (text: string) => void,
+  signal?: AbortSignal,
 ): Promise<ParseResult> {
   if (!/^[a-f0-9]{32}$/.test(runId)) throw new Error('解析编号格式不正确')
+  const token = useAuthStore.getState().token
+  const checkSession = () => {
+    if (signal?.aborted || useAuthStore.getState().token !== token) {
+      throw Object.assign(new Error('已停止等待解析；后台处理不受影响'), { code: 'ERR_CANCELED' })
+    }
+  }
   while (true) {
-    const { data: run } = await http.get<ParseRunStatus>(`/api/parsing/runs/${runId}`)
+    checkSession()
+    const path = `/api/parsing/runs/${runId}`
+    const { data: run } = signal
+      ? await http.get<ParseRunStatus>(path, { signal })
+      : await http.get<ParseRunStatus>(path)
+    checkSession()
     onProgress?.(parsingProgressText(run))
-    if (run.state === 'completed' && run.result) return run.result
+    if (run.state === 'completed' && run.result) return {
+      ...run.result,
+      ...(run.task_code ? { task_code: run.task_code } : {}),
+      ...(run.create_task ? { create_task: true } : {}),
+    }
     if (run.state === 'failed' || run.state === 'interrupted') {
-      // 优先展示后端给出的具体原因（如「OCR 服务未返回文字」），只有拿不到原因时
-      // 才回退到笼统提示，避免让经办人无从判断。detail 是中文提示（xy），
-      // error_detail 是排障分类（dev），都没有才看 error 码。
-      const reason = (run.detail ?? '').trim()
-        || (run.error_detail ?? '').trim()
-        || (run.error && run.error !== 'PARSING_FAILED' ? run.error.trim() : '')
+      const reason = parseRunErrorText(run)
       const detail = run.state === 'interrupted'
-        ? '解析服务处理期间重启，请重新提交材料。'
+        ? `解析已中断${reason ? `：${reason}` : ''}。请查看处理记录。`
         : reason
-          ? `这批材料没有完成解析：${reason}。请处理后重新提交。`
-          : '这批材料没有完成解析，请检查 OCR 服务后重新提交。'
+          ? `这批材料没有完成解析：${reason}。请查看处理记录及可用操作。`
+          : '这批材料没有完成解析，请查看处理记录及可用操作。'
       message.error(detail)
       throw new Error(detail)
     }
@@ -133,6 +126,7 @@ async function pollParsingRun(
 // 请求拦截：注入 Bearer token
 http.interceptors.request.use((config) => {
   const { token } = useAuthStore.getState()
+  ;(config as typeof config & { sessionToken?: string }).sessionToken = token
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -157,6 +151,8 @@ http.interceptors.response.use(
   (resp) => resp,
   (error) => {
     if (error.code === 'ERR_CANCELED' || error.name === 'CanceledError') return Promise.reject(error)
+    if (typeof error.config?.sessionToken === 'string'
+      && error.config.sessionToken !== useAuthStore.getState().token) return Promise.reject(error)
     const status = error.response?.status
     const detail = apiErrorText(error.response?.data?.detail)
     if (status === 401) {
@@ -264,8 +260,27 @@ export const api = {
     return data
   },
 
-  async resumeParseRun(runId: string, onProgress?: (text: string) => void): Promise<ParseResult> {
-    return pollParsingRun(runId, onProgress)
+  async submitTaskFiles(files: File[], uploadId?: string): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
+    const form = new FormData()
+    files.forEach(file => form.append('files', file))
+    form.append('create_task', 'true')
+    if (uploadId) form.append('upload_id', uploadId)
+    const { data } = await http.post<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }>('/api/parsing/runs', form, { timeout: 120000 })
+    return data
+  },
+
+  async listParseRuns(): Promise<ParseRunSummary[]> {
+    const { data } = await http.get<ParseRunSummary[]>('/api/parsing/runs')
+    return data
+  },
+
+  async continueParseTask(runId: string): Promise<{ run_id: string; task_code?: string | null; task_state?: string | null }> {
+    const { data } = await http.post(`/api/parsing/runs/${encodeURIComponent(runId)}/task`, {}, { timeout: 20000 })
+    return data
+  },
+
+  async resumeParseRun(runId: string, onProgress?: (text: string) => void, signal?: AbortSignal): Promise<ParseResult> {
+    return pollParsingRun(runId, onProgress, signal)
   },
 
   async parseFiles(
@@ -273,10 +288,11 @@ export const api = {
     onProgress?: (text: string) => void,
     onStarted?: (runId: string) => void,
     documentTypes?: DocumentTypeSelection[],
+    signal?: AbortSignal,
   ): Promise<ParseResult> {
     const started = await api.startParseRun(files, documentTypes)
     onStarted?.(started.run_id)
-    const result = await pollParsingRun(started.run_id, onProgress)
+    const result = await pollParsingRun(started.run_id, onProgress, signal)
     // Match positions, not filenames: two uploads may have the same name.
     if (documentTypes?.some(selection => !!selection.type_code) && (
       result.documents.length !== files.length || documentTypes.some((selection, index) => {
@@ -397,7 +413,7 @@ export const api = {
     return data
   },
 
-  // 经办人补件：提交已完成流式解析的补件材料（含服务器解析回执）
+  // 经办人补件：回填字段值 / 补充文件 + 补件说明
   async supplementTask(code: string, payload: SupplementIn): Promise<TaskOut> {
     const { data } = await http.post<TaskOut>(
       `/api/tasks/${encodeURIComponent(code)}/supplement`, payload,
@@ -406,30 +422,4 @@ export const api = {
     return data
   },
 
-  // 智能审核：启动 / 重跑，返回归集树 + 思考流 + 待处置项
-  async aiStart(code: string): Promise<AISession> {
-    const { data } = await http.post<AISession>(
-      `/api/tasks/${encodeURIComponent(code)}/ai/start`, {}, { timeout: 60000 },
-    )
-    return data
-  },
-
-  // 智能审核：播放完成后，任务进入「待复核」
-  async aiComplete(code: string): Promise<TaskOut> {
-    const { data } = await http.post<TaskOut>(
-      `/api/tasks/${encodeURIComponent(code)}/ai/complete`, {},
-    )
-    return data
-  },
-
-  // 智能审核：审核人处置某待处理项（accept/keep/ack + 意见）
-  async aiResolve(
-    code: string, pendingId: string, kind: 'accept' | 'keep' | 'ack', comment = '',
-  ): Promise<AIResolveOut> {
-    const { data } = await http.post<AIResolveOut>(
-      `/api/tasks/${encodeURIComponent(code)}/ai/resolve`,
-      { pending_id: pendingId, kind, comment },
-    )
-    return data
-  },
 }

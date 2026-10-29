@@ -1,8 +1,7 @@
 """应用配置。
 
 数据库：
-  - 默认 SQLite（零依赖，开箱即跑）。
-  - 生产/比赛环境切 PostgreSQL（阿里云 RDS PG16，需从队内 ECS 内网连接）：
+  - 生产/比赛使用 PostgreSQL 持久执行（阿里云 RDS PG16，需从队内 ECS 内网连接）：
     在 backend/.env 设置（勿把真实密码提交进仓库）：
         DATABASE_URL=postgresql+psycopg2://<user>:<pass>@pgm-xxx.rwlb.rds.aliyuncs.com:5432/<db>
     连接池：账号连接上限 30，应用池建议 5–10（见 DB_POOL_SIZE / DB_MAX_OVERFLOW）。
@@ -16,12 +15,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
 from pydantic import SecretStr
 
-# backend/ 目录绝对路径，保证 SQLite 文件位置与启动 cwd 无关
+# backend/ 目录绝对路径
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
-_DEFAULT_SQLITE = f"sqlite:///{_BACKEND_DIR / 'loan_review.db'}"
 
-# 样本 PDF（随仓库分发） / 上传件（运行时落盘）目录
-SAMPLE_PDF_DIR = _BACKEND_DIR / "sample_pdfs"
+# 上传原件（运行时落盘）目录；仓库演示样本不作为运行时原件来源。
 UPLOAD_DIR = _BACKEND_DIR / "uploads"
 
 
@@ -29,8 +26,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # --- 数据库 ---
-    # POC 默认 SQLite（放在 backend/ 下）；生产改为 postgresql+psycopg2://...
-    DATABASE_URL: str = _DEFAULT_SQLITE
+    # Persistent execution is PostgreSQL-only. SQLite is an explicit test mode.
+    DATABASE_URL: str = ""
+    BUSINESS_EXECUTION_MODE: str = "postgres"
+    BUSINESS_DATABASE_SCHEMA: str = ""
+    BUSINESS_WORKER_CONCURRENCY: int = 2
+    BUSINESS_STALLED_HEARTBEAT_SECONDS: int = 60
+    BUSINESS_MAX_ATTEMPTS: int = 3
     # 连接池（仅 PostgreSQL 生效；SQLite 自动忽略）。账号上限 30 → 应用池建议 5–10。
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5

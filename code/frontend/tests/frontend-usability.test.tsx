@@ -7,10 +7,11 @@ import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import type { DocumentOut } from '@/types'
 
-vi.mock('@/api', () => ({ api: { listTasks: vi.fn() } }))
+vi.mock('@/api', () => ({ api: { listTasks: vi.fn(), listParseRuns: vi.fn().mockResolvedValue([]) } }))
 
 beforeEach(() => {
   vi.mocked(api.listTasks).mockReset()
+  vi.mocked(api.listParseRuns).mockResolvedValue([])
   useAuthStore.setState({ role: 'reviewer', displayName: '测试审核人' })
 })
 

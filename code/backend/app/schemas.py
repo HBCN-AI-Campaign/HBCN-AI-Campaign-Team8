@@ -49,7 +49,7 @@ class DocumentIn(BaseModel):
     doc_code: str
     type_code: str
     fields: dict = {}
-    pdf_file: str | None = None       # 原件 PDF 文件名（/pdf/<file> 可预览）
+    pdf_file: str | None = None       # 上传原件相对路径（/uploads/<批次>/<文件名>）
     field_sources: dict = {}          # {field_key: {page, bbox, method, confidence}}
     field_confidences: dict = {}      # {field_key: confidence(0~1)} 识别置信度
     parse_run_id: str | None = None
@@ -69,6 +69,7 @@ class DocumentOut(DocumentIn):
 
 # --- tasks ---
 class TaskCreate(BaseModel):
+    submission_run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     # 任务编号由后端自增生成（2026-0001），前端不再传入
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
     borrower: str
@@ -103,6 +104,7 @@ class TaskOut(BaseModel):
     created_at: datetime | None = None
     review_comment: str | None = None      # 审核人退回补件说明
     supplement_note: str | None = None     # 经办人补件说明
+    execution: dict | None = None          # Read-only native queue projection
 
 
 # --- check results ---
@@ -130,6 +132,7 @@ class RunSummary(BaseModel):
     task_code: str
     counts: dict
     results: list[CheckResultOut]
+    execution: dict | None = None
 
 
 # --- 状态流转（审核人操作）---
@@ -219,7 +222,7 @@ class ParsedDocument(BaseModel):
     type_code: str                 # 8 类之一
     type_label: str                # 中文类型名
     source_filename: str           # 上传的原始文件名
-    pdf_file: str | None = None    # 原件 PDF 文件名（/pdf/<file> 预览）
+    pdf_file: str | None = None    # 上传原件相对路径（/uploads/<批次>/<文件名>）
     fields: list[ParsedField]
     status: str = "needs_review"
     issues: list = []
@@ -247,54 +250,6 @@ class ParseResult(BaseModel):
     parse_run_id: str | None = None
     documents: list[ParsedDocument]
     facility_context: dict | None = None
-
-
-# --- 智能审核 Agent（mock）---
-class AITreeNode(BaseModel):
-    doc_code: str
-    type_code: str
-    level: int
-    summary: str
-
-
-class AIThought(BaseModel):
-    kind: str                       # phase/parse/pass/warn/fail/special
-    tag: str                        # 启动/解析/通过/记录/挂起/专项/结论
-    text: str
-    pending_id: str | None = None   # 关联待处置项（warn/fail/special）
-    pause: bool = False             # fail/special：需审核人处置后才能继续
-    parse_index: int | None = None
-    parse_total: int | None = None
-
-
-class AIPending(BaseModel):
-    id: str                         # = rule_id
-    rule_name: str
-    dimension: str
-    status: str                     # fail / warn / special（专项审核）
-    why: str
-    suggestion: str = ""
-
-
-class AISession(BaseModel):
-    task_code: str
-    tree: list[AITreeNode]
-    thoughts: list[AIThought]
-    pendings: list[AIPending]
-    counts: dict
-
-
-class AIResolveIn(BaseModel):
-    pending_id: str
-    kind: str                       # accept（确认无问题→改判通过）/ keep（保留异常）/ ack（已知悉提示）
-    comment: str = ""               # 审核人回复意见
-
-
-class AIResolveOut(BaseModel):
-    pending_id: str
-    kind: str
-    new_status: str                 # 处置后该项状态：pass/fail/warn
-    counts: dict                    # 最新计数
 
 
 class BusinessReviewResolutionIn(BaseModel):

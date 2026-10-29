@@ -1,5 +1,6 @@
 """Typed business rows and per-cell provenance; no inferred scalar aggregation."""
 from copy import deepcopy
+import hashlib
 from typing import Annotated
 import math
 import re
@@ -85,13 +86,19 @@ class InvoiceItem(BusinessRow):
     currency: Currency
 
 
+class GoodsItem(InvoiceItem):
+    # A missing printed number is not an invitation to invent one.
+    line_no: Annotated[Text, Field(pattern=r'^[1-9][0-9]{0,3}$')] | None = None
+
+
 ROW_MODELS={'borrowers':Borrower,'facility_limits':FacilityLimit,'borrower_allocations':BorrowerAllocation,
-            'facility_terms':FacilityTerm, 'numbered_invoice_items':InvoiceItem}
+            'facility_terms':FacilityTerm, 'numbered_invoice_items':InvoiceItem, 'goods_items':GoodsItem}
 ROW_TYPES={'amount':'money','currency':'currency_code','quantity':'decimal',
            'unit_price':'decimal','unit':'unit'}
 ROW_KEYS={'borrowers':('name',),'facility_limits':('facility_name',),
           'borrower_allocations':('facility_name','borrower_name'),
-          'facility_terms':('facility_name','clause_heading'), 'numbered_invoice_items':('line_no',)}
+          'facility_terms':('facility_name','clause_heading'), 'numbered_invoice_items':('line_no',),
+          'goods_items':('description',)}
 PROVENANCE={'block_ids','raw_values','cell_sources'}
 
 
@@ -110,6 +117,23 @@ def normalize_record(row,key):
 def normalize_records(value,key):
     if not isinstance(value,list) or len(value)>200:raise ValueError('invalid business rows')
     return [normalize_record(row,key) for row in value]
+
+
+def _image_sources(source, raw, pages):
+    """Bind model transcription to submitted images, never model coordinates."""
+    if not isinstance(raw,str) or not raw.strip():return [],[]
+    by_page={p.number:p for p in pages}
+    number=source.get('page')
+    if number is None and 'page' not in source and len(pages)==1:number=pages[0].number
+    if type(number) is not int or number not in by_page:return [],['CELL_IMAGE_PAGE_INVALID']
+    numbers=source.get('image_pages',[number])
+    if (not isinstance(numbers,list) or not numbers or number not in numbers or
+            not all(type(n) is int and n in by_page for n in numbers)):
+        return [],['CELL_IMAGE_PAGE_INVALID']
+    if not all(by_page[n].image for n in numbers):return [],['CELL_IMAGE_UNAVAILABLE']
+    return [dict(block_id=None,page=n,bbox=None,text=raw,score=None,method='vision_image',
+                 text_origin='model_transcription',image_sha256=hashlib.sha256(by_page[n].image).hexdigest())
+            for n in dict.fromkeys(numbers)],[]
 
 
 def validate_record(row,key,pages):
@@ -141,7 +165,9 @@ def validate_record(row,key,pages):
             grounded=bool(re.search(r'(?<![0-9])(?<![0-9][.,])'+re.escape(compact(raw))+r'(?![0-9]|[.,][0-9])',compact(text)))
         if not grounded:
             cell_issues.append('CELL_QUOTE_NOT_GROUNDED')
-        else:
+        # Compare the literal value even for image-only cells; provenance gaps do
+        # not justify substituting a different amount or party.
+        if isinstance(raw,str) and raw.strip():
             try:
                 if not equivalent(column_value(raw,column),value):
                     cell_issues.append('CELL_VALUE_SOURCE_MISMATCH')
@@ -153,9 +179,17 @@ def validate_record(row,key,pages):
             cell_issues.append('CELL_BBOX_INVALID')
         scores=[by_id[i][1].score for i in ids if isinstance(by_id[i][1].score,(int,float))]
         if scores and min(scores)<.85:cell_issues.append('LOW_OCR_SCORE')
-        evidence[column]=dict(value=value,raw_value=raw,issues=cell_issues,
-            sources=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,text=by_id[i][1].text,
-                          method=by_id[i][1].method,score=by_id[i][1].score) for i in ids])
+        ocr_sources=[dict(block_id=i,page=by_id[i][0].number,bbox=by_id[i][1].bbox,text=by_id[i][1].text,
+                         method=by_id[i][1].method,score=by_id[i][1].score) for i in ids]
+        sources=ocr_sources
+        if not grounded:
+            images,image_issues=_image_sources(source,raw,pages)
+            cell_issues.extend(image_issues)
+            if images:
+                sources=images
+                cell_issues.append('IMAGE_TRANSCRIPTION_UNVERIFIED')
+        evidence[column]=dict(value=value,raw_value=raw,issues=cell_issues,sources=sources)
+        if sources is not ocr_sources and ocr_sources:evidence[column]['ocr_sources']=ocr_sources
         issues.extend(cell_issues);values[column]=value
     if 'amount' in evidence and 'currency' in evidence:
         amount_raw=evidence['amount'].get('raw_value')
@@ -163,8 +197,13 @@ def validate_record(row,key,pages):
         if explicit and normalize(explicit.group(1),'currency_code')!=values['currency']:
             issues.append('AMOUNT_CURRENCY_MISMATCH')
     # Keep typed values and their literal source quotes; coordinates are server-owned.
-    values['cell_sources']=deepcopy(cell_sources)
-    values['block_ids']=list(dict.fromkeys(s['block_id'] for e in evidence.values() for s in e['sources']))
+    values['cell_sources']={column:dict(raw_value=cell['raw_value'],
+        block_ids=[s['block_id'] for s in cell['sources'] if s.get('block_id') is not None],
+        **({'page':cell['sources'][0]['page']} if cell['sources'] else {}),
+        **({'image_pages':[s['page'] for s in cell['sources']]} if
+           any(s.get('method')=='vision_image' for s in cell['sources']) else {}))
+        for column,cell in evidence.items()}
+    values['block_ids']=list(dict.fromkeys(s['block_id'] for e in evidence.values() for s in e['sources'] if s.get('block_id') is not None))
     if key=='borrower_allocations':
         names=evidence.get('borrower_name',{}).get('sources',[])
         amounts=evidence.get('amount',{}).get('sources',[])
@@ -175,10 +214,11 @@ def validate_record(row,key,pages):
             max(n['bbox'][1],a['bbox'][1])<=min(n['bbox'][3],a['bbox'][3])+.003
             for n in names for a in amounts)
         if not aligned:issues.append('ALLOCATION_ROW_ALIGNMENT_UNPROVEN')
-    if key=='numbered_invoice_items':
+    if key in {'numbered_invoice_items','goods_items'}:
         # Description can continue on the next page, and unit/currency can be
         # in the table header. The row number and three numeric cells must align.
-        columns=[evidence.get(k,{}).get('sources',[]) for k in ('line_no','quantity','unit_price','amount')]
+        anchor='line_no' if values.get('line_no') else 'description'
+        columns=[evidence.get(k,{}).get('sources',[]) for k in (anchor,'quantity','unit_price','amount')]
         anchors=columns[0]
         aligned=bool(anchors) and all(any(
             a['page']==s['page'] and valid_bbox(a.get('bbox')) and valid_bbox(s.get('bbox')) and
@@ -199,7 +239,12 @@ def merge_records(key,records):
     for record in records:
         value=record.get('value')
         identity=tuple(compact(value.get(k,'')) for k in ROW_KEYS[key]) if value else None
+        if key=='goods_items' and value:
+            # Internal response position identifies physical unnumbered rows;
+            # identical business values can legitimately occur more than once.
+            identity=(record.get('focus_page'),record.get('row_index'))
         duplicate=next((r for r in merged if value and r.get('value') and
+            (key!='goods_items' or r.get('identity')==list(identity)) and
             equivalent({k:v for k,v in value.items() if k not in PROVENANCE},
                        {k:v for k,v in r['value'].items() if k not in PROVENANCE})),None)
         if duplicate:

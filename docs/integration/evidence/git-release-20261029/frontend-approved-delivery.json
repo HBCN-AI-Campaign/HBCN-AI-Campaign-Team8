@@ -1,0 +1,97 @@
+{
+  "at": "2026-10-29T15:58:27.5619693+08:00",
+  "branch": "lfc",
+  "head": "d73acf32d36457b3a39e4707b4394f1abdf00180",
+  "dirty": true,
+  "scope": "Four frontend production files, four isolated regression files, one delivery note only; not a full working-tree or release manifest",
+  "baseline_candidate": "exec-20261029-c844e46e07c62db4",
+  "readiness": "FRONTEND_SOURCE_READY_FOR_COMBINED_READ_ONLY_PAGE_ACCEPTANCE",
+  "files": [
+    {
+      "path": "code/frontend/src/views/TaskObjectView.tsx",
+      "sha256": "29a9522d3f58f30786cead41a7a0b1f2829a965ea6cf1357641d489a78db0115",
+      "bytes": 44176,
+      "baseline_candidate_tracked": true,
+      "baseline_candidate_sha256": "ecf5e9486de3b12f2535c64a6d843f19cadc5606f2770d3c1f663c7376f3b6d9"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/BusinessReviewPanel.tsx",
+      "sha256": "a370c44366d81ce7363d6ddeefbe0b3ad9d6148338d601f292280f34eaca5f45",
+      "bytes": 22501,
+      "baseline_candidate_tracked": true,
+      "baseline_candidate_sha256": "9db0acc4571c56a5599473d12140139cae8865b0331a2496ccaec7ccd901b18c"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/hooks/useSupplement.ts",
+      "sha256": "4517cb3a918a1d4afc5b070561ed043d8bae7d3ab0d60b8a6035c9125f8baee5",
+      "bytes": 4360,
+      "baseline_candidate_tracked": true,
+      "baseline_candidate_sha256": "f52b568456dc8927494223b2fae0eeb1d3418662780a09edc62f19cf39e2ec89"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/hooks/useBusinessReview.ts",
+      "sha256": "ecc351b2df374e1701b30c1a421451b14804ad6db447437b07ff317be51d4bbf",
+      "bytes": 2619,
+      "baseline_candidate_tracked": false,
+      "baseline_candidate_sha256": null
+    },
+    {
+      "path": "code/frontend/tests/business-review-panel.test.tsx",
+      "sha256": "4553d734eef9fb26d6e4352a5bae013bd167c6f5df89cb7b4fb89c0e33977257",
+      "bytes": 26674,
+      "baseline_candidate_tracked": false,
+      "baseline_candidate_sha256": null
+    },
+    {
+      "path": "code/frontend/tests/business-supplement.test.tsx",
+      "sha256": "a4f7af512e9858cca67ec644992c0a09b542d22b46e5569e4bd545c6620cf561",
+      "bytes": 14139,
+      "baseline_candidate_tracked": false,
+      "baseline_candidate_sha256": null
+    },
+    {
+      "path": "code/frontend/tests/business-review-loading.test.tsx",
+      "sha256": "d5ce98e5c84db7fab1472b9cbd5d51d90c3723874b92db15471de0a35d18c6bf",
+      "bytes": 5338,
+      "baseline_candidate_tracked": false,
+      "baseline_candidate_sha256": null
+    },
+    {
+      "path": "code/frontend/tests/task-review-loading.test.tsx",
+      "sha256": "d9eeee4d6851e842ddb969da88f87d46bfb96e287d092e120a3ffc6fd5a12ab4",
+      "bytes": 7294,
+      "baseline_candidate_tracked": false,
+      "baseline_candidate_sha256": null
+    },
+    {
+      "path": "docs/integration/审核重复读取减法-前端交付-20261029.md",
+      "sha256": "b96c1575520a9eaa845fa5410c08b47fdad2699fbd9749d4a657ccb4f31e6133",
+      "bytes": 6116,
+      "baseline_candidate_tracked": false,
+      "baseline_candidate_sha256": null
+    }
+  ],
+  "verification": {
+    "isolated_unique_tests_passed": 76,
+    "affected_three_files_passed": 46,
+    "final_frozen_task_page_tests_passed": 5,
+    "final_frozen_task_page_seconds": 74.08,
+    "production_build": "npm.cmd run build: passed; existing large-chunk warning",
+    "diff_check": "passed",
+    "real_browser_acceptance": "pending",
+    "real_ai_ocr_review_calls": 0,
+    "deployed": false
+  },
+  "backend_contract_review": {
+    "manifest": "docs/integration/evidence/backend-review-simplification-20261029/review-read-projection-files.sha256.json",
+    "sha256": "e0c5c0a5ccd488afcd63810aeae36219768b7c5a59a6f003ce78bd475c3ce8a5",
+    "production_hashes_matched": 3,
+    "result": "Static frontend consumption compatible; no backend changes included"
+  },
+  "excluded": [
+    "Other pre-existing working-tree changes",
+    "Backend source and tests",
+    "Generated dist and tsbuildinfo",
+    "Pre-existing task-object-report-download.test.tsx, reused only for regression"
+  ]
+}

@@ -10,6 +10,7 @@ from __future__ import annotations
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
+from typing import Literal
 
 from ..config import settings
 from ..models import Role, User
@@ -20,6 +21,9 @@ router = APIRouter(
     tags=["assistant-rag"],
     dependencies=[Depends(require_role(Role.REVIEWER))],
 )
+
+RagScope = Literal["business_rules", "project_design", "law"]
+_RAG_SCOPES = set(RagScope.__args__)
 
 
 def _config() -> tuple[str, dict[str, str]]:
@@ -53,7 +57,7 @@ async def documents(user: User = Depends(get_current_user)):
 @router.post("/documents", status_code=202)
 async def ingest(
     file: UploadFile = File(...),
-    scope: str = Form("business_rules"),
+    scope: RagScope = Form("business_rules"),
     user: User = Depends(get_current_user),
 ):
     del user
@@ -102,5 +106,8 @@ async def retrieval(payload: dict, user: User = Depends(get_current_user)):
     del user
     if not isinstance(payload.get("query"), str) or not payload["query"].strip():
         raise HTTPException(422, "问题不能为空")
-    payload = {**payload, "scope": "business_rules", "sources": ["knowledge_base"], "purpose": "reference"}
+    scope = payload.get("scope", "business_rules")
+    if scope not in _RAG_SCOPES:
+        raise HTTPException(422, "知识库范围无效")
+    payload = {**payload, "scope": scope, "sources": ["knowledge_base"], "purpose": "reference"}
     return (await _request("POST", "/api/v1/retrievals", json=payload)).json()

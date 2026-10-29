@@ -151,8 +151,8 @@ export default function PdfSourceViewer({
     }
     setError('')
     setLoading(true)
-    const url = documentUrl(pdfFile)
     try {
+      const url = documentUrl(pdfFile)
       if (url !== loadedUrlRef.current) {
         docSeqRef.current += 1
         destroyDocument()

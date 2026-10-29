@@ -9,15 +9,14 @@ from .contracts import Evidence, ReviewDocument, Snapshot
 
 
 def document_path(pdf_file):
-    from ..config import UPLOAD_DIR, SAMPLE_PDF_DIR
+    from ..config import UPLOAD_DIR
     if not pdf_file:return None
-    # Same allowed roots as the existing uploaded/sample document API.
+    # Only uploaded originals; bundled demo PDFs are never task evidence.
     if str(pdf_file).startswith("uploads/"):
         root=Path(UPLOAD_DIR).resolve()
         candidate=root.joinpath(*Path(pdf_file).parts[1:]).resolve()
     else:
-        root=Path(SAMPLE_PDF_DIR).resolve()
-        candidate=(root / pdf_file).resolve()
+        return None
     if not candidate.is_relative_to(root) or not candidate.is_file():return None
     return candidate
 

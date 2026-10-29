@@ -24,7 +24,7 @@ def _protected_keys(doc):
 
 def _resolve_cached_result(task, result, task_version, runner=None, document_id=None):
     """Resolve unfinished cached fields through the existing SDK; never rerun OCR."""
-    from ..parsing.pipeline import resolve_parse_fields
+    from ..parsing.pipeline import has_field_resolution, resolve_parse_fields
     output = deepcopy(result)
     output.update(task_id=task.id, task_version=task_version)
     task_docs = {(doc.fields or {}).get("_parsing", {}).get("source_doc_code") or doc.doc_code: doc
@@ -43,12 +43,12 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
             completed = audit.get('machine') or {}
             if key not in receipt_keys and (key in protected or
                     completed.get('method') == 'code_mapping' or
-                    (completed.get('value_origin') == 'ai' and completed.get('ai_resolution_applied'))):
+                    has_field_resolution(completed)):
                 document.setdefault('fields', []).append({**deepcopy(completed), 'key': key})
         for machine in document.get("fields") or []:
             key = machine.get("key")
             completed = (current.get(key) or {}).get('machine') or {}
-            if completed.get('value_origin') == 'ai' and completed.get('ai_resolution_applied'):
+            if has_field_resolution(completed):
                 machine.clear()
                 machine.update(deepcopy(completed), key=key)
             if key in protected:
@@ -75,6 +75,9 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
 
     # recover_run already refreshed code decisions. Do not re-adjudicate completed
     # AI nulls or human input after restoring their current application markers.
+    # This response describes this refresh's calls. Historical parse traces
+    # remain in the original receipt, not in the new attempt's call list.
+    output['field_resolution'] = {'model_trace': [], 'errors': []}
     resolved = resolve_parse_fields(output, runner=tracked_runner)
     resolved['field_resolution']['errors'].extend(error
         for error in (result.get('field_resolution') or {}).get('errors') or []
@@ -127,6 +130,7 @@ def _document_resolution(resolution, source_code):
 
 def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai=False):
     """Keep the original receipt/bindings; update only unoverridden machine fields."""
+    from ..parsing.pipeline import has_field_resolution
     fields = deepcopy(doc.fields or {})
     original = fields.get("_parsing") or {}
     if (refreshed.get("source_sha256") != original.get("source_sha256")
@@ -152,7 +156,7 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
         identity = f"{source_code}:{key}"
         cached_only = (resolve_with_ai and resolution is not None
                        and identity not in resolution.get('attempted_ids', []) and not failure
-                       and machine.get('value_origin') == 'ai' and machine.get('ai_resolution_applied'))
+                       and has_field_resolution(machine))
         # The parser deliberately skips SDK requests for explicit code mappings.
         # No attempted SDK ID must not turn a new code fact into the old null.
         code_result = (resolve_with_ai and resolution is not None and not failure
@@ -160,7 +164,7 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
                        and machine.get('method') == 'code_mapping')
         if code_result:
             machine = {**machine, 'value_origin': 'code'}
-        if resolve_with_ai and not cached_only and not code_result and identity not in (resolution or {}).get('applied_ids', []) and key not in protected:
+        if resolve_with_ai and not cached_only and not code_result and not has_field_resolution(machine) and key not in protected:
             failure = failure or {"id": f"{source_code}:{key}", "code": "AI_FIELD_NO_APPLIED_RESULT"}
         current_value = fields.get(key)
         machine_value = machine.get("effective_value", machine.get("value"))
@@ -222,6 +226,17 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
             "applied_ids": [f"{source_code}:{key}" for key in applied
                             if f"{source_code}:{key}" in (resolution or {}).get('applied_ids', [])],
             "errors": document_resolution['errors']}
+    if (not document_resolution['attempted_ids'] and not document_resolution['errors'] and not preserved
+            and sources == (doc.field_sources or {})
+            and {key: value for key, value in current.items() if key != 'field_resolution'}
+                == {key: value for key, value in previous.items() if key != 'field_resolution'}):
+        # No new attempt, field assessment or source change: keep the receipt's
+        # last field-application audit. The caller records this empty refresh
+        # separately as an event; it must not manufacture a material version.
+        if 'field_resolution' in previous:
+            current['field_resolution'] = deepcopy(previous['field_resolution'])
+        else:
+            current.pop('field_resolution', None)
     fields["_parsing_current"] = current
     fields["_rule_fields"] = project_rule_fields(getattr(doc.type_code, "value", doc.type_code), fields)
     changed = fields != (doc.fields or {}) or sources != (doc.field_sources or {})

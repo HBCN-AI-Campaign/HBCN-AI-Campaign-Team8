@@ -1,9 +1,22 @@
 import { App, ConfigProvider } from 'antd'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import BusinessReviewPanel from '@/views/task-object/BusinessReviewPanel'
+import { useEffect, useRef, type ComponentProps } from 'react'
+import ReviewPanel from '@/views/task-object/BusinessReviewPanel'
+import { useBusinessReview } from '@/views/task-object/hooks/useBusinessReview'
 import { api } from '@/api'
 import type { BusinessReviewRun, FieldSource } from '@/types'
+
+// Exercise the same page-owned reader used by TaskObjectView, with a controlled panel.
+function BusinessReviewPanel(props: Omit<ComponentProps<typeof ReviewPanel>, 'review' | 'loading' | 'onRefresh' | 'onReviewChanged'>
+  & { onReviewChanged?: (run: BusinessReviewRun) => void }) {
+  const snapshot = useBusinessReview(props.code)
+  const changed = useRef(props.onReviewChanged)
+  changed.current = props.onReviewChanged
+  useEffect(() => { if (snapshot.review) changed.current?.(snapshot.review) }, [snapshot.review])
+  return <ReviewPanel {...props} review={snapshot.review} loading={snapshot.loading}
+    onRefresh={snapshot.load} onReviewChanged={snapshot.applyReview} />
+}
 
 vi.mock('@/api', () => ({ api: {
   businessReview: vi.fn(),
@@ -54,6 +67,130 @@ describe('business review panel', () => {
         action: 'acknowledge', reason, actor_id: 2, actor_name: '审核人', recorded_at: '2026-10-23T00:00:00Z',
       } }],
     }))
+  })
+
+  it('统一后端状态：当前版本不存在时，队列失败仍提供真实重试入口', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, is_current: false, execution: {
+      id: 'a'.repeat(32), job_id: 1, stage: 'review', status: 'failed', attempts: 3, retryable: true,
+    } })
+    vi.mocked(api.runBusinessReview).mockResolvedValue({ ...base, is_current: false, execution: {
+      id: 'a'.repeat(32), job_id: 1, stage: 'review', status: 'queued', attempts: 3, retryable: false,
+    } })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /重试审核/ }))
+    await screen.findByText('审核执行：排队中')
+    expect(api.runBusinessReview).toHaveBeenCalledExactlyOnceWith('TASK-1')
+    expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
+  })
+
+  it('中断不可恢复文案：服务端禁止重试时既无按钮也不宣称可重试', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, is_current: false,
+      decision_model: { status: 'interrupted', threshold: .9 }, execution: {
+        id: 'a'.repeat(32), job_id: 1, stage: 'review', status: 'interrupted', attempts: 1, retryable: false,
+      },
+    })
+    mount()
+    await screen.findByText('审核执行：已中断')
+    expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
+    expect(screen.queryByText(/可重试/)).toBeNull()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it('失活投影：展示服务端等待恢复说明，原生doing不启用重试', async () => {
+    const detail = '后台执行进程已失活，等待后台恢复。'
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, is_current: false,
+      decision_model: { status: 'interrupted', threshold: .9 }, execution: {
+        id: 'a'.repeat(32), job_id: 1, stage: 'review', status: 'interrupted', attempts: 1,
+        retryable: false, detail, recovery_pending: true, native_status: 'doing',
+        last_heartbeat: '2026-10-29T00:00:00Z',
+      },
+    })
+    mount()
+    await screen.findByText(detail)
+    expect(screen.queryByText('执行状态来自服务器队列；执行结束不代表业务审核通过。')).toBeNull()
+    expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
+    expect(screen.queryByText(/取消|重新上传|可重试/)).toBeNull()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it('统一后端状态：只读轮询由后台执行状态驱动，不自动发起审核', async () => {
+    vi.mocked(api.businessReview).mockResolvedValueOnce({ ...base, execution: {
+      id: 'a'.repeat(32), job_id: 1, stage: 'review', status: 'running', attempts: 1, retryable: false,
+    } }).mockResolvedValue({ ...base, execution: {
+      id: 'a'.repeat(32), job_id: 1, stage: 'review', status: 'completed', attempts: 1, retryable: false,
+    } })
+    render(<ConfigProvider><App><BusinessReviewPanel code="TASK-1" canReview /></App></ConfigProvider>)
+    await screen.findByText('审核执行：处理中')
+    expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
+    await screen.findByText('审核执行：已结束', {}, { timeout: 5000 })
+    expect(api.businessReview).toHaveBeenCalledTimes(2)
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it.each(['partial', 'failed', 'error', 'interrupted', 'unknown'])('单轮减法：当前%s复用已有审核入口，挂载不自动重跑', async status => {
+    const reason = `隔离执行原因-${status}`
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, decision_model: { status, threshold: .9, reason } })
+    vi.mocked(api.runBusinessReview).mockResolvedValue({ ...base, decision_model: { status: 'completed', threshold: .9 } })
+    mount()
+    const retry = await screen.findByRole('button', { name: /重试审核/ })
+    expect(screen.getByText(reason)).toBeTruthy()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(api.runBusinessReview).toHaveBeenCalledExactlyOnceWith('TASK-1'))
+  })
+
+  it('单轮减法：汇总完成但存在明确技术失败时保留恢复入口', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base,
+      decision_model: { status: 'completed', threshold: .9 },
+      findings: [{ ...base.findings[0], c1_review: { status: 'needs_review', service_error: 'isolated_sdk_failure' } }],
+    })
+    mount()
+    expect(await screen.findByRole('button', { name: /重试审核/ })).toBeTruthy()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it('单轮减法：只读角色看到部分失败原因但不能重跑', async () => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base,
+      decision_model: { status: 'partial', threshold: .9, reason: '隔离部分失败原因' },
+    })
+    mount(undefined, false)
+    expect(await screen.findByText('隔离部分失败原因')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it('单轮减法：读取失败后仅显式刷新既有状态，不自动提交审核', async () => {
+    vi.mocked(api.businessReview).mockRejectedValueOnce(new Error('isolated unavailable')).mockResolvedValue(base)
+    mount(undefined, false)
+    expect(await screen.findByText('业务审核结果暂不可用')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '刷新审核状态' }))
+    expect(await screen.findByText('待人工核实')).toBeTruthy()
+    expect(api.businessReview).toHaveBeenCalledTimes(2)
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false, undefined, null])('本轮接线：retryable=%s优先后端，旧响应可空兼容', async retryable => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, retryable,
+      decision_model: { status: retryable === true ? 'completed' : 'partial', threshold: .9 },
+    })
+    mount()
+    await screen.findByText('待人工核实')
+    expect(Boolean(screen.queryByRole('button', { name: /重试审核/ }))).toBe(retryable !== false)
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, null, '隔离硬矛盾禁止处置'])('本轮接线：登记处置只服从resolution_blocked_reason=%s', async resolution_blocked_reason => {
+    vi.mocked(api.businessReview).mockResolvedValue({ ...base, findings: [{ ...base.findings[0],
+      completion_blocked_reason: '隔离差异须留痕才能终审', resolution_blocked_reason,
+    }] })
+    mount()
+    await screen.findByText('待人工核实')
+    fireEvent.click(screen.getByRole('button', { name: /买方一致且等于借款人/ }))
+    expect(screen.getByText('隔离差异须留痕才能终审')).toBeTruthy()
+    expect(Boolean(screen.queryByRole('button', { name: /确认已核实/ }))).toBe(!resolution_blocked_reason)
+    expect(screen.queryByText(/此项不能通过登记已处理解除/)).toBeNull()
+    if (resolution_blocked_reason) expect(screen.getByText(`处置限制：${resolution_blocked_reason}`)).toBeTruthy()
+    expect(api.resolveBusinessReview).not.toHaveBeenCalled()
   })
 
   it('只读刷新将同一持久快照通知父页，不重跑审核', async () => {

@@ -353,28 +353,6 @@ class RunAllPreloadContractTests(unittest.TestCase):
         from sqlalchemy import inspect
         return "field_verifications" in inspect(doc).unloaded
 
-    def test_handoff_items_preloads_verifications(self):
-        db, engine, task = self._task()
-        try:
-            from app.review_agent import _handoff_items
-            self.assertTrue(self._unloaded(task.documents[0]), "前提：进调用点前应为 unloaded")
-            _handoff_items(task)
-            self.assertFalse(self._unloaded(task.documents[0]), "_handoff_items 应预加载核实层")
-        finally:
-            db.close()
-            engine.dispose()
-
-    def test_handoff_meta_preloads_verifications(self):
-        db, engine, task = self._task()
-        try:
-            from app.routers.tasks import _handoff_meta
-            self.assertTrue(self._unloaded(task.documents[0]), "前提：进调用点前应为 unloaded")
-            _handoff_meta(task, "NO_SUCH_RULE")
-            self.assertFalse(self._unloaded(task.documents[0]), "_handoff_meta 应预加载核实层")
-        finally:
-            db.close()
-            engine.dispose()
-
     def test_run_rules_preloads_verifications(self):
         db, engine, task = self._task()
         try:

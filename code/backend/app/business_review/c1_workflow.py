@@ -100,7 +100,7 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
         if not valid_location(source):
             reasons.append("invalid_location")
         _, no_pass = _field_state(fields, verification.get(index, {}))
-        if key in no_pass and not decision.get("auto_adopted"):
+        if key in no_pass:
             reasons.append("unverified_field")
         projection = effective_rule_projection(doc).get(key)
         if isinstance(projection, dict) and (projection.get("status") in {"missing", "conflict"}
@@ -139,7 +139,7 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
     return evidence, gaps
 
 
-def run_c1(task, findings, valid_location, *, review_all=True):
+def run_c1(task, findings, valid_location, *, review_all=True, previous_findings=None):
     """All business findings share C1; diagnostics stay visible outside it."""
     if not settings.BUSINESS_REVIEW_C1_ENABLED:
         return {'status': 'not_configured', 'version': VERSION, 'runs': [], 'calls': [], 'skipped': [
@@ -149,12 +149,14 @@ def run_c1(task, findings, valid_location, *, review_all=True):
         settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(), settings.BUSINESS_REVIEW_LLM_BASE_URL,
         settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value())
     try:
-        output = review_rules(task, findings, client)
+        output = review_rules(task, findings, client, previous_findings=previous_findings)
         rows = (output or {}).get('items', {})
         decided = sum(r.get('status') in {'pass', 'fail', 'not_applicable'} for r in rows.values())
         return {'status': 'completed' if decided == len(rows) else 'partial', 'version': VERSION,
             'executed_nodes': len(rows), 'decided_nodes': decided, 'unknown_nodes': len(rows)-decided,
             'provisional_nodes': 0, 'runs': [output] if output else [], 'calls': client.calls,
+            'retryable': any(r.get('service_error') for r in rows.values()),
+            'reused_rule_ids': (output or {}).get('reused_rule_ids', []),
             'skipped': [{'rule_id': f['rule_id'], 'code': 'diagnostic', 'reason': '系统解析质量提示，非业务规则'}
                         for f in findings if f['rule_id'] not in rows]}
     finally:

@@ -1,161 +1,216 @@
-"""Bounded single-process jobs. Disk receipts survive; interrupted jobs need retry."""
-from concurrent.futures import ThreadPoolExecutor
+"""Parsing adapters for the single durable execution service.
+
+Execution state belongs to PostgreSQL/Procrastinate. Original files and cached
+parse evidence remain independent durable artifacts; no API process runs a worker.
+"""
+from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 from pathlib import Path
-import threading
 import uuid
 
-from .pipeline import ParsingPipeline
+from fastapi import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
+
 from .contracts import ParseError
+from .pipeline import ParsingPipeline
 
 DATA_DIR=Path(__file__).resolve().parents[2]/"parser_data"/"runs"
-_WORKER=ThreadPoolExecutor(max_workers=1,thread_name_prefix="document-parser")
-_CAPACITY=threading.BoundedSemaphore(2)
-_LOCK=threading.RLock()
-_PROCESS=uuid.uuid4().hex
+_LOG=logging.getLogger(__name__)
 
 
 def now(): return datetime.now(timezone.utc).isoformat()
 
 
 def data_dir():
-    """Receipt directory: `PARSER_RUNS_DIR` when set, else parser_data/runs beside the code."""
+    """Legacy receipt source for explicit migration only, never live status."""
     from .config import get_settings
-    configured=get_settings().runs_dir
-    return Path(configured) if configured else DATA_DIR
+    return Path(get_settings().runs_dir) if get_settings().runs_dir else DATA_DIR
+
+
+def _validate_run_id(run_id):
+    if not isinstance(run_id,str) or len(run_id)!=32 or any(c not in '0123456789abcdef' for c in run_id):
+        raise FileNotFoundError
 
 
 def _path(run_id):
-    if len(run_id)!=32 or any(c not in "0123456789abcdef" for c in run_id): raise FileNotFoundError
-    return data_dir()/(run_id+".json")
+    _validate_run_id(run_id)
+    return data_dir()/(run_id+'.json')
 
 
-def _write(run):
-    dest_dir=data_dir()
-    dest_dir.mkdir(parents=True,exist_ok=True)
-    dest=_path(run["id"])
-    temp=dest.with_suffix(".tmp")
-    with _LOCK:
-        temp.write_text(json.dumps(run,ensure_ascii=False,allow_nan=False),encoding="utf-8")
-        temp.replace(dest)
+def _service():
+    from ..execution import service
+    return service
+
+
+def _sessions():
+    from ..database import SessionLocal
+    return SessionLocal
+
+
+def _log_worker_error(run_id,stage,exc):
+    _LOG.error('parsing run=%s stage=%s exception=%s',run_id,stage,type(exc).__name__)
+
+
+def _database_unavailable(exc):
+    _log_worker_error('-', 'execution_database', exc)
+    return HTTPException(503,detail={
+        'code':'EXECUTION_UNAVAILABLE',
+        'message':'后台任务记录暂不可用，请稍后刷新；不要重复上传已受理材料。',
+    })
+
+
+def _material_path(pdf_url):
+    from ..config import UPLOAD_DIR
+    relative=Path(pdf_url or '')
+    if not relative.parts or relative.parts[0]!='uploads':
+        raise ParseError('INVALID_ORIGINAL_REFERENCE')
+    original=UPLOAD_DIR.joinpath(*relative.parts[1:]).resolve()
+    if not original.is_relative_to(UPLOAD_DIR.resolve()):
+        raise ParseError('INVALID_ORIGINAL_REFERENCE')
+    return original
+
+
+def upload_manifest(uploads):
+    """Persist portable server-owned references, not machine-specific paths."""
+    from .cache import file_digest
+    manifest=[]
+    for item in uploads:
+        original=_material_path(item.get('pdf_url'))
+        if not original.is_file() or original!=Path(item['path']).resolve():
+            raise ParseError('ORIGINAL_STORAGE_UNAVAILABLE')
+        digest=file_digest(original)
+        if item.get('source_sha256') and item['source_sha256']!=digest:
+            raise ParseError('ORIGINAL_CHANGED')
+        manifest.append({**{key:deepcopy(item[key]) for key in
+            ('filename','pdf_url','type_code','classification') if key in item},'source_sha256':digest})
+    if not manifest:
+        raise ParseError('EMPTY_UPLOAD_BATCH')
+    return manifest
+
+
+def material_version(uploads):
+    identity=[dict(filename=item.get('filename') or item.get('source_filename'),
+                   source_sha256=item.get('source_sha256'),type_code=item.get('type_code')) for item in uploads]
+    return hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def submit(uploads,owner_id,*,create_task=False,upload_id=None):
+    """Return only after acceptance and queue insertion commit together."""
+    manifest=upload_manifest(uploads)
+    batch_ids={Path(item['pdf_url']).parts[1] for item in manifest}
+    if upload_id is not None:
+        _validate_run_id(upload_id)
+    batch=upload_id or (next(iter(batch_ids)) if len(batch_ids)==1 else uuid.uuid4().hex)
+    run_id=batch if len(batch)==32 and all(c in '0123456789abcdef' for c in batch) else uuid.uuid4().hex
+    try:
+        with _sessions()() as db:
+            task=None
+            if create_task:
+                from ..models import User
+                from ..business_review.task_creation import create_upload_task
+                task=create_upload_task(db,run_id,db.get(User,owner_id))
+            request=_service().accept_execution(db,owner_id=owner_id,stage='parse',batch_id=batch,
+                input_version=material_version(manifest),execution_id=run_id,
+                task_id=task.id if task is not None else None,
+                payload={'uploads':manifest,'create_task':bool(create_task),
+                         'filenames':[item['filename'] for item in manifest]})
+            if bool(request.payload.get('create_task')) != bool(create_task):
+                raise ValueError('UPLOAD_PURPOSE_CHANGED')
+            accepted_id=request.id
+            db.commit()
+        return accepted_id
+    except SQLAlchemyError as exc:
+        raise _database_unavailable(exc) from None
 
 
 def read_run(run_id,owner_id):
-    with _LOCK:
-        run=json.loads(_path(run_id).read_text(encoding="utf-8"))
-        if run["owner_id"]!=owner_id: raise FileNotFoundError
-        if run["state"] in {"queued","running"} and run["process"]!=_PROCESS:
-            run.update(state="interrupted",error="解析进程已重启，请重新提交材料",updated_at=now())
-            _write(run)
-        return run
-
-
-def recover_redecide_run(run_id, owner_id):
-    """Return an offline refreshed result for an existing completed run.
-
-    This never writes the original receipt and never invokes OCR/model providers.
-    Business-review integration may match returned documents by ``doc_code`` and
-    apply the fields as a separate current-decision layer.
-    """
-    run=read_run(run_id,owner_id)
-    if run.get("state")!="completed" or not isinstance(run.get("result"),dict):
-        raise ValueError("解析回执尚未完成")
-    from .pipeline import refresh_parse_result
-    return refresh_parse_result(run["result"])
-
-
-def submit(uploads,owner_id):
-    if not _CAPACITY.acquire(blocking=False): return None
-    run=dict(id=uuid.uuid4().hex,owner_id=owner_id,process=_PROCESS,state="queued",created_at=now(),updated_at=now(),result=None)
+    _validate_run_id(run_id)
     try:
-        _write(run)
-        _WORKER.submit(_execute,run,uploads)
-    except Exception:
-        _CAPACITY.release()
-        raise
-    return run["id"]
+        with _sessions()() as db:
+            run=_service().get_execution(db,run_id,owner_id)
+            if run.get('execution',{}).get('stage')!='parse':
+                raise FileNotFoundError
+            return run
+    except LookupError:
+        raise FileNotFoundError from None
+    except SQLAlchemyError as exc:
+        raise _database_unavailable(exc) from None
+
+
+def recover_redecide_run(run_id,owner_id):
+    run=read_run(run_id,owner_id)
+    if run.get('state')!='completed' or not isinstance(run.get('result'),dict):
+        raise ValueError('解析回执尚未完成')
+    from .pipeline import refresh_parse_result
+    return refresh_parse_result(run['result'])
+
+
+def _execute(execution):
+    """Registered parse handler; OCR/AI executes with no database Session held."""
+    from .cache import file_digest
+    payload=execution['payload']
+    uploads=[]
+    for item in payload.get('uploads') or []:
+        original=_material_path(item.get('pdf_url'))
+        if not original.is_file():
+            raise ParseError('ORIGINAL_STORAGE_UNAVAILABLE')
+        if file_digest(original)!=item.get('source_sha256'):
+            raise ParseError('ORIGINAL_CHANGED')
+        uploads.append({**deepcopy(item),'path':str(original)})
+    if not uploads:
+        raise ParseError('EMPTY_UPLOAD_BATCH')
+    pipeline=ParsingPipeline()
+    try:
+        result=pipeline.parse(uploads,run_id=execution['id'])
+        result['parse_run_id']=execution['id']
+        return result
+    finally:
+        try:
+            pipeline.close()
+        except Exception as exc:
+            _log_worker_error(execution['id'],'pipeline_close',exc)
+
+
+def register_handlers():
+    from ..execution.registry import register_handler
+    register_handler('parse',_execute)
 
 
 def save_completed(result,owner_id):
-    """Give synchronous compatibility callers the same immutable receipt."""
+    """Register real synchronous evidence through the durable import boundary."""
     run_id=uuid.uuid4().hex
-    result["parse_run_id"]=run_id
-    _write(dict(id=run_id,owner_id=owner_id,process=_PROCESS,state="completed",
-                created_at=now(),updated_at=now(),result=result))
+    result=deepcopy(result)
+    result['parse_run_id']=run_id
+    try:
+        with _sessions()() as db:
+            _service().import_completed_execution(db,execution_id=run_id,owner_id=owner_id,
+                stage='parse',batch_id=run_id,input_version=material_version(result.get('documents') or []),
+                payload={'create_task':False,'filenames':[d.get('source_filename','') for d in result.get('documents') or []]},
+                result=result)
+            db.commit()
+    except SQLAlchemyError as exc:
+        raise _database_unavailable(exc) from None
     _name_cache_origin(result,run_id)
     return result
 
 
 def _name_cache_origin(result,run_id):
-    """Reused results must name the receipt they came from, even on this path."""
     try:
-        from .cache import ResultCache, context_version
+        from .cache import ResultCache,context_version
         from .config import get_settings
         from .registry import SCHEMA_VERSION
         from .rule_fields import RULE_FIELD_SCHEMA_VERSION
         cfg=get_settings()
         cache=ResultCache(cfg.result_cache_enabled,cfg.result_cache_dir or None)
-        for document in result.get("documents",[]):
-            digest = [document.get("source_sha256")]
-            # New writes use the rule-field-aware context. Also name a legacy
-            # entry created by the synchronous compatibility path so an older
-            # cached OCR receipt keeps its provenance after an upgrade.
-            for version in (SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION, SCHEMA_VERSION):
-                cache.attribute(digest, cfg.ocr_provider, cfg.vision_model,
-                    context_version(cfg, version, document.get("type_code")), run_id)
+        for document in result.get('documents',[]):
+            for version in (SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,SCHEMA_VERSION):
+                cache.attribute([document.get('source_sha256')],cfg.ocr_provider,cfg.vision_model,
+                    context_version(cfg,version,document.get('type_code')),run_id)
     except Exception:
-        pass
-
-
-def _failure_detail(exc):
-    """把异常翻译成业务能看懂的一句话，而不是只留 PARSING_FAILED。
-
-    解析失败最常见的原因是外部服务（OCR / 大模型）不可用，用户看不到原因时
-    只能反复重试。这里保留原始错误码，同时给出可执行的提示。
-    """
-    code = str(exc).strip() or exc.__class__.__name__
-    hints = (
-        ("OCR_", "OCR 服务未返回文字"),
-        ("TEXTIN_", "TextIn 服务不可用"),
-        ("SEMANTIC_TIMEOUT", "大模型识别超时"),
-        ("SEMANTIC_HTTP_", "大模型接口返回错误"),
-        ("SEMANTIC_", "大模型返回内容不合规"),
-        ("VISION_IMAGE_NOT_AUTHORIZED", "图像核对未获授权"),
-        ("PDF_", "文件无法读取"),
-    )
-    for prefix, hint in hints:
-        if code.startswith(prefix):
-            return f"{hint}（{code[:120]}）" if code != prefix else hint
-    return code[:200]
-
-
-def _execute(run,uploads):
-    def progress(**event):
-        run.update(state="running",progress=event,updated_at=now())
-        _write(run)
-    pipeline=None
-    try:
-        progress(stage="preparing")
-        pipeline=ParsingPipeline(progress=progress)
-        result=pipeline.parse(uploads,run_id=run["id"])
-        result["parse_run_id"]=run["id"]
-        run.update(state="completed", result=result, error=None, error_detail=None, updated_at=now())
-    except Exception as exc:
-        # error_detail 是排障用的稳定分类（dev 引入）；detail 是给业务看的中文提示（xy 引入）。
-        # 两者都写：前端优先显示 detail，排障时仍能按 error_detail 归类。
-        detail = type(exc).__name__
-        if isinstance(exc, ModuleNotFoundError) and getattr(exc, "name", None):
-            detail = f"missing_dependency:{exc.name}"
-        elif isinstance(exc, ParseError):
-            detail = str(exc)[:120] or type(exc).__name__
-        run.update(state="failed", error="PARSING_FAILED", error_detail=detail,
-                   detail=_failure_detail(exc), updated_at=now())
-    finally:
-        if pipeline: pipeline.close()
-        _write(run)
-        _CAPACITY.release()
+        pass  # Cache provenance is auxiliary; execution/result persistence is not.
 
 
 def verified_document(document,owner_id):

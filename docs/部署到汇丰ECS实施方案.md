@@ -161,3 +161,37 @@ Unit 中设置 `User=hbcn`、失败自动重启和合理的日志策略；RAG �
 - **RAG/助手负责人**：完成 Linux 服务单元、环境变量、真实 UI 接线和主站到 RAG/runtime 的端到端验收。
 
 在以上确认完成前，这份文档是迁移方案，不代表已经对 ECS 做了变更。轻量 RAG 和 runtime 使用外部模型 API，可先试运行在现有 2C8G ECS 上；并发、OCR 负载、磁盘增长和持续运行稳定性仍需实测。目标优先于现有硬件限制，资源不足时应明确申请或调整部署资源。
+
+## 已知坑：`/trial/` 上传大文件返回 500（2026-10-28 实测）
+
+现象：登录、看列表、看详情都正常，但点「上传并自动初审」一次传多份 PDF 时，`POST /trial/api/parsing/runs` 返回 500，响应体约 572 字节（nginx 错误页，不是后端 JSON）。
+
+根因：trial 的 nginx 配置把请求体临时目录指到 `/var/lib/hbcn-team8-trial/nginx-{body,proxy,fastcgi,uwsgi,scgi}`，但这些目录属主是 `nobody`、权限 755，而 nginx 工作进程以 `hbcn-team8-trial` 身份运行，**写不进去**。小请求（登录、查询）的 body 在内存里不落盘，所以看不出问题；超 `client_body_buffer_size` 就要落临时文件，落不下即 `[crit] ... (13: Permission denied)` 并回 500。
+
+修复：
+
+```sh
+for d in body proxy fastcgi uwsgi scgi; do
+  chown hbcn-team8-trial:hbcn-team8-trial /var/lib/hbcn-team8-trial/nginx-$d
+  chmod 700 /var/lib/hbcn-team8-trial/nginx-$d
+done
+```
+
+验证方式（不需要真实账号，不要触发 OCR）：造一个 3MB 文件经 nginx 打上传接口，**应当返回 401 而不是 500**，且 nginx 错误日志只出现正常的 `[warn] client request body is buffered to a temporary file`。
+
+另：`/trial/` 入口 HTML 已设 `Cache-Control: no-cache, must-revalidate`，`/trial/assets/` 下的哈希资源为 `public, max-age=31536000, immutable`。换版本后访问者会自动拿到新 JS，不需要人工强制刷新；改动上述任一 location 的 `add_header` 时，记得同时补 `X-Team8-Release`，因为 location 级 `add_header` 会覆盖 server 级继承。
+
+### 换机器/重新部署时必须重现的三处（否则站点与本地不一致）
+
+这三处属于**部署环境配置**，不在应用代码里，`git clone` 不会带过来：
+
+1. **nginx 上传临时目录属主**：`/var/lib/hbcn-team8-trial/nginx-{body,proxy,fastcgi,uwsgi,scgi}` 必须是 `hbcn-team8-trial:hbcn-team8-trial`、权限 700。否则大文件上传返回 500（详见上一节）。
+2. **trial nginx 的缓存策略**：`/var/lib/hbcn-team8-trial/nginx.conf` 里有 `map $uri $trial_cache_control`（入口 HTML `no-cache`、`/trial/assets/` 长缓存）和 `X-Team8-Release` 响应头。**该文件不在 Git 里**，换机器需照抄。
+3. **`/var/lib/hbcn-team8-trial/login-prefill.json`**：登录页预填源，由部署方从 `trial-accounts.json` 生成，格式为
+   ```json
+   {"accounts":[{"label":"业务经办人 operator","username":"...","password":"..."},
+                {"label":"审核人员 reviewer","username":"...","password":"..."}]}
+   ```
+   第一个账号会被默认填入。也兼容单账号旧格式 `{"username":"...","password":"..."}`。该文件由 nginx 精确匹配提供（`location = /trial/login-prefill.json`），不随版本发布被覆盖。
+
+**部署一致性要求**：本地验证的提交号必须等于服务器 `release.json` 里记录的 `commit`，且前端用 `npm run build:trial` 构建。不得在服务器上直接改应用代码或前端产物；临时热修必须回灌到 Git，否则下次部署会被覆盖。

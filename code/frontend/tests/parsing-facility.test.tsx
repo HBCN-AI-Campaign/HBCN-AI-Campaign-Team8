@@ -79,7 +79,7 @@ describe('提款与FOL关联核实', () => {
     fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: 'c'.repeat(32) } })
     fireEvent.click(screen.getByRole('button', { name: '恢复解析结果' }))
     await screen.findByLabelText('授信函日期')
-    expect(api.resumeParseRun).toHaveBeenCalledWith(result.parse_run_id, expect.any(Function))
+    expect(api.resumeParseRun).toHaveBeenCalledWith(result.parse_run_id, expect.any(Function), expect.any(AbortSignal))
     expect(screen.queryByRole('button', { name: '重新核对授信关联' })).toBeNull()
     const next = screen.getByRole('button', { name: /继续保存待处理任务/ }) as HTMLButtonElement
     expect(next.disabled).toBe(false)

@@ -1,0 +1,53 @@
+{
+  "scope": "Previously delivered frontend files not superseded by the approved four-file read fix",
+  "files": [
+    {
+      "path": "code/frontend/src/api.ts",
+      "sha256": "a1dfdfcf2e5679b94bbde426ce485ccce91e6f7bf4d8803eb51c63b8a0090061"
+    },
+    {
+      "path": "code/frontend/src/components/UploadRunsPanel.tsx",
+      "sha256": "8450cfe2bc5a21f2afeb8711aa1f599bf456312ef252f11c7d9e3f4bed414474"
+    },
+    {
+      "path": "code/frontend/src/parsing/progress.ts",
+      "sha256": "04ef6f603fbf437e7e686fa17076d5d6e93162e3fcc06b22df3b911c54b01639"
+    },
+    {
+      "path": "code/frontend/src/types.ts",
+      "sha256": "3f72a02e57735480166c52b366da312bfdf6b3419d4a3487787d67ddda43b0ed"
+    },
+    {
+      "path": "code/frontend/src/views/CreateTaskView.tsx",
+      "sha256": "a7858a7075d25b3e7350673a149a3921c865110ab559908468da25c8171f8177"
+    },
+    {
+      "path": "code/frontend/src/views/DashboardView.tsx",
+      "sha256": "ddb531e557f76cbeca31a12dde995b098a3e92d57313258f08c5c356e6526a38"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/hooks/useChecks.ts",
+      "sha256": "71dbbd1f0681171fef9013b864c81126037a1e2e714810e5fe63c54814f66e97"
+    },
+    {
+      "path": "code/frontend/tests/upload-runs-status.test.tsx",
+      "sha256": "c07d5c0a389a43cb4baf4adc5cc0e351990b57333be317ef45a68b5cc87b0c2e"
+    },
+    {
+      "path": "code/frontend/tests/upload-persistence.test.tsx",
+      "sha256": "4629e55b39801162da2338fee14fd42250d2cbdf89fe3d49c10be032908fdd9d"
+    },
+    {
+      "path": "code/frontend/tests/upload-entry.test.tsx",
+      "sha256": "e072a977ac771a8ab835047e6558571456c3016364eb69163d1edf65ae7c7c60"
+    },
+    {
+      "path": "code/frontend/tests/task-object-report-download.test.tsx",
+      "sha256": "e9a247fa74c9d5d8521d6c1741bcf26a9b7bff0405b15d7644f0f9eaabbd4d4c"
+    },
+    {
+      "path": "code/frontend/tests/parsing-upload-api.test.ts",
+      "sha256": "3d090e9a70a05802798f2a298ff698c7a55a481e577c8e00d82af8262c4ba518"
+    }
+  ]
+}

@@ -34,6 +34,8 @@ class RuleResult:
     # source = {doc_code, type_code, pdf_file, page, bbox} —— 供前端「定位原文」高亮
     detail: list = field(default_factory=list)
     automation_blocked: bool = False
+    # Explicit final-approval cause; explanatory text never controls new results.
+    completion_cause: str | None = None
 
 
 @dataclass

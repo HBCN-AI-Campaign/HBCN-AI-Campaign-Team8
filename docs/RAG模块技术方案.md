@@ -7,7 +7,7 @@
 
 本轮模块采用独立服务方式：`code/rag-service/` 通过 HTTP 与现有前端、审核流程和 SDK 通信。不要把 RAG 路由、配置、依赖或页面并入 `code/backend`、`code/frontend`，以免和其他同学的改动互相干扰。详细实施边界见 [RAG 实施规划](RAG实施规划.md)。
 
-当前项目已经打通了“上传单据 → Mock 解析 → 规则核对 → 专项审核会话 → 前端展示与人工处置”的 POC 链路。RAG 不应被写成当前已经运行的服务；它的接入点是解析完成后的文档证据索引，以及 `review_agent` 需要法规、外部能力或跨文件证据时的受控检索。
+本文记录的“Mock 解析 → 旧专项审核会话”是早期 POC 链路，已不作为当前运行链路或验收证据。当前业务审核以 `business_review` 运行记录为准；RAG 只能通过已配置并有真实回执的适配层提供证据，未接通时必须显示未执行/待核实。
 
 第一版建议采用“混合检索为底座、受控 Agent 编排复杂问题”的路线：
 
@@ -24,9 +24,9 @@
 | --- | --- | --- |
 | 前端 | 现有仓库前端 | 本模块不改页面；由前端同学按独立 HTTP 契约接入 |
 | API | 现有主项目 API | 本模块不挂载路由；由审核流程或 SDK 通过 HTTP 调用独立服务 |
-| 文件解析 | `code/backend/app/parse_agent.py` 当前按文件名返回 Mock 字段和 source | 替换为 OCR/LLM 后仍保持 `fields` 与 `source` 契约 |
+| 文件解析 | `code/backend/app/parse_agent.py` 与解析流水线适配字段及来源 | 实际 OCR/视觉调用以运行配置和回执为准，保持 `fields` 与 `source` 契约 |
 | 硬规则 | `code/backend/app/rule_engine/` 注册规则并落库 `CheckResult` | RAG 只提供证据，不替代确定性校验 |
-| 专项审核 | `code/backend/app/review_agent.py` 当前生成思考流和待处置项 | 把 `[专项]` 项接到外部核验和知识库检索 |
+| 专项审核 | 旧的 `review_agent.py` 动画式适配已移除 | 外部核验/知识库接线须由现行业务审核运行记录证明 |
 | 持久化 | SQLAlchemy 模型、SQLite 默认数据库；上传件落在 `code/backend/uploads/` | 先保存索引元数据，向量库可作为独立服务 |
 
 当前接口链路：
@@ -38,10 +38,8 @@ POST /api/tasks
   -> 创建 ReviewTask、Document
 POST /api/tasks/{task_code}/run
   -> rule_engine.run_all
-POST /api/tasks/{task_code}/ai/start
-  -> review_agent.build_session
-POST /api/tasks/{task_code}/ai/resolve
-  -> 人工处置专项项或不通过项
+旧 `/ai/start`、`/ai/resolve` 兼容路径已从当前任务路由移除；
+现行入口为业务审核运行接口，未执行的外部能力不得由前端动画代替。
 ```
 
 ## 3. 文档与证据模型
@@ -76,7 +74,7 @@ RAG 入库时应在切片元数据中保留：
 
 ### P0：先稳定现有 POC
 
-- 保持 `parse_agent.py`、`review_agent.py` 的输入输出接口不变。
+- 保持现行解析流水线和 `business_review` 证据 DTO 的输入输出契约；旧 `review_agent.py` 接口已移除。
 - 用当前样本 PDF 验证文本提取、扫描件识别和 `source` 坐标。
 - 为规则结果和专项结果统一补充证据引用字段。
 
@@ -84,7 +82,7 @@ RAG 入库时应在切片元数据中保留：
 
 - 部署 RAGFlow 或同类文档检索服务，固定版本；独立服务代码放在 `code/rag-service/`，不混进当前 FastAPI POC。
 - 由后端任务流程在解析成功后上传标准化文本和原文元数据。
-- 由 `review_agent` 通过服务适配层调用检索；限制工具、轮数、超时和返回条数。
+- 由现行业务审核适配层通过服务契约调用检索；限制工具、轮数、超时和返回条数，并把未接通/失败如实写入运行记录。
 - 先做法规检索、跨文件一致性和提单/贸易背景核查，保留完整检索轨迹。
 
 ### P2：用真实样例验收

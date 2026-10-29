@@ -130,15 +130,20 @@ class RecordTests(unittest.TestCase):
         self.assertTrue(borrowers)
         self.assertFalse(any('Bank Ltd' in words or 'Guarantor Ltd' in words for words in borrowers))
 
-    def test_missing_boundary_or_budget_is_explicit_and_does_not_call_model(self):
+    def test_missing_boundary_uses_images_but_zero_budget_does_not_call_model(self):
+        calls=[]
         class Model:
-            def extract_records(self,*args,**kwargs):raise AssertionError('must not call')
+            def extract_records(self,*args,**kwargs):
+                calls.append((args,kwargs));return {'records':[],'complete':True}
         fields,attempts=extract_structures([page(1,['Borrower:','Alpha'])],Model(),ParserSettings(),lambda **kw:None)
         self.assertIn('STRUCTURE_SECTION_END_NOT_FOUND',fields[0]['issues'])
+        self.assertTrue(calls)
+        calls.clear()
         pages=[page(1,['Borrower:','Alpha','Lender:','Facility/Amount:','Security:'])]
         fields,attempts=extract_structures(pages,Model(),ParserSettings(max_structure_calls=0),lambda **kw:None)
         self.assertIn('STRUCTURE_CALL_BUDGET_EXCEEDED',fields[0]['issues'])
         self.assertEqual(attempts,[])
+        self.assertEqual(calls,[])
 
 
 if __name__=='__main__':unittest.main()

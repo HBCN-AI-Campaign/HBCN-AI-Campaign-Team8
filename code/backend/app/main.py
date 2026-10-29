@@ -9,19 +9,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from .config import settings
-from .config import SAMPLE_PDF_DIR as _SAMPLE_PDF_DIR
 from .config import UPLOAD_DIR as _UPLOAD_DIR
-from .database import Base, engine
+from .database import Base, engine, verify_business_schema
 from .routers import assistant, assistant_rag, auth, customers, files, materials, parsing, tasks
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 建表（POC 阶段用 create_all；生产应改用 Alembic 迁移）
-    Base.metadata.create_all(bind=engine)
+    verify_business_schema(engine)
     yield
 
 
@@ -45,11 +42,7 @@ app.include_router(materials.router)
 app.include_router(assistant.router)
 app.include_router(assistant_rag.router)
 
-# 静态托管样本 PDF —— 前端 pdfjs 据此拉取原件做预览/高亮
-if _SAMPLE_PDF_DIR.is_dir():
-    app.mount("/pdf", StaticFiles(directory=str(_SAMPLE_PDF_DIR)), name="pdf")
-
-# 静态托管经办人上传的真实 PDF —— 前端经 /uploads/<批次>/<文件名> 预览/高亮
+# 上传原件由 files 路由鉴权读取，不静态托管。
 _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 

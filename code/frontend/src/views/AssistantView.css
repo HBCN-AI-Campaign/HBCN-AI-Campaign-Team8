@@ -98,6 +98,8 @@
 .hy-selected-skill { color: #75849b; font-size: 12px; }
 .hy-tools-drawer .ant-drawer-body { overflow: auto; }
 .hy-rag-drop { margin: 4px 0 18px; border-color: #b9c9e4; background: #fafcff; }
+.hy-rag-scope { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; color: #58657d; font-size: 12px; }
+.hy-rag-scope select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #d9e1ee; border-radius: 6px; color: #25334a; background: #fff; }
 .hy-rag-drop .ant-upload { padding: 20px 12px !important; color: #6580a8; }
 .hy-rag-drop .ant-upload-drag-icon { margin-bottom: 8px; }
 .hy-rag-item { align-items: flex-start !important; gap: 8px; }

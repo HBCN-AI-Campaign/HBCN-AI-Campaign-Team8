@@ -12,8 +12,9 @@ from unittest.mock import patch
 from app.parsing import jobs
 from app.parsing.cache import ResultCache, file_digest, context_version
 from app.parsing.config import ParserSettings
-from app.parsing.pipeline import ParsingPipeline
-from app.parsing.registry import SCHEMA_VERSION
+from app.parsing.contracts import Block, Page
+from app.parsing.pipeline import ParsingPipeline, refresh_parse_result, resolve, resolve_parse_fields, validate_candidate
+from app.parsing.registry import A, SCHEMA_VERSION
 
 
 def fake_document(filename, pdf_file):
@@ -186,6 +187,40 @@ class ResultCacheTests(unittest.TestCase):
             saved = jobs.save_completed(result, 7)
         record = cache.load(digest, "textin", "qwen3.8-flash", version)
         self.assertEqual(record["run_id"], saved["parse_run_id"])
+
+
+class ConflictRefreshTests(unittest.TestCase):
+    def receipt(self):
+        page = Page(1, 100, 100, b'offline', [
+            Block('first', '100.00', [.1, .1, .3, .2], .99, 'native'),
+            Block('second', '200.00', [.1, .3, .3, .4], .99, 'native'),
+        ])
+        candidates = [validate_candidate(dict(value=value, raw_value=value,
+            block_ids=[block_id], visual_state='clear'), A, [page], 'vision')
+            for value, block_id in [('100.00', 'first'), ('200.00', 'second')]]
+        field = resolve(A, candidates)
+        return {'documents': [{'doc_code': 'PAY-01', 'type_code': 'PAYMENT_INSTRUCTION',
+                               'fields': [field]}]}
+
+    def test_cached_conflicting_candidates_are_not_automatically_verified(self):
+        original = self.receipt()
+        refreshed = refresh_parse_result(original)
+        field = refreshed['documents'][0]['fields'][0]
+        self.assertEqual(field['status'], 'conflict')
+        self.assertEqual(field['verification_status'], 'conflict')
+        self.assertIsNone(field['effective_value'])
+        self.assertEqual(len(field['candidates']), 2)
+        self.assertIsNone(original['documents'][0]['fields'][0]['value'])
+
+    def test_incomplete_sdk_keeps_working_value_and_conflict_reminder(self):
+        refreshed = resolve_parse_fields(self.receipt(), runner=lambda *_: {'items': []})
+        field = next(f for f in refreshed['documents'][0]['fields'] if f['key'] == 'amount')
+        self.assertEqual(field['value'], '100.00')
+        self.assertEqual(field['effective_value'], '100.00')
+        self.assertEqual(field['status'], 'conflict')
+        self.assertEqual(field['verification_status'], 'conflict')
+        self.assertEqual(field['adoption_basis'], 'prefill_unverified')
+        self.assertIn('CONFLICTING_VALUES', field['issues'])
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ export interface TaskOut {
   created_at?: string | null
   review_comment?: string | null
   supplement_note?: string | null
+  execution?: ExecutionInfo | null
 }
 
 // --- 客户主数据 ---
@@ -116,7 +117,8 @@ export interface TaskDetail extends TaskOut {
 }
 
 export interface RefreshParsingResponse {
-  status: 'changed' | 'noop'
+  status: 'changed' | 'noop' | 'queued'
+  execution?: ExecutionInfo | null
   changed: boolean
   task_code: string
   task_id: number
@@ -165,6 +167,7 @@ export interface BusinessReviewFinding {
   raw_status: string
   requires_resolution: boolean
   completion_blocked_reason?: string | null
+  resolution_blocked_reason?: string | null
   why: string
   suggestion: string
   reason?: string | null
@@ -194,11 +197,14 @@ export interface BusinessReviewAdvisory {
 export interface BusinessReviewRun {
   run_id?: number
   task_code?: string
+  retryable?: boolean | null
+  execution?: ExecutionInfo | null
   status: 'not_run' | 'needs_review' | 'ready_for_approval'
   is_current: boolean
   input_hash?: string
   /** Current task snapshot, distinct from the stored review's input_hash. */
   current_input_digest?: string
+  current_supplement_digest?: string
   created_at?: string
   findings: BusinessReviewFinding[]
   decision_model: {
@@ -311,6 +317,8 @@ export interface DocumentTypeSelection {
 }
 
 export interface ParseResult {
+  task_code?: string
+  create_task?: boolean
   suggested_task_code: string
   suggested_borrower: string
   suggested_currency: string
@@ -384,48 +392,6 @@ export interface FacilityTermApplication {
   date_span?: { status: 'needs_review'; elapsed_days: number | null; drawdown_date?: string; maturity_date?: string; issue: string }
 }
 
-// --- 智能审核 Agent ---
-export interface AITreeNode {
-  doc_code: string
-  type_code: string
-  level: number
-  summary: string
-}
-
-export interface AIThought {
-  kind: 'phase' | 'parse' | 'pass' | 'warn' | 'fail' | 'special'
-  tag: string
-  text: string
-  pending_id: string | null
-  pause: boolean
-  parse_index: number | null
-  parse_total: number | null
-}
-
-export interface AIPending {
-  id: string
-  rule_name: string
-  dimension: string
-  status: 'fail' | 'warn' | 'special'
-  why: string
-  suggestion: string
-}
-
-export interface AISession {
-  task_code: string
-  tree: AITreeNode[]
-  thoughts: AIThought[]
-  pendings: AIPending[]
-  counts: Record<string, number>
-}
-
-export interface AIResolveOut {
-  pending_id: string
-  kind: 'accept' | 'keep' | 'ack'
-  new_status: CheckStatus
-  counts: Record<string, number>
-}
-
 // --- 创建任务入参 ---
 export interface DocumentIn {
   doc_code: string
@@ -438,6 +404,7 @@ export interface DocumentIn {
 }
 
 export interface TaskCreate {
+  submission_run_id?: string
   // 任务编号由后端自增生成，前端不再传入
   customer_no?: string | null
   borrower: string
@@ -467,9 +434,37 @@ export interface ParseRunStatus {
   progress?: ParseRunProgress
   result?: ParseResult | null
   error?: string | null
-  error_detail?: string | null
+  error_detail?: string | Record<string, unknown> | null
   /** 后端给出的人类可读失败原因（如「OCR 服务未返回文字」），优先于 error_detail 展示 */
   detail?: string | null
+  create_task?: boolean
+  task_code?: string | null
+  task_state?: 'queued' | 'running' | 'completed' | 'failed' | 'interrupted' | null
+  execution?: ExecutionInfo | null
+  task_execution?: ExecutionInfo | null
+  task_error?: string | null
+  task_error_code?: string | null
+}
+
+/** Read-only projection of the backend's persistent queue record. */
+export interface ExecutionInfo {
+  id: string
+  job_id: number | null
+  stage: 'parse' | 'submit' | 'review' | 'refresh'
+  status: ParseRunState
+  attempts: number
+  retryable: boolean
+  detail?: string | null
+  recovery_pending?: boolean
+  native_status?: string | null
+  last_heartbeat?: string | null
+}
+
+export interface ParseRunSummary extends Omit<ParseRunStatus, 'result'> {
+  id: string
+  filenames: string[]
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export interface ParseRunProgress {

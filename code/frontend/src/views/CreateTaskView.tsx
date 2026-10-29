@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -36,6 +36,9 @@ import { api, type MaterialSetsResponse } from '@/api'
 import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
 import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
+import { useAuthStore } from '@/stores/auth'
+import { isParseRunId, readParseRun, rememberParseRun } from '@/parsing/runStorage'
+import { createUploadId } from '@/parsing/uploadId'
 import './CreateTaskView.css'
 
 interface TaskForm {
@@ -217,13 +220,20 @@ function toDocumentInputs(result: ParseResult) {
 export default function CreateTaskView() {
   const navigate = useNavigate()
   const { message } = App.useApp()
+  const token = useAuthStore(state => state.token)
+  const mounted = useRef(false)
+  const waiting = useRef(new AbortController())
+  const sessionIsCurrent = (startedToken: string) => mounted.current && useAuthStore.getState().token === startedToken
 
   const [step, setStep] = useState(0)
   const [files, setFiles] = useState<File[]>([])
   const [fileList, setFileList] = useState<UploadFile[]>([])
   const [parsing, setParsing] = useState(false)
   const [parseProgress, setParseProgress] = useState('')
-  const [parseRunId, setParseRunId] = useState('')
+  const [parseRunId, setParseRunId] = useState(() => {
+    const supplied = new URLSearchParams(window.location.search).get('run') ?? ''
+    return isParseRunId(supplied) ? supplied : readParseRun(token)
+  })
   const [parseError, setParseError] = useState('')
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
@@ -254,6 +264,30 @@ export default function CreateTaskView() {
   const [pdfSource, setPdfSource] = useState<FieldSource | null>(null)
 
   const goBack = () => navigate('/dashboard')
+
+  useEffect(() => {
+    mounted.current = true
+    waiting.current = new AbortController()
+    return () => { mounted.current = false; waiting.current.abort() }
+  }, [token])
+
+  useEffect(() => {
+    const supplied = new URLSearchParams(window.location.search).get('run') ?? ''
+    setParseRunId(isParseRunId(supplied) ? supplied : readParseRun(token))
+    setParsed(null)
+    setStep(0)
+    setFiles([])
+    setFileList([])
+    setParsing(false)
+    setCreating(false)
+    setParseError('')
+  }, [token])
+
+  const keepParseRun = (runId: string) => {
+    if (!sessionIsCurrent(token)) return
+    setParseRunId(runId)
+    rememberParseRun(token, runId)
+  }
 
   // 挂载时读取本机真实材料套；读取失败只提示，不提供任何示例数据兜底
   useEffect(() => {
@@ -338,12 +372,14 @@ export default function CreateTaskView() {
 
   // 开始智能识别
   const doParse = async () => {
+    if (!sessionIsCurrent(token)) return
     setParseError('')
     setParseProgress('')
     setParseRunId('')
     setParsing(true)
     try {
-      const res = await api.parseFiles(files, setParseProgress, setParseRunId)
+      const res = await api.parseFiles(files, setParseProgress, keepParseRun, undefined, waiting.current.signal)
+      if (!sessionIsCurrent(token)) return
       ensureParsedDocuments(res)
       openFieldReview(res)
       const quality = summarizeParse(res)
@@ -355,24 +391,38 @@ export default function CreateTaskView() {
         : ''
       message.success(`解析完成：共 ${res.documents.length} 份单据${custHint}${qualityHint}`)
     } catch (error) {
+      if (!sessionIsCurrent(token)) return
       const detail = parseErrorMessage(error)
       setParseError(detail)
       message.error(detail)
     } finally {
-      setParsing(false)
+      if (sessionIsCurrent(token)) setParsing(false)
     }
   }
 
   const restoreParseRun = async () => {
+    if (!sessionIsCurrent(token)) return
     const runId = parseRunId.trim()
     if (!/^[a-f0-9]{32}$/.test(runId)) {
       message.warning('解析编号格式不正确')
       return
     }
     setParseError('')
+    setParseProgress('正在读取服务端处理状态')
     setParsing(true)
     try {
-      const result = await api.resumeParseRun(runId, setParseProgress)
+      const result = await api.resumeParseRun(runId, setParseProgress, waiting.current.signal)
+      if (!sessionIsCurrent(token)) return
+      keepParseRun(runId)
+      if (result.task_code) {
+        navigate(`/tasks/${encodeURIComponent(result.task_code)}`)
+        return
+      }
+      if (result.create_task) {
+        message.info('解析结果已恢复，请到我的待办查看任务状态')
+        navigate('/dashboard')
+        return
+      }
       const restored = { ...result, parse_run_id: result.parse_run_id ?? runId }
       setParseRunId(runId)
       ensureParsedDocuments(restored)
@@ -380,11 +430,12 @@ export default function CreateTaskView() {
       const quality = summarizeParse(restored)
       message.success(`已恢复解析结果：${restored.documents.length} 份单据，${quality.unresolved} 项待核实`)
     } catch (error) {
+      if (!sessionIsCurrent(token) || (error as { code?: string }).code === 'ERR_CANCELED') return
       const detail = parseErrorMessage(error)
       setParseError(detail)
       message.error(detail)
     } finally {
-      setParsing(false)
+      if (sessionIsCurrent(token)) setParsing(false)
     }
   }
 
@@ -452,51 +503,39 @@ export default function CreateTaskView() {
     setPdfVisible(true)
   }
 
-  // 一步到位：上传 → 后端解析 → 直接创建任务（创建时后端自动完成首次规则核对）
-  // 经办人无需复核识别结果；创建后直达规则审核结果页。
+  const uploadSubmission = useRef<{ files: File[]; id: string } | null>(null)
+  // Reuse the same acceptance identity if a response is lost, without a second task.
   const uploadAndCreate = async () => {
-    if (!files.length) return
+    if (!sessionIsCurrent(token) || !files.length || creating || parsing) return
     setParseError('')
-    setParseProgress('')
-    setParseRunId('')
+    setParseProgress('正在上传材料，接收后将由后台继续解析和初审')
     setCreating(true)
     setParsing(true)
-    let creatingTask = false
     try {
-      const res = await api.parseFiles(files, setParseProgress, setParseRunId)
-      setParsing(false)
-      if (!res.parse_run_id) throw new Error('解析结果缺少服务端凭据，请重新提交材料')
-      setParseRunId(res.parse_run_id)
-      // Ordinary field/locator defects become review findings, not a workflow pause.
-      ensureParsedDocuments(res)
-      const documents = toDocumentInputs(res)
-      creatingTask = true
-      const created = await api.createTask({
-        customer_no: res.suggested_customer_no ?? null,
-        borrower: res.suggested_borrower ?? '',
-        drawdown_currency: res.suggested_currency ?? '',
-        drawdown_amount: parseAmount(res.suggested_amount),
-        documents,
-      })
-      message.success(
-        created.customer_no
-          ? `任务 ${created.task_code} 已创建，请查看初审结果与未决项`
-          : `任务 ${created.task_code} 已保存为待处理，客户待关联`,
-      )
-      navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
+      if (!uploadSubmission.current || files.length !== uploadSubmission.current.files.length
+        || files.some((file, index) => file !== uploadSubmission.current!.files[index])) {
+        uploadSubmission.current = { files: [...files], id: createUploadId() }
+      }
+      const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id)
+      if (!sessionIsCurrent(token)) return
+      if (!isParseRunId(accepted.run_id)) throw new Error('未取得服务端处理编号，请先刷新我的待办核对提交结果')
+      keepParseRun(accepted.run_id)
+      message.success(accepted.task_code ? `任务 ${accepted.task_code} 已保存，后台继续解析和初审`
+        : '材料已接收，后台将继续解析和初审；退出后可在我的待办查看进度')
+      navigate(accepted.task_code ? `/tasks/${encodeURIComponent(accepted.task_code)}` : '/dashboard')
     } catch (error) {
-      const detail = creatingTask ? taskCreationError(error) : parseErrorMessage(error)
+      if (!sessionIsCurrent(token)) return
+      const detail = `${parseErrorMessage(error)} 请先查看我的待办，核对是否已接收，避免重复上传。`
       setParseError(detail)
       message.error(detail)
     } finally {
-      setParsing(false)
-      setCreating(false)
+      if (sessionIsCurrent(token)) { setParsing(false); setCreating(false) }
     }
   }
 
   // 确认创建（旧的分步流程保留，当前 UI 未使用）
   const confirmCreate = async () => {
-    if (!parsed) return
+    if (!sessionIsCurrent(token) || !parsed) return
     if (!parsed.parse_run_id) {
       message.error('解析结果缺少服务端凭据，请重新上传并解析')
       setStep(0)
@@ -506,12 +545,14 @@ export default function CreateTaskView() {
     try {
       const documents = toDocumentInputs(parsed)
       const created = await api.createTask({
+        submission_run_id: parsed.parse_run_id,
         customer_no: taskForm.customer_no,
         borrower: taskForm.borrower,
         drawdown_currency: taskForm.drawdown_currency,
         drawdown_amount: taskForm.drawdown_amount,
         documents,
       })
+      if (!sessionIsCurrent(token)) return
       message.success(
         created.customer_no
           ? `任务 ${created.task_code} 已保存为待处理，可交审核人员核对`
@@ -519,11 +560,12 @@ export default function CreateTaskView() {
       )
       navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
     } catch (error) {
+      if (!sessionIsCurrent(token)) return
       const detail = taskCreationError(error)
       setParseError(detail)
       message.error(detail)
     } finally {
-      setCreating(false)
+      if (sessionIsCurrent(token)) setCreating(false)
     }
   }
 
@@ -696,7 +738,7 @@ export default function CreateTaskView() {
           closable
           onClose={() => setParseError('')}
           style={{ marginBottom: 16 }}
-          message="本批材料没有完成解析"
+          message="材料处理状态待确认"
           description={parseError}
           action={files.length > 0 && (
             <Button size="small" danger onClick={() => void doParse()} loading={parsing}>
@@ -711,7 +753,7 @@ export default function CreateTaskView() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message={parseProgress || '材料已提交，正在排队解析'}
+          message={parseProgress || '正在提交或读取材料处理状态'}
           description={parseRunId ? `解析任务编号：${parseRunId}` : undefined}
         />
       )}
@@ -721,7 +763,7 @@ export default function CreateTaskView() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="正在保存任务并执行首次AI初审，期间请勿重复提交；解析编号已保留"
+          message="正在提交任务，请查看服务端返回状态；解析编号已保留"
           description={`解析任务编号：${parseRunId || parsed?.parse_run_id || ''}`}
         />
       )}

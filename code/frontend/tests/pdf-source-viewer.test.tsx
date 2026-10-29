@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import PdfSourceViewer, { type ViewerDocument } from '@/components/PdfSourceViewer'
 import type { FieldSource } from '@/types'
+import * as pdfjsLib from 'pdfjs-dist'
 
 const destroyMock = vi.fn()
 const renderMock = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }))
@@ -30,9 +31,11 @@ vi.mock('antd', async (importOriginal) => {
     afterOpenChange?: (open: boolean) => void
   }) => {
     const { open, children, afterOpenChange } = props
+    const onOpenChange = React.useRef(afterOpenChange)
+    onOpenChange.current = afterOpenChange
     React.useEffect(() => {
-      if (open) afterOpenChange?.(true)
-    }, [open, afterOpenChange])
+      if (open) onOpenChange.current?.(true)
+    }, [open])
     return open ? React.createElement('div', null, children) : null
   }
   return { ...actual, Modal, default: { ...actual.default, ...actual, Modal } }
@@ -40,7 +43,7 @@ vi.mock('antd', async (importOriginal) => {
 
 const located: FieldSource = {
   doc_code: 'COMMERCIAL_CONTRACT-01',
-  pdf_file: 'uploads/abc/01-aa.pdf',
+  pdf_file: 'uploads/abc/02-bb.pdf',
   page: 2,
   bbox: [0.1, 0.2, 0.4, 0.3],
 }
@@ -64,9 +67,19 @@ function renderViewer(overrides: Partial<ComponentProps<typeof PdfSourceViewer>>
 
 describe('PdfSourceViewer', () => {
   beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      setTransform: vi.fn(),
+    } as unknown as CanvasRenderingContext2D)
+    vi.mocked(pdfjsLib.getDocument).mockClear()
     destroyMock.mockClear()
     getPageMock.mockClear()
     renderMock.mockClear()
+  })
+
+  it('shows an error for an old demo path without loading a substitute PDF', async () => {
+    renderViewer({ source: { ...located, pdf_file: 'facility_letter.pdf' } })
+    expect(await screen.findByText(/原件路径无效/)).toBeTruthy()
+    expect(pdfjsLib.getDocument).not.toHaveBeenCalled()
   })
 
   it('keeps the locate-mode warning when a field has no usable page or box', async () => {
@@ -77,9 +90,9 @@ describe('PdfSourceViewer', () => {
 
   it('renders one placeholder per page in browse mode', async () => {
     renderViewer({ mode: 'browse', source: { ...located, page: null, bbox: null } })
-    await waitFor(() => expect(screen.getByText('第 1 页')).toBeTruthy())
-    expect(screen.getByText('第 2 页')).toBeTruthy()
-    expect(screen.getByText('第 3 页')).toBeTruthy()
+    // The current page contains the canvas; only the other pages have captions.
+    await waitFor(() => expect(document.querySelectorAll('[data-page]')).toHaveLength(3))
+    for (const page of [1, 2, 3]) expect(document.querySelector(`[data-page="${page}"]`)).toBeTruthy()
     expect(screen.getByText(/滚动浏览/)).toBeTruthy()
   })
 

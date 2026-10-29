@@ -29,7 +29,7 @@ describe("business execution input and JSON", () => {
     expect(businessDelivery(atLimit)).toMatchObject({ input_delivery: "inline", required_slices: 0 })
     const inlinePrompt = businessPrompt("field_resolution", atLimit, "schema")
     expect(inlinePrompt).toContain(JSON.stringify(atLimit))
-    expect(inlinePrompt).toContain("本轮没有任何可调用的工具")
+    expect(inlinePrompt).toContain("无需重复读取本轮证据")
 
     const overLimit = { items: [{ id: "DOC:0" }], documents: [{ text: "" }] }
     overLimit.documents[0].text = "x".repeat(128_001 - JSON.stringify(overLimit).length)
@@ -37,7 +37,8 @@ describe("business execution input and JSON", () => {
     expect(businessDelivery(overLimit)).toMatchObject({ input_delivery: "sliced", required_slices: 9 })
     const slicedPrompt = businessPrompt("field_resolution", overLimit, "schema")
     expect(slicedPrompt).not.toContain(JSON.stringify(overLimit))
-    expect(slicedPrompt).toContain("必须先用证据读取工具")
+    expect(slicedPrompt).toContain("按业务需要自主查阅")
+    expect(slicedPrompt).not.toContain("必须先用证据读取工具")
     expect(slicedPrompt).toContain(`sha256=${businessDelivery(overLimit).input_sha256}`)
   })
   test("cursor reads converge before the complete item envelope is accepted", () => {

@@ -20,18 +20,29 @@ test("actual getHost passes model limits to SDK creation and caches the host", a
   const getHost = source.slice(source.indexOf("function getHost() {"), source.indexOf("function sendSse("))
   expect(getHost.startsWith("function getHost() {")).toBe(true)
   const calls: Array<{ config: { content: string } }> = []
-  const host = Promise.resolve({ marker: "offline-host" })
+  const registrations: Array<Record<string, any>> = []
+  const host = Promise.resolve({ marker: "offline-host", mcp: { add: async (input: Record<string, any>) => { registrations.push(input) } } })
   const context = { configured: () => true, hostPromise: undefined, providerID: "hsbc-bailian",
     modelID: "deepseek-v4.1-flash", baseURL: "offline-placeholder", providerModels,
-    permissions: [], EVIDENCE_TOOL: "read_authorized_evidence", runtimePlugin: () => ({}),
+    permissions: [], EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search", runtimePlugin: () => ({}), workspace: "offline-workspace",
+    PKULAW_SERVER: "pkulaw-law-search", PKULAW_URL: "https://example.invalid/mcp-law-search-service",
+    pkulawToken: "offline-placeholder", ragBaseURL: "http://127.0.0.1:8011", ragServiceToken: "offline-placeholder",
     OpenCode: { create: (options: { config: { content: string } }) => { calls.push(options); return host } } }
   const first = runInNewContext(getHost + "\ngetHost()", context)
   const second = runInNewContext(getHost + "\ngetHost()", context)
-  expect(first).toBe(host)
-  expect(second).toBe(host)
+  expect(second).toBe(first)
+  expect(await first).toBe(await host)
   expect(calls).toHaveLength(1)
   const config = JSON.parse(calls[0]!.config.content)
   expect(config.providers["hsbc-bailian"].models).toEqual(providerModels("deepseek-v4.1-flash"))
+  expect(registrations).toHaveLength(1)
+  expect(registrations[0]).toMatchObject({
+    server: "pkulaw-law-search", location: { directory: "offline-workspace" },
+    config: { type: "remote", disabled: false, oauth: false, codemode: false, protocol: "legacy",
+      timeout: { startup: 30_000, catalog: 30_000, execution: 120_000 },
+      headers: { Authorization: "Bearer offline-placeholder" } },
+  })
+  expect(config).not.toHaveProperty("mcp")
   expect(config.agents["loan-business-analysis"].model).toBe("hsbc-bailian/deepseek-v4.1-flash")
   const system = config.agents["loan-business-analysis"].system
   expect(system).toContain("质量/冲突/关联标签是核查线索")
@@ -42,6 +53,11 @@ test("actual getHost passes model limits to SDK creation and caches the host", a
   expect(system).toContain("不编造原件、页码、BBox或外部核验")
   expect(config).not.toHaveProperty("compaction")
   expect(config.providers["hsbc-bailian"].models["deepseek-v4.1-flash"]).not.toHaveProperty("body")
+  context.pkulawToken = ""
+  context.hostPromise = undefined
+  await runInNewContext(getHost + "\ngetHost()", context)
+  expect(registrations.at(-1)?.config.disabled).toBe(true)
+  expect(registrations.at(-1)?.config.headers).toBeUndefined()
   context.configured = () => false
   expect(() => runInNewContext(getHost + "\ngetHost()", context)).toThrow("Runtime model configuration is incomplete")
 })
