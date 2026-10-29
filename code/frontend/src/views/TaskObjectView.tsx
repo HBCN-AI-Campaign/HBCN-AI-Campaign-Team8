@@ -23,6 +23,7 @@ import {
   Tabs,
   Tag,
   Tooltip,
+  Upload,
 } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -31,6 +32,7 @@ import {
   EditOutlined,
   EyeOutlined,
   FileDoneOutlined,
+  InboxOutlined,
   MailOutlined,
   PaperClipOutlined,
   ReloadOutlined,
@@ -49,7 +51,6 @@ import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import MaterialSidebar from './task-object/MaterialSidebar'
-import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
 import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
@@ -126,10 +127,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const serverProcessing = ['queued', 'running'].includes(reviewExecution?.status ?? '')
 
   const pdf = usePdfLocator(detail, message)
-  const supp = useSupplement(code, (d) => {
+  const supp = useSupplement(code, (d, supplemented) => {
     setDetail(d)
     void refreshResults().catch(() => {})
     void loadReview(false, true)
+    // 补件提交并重核成功后，离开上传页，回到「识别与证据」查看最新材料（含补件）
+    if (supplemented) setActiveTab('parsing-evidence')
   }, message, () => setActiveTab('parsing-evidence'), reviewLoaded
     ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '')
 
@@ -710,32 +713,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 </Card>
               )}
 
-              <Card size="small" style={{ marginBottom: 14 }} title="✏️ 字段补充 / 更正">
-                <Form layout="vertical">
-                  {detail!.documents.map((d) => (
-                    <div key={d.id} className="supp-doc">
-                      <div className="supp-doc-head">
-                        <Tag>{d.doc_code}</Tag>
-                        <span className="supp-doc-type">{typeLabel(d.type_code)}</span>
-                      </div>
-                      <Row gutter={12}>
-                        {Object.entries(d.fields).filter(([key]) => !key.startsWith('_')).map(([key, val]) => (
-                          <Col span={12} key={key}>
-                            <Form.Item label={key} style={{ marginBottom: 12 }}>
-                              <Input
-                                size="small"
-                                value={supp.fieldVal(d.doc_code, key, val)}
-                                onChange={(e) => supp.setField(d.doc_code, key, e.target.value)}
-                              />
-                            </Form.Item>
-                          </Col>
-                        ))}
-                      </Row>
-                    </div>
-                  ))}
-                </Form>
-              </Card>
-
               <Card
                 size="small"
                 style={{ marginBottom: 14 }}
@@ -745,10 +722,39 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                   </span>
                 }
               >
-                {!supp.inputDigest && <Alert type="warning" message="当前材料版本未取得，请刷新后再操作。" />}
-                <SupplementDocuments code={code} existing={detail?.documents ?? []} disabled={!supp.inputDigest || supp.supping}
-                  onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow}
-                  onSubmit={docs => supp.doSupplement(docs)} />
+                {!supp.inputDigest && (
+                  <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前材料版本未取得，请刷新后再操作。" />
+                )}
+                <Upload.Dragger
+                  multiple
+                  accept="application/pdf,.pdf"
+                  beforeUpload={() => false}
+                  fileList={supp.suppFileList}
+                  disabled={supp.supping || supp.parsing}
+                  onChange={supp.onSuppUploadChange}
+                >
+                  <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                  <p className="ant-upload-text">点击或拖拽上传补件材料</p>
+                  <p className="ant-upload-hint">支持一次上传多个 PDF。识别后提交，将只记录本次补件文件，并重跑整个任务的规则核对。</p>
+                </Upload.Dragger>
+
+                {(supp.parsing || supp.parseProgress) && (
+                  <Alert
+                    type="info"
+                    showIcon
+                    style={{ marginTop: 12 }}
+                    message={supp.parseProgress || '材料已提交，正在排队解析'}
+                    description={supp.parseRunId ? `解析任务编号：${supp.parseRunId}` : undefined}
+                  />
+                )}
+                {supp.parsed && !supp.parsing && (
+                  <Alert
+                    type="success"
+                    showIcon
+                    style={{ marginTop: 12 }}
+                    message={`识别完成，共 ${supp.parsed.documents.length} 份补件单据，可提交核对`}
+                  />
+                )}
               </Card>
 
               <Input.TextArea
@@ -762,11 +768,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 type="primary"
                 style={{ width: '100%' }}
                 icon={<SendOutlined />}
-                loading={supp.supping}
-                disabled={!supp.inputDigest || supp.parsing}
+                loading={supp.supping || supp.parsing}
+                disabled={!supp.suppFiles.length || !supp.inputDigest || supp.supping || supp.parsing}
                 onClick={() => void supp.doSupplement()}
               >
-                提交补件（转交审核人复核）
+                上传补件并重新核对
               </Button>
             </>
           ) : (
