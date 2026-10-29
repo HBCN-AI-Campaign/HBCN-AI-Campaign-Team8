@@ -1,6 +1,6 @@
 import { App } from 'antd'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CreateTaskView from '@/views/CreateTaskView'
 import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -16,7 +16,11 @@ vi.mock('@/api', () => ({ api: {
   materialDocuments: vi.fn(), materialDocumentBlob: vi.fn(),
 } }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+// Match ordinary HTTP origins: getRandomValues exists, randomUUID does not.
+beforeEach(() => {
+  vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
+})
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 describe('上传入口减法回归', () => {
   it('上传受理即打开真实任务，不等待解析或再次调用建单', async () => {

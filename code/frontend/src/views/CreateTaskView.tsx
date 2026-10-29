@@ -38,6 +38,7 @@ import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import { useAuthStore } from '@/stores/auth'
 import { isParseRunId, readParseRun, rememberParseRun } from '@/parsing/runStorage'
+import { createUploadId } from '@/parsing/uploadId'
 import './CreateTaskView.css'
 
 interface TaskForm {
@@ -513,7 +514,7 @@ export default function CreateTaskView() {
     try {
       if (!uploadSubmission.current || files.length !== uploadSubmission.current.files.length
         || files.some((file, index) => file !== uploadSubmission.current!.files[index])) {
-        uploadSubmission.current = { files: [...files], id: crypto.randomUUID().replace(/-/g, '') }
+        uploadSubmission.current = { files: [...files], id: createUploadId() }
       }
       const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id)
       if (!sessionIsCurrent(token)) return
