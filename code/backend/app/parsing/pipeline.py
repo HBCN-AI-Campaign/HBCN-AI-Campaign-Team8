@@ -11,10 +11,11 @@ import unicodedata
 import uuid
 
 from .config import ParserSettings, get_settings
+from .amount_words import amount_matches, correct_amount_words_text, parse_amount_in_words
 from .cache import ResultCache, file_digest, context_version
 from .contracts import ParseError
 from .field_policy import AUTO_ADOPTION_BASIS, auto_accept, is_auto_field
-from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label
+from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label, _source_without_label
 from .preprocess import prepare
 from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
 from .registry import FIELDS, SCHEMA_VERSION, TYPE_LABELS, guess_type
@@ -448,6 +449,39 @@ def absence_kind(spec,candidates,page_failed=False):
     return ABSENCE_UNKNOWN
 
 
+def output_value(spec,candidate,normalized):
+    """落在表里、给人看的那个值。
+
+    汇款人账号**保留原件里的分隔符**（如 012-345678-901），业务员照着原件核对
+    时一位一位对得上；内部比较仍然用去分隔符的 normalized_value，所以不影响判重
+    与冲突检测。其它账号字段维持规范化写法，避免扰动核对侧已有的比对口径。
+    """
+    if candidate is None or normalized in (None,"",[]) or spec.get("data_type")!="account":
+        return normalized
+    if spec.get("key")!="payment_account":
+        return normalized
+    raw=candidate.get("raw_value")
+    if not isinstance(raw,str) or not raw.strip():
+        return normalized
+    text=re.sub(r"\s+","",unicodedata.normalize("NFKC",_source_without_label(raw,spec))).strip()
+    if not text or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\-]*",text):
+        return normalized
+    if not any(char.isdigit() for char in text):
+        return normalized
+    if text.replace("-","").casefold()!=str(normalized).replace("-","").casefold():
+        return normalized
+    return text
+
+
+def _candidate_matches_value(spec,candidate_value,field_value):
+    """候选的归一化值是否就是字段上的那个值（账号按去分隔符比较）。"""
+    if candidate_value in (None,"",[]) or field_value in (None,"",[]):
+        return False
+    if spec and spec.get("data_type")=="account":
+        return (compact(candidate_value).replace("-","")==compact(field_value).replace("-",""))
+    return candidate_value==field_value
+
+
 def resolve(spec,candidates,page_failed=False):
     def inactive(c):
         state=c.get('visual_state')
@@ -465,7 +499,8 @@ def resolve(spec,candidates,page_failed=False):
             candidate.setdefault('scope', {'pages': pages})
         scoped_candidates.append(candidate)
     candidates=scoped_candidates
-    meaningful=[c for c in candidates if c.get("normalized_value") is not None and not inactive(c)]
+    meaningful=[c for c in candidates if c.get("normalized_value") is not None
+                and not c.get("absence_option") and not inactive(c)]
     # Repair traces stay on the candidate for audit, but they are not defects: the
     # value is still grounded in OCR text that the pipeline located itself.
     def blocking(candidate):
@@ -531,7 +566,7 @@ def resolve(spec,candidates,page_failed=False):
     # Keep a usable suggestion separate from the effective rule value.  A field
     # with evidence but unresolved issues must remain prefillable without becoming
     # an accepted fact.
-    suggested_value=chosen["normalized_value"] if chosen else None
+    suggested_value=output_value(spec,chosen,chosen["normalized_value"]) if chosen else None
     value=suggested_value if chosen and status=="accepted" else None
     selected_candidate_id=(chosen.get("candidate_id") if chosen else None)
     if selected_candidate_id is None and chosen:
@@ -704,26 +739,6 @@ def refresh_cached_decisions(document):
                 candidates=[*(currency.get('candidates') or []),mapped]
                 currency.update(resolve(specs['currency'],[c for c in candidates if not c.get('superseded')]))
                 currency['derived_from']=mapped['derived_from']
-        payment=by_key.get('payment_date')
-        debit=by_key.get('debit_date')
-        if (payment and debit and payment.get('suggested_value') in (None,'') and
-                payment.get('value') in (None,'') and payment.get('effective_value') in (None,'') and
-                debit.get('suggested_value') not in (None,'') and debit.get('status')!='conflict'):
-            origin=next((c for c in debit.get('candidates') or []
-                         if not c.get('superseded') and
-                         c.get('normalized_value')==debit['suggested_value'] and
-                         c.get('source')==debit.get('source') and c.get('evidence')),None)
-            if origin:
-                mapped=deepcopy(origin)
-                mapped.update(key='payment_date',method='code_mapping',
-                              derived_from={'field_key':'debit_date','method':origin.get('method')},
-                              reason='业务字段表将支付指令日期映射至扣款日期；保留原候选核实状态。')
-                if debit.get('status')!='accepted' and not mapped.get('issues'):
-                    mapped['issues']=['SOURCE_FIELD_UNVERIFIED']
-                candidates=[*(payment.get('candidates') or []),mapped]
-                payment.update(resolve(specs['payment_date'],[mapped]))
-                payment['candidates']=candidates
-                payment['derived_from']=mapped['derived_from']
     for value_key,unit_key in [('quantity','quantity_unit'),('unit_price','price_unit'),
                                ('net_weight','weight_unit'),('gross_weight','weight_unit'),('package_count','package_unit')]:
         value_field=by_key.get(value_key); unit_field=by_key.get(unit_key)
@@ -736,6 +751,9 @@ def refresh_cached_decisions(document):
                 issues.append('MEASUREMENT_UNIT_UNRESOLVED')
     apply_facility_applicability(document.get("fields") or [])
     _promote_adoptable_fields(document)
+    # 业务口径（大写金额核对 / 付款日期复用扣款日期 / 空值候选）放在采信之后，
+    # 已解析过的回执刷新判定时同样生效。
+    apply_derived_field_rules(document)
     return document
 
 
@@ -760,7 +778,7 @@ def _promote_adoptable_fields(document):
         if value in (None,"",[]):
             continue
         matched=next((c for c in (field.get("candidates") or [])
-                      if not c.get("superseded") and c.get("normalized_value")==value
+                      if not c.get("superseded") and _candidate_matches_value(spec,c.get("normalized_value"),value)
                       and c.get("source")==field.get("source")), None)
         if matched is None or not auto_accept(spec,matched):
             continue
@@ -768,10 +786,1184 @@ def _promote_adoptable_fields(document):
                      effective_value=value,adoption_basis=AUTO_ADOPTION_BASIS)
 
 
+# ---------------------------------------------------------------------------
+# 业务口径后处理（肖瑶 2026-10-29，支付指令）
+#
+# 这一段只做"落表口径"的收口，不负责从原件里读值：读值仍然是 OCR + 模型 +
+# 候选核验那条链路。放在采信之后执行，因此不改变任何候选的证据状态。
+# ---------------------------------------------------------------------------
+EMPTY_OPTION_VALUE=None
+EMPTY_OPTION_REASON="原件该栏为空（未填写）"
+# 原件确实可能没有这一栏的字段：给一个"空"候选，避免业务员以为漏抓。
+EMPTY_OPTION_KEYS={"PAYMENT_INSTRUCTION":("purpose",),
+                   # 提款指令的"拟使用的授信段"本来就允许不填（"如适用"）。
+                   "DRAWDOWN_INSTRUCTION":("tranche",)}
+AMOUNT_WORDS_MATCHED="AMOUNT_IN_WORDS_MATCHES"
+AMOUNT_WORDS_MISMATCH="AMOUNT_IN_WORDS_MISMATCH"
+AMOUNT_WORDS_CORRECTED="AMOUNT_IN_WORDS_OCR_CORRECTED"
+AMOUNT_WORDS_UNPARSED="AMOUNT_IN_WORDS_UNPARSED"
+PAYMENT_DATE_DERIVED="PAYMENT_DATE_DERIVED_FROM_DEBIT"
+
+
+def _add_issue(field,code):
+    issues=field.setdefault("issues",[])
+    if code not in issues:issues.append(code)
+
+
+def _drop_issue(field,code):
+    field["issues"]=[item for item in (field.get("issues") or []) if item!=code]
+
+
+def _reconcile_amount_in_words(fields,specs):
+    """金额大写：折算成数字后与小写金额核对，一致就直接采信。
+
+    OCR 会把 three 读成 tnree；只要按语义折算出来的金额和小写金额一致，
+    这个值就是站得住的，不必再让人逐字核对——把纠正过的词回写、留一条
+    提醒即可。折算不出来或对不上时才交人工，绝不按小写金额反推大写文本。
+    """
+    by_key={field.get("key"):field for field in fields}
+    words=by_key.get("amount_in_words")
+    amount=by_key.get("amount")
+    if words is None or amount is None or words.get("value_origin")=="human":
+        return
+    text=words.get("effective_value") or words.get("value") or words.get("suggested_value")
+    parsed=parse_amount_in_words(text) if isinstance(text,str) and text.strip() else {"value":None,"corrections":[]}
+    if parsed["value"] is None:
+        # 工作值为空时，退一步在候选里找一段能折出数字的大写文本。
+        for candidate in words.get("candidates") or []:
+            if candidate.get("superseded") or candidate.get("absence_option"):
+                continue
+            candidate_text=candidate.get("normalized_value") or candidate.get("raw_value")
+            if not isinstance(candidate_text,str) or not candidate_text.strip():
+                continue
+            attempt=parse_amount_in_words(candidate_text)
+            if attempt["value"] is not None:
+                text,parsed=candidate_text,attempt
+                break
+    if parsed["value"] is None:
+        if isinstance(text,str) and text.strip():
+            _add_issue(words,AMOUNT_WORDS_UNPARSED)
+        return
+    amount_value=amount.get("effective_value") or amount.get("value") or amount.get("suggested_value")
+    matched=amount_matches(parsed["value"],amount_value)
+    if matched is None:
+        return
+    if not matched:
+        _drop_issue(words,AMOUNT_WORDS_MATCHED)
+        _add_issue(words,AMOUNT_WORDS_MISMATCH)
+        words.update(value=text,effective_value=text,suggested_value=text,
+                     status="needs_review",verification_status="needs_review",
+                     reason="大写金额折合 %s，与小写金额 %s 不一致，需人工核对。"%(parsed["value"],amount_value))
+        return
+    corrected=correct_amount_words_text(text,parsed["corrections"])
+    _drop_issue(words,AMOUNT_WORDS_MISMATCH)
+    # 两个候选只差一个 OCR 错字（tnree/three）时，折算结果已经说明谁对，不再报冲突。
+    _drop_issue(words,"CONFLICTING_VALUES")
+    _add_issue(words,AMOUNT_WORDS_MATCHED)
+    if corrected!=text:
+        # 原文（OCR 结果）留在 raw_value，落表值用纠正后的写法。
+        _add_issue(words,AMOUNT_WORDS_CORRECTED)
+        if not words.get("raw_value"):words["raw_value"]=text
+    note="".join("（已按语义纠正 OCR 误识：%s）"%("、".join("%s→%s"%pair for pair in parsed["corrections"]))
+                 if parsed["corrections"] else "")
+    words.update(value=corrected,effective_value=corrected,suggested_value=corrected,
+                 status="accepted",verification_status="accepted",
+                 adoption_basis="amount_in_words_reconciled",absence_kind=None,
+                 reason="大写金额折合 %s，与小写金额一致%s。"%(parsed["value"],note))
+
+
+def _map_payment_date_from_debit(fields,specs):
+    """付款日期：**没取到**付款日期时，复用扣款日期的值。
+
+    业务口径（肖瑶 2026-10-29）：「没有找到付款日期，那么付款日期可以复用扣款日期」。
+    所以只在付款日期没有值的时候补；原件/AI 已经给出付款日期的，一律不动。
+    补出来的值带 derived_from 标记，扣款日期后续改判时才会跟着重算——这样既能跟上
+    扣款日期，又不会覆盖任何"本来就有"的付款日期。人工改过的一律不动。
+    """
+    by_key={field.get("key"):field for field in fields}
+    payment=by_key.get("payment_date")
+    debit=by_key.get("debit_date")
+    if payment is None or debit is None or payment.get("value_origin")=="human":
+        return
+    already_derived=bool(payment.get("derived_from"))
+    payment_value=payment.get("effective_value") or payment.get("value") or payment.get("suggested_value")
+    if payment_value not in (None,"",[]) and not already_derived:
+        # 原件/模型自己找到了付款日期，就不拿扣款日期去盖它。
+        return
+    debit_value=debit.get("effective_value") or debit.get("value") or debit.get("suggested_value")
+    if debit_value in (None,"",[]):
+        return
+    origin=next((candidate for candidate in debit.get("candidates") or []
+                 if not candidate.get("superseded") and not candidate.get("absence_option")
+                 and candidate.get("normalized_value")==debit_value and candidate.get("evidence")),None)
+    mapped=deepcopy(origin) if origin else dict(block_ids=[],evidence=[],issues=[])
+    mapped.update(key="payment_date",method="code_mapping",
+                  value=debit_value,normalized_value=debit_value,
+                  derived_from={"field_key":"debit_date","method":(origin or {}).get("method")},
+                  reason="业务口径：付款日期即扣款日期，直接复用扣款日期的值。")
+    settled=_debit_settled(debit)
+    if not settled:
+        mapped["issues"]=list(dict.fromkeys([*(mapped.get("issues") or []),"SOURCE_FIELD_UNVERIFIED"]))
+    resolved=resolve(specs["payment_date"],[mapped])
+    # 上一轮派生出来的候选要替换掉，否则会留下一个和扣款日期不一致的旧值。
+    resolved["candidates"]=[candidate for candidate in (payment.get("candidates") or [])
+                            if not candidate.get("derived_from")]+[mapped]
+    resolved["derived_from"]=mapped["derived_from"]
+    # 付款日期是借来的值：扣款日期还没核实完，付款日期当然也待核实——值先填上，
+    # 状态跟着扣款日期走，不能出现"来源待核实、派生值却已采信"。
+    status="accepted" if settled else "needs_review"
+    issues=[PAYMENT_DATE_DERIVED]
+    if not settled:
+        issues.append("SOURCE_FIELD_UNVERIFIED")
+    resolved.update(status=status,verification_status=status,value=debit_value,
+                    effective_value=debit_value,suggested_value=debit_value,
+                    adoption_basis="payment_date_from_debit",absence_kind=None,issues=issues)
+    payment.clear()
+    payment.update(resolved)
+
+
+# 这些痕迹说明扣款日期本身还没核实完（冲突、来源未核实、只是预填），
+# 派生出来的付款日期必须跟着一起待核实。
+DEBIT_UNSETTLED_ISSUES=frozenset({"CONFLICTING_VALUES","SOURCE_FIELD_UNVERIFIED",
+                                  "AI_UNRESOLVED_PREFILL","VALUE_SOURCE_MISMATCH",
+                                  "VISUAL_REVIEW_REQUIRED","DOCUMENT_INCOMPLETE"})
+
+
+def _debit_settled(debit):
+    """扣款日期是否已经核实清楚：状态、核实状态、以及遗留痕迹都要干净。"""
+    if debit.get("status")!="accepted":
+        return False
+    if (debit.get("verification_status") or "accepted")!="accepted":
+        return False
+    return not (set(debit.get("issues") or []) & DEBIT_UNSETTLED_ISSUES)
+
+
+# ---------------------------------------------------------------------------
+# 提款指令：借款主体 + 利率口径（肖瑶 2026-10-30）
+#
+# 同样只做"落表口径"收口：值仍然来自 OCR / 视觉 / 候选核验那条链路，这里只负责
+# 把业务口径认的那句话找出来、把写法统一，并把"定不下来"的情况如实降级。
+# ---------------------------------------------------------------------------
+BORROWER_FROM_SEAL="BORROWER_FROM_SIGNATURE_SEAL"
+BORROWER_PENDING_SIGNATURE="BORROWER_PENDING_SIGNATURE"
+# 借款人＝客户（我司）一方，认的是签章页的盖章主体。文首那句
+# 「致：XXXX（"贷款人"）」写的是**贷款人**，方向相反，绝不能拿来当借款人。
+_COMPANY_TAIL=re.compile(r"([\u4e00-\u9fa5A-Za-z0-9()（）·]{2,40}?(?:股份有限公司|有限责任公司|有限公司|集团公司|公司))$")
+INTEREST_OPTION_RESOLVED="INTEREST_RATE_OPTION_RESOLVED"
+INTEREST_TENOR_UNDETERMINED="INTEREST_RATE_TENOR_UNDETERMINED"
+INTEREST_SPANS_PAGES="INTEREST_RATE_SPANS_PAGES"
+_OPTION_RE=re.compile(r"第\s*[（(]?\s*(i{1,3}|iv|v)\s*[）)]?\s*项",re.I)
+_TENOR_VALUES=frozenset({1,2,3,5,6,7,10,12})
+_BOX_OPEN="[【（(〔"
+_BOX_CLOSE="]】）)〕"
+_MARK_SELECT="☑√✓■●⊙◉▣"
+_MARK_CLEAR="□☐✗✕×"
+_STRIKE_ORDS={0x338,0x335,0x336,0x20E0}
+_SEAL_MARKERS=("盖章","公章","签章","印章")
+
+
+def _iter_source_texts(fields):
+    """把所有字段的候选原文、证据文本按页序摊平，供只读的文本口径使用。
+
+    第四项标记这段文本是不是**OCR 直读**的：视觉模型的转写会把勾选框"补全"成
+    标准写法（把 1[5]年 写成 [1]/[5]年），恰好抹掉"哪个方框被手写盖掉"这个信号，
+    所以判断勾选状态时只能信 OCR 直读的那一份。
+    """
+    items=[]
+    for field in fields:
+        for candidate in field.get("candidates") or []:
+            page=candidate.get("page") or (candidate.get("source") or {}).get("page") or 0
+            for key in ("raw_value","value","normalized_value"):
+                text=candidate.get(key)
+                if isinstance(text,str) and text.strip():
+                    items.append((page if isinstance(page,int) else 0,text,candidate,False))
+            for evidence in candidate.get("evidence") or []:
+                if isinstance(evidence,dict) and isinstance(evidence.get("text"),str):
+                    page=evidence.get("page")
+                    machine_read=(evidence.get("text_origin")!="model_transcription"
+                                  and evidence.get("method")!="vision_image")
+                    items.append((page if isinstance(page,int) else 0,evidence["text"],candidate,machine_read))
+    items.sort(key=lambda item:item[0])
+    return items
+
+
+def _signature_borrower_name(texts):
+    """在签章处找盖章主体：认「XXXX有限公司（盖章）」这类写法。"""
+    for text in texts:
+        for marker in _SEAL_MARKERS:
+            for match in re.finditer(marker,text):
+                window=text[max(0,match.start()-60):match.start()]
+                line=re.split(r"[\n\r，,。；;：:]",window)[-1]
+                line=re.sub(r"[（(]\s*$","",line).strip("　 _")
+                hit=_COMPANY_TAIL.search(line)
+                if hit:
+                    name=hit.group(1).strip("　 _")
+                    if len(compact(name))>3:
+                        return name
+    return None
+
+
+def _settle_borrower(fields,specs):
+    """借款人：认签章页的盖章主体；看不到就挂"待核实"，绝不拿抬头里的银行顶上。
+
+    业务口径（肖瑶 2026-10-30）：这张纸是客户写给银行的，文首
+    「致：XXXX（"贷款人"）」括号前写的是**贷款人**（放款银行），方向和"借款人"相反，
+    不能取。借款人就是客户自己（正文里称"我司"），一般凭文末签章认定；本件没看到
+    盖章主体名称，就如实置为待核实，不猜、不用代词当值、也不跨文件补齐。
+    """
+    spec=specs.get("borrower")
+    field=next((item for item in fields if item.get("key")=="borrower"),None)
+    if spec is None or field is None or field.get("value_origin")=="human":
+        return
+    current=field.get("value")
+    if isinstance(current,str) and compact(current) in {"我司","本公司","我公司","我方","甲方"}:
+        # "我司"是代词，不是主体名称，不能当值落表。
+        field.update(value=None,effective_value=None,status="needs_review",
+                     verification_status="needs_review")
+        current=None
+    if current not in (None,"",[]) and not field.get("derived_from"):
+        # 原件/模型已经给出主体名称（例如签章页直接读到了全称），不覆盖。
+        return
+    corpus=[text for _page,text,_candidate,_ocr in _iter_source_texts(fields)]
+    name=_signature_borrower_name(corpus)
+    if name is None:
+        if field.get("value") in (None,"",[]):
+            field.update(status="needs_review",verification_status="needs_review",
+                         absence_kind="unknown",
+                         reason="正文只称\"我司\"，抬头「致：…（\"贷款人\"）」写的是贷款人；"
+                                "借款人须凭签章页盖章主体认定，原件未见可读的盖章主体名称，待核实。")
+            _add_issue(field,BORROWER_PENDING_SIGNATURE)
+        return
+    try:
+        normalized=normalize(name,"text")
+    except (ValueError,TypeError):
+        normalized=name
+    if not normalized:
+        return
+    page,text,candidate=next((page,text,candidate) for page,text,candidate,_ocr in _iter_source_texts(fields)
+                             if any(marker in text for marker in _SEAL_MARKERS))
+    mapped=dict(key="borrower",value=name,normalized_value=normalized,raw_value=text,
+                method="code_mapping",issues=[],
+                block_ids=list(candidate.get("block_ids") or []),
+                evidence=[deepcopy(item) for item in (candidate.get("evidence") or [])
+                          if isinstance(item,dict)][:2],
+                source=deepcopy(candidate.get("source")),
+                derived_from={"field_key":"borrower","method":"signature_seal"},
+                reason="业务口径：借款人取签章处的盖章主体「%s」。"%name)
+    resolved=resolve(spec,[mapped])
+    resolved["candidates"]=[item for item in (field.get("candidates") or [])
+                            if not item.get("derived_from")]+[mapped]
+    resolved["derived_from"]=mapped["derived_from"]
+    resolved["issues"]=list(dict.fromkeys([*(resolved.get("issues") or []),BORROWER_FROM_SEAL]))
+    _drop_issue(resolved,BORROWER_PENDING_SIGNATURE)
+    if resolved.get("status")=="accepted":
+        resolved["reason"]=mapped["reason"]
+    field.clear()
+    field.update(resolved)
+
+
+def _tenor_clause(text):
+    """只取"期限品种：X年"这一小段，别把后面的"另减年利率3%"当成第三个选项。"""
+    index=text.find("期限品种")
+    if index<0:
+        index=text.find("LPR")
+        if index<0:
+            index=text.find("lpr")
+    window=text[max(0,index):][:40]
+    match=re.search(r"年(?:期)?",window)
+    if match is None:
+        # 没有"年"就没有期限品种信息（例如单独一句"另减年利率3%"）。
+        return "" if index>=0 else text
+    return window[:match.end()]
+
+
+def _tenor_marks(text):
+    """扫出期限品种里每个候选年数的标记状态：带框、明确勾选、被划掉。
+
+    这张表把两个期限品种都印成方框（[1] / [5]），业务员用手写勾号（√）点在被选的
+    那个框上。勾的上升笔画会盖掉框的右括号，OCR 就把它读成裸数字——「1[5]年」其实
+    是勾了 1，「[1]5年」才是勾了 5。所以"带框"和"被勾"必须分开记，不能像删除线那样
+    一律当成"没选"。
+    """
+    boxed,checked,cleared,appeared=set(),set(),set(),set()
+    for match in re.finditer(r"(?<!\d)(\d{1,2})(?!\d)",text):
+        value=int(match.group(1))
+        if value not in _TENOR_VALUES:
+            continue
+        appeared.add(value)
+        left=text[match.start()-1:match.start()]
+        right=text[match.end():match.end()+1]
+        before=text[max(0,match.start()-2):match.start()]
+        after=text[match.end():match.end()+2]
+        struck=any(ord(char) in _STRIKE_ORDS for char in left+after)
+        if struck or any(char in _MARK_CLEAR for char in before+left):
+            cleared.add(value)
+        elif any(char in _MARK_SELECT for char in before+left+right):
+            checked.add(value)
+        elif left in _BOX_OPEN and right in _BOX_CLOSE:
+            boxed.add(value)
+    return boxed,checked,cleared,appeared
+
+
+def _interest_rate_tenor(texts):
+    """确定 LPR 后面的期限品种，并说明是靠什么定下来的。
+
+    优先级：明确勾号 > 「同组一个带框一个裸」（裸的那个框被手写勾号压掉了）> 组内唯一值。
+    这几种都成立不了就返回 None——按业务口径，期限品种没定下来宁可空着交人工。
+    """
+    boxed,checked,cleared,appeared=set(),set(),set(),set()
+    for text in texts:
+        one,two,three,four=_tenor_marks(_tenor_clause(text))
+        boxed|=one
+        checked|=two
+        cleared|=three
+        appeared|=four
+    explicit=sorted(checked-cleared)
+    if len(explicit)==1:
+        return explicit[0],"checked"
+    marked=sorted((boxed|checked)-cleared)
+    bare=sorted(appeared-set(marked)-cleared)
+    if len(marked)==1 and len(bare)==1:
+        # 模板把两个选项都印了方框；只剩一个带框，说明另一个的方框被勾号笔画盖掉了，
+        # 被盖掉的才是真正勾选的那一个。
+        return bare[0],"mark_overwrote_box"
+    if len(marked)==1 and not bare:
+        return marked[0],"boxed"
+    if not marked and len(appeared)==1:
+        # 原文只写了一个年数（例如"LPR 5年期"），没有勾选歧义。
+        return next(iter(appeared)),"sole_value"
+    return None,None
+
+
+def _interest_rate_spread(texts):
+    """加减点：另减年利率3% → ("减","3")。"""
+    pattern=re.compile(r"另?\s*([加减+\-＋－])\s*(?:年)?利率\s*(\d+(?:\.\d+)?)\s*[%％]")
+    for text in texts:
+        match=pattern.search(text)
+        if match:
+            operator="加" if match.group(1) in "+＋加" else "减"
+            return operator,match.group(2).rstrip("0").rstrip(".") or match.group(2)
+    return None,None
+
+
+def _interest_rate_option(fields):
+    """(g)项写的是"按以下第（X）项计算"，先确定选的是哪一项，并记下它落在哪几页。"""
+    pages=set()
+    for page,text,_candidate,_ocr in _iter_source_texts(fields):
+        match=_OPTION_RE.search(text)
+        if match:
+            if isinstance(page,int) and page:
+                pages.add(page)
+            return match.group(1).lower(),sorted(pages)
+    return None,[]
+
+
+def _reformat_interest_rate(fields,specs):
+    """贷款利率：按 (g)→(h) 收口成「[5]年期LPR 减年利率3%」。
+
+    客户先写 i/ii/iii/iv，(g) 只说选了第几项，真正的条款要从 (g) 一路读到 (h)，
+    而 (iii)(iv) 常常翻到下一页——所以不能只看 (g) 那一行。选了 LPR 就必须把
+    [1]/[5] 期限品种定下来，定不下来宁可空着交人工，也不落一个猜的值。
+    """
+    spec=specs.get("interest_rate")
+    field=next((item for item in fields if item.get("key")=="interest_rate"),None)
+    if spec is None or field is None or field.get("value_origin")=="human":
+        return
+    current=field.get("value") or field.get("suggested_value") or field.get("effective_value")
+    source_items=_iter_source_texts(fields)
+    lpr_entries=[(page,text) for page,text,_candidate,_ocr in source_items
+                 if "lpr" in compact(text) or "期限品种" in text]
+    if not lpr_entries and "lpr" not in compact(current or ""):
+        return
+    option,option_pages=_interest_rate_option(fields)
+    if option is not None and option!="iii":
+        # 选的是固定利率或其它项，不套 LPR 口径。
+        return
+    if option is None and "lpr" not in compact(current or ""):
+        return
+    lpr_texts=[text for _page,text in lpr_entries]
+    if isinstance(current,str) and current.strip():
+        lpr_texts.append(current)
+    # 勾选状态只认 OCR 直读：视觉模型的转写会把 1[5]年 补成 [1]/[5]年，正好把
+    # "哪个方框被手写笔迹盖掉"这个唯一线索抹平。OCR 读不到再看模型给的写法。
+    ocr_lpr_texts=[text for _page,text,_candidate,ocr in source_items
+                   if ocr and ("lpr" in compact(text) or "期限品种" in text)]
+    tenor,tenor_basis=_interest_rate_tenor(ocr_lpr_texts)
+    if tenor is None:
+        tenor,tenor_basis=_interest_rate_tenor(lpr_texts)
+    # 加减点常单独占一行（"另减年利率3%"），本身不含 LPR 字样，所以退到全文找，
+    # 但把利率条款附近的文本排在前面优先命中。
+    all_texts=[text for _page,text,_candidate,_ocr in _iter_source_texts(fields)]
+    operator,spread=_interest_rate_spread(lpr_texts+all_texts)
+    if tenor is None:
+        # 期限品种定不下来就不落表，原来的写法退成建议值留着。
+        _add_issue(field,INTEREST_TENOR_UNDETERMINED)
+        if field.get("value") not in (None,"",[]):
+            field["suggested_value"]=field.get("value")
+        field.update(value=None,effective_value=None,status="needs_review",
+                     verification_status="needs_review",
+                     reason="LPR 后面的期限品种（[1] / [5]）没能确定，按业务口径不落表，请人工确认。")
+        return
+    composed="[%d]年期LPR"%tenor
+    if operator and spread:
+        composed+=" %s年利率%s%%"%(operator,spread)
+    pages=sorted({page for page,_text in lpr_entries if isinstance(page,int) and page}|set(option_pages))
+    issues=list(field.get("issues") or [])
+    if INTEREST_OPTION_RESOLVED not in issues:
+        issues.append(INTEREST_OPTION_RESOLVED)
+    if len(pages)>1 and INTEREST_SPANS_PAGES not in issues:
+        issues.append(INTEREST_SPANS_PAGES)
+    # 已经有确定写法了：这几条"没取到值 / 选不出来"的痕迹不再成立，
+    # 但值和它是不是模型转写仍留着原来的提醒，不抹掉。
+    settled_codes={"NO_VALUE","VISUAL_AMBIGUOUS",INTEREST_TENOR_UNDETERMINED}
+    issues=[code for code in issues if code not in settled_codes]
+    note="利率按第（%s）项计算，"%(option or "iii")
+    if len(pages)>1:
+        note+="跨第%s页读取，"%("、".join(str(page) for page in pages))
+    note+="期限品种为 %d 年期 LPR"%tenor
+    if tenor_basis=="mark_overwrote_box":
+        note+="（手写勾号压在 %d 上、把方框笔画带掉，OCR 读成了裸数字，不是删除线）"%tenor
+    note+=("，%s年利率%s%%。"%(operator,spread) if operator and spread else "。")
+    field.update(value=composed,effective_value=composed,suggested_value=composed,
+                 issues=issues,reason=note)
+    # 值与状态必须一致：既然期限品种有明确依据定下来了，就不能再挂着"缺值"的状态。
+    if field.get("status") in {None,"missing","needs_review"} and field.get("value_origin")!="human":
+        field.update(status="accepted",verification_status="accepted")
+
+
+def _offer_empty_option(fields,specs,keys):
+    """原件没填的栏位给一个"空"候选（**值是 null，不是字符串"空"**）。
+
+    业务口径（肖瑶 2026-10-29）：空就用 null 表示，不要造一个叫"空"的文本值——
+    那会被下游当成真的填了内容。这条候选带 absence_option 标记，只说明"原件此处
+    为空"，永远不参与取值竞争，也不会被预填成工作值。
+    """
+    for field in fields:
+        if field.get("key") not in keys:
+            continue
+        if field.get("value") not in (None,"",[]) or field.get("effective_value") not in (None,"",[]):
+            continue
+        candidates=field.setdefault("candidates",[])
+        if any(candidate.get("absence_option") for candidate in candidates):
+            continue
+        candidates.append(dict(candidate_id="absence:%s"%field["key"],key=field["key"],
+            method="absence_option",value=EMPTY_OPTION_VALUE,normalized_value=EMPTY_OPTION_VALUE,
+            raw_value=None,reason=EMPTY_OPTION_REASON,issues=["NOT_FOUND"],
+            block_ids=[],evidence=[],absence_option=True))
+
+
+# ---------------------------------------------------------------------------
+# 授信函 / 贷款合同：多主体名单、授信段与组额度（肖瑶 2026-10-30）
+#
+# 这类文本是"序号 + 名称"的排比清单，而原件把一行折断得乱七八糟（CO.,LT|D、
+# (QPS|S、同一份里出现两个 (5)）。业务要的是**按序号重新归纳**的清单，不是把 OCR
+# 行原样搬过去：借款人统一成"(n) 英文名（原文简称）/ 中文法定名称"，授信段统一成
+# "(n) 品种：金额"。
+# ---------------------------------------------------------------------------
+BORROWER_REGISTER_SUMMARY="BORROWER_REGISTER_SUMMARIZED"
+BORROWER_REGISTER_ROWS="BORROWER_REGISTER_ROWS_SUMMARIZED"
+BORROWER_NAME_TRUNCATED="BORROWER_NAME_TRUNCATED_IN_SOURCE"
+FOL_FURNITURE=re.compile(r"^(?:INTERNAL|CONFIDENTIAL|RESTRICTED\b.*|\d{1,3})$",re.I)
+FOL_ITEM=re.compile(r"^[（(]\s*(\d{1,2})\s*[）)]\s*(.*)$")
+FOL_SUBITEM=re.compile(r"^[（(]\s*([a-hA-H])\s*[）)]\s*(.*)$")
+FOL_MONEY=re.compile(r"(?:USD|CNY|RMB|HKD|EUR|JPY)\s*[\d,]+(?:\.\d+)?")
+_CUT_CONTINUATION=re.compile(r"^(?:D\b|TD\b|LTD\b|\.|,)")
+# 「授信品种」这格只放一个品种名。原件在四个品种并列时给的是
+# "Combined uncommitted revolving facilities up to an aggregate Facility amount of USD60,000,000, comprising:"，
+# 取到第一个限定语之前就是那句话里的总称；取不出总称就不替原件编名字。
+FOL_FACILITY_HEADLINE=re.compile(
+    r"^(?P<head>[^:：;；（(]{5,120}?facilit(?:y|ies))"
+    r"(?:\s*,?\s*(?:up\s+to|in\s+an\s+aggregate|comprising|consisting\s+of|subject\s+to)\b|[:：;；])",re.I)
+FACILITY_HEADLINE_SUMMARY="FACILITY_HEADLINE_SUMMARIZED"
+FACILITY_HEADLINE_UNRESOLVED="FACILITY_HEADLINE_UNRESOLVED"
+
+
+def _fol_lines(pages):
+    """按页序把 OCR 块摊平成行，滤掉 INTERNAL / 页码这类页眉页脚。"""
+    lines=[]
+    for page in pages:
+        for block in page.blocks:
+            for raw in (block.text or "").splitlines():
+                text=raw.strip()
+                if not text or FOL_FURNITURE.match(text):
+                    continue
+                lines.append((page.number,text,block))
+    return lines
+
+
+def _fol_section(lines,start,stop):
+    begin=next((index for index,item in enumerate(lines) if re.search(start,item[1])),None)
+    if begin is None:
+        return []
+    end=next((index for index in range(begin+1,len(lines)) if re.search(stop,lines[index][1])),len(lines))
+    section=list(lines[begin:end])
+    # 有的排版把栏名和第一条挤在同一行：「Borrower: (1) ABCD-CHINA HOLDING CORP. (…)」，
+    # 栏名本身不是一条，切掉后剩下的半行要接着当 (1) 用，否则会静悄悄少掉第一家。
+    match=re.search(start,section[0][1])
+    if match:
+        rest=(section[0][1][:match.start()]+section[0][1][match.end():]).strip(" ：:")
+        if rest:
+            section[0]=(section[0][0],rest,section[0][2])
+        else:
+            section=section[1:]
+    return section
+
+
+def _glue(parts):
+    """把被折行的同一句接回去：断在词中间就不补空格。"""
+    joined=""
+    for part in parts:
+        part=re.sub(r"\s+"," ",part or "").strip()
+        if not part:
+            continue
+        if not joined:
+            joined=part
+        elif part[0].islower() or _CUT_CONTINUATION.match(part) or joined.endswith("-"):
+            joined+=part
+        else:
+            joined+=" "+part
+    return joined
+
+
+def _cjk_paren(text):
+    """找内含汉字最多的括号段（同等时取最短的）。
+
+    「（ABCD（苏州）汽车配件制造有限公司）」里外两层都含汉字，法定名称是最外那层；
+    而折行会把「(QPS … (青岛…) … S)」连成一个跨行的大括号，那种情况要取里面那段。
+    用"汉字最多、同分取最短"一条规则同时覆盖这两种写法。
+    """
+    found=None
+    for match in re.finditer(r"[（(]",text):
+        depth=0
+        for index in range(match.start(),len(text)):
+            char=text[index]
+            if char in "（(":
+                depth+=1
+            elif char in "）)":
+                depth-=1
+                if depth==0:
+                    inner=text[match.start()+1:index]
+                    han=len(re.findall(r"[\u4e00-\u9fa5]",inner))
+                    if han:
+                        candidate=(match.start(),index+1,inner,han,index-match.start())
+                        if (found is None or candidate[3]>found[3]
+                                or (candidate[3]==found[3] and candidate[4]<found[4])):
+                            found=candidate
+                    break
+    return found[:3] if found else None
+
+
+def _clean_local_name(text):
+    return re.sub(r"[\s　]+","",text).strip("，,。;；")
+
+
+def _split_borrower_item(parts):
+    """把一条借款人拆成 (英文名, 原文简称, 中文名)。"""
+    text="\n".join(parts)
+    cn=None
+    found=_cjk_paren(text)
+    if found:
+        cn=_clean_local_name(found[2])
+        text=text[:found[0]]+text[found[1]:]
+    short=None
+    # 简称一定在英文名末尾：「ABCD (SUZHOU) AUTOMOTIVE…」里的 (SUZHOU) 是地名，不是简称。
+    match=re.search(r"\(([A-Za-z0-9&.,'\-\s]{2,40})\)\s*$",text.strip())
+    if match:
+        short=re.sub(r"[ \t]+"," ",match.group(1).replace("\n","")).strip()
+        text=text[:match.start()]+text[match.end():]
+    name=re.sub(r"\s+"," ",_glue(text.splitlines())).strip(" ,;:")
+    return name,short,cn
+
+
+def _fol_numbered_items(lines,pattern=None):
+    """按"序号行"切块。原件序号本身可能写错（同一份里两个 (5)），只当分隔符用。"""
+    pattern=pattern or FOL_ITEM
+    items=[]
+    current=None
+    for page,text,block in lines:
+        match=pattern.match(text)
+        if match:
+            if current:
+                items.append(current)
+            current=dict(printed=match.group(1),parts=[match.group(2)],
+                         blocks=[block],pages=[page])
+        elif current is not None:
+            current["parts"].append(text)
+            current["blocks"].append(block)
+            current["pages"].append(page)
+    if current:
+        items.append(current)
+    return items
+
+
+def _truncated_suffix(name):
+    """公司后缀被原件印断（`CO., LT` 少了 D）时，返回它本该是的后缀。
+
+    第 14 条英文名原件印的是 `ABCD GUANGDONG AUTOMOTIVE STEEL CO., LT (ABCD` + `D. GDAS)`：
+    LTD 的 D 被排版吞掉了（300dpi 截图逐字核过，不是 OCR 丢字）。补字等于替原件改主体
+    名称，法律主体名称不能这么补；照印又会让人以为是我们解析漏字。所以照印 + 置待核实。
+    """
+    match=re.search(r"([A-Za-z]{2,7})\.?$",name or "")
+    if not match:
+        return None
+    return {"LT":"LTD","COR":"CORP","LIMITE":"LIMITED"}.get(match.group(1).upper())
+
+
+def _borrower_register_rows(items):
+    """把借款人段切成行：英文名、原文简称、中文法定名称。"""
+    rows=[]
+    for item in items:
+        name,short,local=_split_borrower_item(item["parts"])
+        if not name and not local:
+            continue
+        row=dict(block_ids=[block.id for block in item["blocks"]],
+                 raw_values={"name":_glue(item["parts"])},pages=list(item["pages"]))
+        if name:
+            row["name"]=name
+            expected=_truncated_suffix(name)
+            if expected:
+                row["name_truncated"]=dict(printed=name,expected=expected)
+        if short:
+            row["short_name"]=short
+        if local:
+            row["name_local"]=local
+        rows.append(row)
+    return rows
+
+
+def _render_borrower_register(rows):
+    """按"序号 英文名（原文简称）/ 中文名"排版；另给一条"首个…等N家"的简写。"""
+    lines=[]
+    for index,row in enumerate(rows,1):
+        label=row.get("name") or ""
+        if row.get("short_name"):
+            label+=("（%s）"%row["short_name"])
+        local=row.get("name_local")
+        if label and local:
+            lines.append("(%d) %s / %s"%(index,label,local))
+        else:
+            lines.append("(%d) %s"%(index,label or local))
+    if not lines:
+        return [],None
+    brief=("%s 等%d家"%(lines[0],len(lines))) if len(lines)>1 else lines[0]
+    return lines,brief
+
+
+def _render_facility_items(items):
+    """授信段：(n) 品种：金额，下一级 (a)(b) 单独缩进罗列。"""
+    lines=[]
+    for index,item in enumerate(items,1):
+        head_parts=[];subs=[]
+        for part in _facility_parts(item):
+            sub=FOL_SUBITEM.match(part)
+            if sub:
+                subs.append((sub.group(1).lower(),sub.group(2)))
+            else:
+                head_parts.append(part)
+        head=_glue(head_parts)
+        head=re.sub(r"\s*,?\s*which\s+consist\s+of\s*[:：]?\s*$","",head,flags=re.I)
+        match=re.match(r"^(?P<name>[^:：]+?)\s*[:：]\s*(?P<rest>.*)$",head)
+        if match:
+            name=re.sub(r"\s+"," ",match.group("name")).strip(" ,;:.")
+            lines.append("(%d) %s：%s"%(index,name,match.group("rest").strip(" ;。.,")))
+        else:
+            lines.append("(%d) %s"%(index,re.sub(r"\s+"," ",head)))
+        for letter,text in subs:
+            sub_match=re.match(r"^(?P<name>[^:：]+?)\s*[:：]\s*(?P<rest>.*)$",text)
+            if sub_match:
+                lines.append("    (%s) %s：%s"%(letter,sub_match.group("name").strip(),
+                                                 sub_match.group("rest").strip(" ;。.,")))
+            else:
+                lines.append("    (%s) %s"%(letter,text))
+    return lines
+
+
+def _render_facility_total(lines):
+    """正文里的总额度："…up to an aggregate Facility amount of USD60,000,000"。"""
+    for _page,text,_block in lines:
+        match=re.search(r"aggregate\s+Facility\s+amount\s+of\s+(%s)"%FOL_MONEY.pattern,text,re.I)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _money_cell(text):
+    """从一行里拆出 (金额, 币种)；金额按 money 归一，币种取大写前缀。"""
+    money=FOL_MONEY.search(text or "")
+    if not money:
+        return None,None
+    currency=re.match(r"[A-Z]+",money.group(0)).group(0)
+    try:
+        amount=normalize(money.group(0)[len(currency):].replace(",","").strip(" .,;"),"money")
+    except (ValueError,TypeError):
+        return None,currency
+    return amount,currency
+
+
+def _facility_name(text):
+    match=re.match(r"^(?P<name>[^:：]+?)\s*[:：]\s*(?P<rest>.*)$",text)
+    name=re.sub(r"\s+"," ",(match.group("name") if match else text)).strip(" ,;:.")
+    return name,match.group("rest") if match else ""
+
+
+def _facility_parts(item):
+    """只取这一条品种自己的文字：已经读到金额之后出现的是正文说明，不算这一条。
+
+    子项 (a)(b) 是独立的一行，照收，不能因为父项已经有金额就丢掉。
+    """
+    parts=[];seen=False
+    for part in item["parts"]:
+        if FOL_SUBITEM.match(part):
+            parts.append(part)
+            continue
+        if seen:
+            break
+        parts.append(part)
+        if FOL_MONEY.search(part):
+            seen=True
+    return parts
+
+
+def _rows_from_facility_items(items):
+    """把授信段整理成行：(1)~(4) 逐条，下一级 (a)(b) 用 2(a)/2(b) 这样的序号接着列。"""
+    rows=[]
+    for index,item in enumerate(items,1):
+        head_parts=[];subs=[]
+        for part in _facility_parts(item):
+            sub=FOL_SUBITEM.match(part)
+            if sub:
+                subs.append((sub.group(1).lower(),sub.group(2)))
+            else:
+                head_parts.append(part)
+        head=_glue(head_parts)
+        name,_rest=_facility_name(head)
+        amount,currency=_money_cell(head)
+        row=dict(printed_no=str(index),name=name,
+                 block_ids=[block.id for block in item["blocks"]],raw_values=dict(name=head))
+        if amount:
+            row["facility_amount"]=amount
+        if currency:
+            row["currency"]=currency
+        rows.append(row)
+        for letter,text in subs:
+            sub_head=_glue([text])
+            sub_name,_sub_rest=_facility_name(sub_head)
+            sub_amount,sub_currency=_money_cell(sub_head)
+            sub_row=dict(printed_no="%d(%s)"%(index,letter),name=sub_name,
+                         block_ids=[block.id for block in item["blocks"]],raw_values=dict(name=sub_head))
+            if sub_amount:
+                sub_row["facility_amount"]=sub_amount
+            if sub_currency:
+                sub_row["currency"]=sub_currency
+            rows.append(sub_row)
+    return rows
+
+
+def _row_cells(record):
+    value=record.get("value")
+    return dict(value) if isinstance(value,dict) else {}
+
+
+def _row_record(cells,row):
+    return dict(value=cells,status="accepted",issues=[],cells={},focus_page=None,
+                block_ids=list((row or {}).get("block_ids") or []),
+                raw_values=dict((row or {}).get("raw_values") or {}))
+
+
+def _set_rows(field,records,reason,issue=None):
+    field["row_results"]=records
+    field["value"]=[deepcopy(record["value"]) for record in records]
+    field["effective_value"]=field["value"]
+    field["suggested_value"]=field["value"]
+    field["status"]="accepted"
+    field["verification_status"]="accepted"
+    field["method"]="code_mapping"
+    field["kind"]="json"
+    field["reason"]=reason
+    issues=[code for code in (field.get("issues") or []) if code not in {"STRUCTURE_NOT_FOUND"}]
+    if issue and issue not in issues:
+        issues.append(issue)
+    field["issues"]=issues
+    # 归纳只解决"这一栏怎么写"，不解除"文件本身缺页/不完整"这道闸门。
+    if "DOCUMENT_INCOMPLETE" in issues:
+        field["verification_status"]="needs_review"
+
+
+def _apply_borrower_register(fields,specs,register,brief,rows,items):
+    """借款人：把 14 家按"(n) 英文名（简称）/ 中文名"归纳后提供两个候选。
+
+    业务口径（肖瑶 2026-10-30）：多主体时要从第一家写到第最后一家，不能把 OCR 的
+    折行原样当值；同时给一条"首个…等N家"的简写，方便表格里看主体和家数。
+    """
+    spec=specs.get("borrower")
+    field=next((item for item in fields if item.get("key")=="borrower"),None)
+    if spec is None or field is None or field.get("value_origin")=="human" or not register:
+        return
+    full="\n".join(register)
+    evidence=[]
+    for item in items:
+        for block,_page in zip(item["blocks"],item["pages"]):
+            evidence.append(dict(block_id=block.id,page=_page,bbox=block.bbox,text=block.text,
+                                 score=block.score,method=block.method))
+    source=dict(page=items[0]["pages"][0],bbox=deepcopy(items[0]["blocks"][0].bbox))
+    raw_value="\n".join(block.text for item in items for block in item["blocks"])
+    summary=dict(candidate_id="borrower-register:all",key="borrower",value=full,normalized_value=full,
+                 raw_value=raw_value,method="code_mapping",issues=[],evidence=evidence,
+                 block_ids=[e["block_id"] for e in evidence],source=source,
+                 derived_from={"field_key":"borrower","method":"borrower_register"},
+                 reason="按 Borrower 段序号逐家归纳，共 %d 家。"%len(register))
+    resolved=resolve(spec,[summary])
+    alternative=dict(candidate_id="borrower-register:first",key="borrower",value=brief,normalized_value=brief,
+                     raw_value=raw_value,method="code_mapping",issues=[],evidence=evidence[:2],
+                     block_ids=[e["block_id"] for e in evidence][:2],source=source,alternative_option=True,
+                     reason="备选写法：只列首个主体并注明家数。")
+    # 模型原先读到的候选留着给人看，只把"归纳后的整册名单"排在第一位。
+    resolved["candidates"]=[summary,alternative]+[item for item in (field.get("candidates") or [])
+                                                  if not item.get("derived_from") and item.get("value")
+                                                  and item.get("candidate_id") not in {"borrower-register:all",
+                                                                                       "borrower-register:first"}]
+    resolved["issues"]=list(dict.fromkeys([*(resolved.get("issues") or []),BORROWER_REGISTER_SUMMARY]))
+    resolved["adoption_basis"]="borrower_register_summary"
+    if resolved.get("status")=="accepted":
+        resolved["reason"]="借款人共 %d 家，按序号归纳为「(n) 英文名（原文简称）/ 中文法定名称」。"%len(register)
+    doubtful=[(index+1,row) for index,row in enumerate(rows) if row.get("name_truncated")]
+    if doubtful:
+        details="；".join("第 %d 家英文名原件印成「%s」（疑为「%s」）"%(
+            index,row["name_truncated"]["printed"],row["name_truncated"]["expected"])
+            for index,row in doubtful)
+        # 名单照落（14 家都在），但有一家主体名称原件印断，整栏交人工确认。
+        resolved["status"]="needs_review"
+        resolved["verification_status"]="needs_review"
+        resolved["reason"]="借款人共 %d 家，按序号归纳为「(n) 英文名（原文简称）/ 中文法定名称」；%s，未替原件补字，待核实。"%(
+            len(register),details)
+        if BORROWER_NAME_TRUNCATED not in resolved["issues"]:
+            resolved["issues"]=[*resolved["issues"],BORROWER_NAME_TRUNCATED]
+    field.clear()
+    field.update(resolved)
+    _apply_borrower_rows(fields,rows)
+
+
+def _apply_borrower_rows(fields,rows):
+    """法定借款人清单：同样按序号归纳成"英文名/原文简称/中文法定名称"三列。"""
+    field=next((item for item in fields if item.get("key")=="borrowers"),None)
+    if field is None or field.get("value_origin")=="human" or not rows:
+        return
+    keys=("name","short_name","name_local")
+    existing=field.get("row_results") or []
+    records=[]
+    for index,row in enumerate(rows):
+        cells={key:row[key] for key in keys if row.get(key)}
+        if len(existing)==len(rows):
+            # 条数对得上时只补空缺：模型看图读到的中文名可能比 OCR 更全。
+            prior=_row_cells(existing[index])
+            for key in keys:
+                if not cells.get(key) and prior.get(key):
+                    cells[key]=prior[key]
+        record=_row_record(cells,row)
+        if row.get("name_truncated"):
+            # 英文名原件印断：这一行留着原文，但状态挂待核实，不静悄悄当没事。
+            record["status"]="needs_review"
+            record["issues"]=[BORROWER_NAME_TRUNCATED]
+            record["reason"]="英文名原件印成「%s」，疑为「%s」，未补字，待核实。"%(
+                row["name_truncated"]["printed"],row["name_truncated"]["expected"])
+        records.append(record)
+    _set_rows(field,records,"按 Borrower 段序号逐家归纳，共 %d 家。"%len(rows),
+              BORROWER_REGISTER_ROWS)
+    doubtful=[(index+1,row) for index,row in enumerate(rows) if row.get("name_truncated")]
+    if doubtful:
+        details="；".join("第 %d 家英文名原件印成「%s」（疑为「%s」）"%(
+            index,row["name_truncated"]["printed"],row["name_truncated"]["expected"])
+            for index,row in doubtful)
+        field["status"]="needs_review"
+        field["verification_status"]="needs_review"
+        field["reason"]="按 Borrower 段序号归纳，共 %d 家；%s，未替原件补字，待核实。"%(len(rows),details)
+        if BORROWER_NAME_TRUNCATED not in (field.get("issues") or []):
+            field["issues"]=[*(field.get("issues") or []),BORROWER_NAME_TRUNCATED]
+
+
+def _match_key(text):
+    return re.sub(r"[^0-9a-z\u4e00-\u9fa5]","",(text or "").lower())
+
+
+def _apply_tranche_rows(field,rows,note):
+    """授信段明细：(n) 品种名称 + 额度 + 币种，模型逐段读到的用途/期限/利率挂到同一行。
+
+    只搬条款、不搬金额——模型那几行的金额是分配表里的数，不是授信段本身的额度。
+    """
+    lookup={}
+    prior=field.get("row_results") or []
+    if not prior:
+        # 模型有时把行直接落在 value 上（row_results 为空），同样当条款来源。
+        prior=[dict(value=row) for row in (field.get("value") or []) if isinstance(row,dict)]
+    for record in prior:
+        cells=_row_cells(record)
+        label=cells.get("name") or cells.get("facility") or cells.get("facility_name")
+        key=_match_key(label)
+        if key and key not in lookup:
+            lookup[key]=cells
+    def detail_for(name):
+        key=_match_key(name)
+        if key in lookup:
+            return lookup[key]
+        for candidate,cells in lookup.items():
+            # 「Facility for Clean Import Loan (CIL)」和「Facility for Clean Import Loan」是同一段。
+            if candidate.startswith(key) or key.startswith(candidate):
+                return cells
+        return {}
+    records=[]
+    for row in rows:
+        detail=detail_for(row.get("name"))
+        cells={key:row[key] for key in ("printed_no","name","facility_amount","currency") if row.get(key)}
+        for key in ("purpose","term","interest","utilization_currency"):
+            if detail.get(key):
+                cells[key]=detail[key]
+        records.append(_row_record(cells,row))
+    _set_rows(field,records,note,"TRANCHE_LIST_SUMMARIZED")
+
+
+def _apply_limit_rows(field,rows,note):
+    """授信品种及组额度：只补缺、不重排。
+
+    这个字段的口径是「保留正文与表格不一致的各行」——正文写四个品种各 USD60,000,000，
+    分配表里 Draft Acceptance 只给 USD40,000,000，两处都要留着给人看；所以按品种名
+    对位补金额，没对上的才追加，不整表覆盖。
+    """
+    records=[deepcopy(record) for record in (field.get("row_results") or [])]
+    known={}
+    for record in records:
+        cells=_row_cells(record)
+        # 换成同一个字典对象，补进去的金额直接落到记录上（_row_cells 给的是副本）。
+        record["value"]=cells
+        key=_match_key(cells.get("facility_name") or cells.get("name"))
+        if key and key not in known:
+            known[key]=cells
+    def is_total(cells):
+        label=(cells.get("facility_name") or cells.get("name") or "").lower()
+        return "合计" in label or "aggregate" in label
+    has_total=any(is_total(cells) for cells in known.values())
+    for row in rows:
+        key=_match_key(row.get("name"))
+        cells=known.get(key)
+        if cells is not None:
+            if not cells.get("amount") and row.get("facility_amount"):
+                cells["amount"]=row["facility_amount"]
+            if not cells.get("currency") and row.get("currency"):
+                cells["currency"]=row["currency"]
+            continue
+        if row.get("total") and has_total:
+            continue
+        appended={key:row[key] for key in ("facility_name","amount","currency") if row.get(key)}
+        record=_row_record(appended,row)
+        records.insert(0,record) if row.get("total") else records.append(record)
+        has_total=has_total or bool(row.get("total"))
+    if not records:
+        return
+    _set_rows(field,records,note,"FACILITY_LIMITS_SUMMARIZED")
+
+
+def _apply_facility_sections(fields,specs,items,section):
+    """授信段明细与授信品种及组额度：同样按序号归纳，不直接落 OCR 行。"""
+    if not items:
+        return
+    rows=_rows_from_facility_items(items)
+    rendered=_render_facility_items(items)
+    total=_render_facility_total(section)
+    note="按 Facility/Amount 段序号归纳：\n"+"\n".join((["合计授信额度：%s"%total] if total else [])+rendered)
+    field=next((item for item in fields if item.get("key")=="tranches"),None)
+    if field is not None and specs.get("tranches") is not None and field.get("value_origin")!="human":
+        _apply_tranche_rows(field,rows,note)
+    field=next((item for item in fields if item.get("key")=="facility_limits"),None)
+    if field is not None and specs.get("facility_limits") is None and field.get("value_origin")!="human":
+        limits=[dict(row,facility_name=row.get("name"),amount=row.get("facility_amount"))
+                for row in rows if not re.search(r"[(（]",row.get("printed_no") or "")]
+        if total:
+            currency=re.match(r"[A-Z]+",total).group(0)
+            limits.insert(0,dict(total=True,facility_name="合计授信额度",currency=currency,
+                                 amount=total[len(currency):].replace(",",""),
+                                 block_ids=[],raw_values=dict(facility_name=total)))
+        _apply_limit_rows(field,limits,note)
+
+
+def _facility_headline_of(text):
+    """从"Combined uncommitted revolving Facilities comprising of the following up to"里取总称。"""
+    match=FOL_FACILITY_HEADLINE.match(re.sub(r"\s+"," ",text or "").strip())
+    return re.sub(r"\s+"," ",match.group("head")).strip(" ,;:：；") if match else ""
+
+
+def _apply_facility_headline(fields,rows,headline_source=""):
+    """授信品种：多个品种并列时这格只留原文的总称，品种明细不在这里重复。
+
+    原件在这类段落前给的是一句定性的话——"Combined uncommitted revolving Facilities comprising
+    of the following up to an aggregate Facility amount of USD60,000,000"。业务上「授信品种」
+    是单值字段，四个品种各自的名称与额度在「授信段明细」「授信品种及组额度」里已经逐条落了；
+    把整段塞进这一格只会三处重复，下游规则读到的也是一段话而不是品种名。
+
+    取词顺序：原件这一段的首行 → 候选里的原文摘录 → 当前值。模型给的值有时直接从
+    "an aggregate Facility amount of USD…" 起头，那种串里没有总称，只能靠前两个来源；
+    都取不到就原样留着并置待核实，不替原件编名字。
+    """
+    field=next((item for item in fields if item.get("key")=="facility"),None)
+    if field is None or field.get("value_origin")=="human":
+        return
+    mains=[row for row in rows if re.fullmatch(r"\d+",str(row.get("printed_no") or ""))]
+    if len(mains)<2:
+        return
+    value=field.get("value")
+    if not isinstance(value,str) or not value.strip():
+        return
+    text=re.sub(r"\s+"," ",value).strip()
+    # 已经是总称（上次收口的结果，或原件本来就只给了一个名称）就不再动，保证幂等。
+    if not FOL_ITEM.search(text) and not re.search(r"[;；]",text):
+        return
+    sources=[headline_source]
+    sources.extend(candidate.get("value") for candidate in (field.get("candidates") or [])
+                   if isinstance(candidate.get("value"),str))
+    sources.append(text)
+    headline=next((found for found in map(_facility_headline_of,sources) if found), "")
+    issues=field.setdefault("issues",[])
+    if not headline:
+        if FACILITY_HEADLINE_UNRESOLVED not in issues:
+            issues.append(FACILITY_HEADLINE_UNRESOLVED)
+        field["status"]="needs_review"
+        field["verification_status"]="needs_review"
+        field["reason"]="本条授信函有 %d 个并列品种，但这一格里的总称读不出来，未替原件编名字；品种明细见「授信段明细」。"%len(mains)
+        return
+    # 整段原文留在 raw_value 里，改的只是这一格给人看的值。
+    field["raw_value"]=field.get("raw_value") or text
+    field["value"]=headline
+    field["effective_value"]=headline
+    field["suggested_value"]=headline
+    field["reason"]="本条授信函有 %d 个并列品种，此处只落原文总称；各品种名称与额度见「授信段明细」与「授信品种及组额度」，不在这格重复。"%len(mains)
+    if FACILITY_HEADLINE_SUMMARY not in issues:
+        issues.append(FACILITY_HEADLINE_SUMMARY)
+
+
+def _summarize_facility_letter(fields,specs,pages):
+    lines=_fol_lines(pages)
+    borrower_section=_fol_section(lines,r"^Borrower\s*[:：]",r"^Lender\s*[:：]")
+    items=_fol_numbered_items(borrower_section)
+    rows=_borrower_register_rows(items)
+    register,brief=_render_borrower_register(rows)
+    if register:
+        _apply_borrower_register(fields,specs,register,brief,rows,items)
+    facility_section=_fol_section(lines,r"^Facility\s*/\s*Amount",r"^Limit\s+Allocation")
+    facility_items=_fol_numbered_items(facility_section)
+    _apply_facility_sections(fields,specs,facility_items,facility_section)
+    # 原件这一段的首行就是总称所在（"Facility/Amount: Combined uncommitted revolving Facilities …"）。
+    _apply_facility_headline(fields,_rows_from_facility_items(facility_items),
+                             facility_section[0][1] if facility_section else "")
+
+
+def _apply_native_allocations(fields,path):
+    """借款人授信分配：按版面坐标重读「Limit Allocation among Borrowers」表。
+
+    OCR 把这张三列表压成了散列文本（`p8b0 POS-Tianjin`、`p8b1 USD5,000,000`，同一简称
+    在不同纵向区段重复出现），从文本块顺序里分不清某个金额到底属于谁、属于哪个品种，
+    模型只能整栏挂待核实。这张表的列在 x 上是分开的、借款人简称与它的金额在 y 上居中
+    对齐，按坐标就能还原（见 fol_tables）。读不到表就原样不动。
+    """
+    field=next((item for item in fields if item.get("key")=="borrower_allocations"),None)
+    if field is None or field.get("value_origin")=="human":
+        return
+    register=next((item for item in fields if item.get("key")=="borrowers"),None)
+    aliases=[];full={}
+    for record in (register or {}).get("row_results") or []:
+        cells=_row_cells(record)
+        short=cells.get("short_name") or cells.get("name")
+        if not short:
+            continue
+        aliases.append(short)
+        if cells.get("name") and cells["name"]!=short:
+            full[_match_key(short)]=cells["name"]
+    from .fol_tables import native_allocation_rows
+    try:
+        payload=native_allocation_rows(path,aliases)
+    except Exception:
+        return
+    source_rows=payload.get("rows") or []
+    if payload.get("status")!="detected" or len(source_rows)<3:
+        return
+    records=[]
+    for row in source_rows:
+        short=row.get("borrower_short") or ""
+        name=full.get(_match_key(short))
+        # 表里印的是简称，落表给业务看要带上全称，否则对不上借款人清单。
+        cells=dict(facility_name=row.get("facility_name") or "",
+                   borrower_name=("%s（%s）"%(name,short)) if name else short)
+        if row.get("amount"):
+            cells["amount"]=row["amount"]
+        if row.get("currency"):
+            cells["currency"]=row["currency"]
+        record=_row_record(cells,None)
+        if not row.get("amount"):
+            record["status"]="needs_review"; record["issues"]=["ALLOCATION_AMOUNT_UNREADABLE"]
+            record["reason"]="原表这一行的金额被 OCR 读坏（如 `USD]0,000,000`），未猜数字，待核实。"
+        records.append(record)
+    facilities=sorted({row["value"]["facility_name"] for row in records if row["value"].get("facility_name")})
+    field["row_results"]=records
+    field["value"]=[deepcopy(record["value"]) for record in records]
+    field["effective_value"]=field["value"]
+    field["suggested_value"]=field["value"]
+    field["method"]="code_mapping"
+    field["kind"]="json"
+    field["reason"]="按版面坐标重读「Limit Allocation among Borrowers」表：%d 行，%d 个品种块（%s）。"%(
+        len(records),len(facilities),"、".join(name[:28] for name in facilities[:4]))
+    pending=any(record["status"]!="accepted" for record in records)
+    field["status"]="needs_review" if pending else "accepted"
+    field["verification_status"]=field["status"]
+    field["issues"]=["ALLOCATION_TABLE_REBUILT"]+(["ALLOCATION_AMOUNT_UNREADABLE"] if pending else [])
+
+
+def apply_derived_field_rules(document,pages=None):
+    """把业务口径落到字段上（幂等：同一份回执反复调用结果不变）。
+
+    - 金额大写：折合后与小写一致即采信（含 OCR 纠字，可提醒但不拦落表）
+    - 付款日期：没取到时复用扣款日期的值（已有值不覆盖）
+    - 指定栏位：原件没填就给一个值为 null 的"空"候选
+    - 提款指令：借款人认签章主体、利率按 (g)→(h) 收口
+    - 授信函/贷款合同：借款人名单、授信段与组额度按序号归纳
+
+    ``pages`` 只有解析现场才拿得到（缓存命中时没有 OCR 块）；需要读原文的口径
+    在没有 pages 时就跳过，值已经在首次解析时落好了，重复刷新不会把它改回去。
+    """
+    type_code=document.get("type_code")
+    specs={spec["key"]:spec for spec in FIELDS.get(type_code,[])}
+    fields=document.get("fields") or []
+    if not fields or not specs:
+        return document
+    if "amount_in_words" in specs:
+        _reconcile_amount_in_words(fields,specs)
+    if type_code=="PAYMENT_INSTRUCTION":
+        _map_payment_date_from_debit(fields,specs)
+    if type_code=="DRAWDOWN_INSTRUCTION":
+        _settle_borrower(fields,specs)
+        _reformat_interest_rate(fields,specs)
+    if type_code=="FACILITY_LETTER":
+        if pages:
+            _summarize_facility_letter(fields,specs,pages)
+        # 「授信品种」这一格会被字段解算/仲裁反复重写成整段说明，每次刷新都按单值口径再过一遍
+        # （这一步不依赖 pages，所以缓存命中和解算后的重跑也能收口）。
+        tranche_field=next((field for field in fields if field.get("key")=="tranches"),None)
+        _apply_facility_headline(fields,[dict(record.get("value") or {})
+                                        for record in (tranche_field or {}).get("row_results") or []])
+    keys=EMPTY_OPTION_KEYS.get(type_code,())
+    if keys:
+        _offer_empty_option(fields,specs,keys)
+    return document
+
+
+def _rule_field_value(field):
+    """规则投影里账号用去分隔符的形态，避免"格式差异"被判成"账号不一致"。"""
+    value=field.get("value")
+    if field.get("data_type")=="account" and isinstance(value,str):
+        return re.sub(r"[\s-]","",value)
+    return value
+
+
 def _project_document_fields(document):
     from .rule_fields import project_rule_fields
     fields=document.get('fields') or []
-    raw={f['key']:f.get('value') for f in fields}
+    raw={f['key']:_rule_field_value(f) for f in fields}
     raw['_parsing']={'fields':{f['key']:{'status':f.get('status'),'machine':f} for f in fields}}
     document['rule_fields']=project_rule_fields(document['type_code'],raw)
     document['unresolved_required']=[f['key'] for f in fields if f.get('required') and f.get('value') in (None,'',[])]
@@ -861,8 +2053,9 @@ def _prefill_unresolved_candidates(document, prior_fields=None):
                 issues.append('LABEL_TEXT_NOT_VALUE')
             continue
         prior=(prior_fields or {}).get(f"{document['doc_code']}:{field['key']}",field)
+        field_spec=specs.get(field.get('key'))
         candidates=[c for c in (field.get('candidates') or [])
-                    if not c.get('superseded') and c.get('normalized_value')==suggested]
+                    if not c.get('superseded') and _candidate_matches_value(field_spec,c.get('normalized_value'),suggested)]
         candidate=next((c for c in candidates if c.get('source')==prior.get('source')),
                        candidates[0] if candidates else None)
         # The SDK's null diagnosis is retained separately. Its method, confidence
@@ -1044,6 +2237,11 @@ def resolve_parse_fields(result, runner=None):
     # prefilled as an unverified working value so review can continue downstream.
     for document in output.get('documents') or []:
         _prefill_unresolved_candidates(document,prior_fields)
+    # AI 仲裁之后再过一遍业务口径：ARBITRATION 可能把付款日期等字段判回空值，
+    # 复用的值必须最终落在字段上。
+    for document in output.get('documents') or []:
+        apply_derived_field_rules(document)
+        _project_document_fields(document)
     output['field_resolution']={'model_trace':traces,'errors':errors}
     return output
 
@@ -1390,6 +2588,11 @@ class ParsingPipeline:
             f["effective_value"] = f.get("value")
             f.setdefault("verification_status", f.get('status'))
             f.setdefault("suggested_value", None)
+        # 业务口径收口：大写金额核对、付款日期复用扣款日期、空值候选。
+        apply_derived_field_rules(dict(type_code=tcode,fields=fields),pages)
+        if tcode=="FACILITY_LETTER":
+            # 分配表只能靠版面坐标重读，得在借款人清单归好之后（简称是它的匹配键）。
+            _apply_native_allocations(fields,path)
         unresolved=[f["key"] for f in fields if f["required"] and f["status"]!="accepted"]
         pending=[f["key"] for f in fields if f["status"] in {"conflict","needs_review"}]
         # Keep non-fatal capability diagnostics in the receipt for the UI; field

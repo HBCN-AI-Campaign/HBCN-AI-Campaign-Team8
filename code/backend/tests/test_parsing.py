@@ -11,7 +11,7 @@ import httpx
 from app.parsing.config import ParserSettings
 from app.parsing.contracts import Block, InlineObject, Page, ParseError
 from app.parsing.normalization import normalize
-from app.parsing.pipeline import ParsingPipeline, apply_facility_applicability, field_quality, page_quality, refresh_cached_decisions, refresh_parse_result, resolve, validate_candidate
+from app.parsing.pipeline import ParsingPipeline, apply_derived_field_rules, apply_facility_applicability, field_quality, page_quality, refresh_cached_decisions, refresh_parse_result, resolve, validate_candidate
 from app.parsing.providers import OpenAICompatibleVisionProvider, PaddleHttpProvider, RoutedOcrProvider, TextInSdkProvider, safe_endpoint
 from app.parsing.records import validate_record
 from app.parsing.registry import A, FIELDS, guess_type, spec
@@ -329,7 +329,9 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(field['status'],'accepted')
         self.assertEqual(field['effective_value'],'440593.46')
 
-    def test_cached_payment_date_maps_debit_suggestion_without_confirming_it(self):
+    def test_cached_payment_date_reuses_debit_value_when_debit_unconfirmed(self):
+        # 业务口径（肖瑶 2026-10-29）：付款日期即扣款日期，扣款日期有值就直接复用；
+        # 扣款日期本身还在核实，所以付款日期保持 needs_review，但工作值要填上。
         source={'page':1,'bbox':[.8,.04,.93,.06]}
         debit=dict(key='debit_date',status='needs_review',value=None,effective_value=None,
                    suggested_value='2026-10-12',source=source,candidates=[dict(
@@ -341,18 +343,31 @@ class EvidenceTests(unittest.TestCase):
         doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,debit])
         refresh_cached_decisions(doc)
         self.assertEqual(payment['suggested_value'],'2026-10-12')
-        self.assertIsNone(payment['effective_value'])
+        self.assertEqual(payment['effective_value'],'2026-10-12')
         self.assertEqual(payment['status'],'needs_review')
         self.assertEqual(payment['method'],'code_mapping')
         self.assertEqual(payment['derived_from'],{'field_key':'debit_date','method':'vision'})
         self.assertEqual(payment['source'],source)
         self.assertEqual(payment['scope'],{'pages':[1]})
-        self.assertIn('VALUE_SOURCE_MISMATCH',payment['issues'])
+        # 派生的值本身没有瑕疵，但扣款日期还没定论：提醒放在字段上，原始瑕疵留在候选里
+        self.assertIn('SOURCE_FIELD_UNVERIFIED',payment['issues'])
+        self.assertIn('PAYMENT_DATE_DERIVED_FROM_DEBIT',payment['issues'])
+        self.assertIn('VALUE_SOURCE_MISMATCH',payment['candidates'][0]['issues'])
         refresh_cached_decisions(doc)
         self.assertEqual(len(payment['candidates']),1)
-        payment['suggested_value']='2026-11-01'
+        # 扣款日期改判并核实清楚后，付款日期跟着变、也跟着采信；
+        # 人工改过的付款日期不再被覆盖。
+        debit['value']=debit['effective_value']=debit['suggested_value']='2026-10-15'
+        debit['status']='accepted'
+        debit['verification_status']='accepted'
+        debit['issues']=[]
         refresh_cached_decisions(doc)
-        self.assertEqual(payment['suggested_value'],'2026-11-01')
+        self.assertEqual(payment['effective_value'],'2026-10-15')
+        self.assertEqual(payment['status'],'accepted')
+        payment['value_origin']='human'
+        payment['value']=payment['effective_value']=payment['suggested_value']='2026-11-01'
+        refresh_cached_decisions(doc)
+        self.assertEqual(payment['effective_value'],'2026-11-01')
 
     def test_cached_payment_currency_uses_labelled_own_amount_row(self):
         import copy
@@ -845,6 +860,605 @@ class PipelineTests(unittest.TestCase):
         self.assertGreater(len(result),1,"业务规则必须照跑，不再只有 PARSING_READY")
         self.assertFalse([r for r in result if r.status.value=="pass"],
                          "存在未核实必填字段时，不得有任何规则判通过")
+
+
+class PaymentInstructionBusinessRuleTests(unittest.TestCase):
+    """支付指令的四条业务口径（肖瑶 2026-10-29）。"""
+
+    @staticmethod
+    def _field(key, label, data_type, value=None, **extra):
+        field=dict(key=key,label=label,data_type=data_type,value=value,effective_value=value,
+                   suggested_value=value,status='accepted' if value else 'missing',
+                   verification_status='accepted' if value else 'missing',issues=[],
+                   candidates=[],value_origin='code')
+        field.update(extra)
+        return field
+
+    def test_amount_in_words_with_ocr_typo_is_adopted_after_semantic_reconciliation(self):
+        words='Four Hundred Forty Thousand Five Hundred Ninety-tnree Renminbi Yuans AND Forty-six Fens Sent in Renminbi Yuan.'
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[
+            self._field('amount','金额','money','440593.46'),
+            self._field('amount_in_words','金额大写','text',words,value_origin='ai',raw_value=words),
+        ])
+        apply_derived_field_rules(doc)
+        field=doc['fields'][1]
+        # tnree 是 three 的 OCR 错字：折合后与 440,593.46 一致，直接采信并回写正确写法
+        self.assertEqual(field['status'],'accepted')
+        self.assertIn('Ninety-three',field['effective_value'])
+        self.assertNotIn('tnree',field['effective_value'])
+        self.assertIn('AMOUNT_IN_WORDS_MATCHES',field['issues'])
+        self.assertIn('AMOUNT_IN_WORDS_OCR_CORRECTED',field['issues'])
+        self.assertEqual(field['raw_value'],words,'原件 OCR 原文必须留在 raw_value 供追溯')
+
+    def test_amount_in_words_mismatch_stays_for_review(self):
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[
+            self._field('amount','金额','money','440593.46'),
+            self._field('amount_in_words','金额大写','text','Ninety-three Renminbi Yuans'),
+        ])
+        apply_derived_field_rules(doc)
+        field=doc['fields'][1]
+        self.assertEqual(field['status'],'needs_review')
+        self.assertIn('AMOUNT_IN_WORDS_MISMATCH',field['issues'])
+
+    def test_remitter_account_keeps_hyphens_for_manual_check(self):
+        candidate=dict(normalized_value='012345678901',value='012-345678-901',raw_value='012-345678-901',
+                       method='ocr_semantic',issues=[],block_ids=['b1'],evidence=[dict(page=1,score=.96)],
+                       source=dict(page=1,bbox=[0,0,1,1]))
+        field=resolve({s['key']:s for s in FIELDS['PAYMENT_INSTRUCTION']}['payment_account'],[candidate])
+        # 落表/展示保留横杠；内部比较仍用去分隔符的值
+        self.assertEqual(field['effective_value'],'012-345678-901')
+        self.assertEqual(candidate['normalized_value'],'012345678901')
+
+    def test_empty_purpose_offers_a_null_candidate(self):
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[
+            self._field('purpose','汇款附言','text',issues=['NO_VALUE']),
+        ])
+        apply_derived_field_rules(doc)
+        apply_derived_field_rules(doc)
+        field=doc['fields'][0]
+        options=[c for c in field['candidates'] if c.get('absence_option')]
+        self.assertEqual(len(options),1,'重复刷新不得叠加"空"候选')
+        # 空用 null 表示，不能造一个叫"空"的文本值
+        self.assertIsNone(options[0]['value'])
+        self.assertIsNone(options[0]['raw_value'])
+        self.assertEqual(options[0]['reason'],'原件该栏为空（未填写）')
+        # 只作为说明"原件此处为空"的候选，不得被预填成工作值
+        self.assertIsNone(field['effective_value'])
+        self.assertEqual(field['status'],'missing')
+
+    def test_payment_date_stays_unverified_when_debit_date_is_unverified(self):
+        # 扣款日期只是"已落表但还要核实"（候选冲突），付款日期是借来的值，
+        # 必须跟着待核实——不能出现来源待核实、派生值却已采信。
+        debit=dict(key='debit_date',status='accepted',verification_status='needs_review',
+                   value='2026-12-10',effective_value='2026-12-10',suggested_value='2026-12-10',
+                   issues=['CONFLICTING_VALUES'],candidates=[])
+        payment=dict(key='payment_date',status='missing',value=None,effective_value=None,
+                     suggested_value=None,issues=['NOT_FOUND'],candidates=[])
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,debit])
+        apply_derived_field_rules(doc)
+        self.assertEqual(payment['effective_value'],'2026-12-10','值仍然要先填上')
+        self.assertEqual(payment['status'],'needs_review')
+        self.assertEqual(payment['verification_status'],'needs_review')
+        self.assertIn('SOURCE_FIELD_UNVERIFIED',payment['issues'])
+        self.assertIn('PAYMENT_DATE_DERIVED_FROM_DEBIT',payment['issues'])
+
+    def test_existing_payment_date_is_not_overwritten_by_debit_date(self):
+        debit=dict(key='debit_date',status='accepted',value='2026-12-10',effective_value='2026-12-10',
+                   suggested_value='2026-12-10',candidates=[])
+        payment=dict(key='payment_date',status='accepted',value='2026-12-20',effective_value='2026-12-20',
+                     suggested_value='2026-12-20',issues=[],candidates=[],value_origin='ai')
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,debit])
+        apply_derived_field_rules(doc)
+        # 原件里本来就有付款日期：不拿扣款日期去盖它
+        self.assertEqual(payment['effective_value'],'2026-12-20')
+        self.assertNotIn('PAYMENT_DATE_DERIVED_FROM_DEBIT',payment['issues'])
+
+    def test_payment_date_reuses_debit_date_value(self):
+        debit=dict(key='debit_date',status='accepted',value='2026-12-10',effective_value='2026-12-10',
+                   suggested_value='2026-12-10',source={'page':1,'bbox':[.8,.04,.93,.06]},
+                   candidates=[dict(normalized_value='2026-12-10',raw_value='12/10/2026',method='vision',
+                                    issues=[],source={'page':1,'bbox':[.8,.04,.93,.06]},
+                                    evidence=[dict(page=1,text='12/10/2026',method='textin_sdk',score=.98)])])
+        payment=dict(key='payment_date',status='missing',value=None,effective_value=None,
+                     suggested_value=None,issues=['NOT_FOUND'],candidates=[])
+        doc=dict(type_code='PAYMENT_INSTRUCTION',fields=[payment,debit])
+        apply_derived_field_rules(doc)
+        self.assertEqual(payment['effective_value'],'2026-12-10')
+        self.assertEqual(payment['status'],'accepted')
+        self.assertEqual(payment['method'],'code_mapping')
+        self.assertEqual(payment['derived_from'],{'field_key':'debit_date','method':'vision'})
+        self.assertIn('PAYMENT_DATE_DERIVED_FROM_DEBIT',payment['issues'])
+        apply_derived_field_rules(doc)
+        self.assertEqual(len(payment['candidates']),1)
+
+
+class DrawdownInstructionBusinessRuleTests(unittest.TestCase):
+    """提款指令的三条业务口径（肖瑶 2026-10-30）。"""
+
+    ADDRESSEE_LINE='致：AA银行(中国)有限公司上海分行/支行("贷款人")'
+
+    @staticmethod
+    def _field(key, label, value=None, **extra):
+        field=dict(key=key,label=label,data_type='text',value=value,effective_value=value,
+                   suggested_value=value,status='accepted' if value else 'missing',
+                   verification_status='accepted' if value else 'missing',issues=[],candidates=[])
+        field.update(extra)
+        return field
+
+    def _lender_field(self):
+        evidence=[dict(block_id='p1b6',page=1,text='致：AA银行(中国)有限公司上海',score=.99),
+                  dict(block_id='p1b7',page=1,text='分行/支行("贷款人")',score=.99)]
+        return self._field('lender_branch','贷款人分行','上海分行',candidates=[
+            dict(key='lender_branch',value='AA银行(中国)有限公司上海分行/支行',
+                 normalized_value='AA银行(中国)有限公司上海分行/支行',raw_value=self.ADDRESSEE_LINE,
+                 method='ocr_semantic',issues=[],page=1,evidence=evidence,
+                 source=dict(page=1,bbox=[.13,.13,.65,.16]))])
+
+    def test_borrower_is_never_taken_from_the_lender_addressee(self):
+        # 这张纸是客户写给银行的，抬头括号前是贷款人；借款人是我司一方，不能取它。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._field('borrower','借款人'), self._lender_field()])
+        apply_derived_field_rules(doc)
+        borrower=doc['fields'][0]
+        self.assertIsNone(borrower['value'])
+        self.assertNotIn('AA银行',str(borrower['value']))
+        # 签章处没读到盖章主体 → 待核实，而不是"确定没有"
+        self.assertEqual(borrower['status'],'needs_review')
+        self.assertIn('BORROWER_PENDING_SIGNATURE',borrower['issues'])
+        self.assertIn('待核实',borrower['reason'])
+
+    def test_borrower_pronominal_value_is_not_landed(self):
+        # 模型有时会把正文里的"我司"当值落上去，那只是代词。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._field('borrower','借款人','我司',value_origin='ai')])
+        apply_derived_field_rules(doc)
+        self.assertIsNone(doc['fields'][0]['value'])
+
+    def test_borrower_comes_from_the_signature_seal(self):
+        seal=dict(page=4,text='甲方：上海鼎昌贸易有限公司（盖章）\n日期：2026年10月12日',
+                  method='vision',score=.9)
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._field('borrower','借款人'),
+            self._field('commitment','承诺内容','2. 我司兹此确认…',candidates=[
+                dict(key='commitment',value='2. 我司兹此确认…',normalized_value='2. 我司兹此确认…',
+                     raw_value='2. 我司兹此确认…',method='vision',issues=[],page=4,
+                     evidence=[seal])])])
+        apply_derived_field_rules(doc)
+        borrower=doc['fields'][0]
+        self.assertEqual(borrower['value'],'上海鼎昌贸易有限公司')
+        self.assertEqual(borrower['status'],'accepted')
+        self.assertIn('BORROWER_FROM_SIGNATURE_SEAL',borrower['issues'])
+        apply_derived_field_rules(doc)
+        self.assertEqual(len([c for c in borrower['candidates'] if c.get('derived_from')]),1,
+                         '重复刷新不得叠加派生候选')
+
+    def test_empty_tranche_offers_a_null_candidate(self):
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._field('tranche','拟使用授信段')])
+        apply_derived_field_rules(doc)
+        apply_derived_field_rules(doc)
+        options=[c for c in doc['fields'][0]['candidates'] if c.get('absence_option')]
+        self.assertEqual(len(options),1)
+        self.assertIsNone(options[0]['value'])
+        self.assertEqual(options[0]['reason'],'原件该栏为空（未填写）')
+
+    def _rate_field(self, option_text, lpr_text, spread='另减年利率3%'):
+        return self._field('interest_rate','贷款利率',value=None,value_origin='ai',candidates=[
+            dict(key='interest_rate',raw_value=option_text,value=None,normalized_value=None,
+                 method='ocr_semantic',issues=[],page=1,
+                 evidence=[dict(block_id='p1b34',page=1,text=option_text,score=.95)]),
+            dict(key='interest_rate',value=lpr_text,raw_value='(iii) '+lpr_text,
+                 normalized_value=lpr_text,method='vision',issues=[],page=2,
+                 evidence=[dict(block_id='p2b0',page=2,text=lpr_text,score=.98),
+                           dict(block_id='p2b22',page=2,text=spread,score=.96)])])
+
+    def test_lpr_tenor_is_settled_across_pages_and_lands_in_business_format(self):
+        # (g) 在第1页写"按第（iii）项计算"，(iii) 的 LPR 与期限品种翻到第2页。
+        # 原件两个选项都印方框，手写勾号压在 [1] 上把右括号带掉，OCR 读成裸的 1[5]年
+        # → 勾的是 1 年期，落表"[1]年期LPR 减年利率3%"。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._rate_field('利率：利率按以下第（iii）项计算：',
+                             '(iii) LPR，人民币贷款的期限品种：1[5]年。')])
+        apply_derived_field_rules(doc)
+        field=doc['fields'][0]
+        self.assertEqual(field['value'],'[1]年期LPR 减年利率3%')
+        self.assertEqual(field['effective_value'],'[1]年期LPR 减年利率3%')
+        self.assertIn('INTEREST_RATE_OPTION_RESOLVED',field['issues'])
+        self.assertIn('INTEREST_RATE_SPANS_PAGES',field['issues'])
+        self.assertNotIn('NO_VALUE',field['issues'])
+        self.assertIn('勾号',field['reason'])
+        apply_derived_field_rules(doc)
+        self.assertEqual(field['value'],'[1]年期LPR 减年利率3%')
+
+    def test_lpr_tenor_reads_the_opposite_handwriting_side(self):
+        # 勾号压在 [5] 上（"[1]5年"）：选的是 5 年期，不能因为 1 带框就反选。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._rate_field('利率：利率按以下第（iii）项计算：',
+                             '(iii) LPR，人民币贷款的期限品种：[1]5年。')])
+        apply_derived_field_rules(doc)
+        self.assertEqual(doc['fields'][0]['value'],'[5]年期LPR 减年利率3%')
+
+    def test_struck_through_tenor_is_the_unselected_one(self):
+        # 真的用横线划掉 1（删除线字符），未选的才是 1，选的是 5。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._rate_field('利率：利率按以下第（iii）项计算：',
+                             '(iii) LPR，人民币贷款的期限品种：[1]\u0338/[5]年。')])
+        apply_derived_field_rules(doc)
+        self.assertEqual(doc['fields'][0]['value'],'[5]年期LPR 减年利率3%')
+
+    def test_unsettled_lpr_tenor_is_not_landed(self):
+        # 两个期限品种都带方框、没有删除线：定不下来就不落表，原来的写法退成建议值。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._rate_field('利率：利率按以下第（iii）项计算：',
+                             '(iii) LPR，人民币贷款的期限品种：[1]/[5]年。')])
+        apply_derived_field_rules(doc)
+        field=doc['fields'][0]
+        self.assertIsNone(field['value'])
+        self.assertIsNone(field['effective_value'])
+        self.assertEqual(field['status'],'needs_review')
+        self.assertIn('INTEREST_RATE_TENOR_UNDETERMINED',field['issues'])
+
+    def test_fixed_rate_choice_is_left_alone(self):
+        # 选的是第（i）项固定利率时不套 LPR 口径，避免把印在纸上的 LPR 选项当所选项。
+        doc=dict(type_code='DRAWDOWN_INSTRUCTION',fields=[
+            self._rate_field('利率：利率按以下第（i）项计算：',
+                             '(iii) LPR，人民币贷款的期限品种：[1]\u0338/[5]年。')])
+        apply_derived_field_rules(doc)
+        field=doc['fields'][0]
+        self.assertIsNone(field['value'])
+        self.assertNotIn('INTEREST_RATE_OPTION_RESOLVED',field['issues'])
+
+
+class FacilityLetterSummaryTests(unittest.TestCase):
+    """授信函的三处"按序号归纳"（肖瑶 2026-10-30）。
+
+    原件把名单排成"序号 + 英文名（简称）+ 中文名"，OCR 还会把一行折成两三块；
+    落表不能把折行原样搬过去，要按序号整理成"(n) 英文名（简称） / 中文名"。
+    """
+
+    BORROWER_PAGES=[
+        ["Borrower:",
+         "(1) ABCD-CHINA HOLDING CORP. (ABCD China)",
+         "(ABCD（中国）投资有限公司)",
+         "(2) QINGDAO ABCD STAINLESS STEEL CO., LTD. (QPS",
+         "(青岛 ABCD不锈钢有限公司)","S)"],
+        ["(3) ABCD-TISCO (JILIN) PROCESSING CENTER CO., LTD (AB",
+         "CJilin)","（ABCD通钢（吉林）钢材加工有限公司）","Lender:","3"],
+    ]
+
+    FACILITY_PAGES=[
+        ["Facility/Amount: Combined uncommitted revolving Facilities comprising of the following up to"],
+        ["an aggregate Facility amount of USD60,000,000:",
+         "(1) Multiple Currency Revolving Loan Facility: USD60,000,000;",
+         "(2) Import Facilities: USD60,000,000, which consist of:",
+         "(a) Facility for Clean Import Loan: USD60,000,000;",
+         "(b) Facility for Reimbursement Finance: USD60,000,000;",
+         "(3) Facility for Facility Draft Acceptance: USD60,000,000;",
+         "(4) Facility for Facility Draft Discounting: USD60,000,000.",
+         "Limit Allocation"],
+    ]
+
+    @staticmethod
+    def _page(number,texts):
+        return Page(number,1000,1000,b"png",
+                    [Block(f"p{number}b{index}",text,[.1,.1+index*.02,.9,.12+index*.02],.98,"paddle_http")
+                     for index,text in enumerate(texts)])
+
+    @staticmethod
+    def _field(key,label,data_type="text"):
+        return dict(key=key,label=label,data_type=data_type,value=None,effective_value=None,
+                    status="missing",verification_status="missing",issues=[],candidates=[],row_results=[])
+
+    def _document(self):
+        fields=[self._field(spec["key"],spec["label"],spec["data_type"])
+                for spec in FIELDS["FACILITY_LETTER"]]
+        fields.extend([self._field("borrowers","法定借款人清单","rows"),
+                       self._field("facility_limits","授信品种及组额度","rows")])
+        return dict(type_code="FACILITY_LETTER",fields=fields)
+
+    @staticmethod
+    def _by_key(document,key):
+        return next(field for field in document["fields"] if field["key"]==key)
+
+    def test_borrowers_are_summarized_in_sequence_not_ocr_lines(self):
+        pages=[self._page(5,self.BORROWER_PAGES[0]),self._page(6,self.BORROWER_PAGES[1])]
+        doc=self._document()
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"borrower")
+        self.assertEqual(field["value"].splitlines(),[
+            "(1) ABCD-CHINA HOLDING CORP.（ABCD China） / ABCD（中国）投资有限公司",
+            "(2) QINGDAO ABCD STAINLESS STEEL CO., LTD.（QPSS） / 青岛ABCD不锈钢有限公司",
+            "(3) ABCD-TISCO (JILIN) PROCESSING CENTER CO., LTD（ABCJilin） / ABCD通钢（吉林）钢材加工有限公司",
+        ])
+        self.assertEqual(field["status"],"accepted")
+        self.assertIn("BORROWER_REGISTER_SUMMARIZED",field["issues"])
+        # 两个候选：整册名单 + "首个…等N家"。
+        self.assertEqual([c["candidate_id"] for c in field["candidates"]],
+                         ["borrower-register:all","borrower-register:first"])
+        self.assertTrue(field["candidates"][1]["value"].endswith("等3家"))
+
+    def test_borrower_register_rows_keep_name_short_name_and_local_name(self):
+        pages=[self._page(5,self.BORROWER_PAGES[0]),self._page(6,self.BORROWER_PAGES[1])]
+        doc=self._document()
+        apply_derived_field_rules(doc,pages)
+        rows=self._by_key(doc,"borrowers")
+        self.assertEqual([row["value"]["name"] for row in rows["row_results"]],[
+            "ABCD-CHINA HOLDING CORP.","QINGDAO ABCD STAINLESS STEEL CO., LTD.",
+            "ABCD-TISCO (JILIN) PROCESSING CENTER CO., LTD"])
+        self.assertEqual([row["value"].get("short_name") for row in rows["row_results"]],
+                         ["ABCD China","QPSS","ABCJilin"])
+        self.assertEqual(rows["row_results"][0]["value"]["name_local"],"ABCD（中国）投资有限公司")
+        self.assertEqual(rows["status"],"accepted")
+
+    def test_facility_tranches_are_summarized_with_subitems(self):
+        pages=[self._page(7,self.FACILITY_PAGES[0]),self._page(8,self.FACILITY_PAGES[1])]
+        doc=self._document()
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"tranches")
+        # (1)~(4) 逐条列；(2) 下面的 (a)(b) 用 2(a)/2(b) 接着列，不丢子品种。
+        self.assertEqual([row["value"]["printed_no"] for row in field["row_results"]],
+                         ["1","2","2(a)","2(b)","3","4"])
+        self.assertEqual([row["value"]["name"] for row in field["row_results"]],[
+            "Multiple Currency Revolving Loan Facility","Import Facilities",
+            "Facility for Clean Import Loan","Facility for Reimbursement Finance",
+            "Facility for Facility Draft Acceptance","Facility for Facility Draft Discounting"])
+        self.assertEqual({row["value"]["facility_amount"] for row in field["row_results"]},{"60000000"})
+        self.assertEqual({row["value"]["currency"] for row in field["row_results"]},{"USD"})
+        # (1)~(4) 要一一罗列，(2) 下面的 (a)(b) 缩进列出，不能只丢一行 OCR。
+        self.assertIn("合计授信额度：USD60,000,000",field["reason"])
+        self.assertIn("(2) Import Facilities：USD60,000,000",field["reason"])
+        self.assertIn("（a）",field["reason"].replace("(a)","（a）"))
+        self.assertNotIn("USD60,000,000.",field["reason"])
+
+    def test_facility_tranches_keep_the_model_clauses(self):
+        # 模型逐段读到的用途/期限挂回同一行，但金额一律用正文段里的额度。
+        pages=[self._page(7,self.FACILITY_PAGES[0]),self._page(8,self.FACILITY_PAGES[1])]
+        doc=self._document()
+        tranches=self._by_key(doc,"tranches")
+        tranches["row_results"]=[dict(value=dict(name="Import Facilities",purpose="Finance working capital",
+                                                term="1, 3 or 6 months",amount="40000000.00",currency="USD"),
+                                      status="accepted",issues=[],cells={},focus_page=None,
+                                      block_ids=[],raw_values={})]
+        apply_derived_field_rules(doc,pages)
+        row=tranches["row_results"][1]["value"]
+        self.assertEqual(row["name"],"Import Facilities")
+        self.assertEqual(row["purpose"],"Finance working capital")
+        self.assertEqual(row["term"],"1, 3 or 6 months")
+        self.assertEqual(row["facility_amount"],"60000000")
+        self.assertNotIn("amount",row)
+
+    def test_facility_limits_keep_disagreeing_rows(self):
+        # 字段口径是「保留正文与表格不一致的各行」：分配表里 40,000,000 那一行不能被覆盖掉。
+        pages=[self._page(7,self.FACILITY_PAGES[0]),self._page(8,self.FACILITY_PAGES[1])]
+        doc=self._document()
+        limits=self._by_key(doc,"facility_limits")
+        limits["row_results"]=[
+            dict(value=dict(facility_name="aggregate Facility amount",amount="60000000",currency="USD"),
+                 status="accepted",issues=[],cells={},focus_page=None,block_ids=[],raw_values={}),
+            dict(value=dict(facility_name="Facility for Facility Draft Acceptance",amount="40000000",currency="USD"),
+                 status="accepted",issues=[],cells={},focus_page=None,block_ids=[],raw_values={})]
+        apply_derived_field_rules(doc,pages)
+        rows={row["value"]["facility_name"]:row["value"] for row in limits["row_results"]}
+        self.assertEqual(rows["Facility for Facility Draft Acceptance"]["amount"],"40000000")
+        self.assertEqual(rows["Multiple Currency Revolving Loan Facility"]["amount"],"60000000")
+        self.assertEqual(len(limits["row_results"]),5)  # 原有 2 行 + 补进来的 3 个品种
+
+    def test_facility_limits_carry_the_aggregate_total(self):
+        pages=[self._page(7,self.FACILITY_PAGES[0]),self._page(8,self.FACILITY_PAGES[1])]
+        doc=self._document()
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"facility_limits")
+        names=[row["value"].get("facility_name") for row in field["row_results"]]
+        self.assertEqual(names[0],"合计授信额度")
+        self.assertEqual(names[1],"Multiple Currency Revolving Loan Facility")
+        self.assertEqual(len(names),5)
+        self.assertEqual(field["row_results"][0]["value"]["amount"],"60000000")
+        self.assertEqual(field["row_results"][0]["value"]["currency"],"USD")
+
+    def test_truncated_company_suffix_is_flagged_not_patched(self):
+        # 原件把 LTD 印成「CO., LT (ABCD」+「D. GDAS)」：照印不补字，但整栏置待核实。
+        pages=[self._page(5,["Borrower:",
+                             "(1) ABCD-CHINA HOLDING CORP. (ABCD China)",
+                             "(ABCD（中国）投资有限公司)",
+                             "(2) ABCD GUANGDONG AUTOMOTIVE STEEL CO., LT (ABCD",
+                             "D. GDAS)","（广东ABCD汽车板有限公司）","Lender:"])]
+        doc=self._document()
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"borrower")
+        self.assertIn("（ABCDD. GDAS）",field["value"])
+        self.assertNotIn("CO., LTD",field["value"])
+        self.assertEqual(field["status"],"needs_review")
+        self.assertIn("BORROWER_NAME_TRUNCATED_IN_SOURCE",field["issues"])
+        self.assertIn("疑为「LTD」",field["reason"])
+        rows=self._by_key(doc,"borrowers")
+        self.assertEqual(rows["status"],"needs_review")
+        self.assertEqual([row["status"] for row in rows["row_results"]],["accepted","needs_review"])
+        self.assertIn("BORROWER_NAME_TRUNCATED_IN_SOURCE",rows["row_results"][1]["issues"])
+
+    def test_summary_is_idempotent_and_skipped_without_pages(self):
+        pages=[self._page(5,self.BORROWER_PAGES[0]),self._page(6,self.BORROWER_PAGES[1])]
+        doc=self._document()
+        apply_derived_field_rules(doc,pages)
+        first=self._by_key(doc,"borrower")["value"]
+        apply_derived_field_rules(doc,pages)
+        self.assertEqual(self._by_key(doc,"borrower")["value"],first)
+        # 缓存命中时没有 OCR 块：不能把已经落好的值改回去。
+        apply_derived_field_rules(doc)
+        self.assertEqual(self._by_key(doc,"borrower")["value"],first)
+
+
+    def test_facility_field_keeps_only_the_original_catch_all(self):
+        # 四个品种并列时「授信品种」只落原文总称；各品种的名称与额度在 tranches / facility_limits 里。
+        pages=[self._page(7,self.FACILITY_PAGES[0]),self._page(8,self.FACILITY_PAGES[1])]
+        doc=self._document()
+        field=self._by_key(doc,"facility")
+        field["value"]=("Combined uncommitted revolving facilities up to an aggregate Facility amount of "
+                        "USD60,000,000, comprising: (1) Multiple Currency Revolving Loan Facility (USD60,000,000); "
+                        "(2) Import Facilities (USD60,000,000), consisting of (a) Facility for Clean Import Loan "
+                        "(USD60,000,000) and (b) Facility for Reimbursement Finance (USD60,000,000); "
+                        "(3) Facility for Facility Draft Acceptance (USD60,000,000); "
+                        "(4) Facility for Facility Draft Discounting (USD60,000,000)")
+        field["status"]="accepted"; field["verification_status"]="accepted"
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"facility")
+        # 总称照原件的写法（原件是大写 Facilities），不替它改大小写。
+        self.assertEqual(field["value"],"Combined uncommitted revolving Facilities")
+        self.assertIn("FACILITY_HEADLINE_SUMMARIZED",field["issues"])
+        self.assertIn("4 个并列品种",field["reason"])
+        # 整段原文留在 raw_value，改的只是给人看的值。
+        self.assertTrue(field["raw_value"].startswith("Combined uncommitted revolving facilities up to"))
+
+    def test_facility_field_untouched_for_a_single_tranche(self):
+        pages=[self._page(7,["Facility/Amount: Multiple Currency Revolving Loan Facility up to USD60,000,000:"]),
+               self._page(8,["(1) Multiple Currency Revolving Loan Facility: USD60,000,000;","Limit Allocation"])]
+        doc=self._document()
+        field=self._by_key(doc,"facility")
+        field["value"]="Multiple Currency Revolving Loan Facility"
+        field["status"]="accepted"
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"facility")
+        self.assertEqual(field["value"],"Multiple Currency Revolving Loan Facility")
+        self.assertNotIn("FACILITY_HEADLINE_SUMMARIZED",field["issues"])
+
+    def test_facility_field_flags_review_when_no_catch_all_is_printed(self):
+        # 原件从金额起头、没有总称：不替它编名字，原样留着置待核实。
+        pages=[self._page(7,["Facility/Amount: an aggregate Facility amount of USD60,000,000:"]),
+               self._page(8,["(1) Multiple Currency Revolving Loan Facility: USD60,000,000;",
+                             "(2) Import Facilities: USD60,000,000;","Limit Allocation"])]
+        doc=self._document()
+        field=self._by_key(doc,"facility")
+        field["value"]=("an aggregate Facility amount of USD60,000,000: (1) Multiple Currency Revolving "
+                        "Loan Facility; (2) Import Facilities")
+        field["status"]="accepted"
+        apply_derived_field_rules(doc,pages)
+        field=self._by_key(doc,"facility")
+        self.assertTrue(field["value"].startswith("an aggregate Facility amount"))
+        self.assertEqual(field["status"],"needs_review")
+        self.assertIn("FACILITY_HEADLINE_UNRESOLVED",field["issues"])
+
+    def test_facility_headline_survives_field_resolution_and_repeats(self):
+        # 字段解算会把这一格重新写成整段说明；解算后的重跑（没有 pages）也要收口，且反复跑结果不变。
+        doc=self._document()
+        tranches=self._by_key(doc,"tranches")
+        tranches["row_results"]=[dict(value=dict(printed_no=str(number),name="X"),status="accepted",
+                                      issues=[],cells={},focus_page=None,block_ids=[],raw_values={})
+                                 for number in (1,2,3)]
+        field=self._by_key(doc,"facility")
+        field["value"]=("Combined uncommitted revolving facilities up to an aggregate Facility amount of "
+                        "USD60,000,000, comprising: (1) A (USD60,000,000); (2) B (USD60,000,000); "
+                        "(3) C (USD60,000,000)")
+        field["status"]="accepted"
+        apply_derived_field_rules(doc)
+        self.assertEqual(self._by_key(doc,"facility")["value"],"Combined uncommitted revolving facilities")
+        apply_derived_field_rules(doc)
+        again=self._by_key(doc,"facility")
+        self.assertEqual(again["value"],"Combined uncommitted revolving facilities")
+        self.assertEqual(again["issues"].count("FACILITY_HEADLINE_SUMMARIZED"),1)
+
+class FolAllocationTableTests(unittest.TestCase):
+    """分配表按版面坐标重建（授信函 p7-p8「Limit Allocation among Borrowers」）。"""
+
+    COLUMNS=dict(top=446.0,amount=279.8,alloc=346.2)
+
+    @staticmethod
+    def _word(text,x0,top,x1=None):
+        return dict(text=text,x0=x0,x1=x1 if x1 is not None else x0+6*len(text),
+                    top=top,bottom=top+9)
+
+    def _header(self):
+        return [self._word("Facility",184.4,430.8),self._word("Name",220.9,430.8),
+                self._word("Facility",279.8,431.0),self._word("Allocation",346.2,430.8),
+                self._word("among",395.5,430.8),self._word("Borrowers",428.2,430.8),
+                self._word("Amount",279.8,443.4)]
+
+    def test_columns_come_from_the_header_not_the_body_text(self):
+        # 正文里也有「Limit Allocation among Borrowers：」这样的栏名行，不能拿它当表头。
+        from app.parsing.fol_tables import _columns
+        words=[self._word("Limit",95.5,332.8),self._word("Allocation",122.5,332.8)]+self._header()
+        columns=_columns(words)
+        self.assertEqual(columns["amount"],279.8)
+        self.assertEqual(columns["alloc"],346.2)
+
+    def test_wrapped_borrower_name_stays_one_row(self):
+        from app.parsing.fol_tables import _page_rows
+        words=[
+            self._word("Multiple",184.1,456.4),self._word("Currency",224.9,468.6),
+            self._word("Facility",184.1,480.8),
+            self._word("USD",278.0,456.2),self._word("60,000,000",278.0,468.7),
+            # 三行分配：第一行名称折成 "ABC"+"D"+"Chin"+"a"，第三行折成 "Chongqing"+"ABCD"
+            self._word("ABC",346.2,457.4,368.9),self._word("D",368.9,457.4,376.8),
+            self._word("Chin",379.5,456.4,401.0),self._word("a",401.0,456.4,405.9),
+            self._word("USD40,000,000",439.1,455.8,500.9),
+            self._word("QPSS",346.2,469.1,372.5),self._word("USD10,000,000",439.1,468.9,500.9),
+            self._word("Chongqing",346.5,545.6,395.6),self._word("USD20,000,000",439.1,552.9,500.9),
+            self._word("ABCD",346.5,558.6,377.2),
+        ]
+        rows,_carry=_page_rows(words,self.COLUMNS,446.0)
+        self.assertEqual([row["borrower_short"] for row in rows],
+                         ["ABCD China","QPSS","Chongqing ABCD"])
+        self.assertEqual([row["amount"] for row in rows],
+                         ["40000000","10000000","20000000"])
+        self.assertEqual({row["facility_name"] for row in rows},
+                         {"Multiple Currency Facility"})
+        self.assertEqual(rows[0]["facility_amount"],"60000000")
+
+    def test_unreadable_amount_leaves_the_cell_empty(self):
+        from app.parsing.fol_tables import _page_rows
+        words=[
+            self._word("Import",184.0,456.0),self._word("USD",278.0,456.0),
+            self._word("60,000,000",278.0,468.0),
+            self._word("POS-Tianjin",346.0,457.0),self._word("USD5,000,000",439.0,456.0),
+            # 这一行的金额被 OCR 读成 `USD]0,000,000`，认不出来
+            self._word("POS-QD",346.0,470.0),self._word("USD]0,000,000",439.0,469.0),
+            self._word("ABCD Jilin",346.0,483.0),self._word("USD7,000,000",439.0,482.0),
+        ]
+        rows,_carry=_page_rows(words,self.COLUMNS,446.0)
+        self.assertEqual([row["borrower_short"] for row in rows],["POS-Tianjin","POS-QD","ABCD Jilin"])
+        self.assertIsNone(rows[1]["amount"])
+        self.assertTrue(rows[1].get("amount_unreadable"))
+        self.assertEqual(rows[2]["amount"],"7000000")
+
+    def test_two_row_merged_by_ocr_is_split_with_the_borrower_register(self):
+        from app.parsing.fol_tables import _resolve_names
+        aliases=["POS-Tianjin","POS-QD","Chongqing ABCD"]
+        rows=[dict(borrower_short="POS-Tianjin POS-QD",amount="5000000",currency="USD"),
+              dict(borrower_short="Chongqing",amount=None,currency=None),
+              dict(borrower_short="ABCD",amount="20000000",currency="USD")]
+        resolved=_resolve_names(rows,aliases)
+        self.assertEqual([row["borrower_short"] for row in resolved],
+                         ["POS-Tianjin","POS-QD","Chongqing ABCD"])
+        self.assertEqual([row["amount"] for row in resolved],["5000000",None,"20000000"])
+
+    def test_field_is_rebuilt_with_full_names(self):
+        from unittest.mock import patch
+        from app.parsing.pipeline import _apply_native_allocations
+        fields=[dict(key="borrowers",label="法定借款人清单",data_type="rows",value=None,
+                     row_results=[dict(value=dict(name="QINGDAO ABCD STAINLESS STEEL CO., LTD.",
+                                                  short_name="QPSS",name_local="青岛ABCD不锈钢有限公司"))]),
+                dict(key="borrower_allocations",label="借款人授信分配",data_type="rows",value=None,
+                     effective_value=None,status="needs_review",verification_status="needs_review",
+                     issues=["STRUCTURE_PAGE_INCOMPLETE"],candidates=[],row_results=[])]
+        payload=dict(status="detected",rows=[
+            dict(facility_name="Import Facilities",borrower_short="QPSS",amount="10000000",currency="USD"),
+            dict(facility_name="Import Facilities",borrower_short="POS-QD",amount=None,currency=None,
+                 amount_unreadable=True)],issues=[])
+        with patch("app.parsing.fol_tables.native_allocation_rows",return_value=payload):
+            # 行数不足 3 时不动原值（避免半张表覆盖掉模型的完整结果）
+            _apply_native_allocations(fields,"ignored.pdf")
+        self.assertEqual(fields[1]["row_results"],[])
+        payload["rows"].append(dict(facility_name="Import Facilities",borrower_short="ZPSS",
+                                    amount="15000000",currency="USD"))
+        with patch("app.parsing.fol_tables.native_allocation_rows",return_value=payload):
+            _apply_native_allocations(fields,"ignored.pdf")
+        field=fields[1]
+        self.assertEqual(len(field["row_results"]),3)
+        self.assertEqual(field["row_results"][0]["value"]["borrower_name"],
+                         "QINGDAO ABCD STAINLESS STEEL CO., LTD.（QPSS）")
+        self.assertEqual(field["row_results"][0]["value"]["amount"],"10000000")
+        self.assertEqual(field["status"],"needs_review")   # 有一行金额读坏
+        self.assertEqual(field["row_results"][1]["status"],"needs_review")
+        self.assertNotIn("amount",field["row_results"][1]["value"])
+        self.assertEqual(field["issues"],["ALLOCATION_TABLE_REBUILT","ALLOCATION_AMOUNT_UNREADABLE"])
 
 
 if __name__=="__main__": unittest.main()

@@ -11,8 +11,11 @@ from .records import row_schema,validate_record,merge_records,valid_bbox
 
 
 STRUCTURED_FIELDS=[
-    dict(key='borrowers',label='法定借款人清单',note='Borrower标题下的完整中英文法定名称及原文简称，非本次提款适用主体。'),
-    dict(key='facility_limits',label='授信品种及组额度',note='Facility/Amount正文及表格的总额度、品种及共享组额度，不含借款人分配金额；保留正文与表格不一致的各行。总额度可用原文aggregate Facility amount作为名称。'),
+    dict(key='borrowers',label='法定借款人清单',note='Borrower标题下的完整中英文法定名称及原文简称，非本次提款适用主体。'
+         '有多家时从第一家依次写到最末一家（保留原件序号），每家填name/short_name/name_local；'
+         '原文行会被 OCR 折成两三块、简称的括号会跨行（"(QPS"/"S)"），要把简称接回一个词再落表，不要原样抄折行。'),
+    dict(key='facility_limits',label='授信品种及组额度',note='Facility/Amount正文及表格的总额度、品种及共享组额度，不含借款人分配金额；保留正文与表格不一致的各行。总额度可用原文aggregate Facility amount作为名称。'
+         '正文"(1)~(4)"对应四个品种各一行，(a)(b)是(2)的子品种；正文写各品种USD60,000,000而分配表给的是USD40,000,000这种不一致，两处都要留着。'),
     dict(key='borrower_allocations',label='借款人授信分配',note='仅Allocation among Borrowers表格：facility_name/borrower_name/amount/currency。组名可含多个品种，不拆成可独立加总的额度。'),
 ]
 
