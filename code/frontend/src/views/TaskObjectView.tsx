@@ -223,6 +223,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   } | null>(null)
   const [editValue, setEditValue] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
+  const [savingInline, setSavingInline] = useState(false)
 
   const openEdit = (row: RowData) => {
     const s = row.source
@@ -272,6 +273,28 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       message.warning('字段保存响应未确认，已尝试读取最新结果；未重复提交，请核对后再操作。')
     } finally {
       setSavingEdit(false)
+    }
+  }
+
+  /** 核对面板里就地改完值后提交：先存新值（后端会自动重跑核对），再按原口径尝试确认。
+   *  以前是先弹窗写"文件里的原始值"再保存，列表里显示的却是整理成人话的版本，两边对不上；
+   *  现在值和显示就在同一处，存下去的就是看到的。 */
+  const saveFieldAndConfirm = async (document: DocumentOut, row: FieldRow, value: unknown) => {
+    if (savingInline) return   // 连点两次不要提交两次
+    setSavingInline(true)
+    try {
+      const updated = await api.updateDocFields(code, document.id, [{ field_key: row.key, value }])
+      setDetail(updated)
+      await Promise.all([refreshResults(), loadReview(false, true)])
+      message.success('已保存新值并重新核对')
+      const fresh = updated.documents.find((item) => item.id === document.id) ?? document
+      await confirmParsedField(fresh, row)
+    } catch {
+      await refreshSnapshot(true)
+      message.warning('字段保存响应未确认，已尝试读取最新结果；未重复提交，请核对后再操作。')
+      throw new Error('FIELD_SAVE_UNCONFIRMED')
+    } finally {
+      setSavingInline(false)
     }
   }
 
@@ -841,10 +864,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <ParsingEvidencePanel key={selectedDocumentId ?? 'all'} documents={(detail?.documents ?? []).filter(
           (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
         onBrowseDocument={pdf.browseDocument}
-        onEditField={(document, row) => {
-          setEditRow({ docId: document.id, fieldKey: row.key, label: row.label })
-          setEditValue(serializeFieldValue(row.value))
-        }}
+        onSaveField={(document, row, value) => saveFieldAndConfirm(document, row, value)}
         onConfirmField={(document, row) => void confirmParsedField(document, row)} /></>,
     },
     {

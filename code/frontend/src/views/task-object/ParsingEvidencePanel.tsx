@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { typeLabel } from '@/utils'
-import { Alert, Button, Collapse, Empty, Input, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd'
-import { EditOutlined } from '@ant-design/icons'
-import type { ColumnsType } from 'antd/es/table'
+import { Alert, Button, Collapse, Empty, Input, Radio, Tag, Tooltip, Typography } from 'antd'
+import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
-import { CandidateText } from '@/parsing/CandidateText'
+import { FieldRowsEditor, hasRowEditor } from '@/parsing/FieldRowsEditor'
+import { fieldValueText } from '@/parsing/fieldRowsText'
 
 interface FieldAudit {
   value?: unknown
@@ -44,7 +44,8 @@ interface Props {
   documents: DocumentOut[]
   onLocate: (source: FieldSource) => void
   onBrowseDocument?: (docCode: string) => void
-  onEditField?: (document: DocumentOut, row: FieldRow) => void
+  /** 就地改过值后提交：保存新值并按原口径重新核对。返回 Promise 时面板会在落定后清掉草稿。 */
+  onSaveField?: (document: DocumentOut, row: FieldRow, value: unknown) => Promise<void> | void
   onConfirmField?: (document: DocumentOut, row: FieldRow) => void
 }
 
@@ -96,11 +97,229 @@ function textValue(value: unknown): string {
   if (value == null || value === '') return '未识别'
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
+  // 行字段按业务员能读的清单呈现，不把内部行结构直接摊在这里。
+  return fieldValueText(undefined, value)
+}
+
+/** 核对通过的状态。`accepted` 是规则/AI 采信，`confirmed` 是人工确认，`verified` 是系统核对。 */
+const PASSED_STATUSES = ['accepted', 'confirmed', 'verified']
+
+export function needsReview(row: FieldRow): boolean {
+  return !PASSED_STATUSES.includes(row.status)
+}
+
+/** 待核查里按"要不要去找原件"排前后：空值/不可读要翻原件，冲突和普通待核实多半看一眼就能定。 */
+const PENDING_ORDER: Record<string, number> = { missing: 0, unreadable: 0, conflict: 1 }
+
+function pendingRank(row: FieldRow): number {
+  return PENDING_ORDER[row.status] ?? 2
+}
+
+/** 字段的原文坐标：人工改过的字段以人工保存的来源为准，改动过但没留坐标的不再回退到机器坐标。 */
+function rowSource(row: FieldRow): FieldSource | null {
+  const decision = row.document.field_decisions?.[row.key]
+  const edited = Array.isArray(row.document.fields?._field_edits)
+    && row.document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === row.key)
+  return decision
+    ? (decision.source ?? row.document.field_sources?.[row.key] ?? null)
+    : (row.document.field_sources?.[row.key] ?? (edited ? null : row.machine.source) ?? null)
+}
+
+function locateTarget(row: FieldRow, source: FieldSource) {
+  return {
+    doc_code: row.document.doc_code,
+    type_code: row.document.type_code,
+    field_key: row.key,
+    pdf_file: row.document.pdf_file,
+    page: source.page,
+    bbox: source.bbox,
   }
+}
+
+/** 状态标签：谁核对的、到什么程度。待核查与已核对共用一套措辞，
+ *  免得同一份材料在两个位置给出两种说法（尤其是别把 AI 核对说成人工确认）。
+ *
+ *  文案控制在 4 个字以内，好让这一列宽度固定、右对齐后成一竖条。 */
+function StatusTag({ row }: { row: FieldRow }) {
+  const autoAdopted = row.status === 'accepted' && row.machine.adoption_basis === 'auto_basic_field'
+  const hint = autoAdopted
+    ? '规则自动采信：原文可核、格式可过、无互相矛盾，所以直接落表，未经人工确认。可以直接修改，改动会留痕；真出错由后续规则和跨单据比对发现。'
+    : row.status === 'accepted'
+      ? '解析器认出这个值并采信（原文可核、无矛盾），这不等于人工确认，也不等于业务规则通过或最终批准。可以直接修改，改动会留痕。'
+      : row.status === 'verified'
+        ? '这是系统对字段的核对结果，不代表人工确认、业务规则通过或最终批准。'
+        : undefined
+  return (
+    <Tooltip title={hint}>
+      <Tag color={PASSED_STATUSES.includes(row.status) ? 'success' : 'warning'}>
+        {autoAdopted ? '自动采信'
+          : row.status === 'verified' && row.sourceLabel === 'AI' ? 'AI已核对' : statusLabels[row.status] ?? row.status}
+      </Tag>
+    </Tooltip>
+  )
+}
+
+/** 置信度。来源（AI / 人工保存 / OCR）不再重复写一遍——状态框已经说了是谁核对的，
+ *  「AI已核对 · AI · 自报置信度」等于同一件事说三遍。来源与是否人工确认仍在 tooltip 里。 */
+function SourceNote({ row }: { row: FieldRow }) {
+  if (row.confidence == null) return null
+  return (
+    <Tooltip title={row.sourceLabel === 'AI'
+      ? '模型自报置信度，不是经过统计验证的准确率，也不代表人工确认。'
+      : row.sourceLabel === '人工保存'
+        ? '存在登录账号保存记录（可能为同值保存）；这项记录不代表已执行人工核实，是否确认以状态框为准。'
+        : '识别来源自报的置信度，不代表人工确认。'}>
+      <Typography.Text type="secondary">置信度 {(row.confidence * 100).toFixed(0)}%</Typography.Text>
+    </Tooltip>
+  )
+}
+
+/** 草稿按"材料 + 字段"存，切材料、切筛选都不会串。 */
+function draftKey(row: FieldRow): string {
+  return `${row.document.id}:${row.key}`
+}
+
+function isRowValue(value: unknown): boolean {
+  return Array.isArray(value)
+}
+
+/**
+ * 当前值就地编辑：看到的就是改的，不再另开弹窗。
+ *
+ * 以前"修改"弹窗里放的是文件里的原始值（行字段就是一段 JSON），而列表里显示的是整理成
+ * 业务员能读的清单——两边对不上，改起来也不知道自己在改什么。现在统一：格子里看到什么，
+ * 改的就是什么。行字段（授信段、借款人、分配表）改成逐行表格编辑，因为人话清单反解不回数组，
+ * 硬按文本改会把结构改坏。
+ */
+function FieldValueEditor({ row, value, onChange }: {
+  row: FieldRow
+  value: unknown
+  onChange: (next: unknown) => void
+}) {
+  if (!isRowValue(value)) {
+    return (
+      <Input.TextArea
+        aria-label={`${row.label} 当前值`}
+        // 高度跟着值走、由外层框封顶滚动，不用 maxRows 截断（那会出现两层滚动条）。
+        autoSize={{ minRows: 1 }}
+        style={{ fontSize: 13, lineHeight: 1.7 }}
+        value={value == null ? '' : String(value)}
+        onChange={event => onChange(event.target.value)}
+      />
+    )
+  }
+  const rows = value as unknown[]
+  // 登记过行结构的字段（授信段、借款人、分配表…）用逐行表格改，字段名和金额分得清楚。
+  // 核对面板里表格不分页：值框自己就封顶滚动，再挂一个分页器等于框里套框。
+  if (hasRowEditor(row.key)) {
+    return <FieldRowsEditor fieldKey={row.key} label={row.label} pagination={false} hint={false}
+      value={rows as Record<string, unknown>[]} onChange={onChange} />
+  }
+  // 简单列表（如「可提用币种」这类一行一个值的）：一行一个，按行拆。
+  if (rows.every(item => item == null || typeof item !== 'object')) {
+    return (
+      <Input.TextArea
+        aria-label={`${row.label} 当前值`}
+        // 高度跟着值走、由外层框封顶滚动，不用 maxRows 截断（那会出现两层滚动条）。
+        autoSize={{ minRows: 1 }}
+        style={{ fontSize: 13, lineHeight: 1.7 }}
+        placeholder="一行一个值"
+        value={rows.map(item => (item == null ? '' : String(item))).join('\n')}
+        onChange={event => onChange(event.target.value.split('\n')
+          .map(line => line.trim()).filter(Boolean))}
+      />
+    )
+  }
+  // 结构复杂又没有专门的编辑器：只读摊开，不去猜怎么改，免得把结构改坏。
+  return (
+    <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>
+      {JSON.stringify(value, null, 2)}
+    </pre>
+  )
+}
+
+/**
+ * 一条字段。待核查和已核对**共用这一个组件**，区别只有两处：
+ *   - 图标：待核查是橙色感叹号，已核对是绿色对勾；
+ *   - 底色：待核查一行极淡米色，方便扫的时候知道该看哪块。
+ *
+ * 两区都是**默认折叠成一行，点开才展开**：20 个字段全展开就成了一面墙，
+ * 反而看不出还剩几项没核。
+ *
+ * 展开后只放三样东西，从上到下：
+ *   1. 落表的值框——高度跟着值走，封顶 168px，超过就在框里滚（一行值不该占满一整个大框）；
+ *   2. 值框右边一小块「定位原文」，不写页码，点开了自然看到；
+ *   3. 框下面一段判定说明（AI 为什么这么判），右下角一个确认。
+ *
+ * 建议值、候选原文、问题码标签、证据引用 JSON 都不在这里出现：前两个和落表框说的是同一件事，
+ * 后两个是给排障看的，业务员核对时只需要"值对不对"和"为什么让我看"。
+ */
+function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate }: {
+  row: FieldRow
+  value: unknown
+  dirty: boolean
+  onDraft: (next: unknown) => void
+  onCommit: () => void
+  onLocate: (source: FieldSource) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const pending = needsReview(row)
+  const empty = value == null || value === ''
+  const flat = fieldValueText(row.key, value).replace(/\s*\n+\s*/g, ' · ')
+  const summary = empty ? '（空）' : flat.length > 64 ? `${flat.slice(0, 64)}…` : flat
+  // 展开后只放两样：落表的值框、下面一段判定说明。
+  // 判定说明 = 判定原因 + 提醒（模型给的两段解释拼成一段），都没有时才回落到未核实原因码，
+  // 免得这一块空着让人以为"没问题"。不去堆标签，业务员看一段话就够。
+  const reason = row.audit.reason?.trim() ?? ''
+  const reminder = Array.isArray(row.audit.reminder)
+    ? row.audit.reminder.join('；')
+    : (row.audit.reminder ?? '').trim()
+  const explain = [reason, reminder].filter(Boolean).join(' ')
+    || row.issues.map(issue => issueLabels[issue] ?? '').filter(Boolean).join('；')
+  const source = rowSource(row)
+  return (
+    <div className={`field-row${pending ? ' field-row-pending' : ''}`}>
+      <button type="button" className="field-row-head" aria-expanded={open}
+        aria-label={`${row.label} ${open ? '收起' : '展开'}`} onClick={() => setOpen(!open)}>
+        {pending
+          ? <ExclamationCircleFilled style={{ color: 'var(--amber)' }} />
+          : <CheckCircleFilled style={{ color: 'var(--green)' }} />}
+        <span className="field-row-label">{row.label}</span>
+        <span className={`field-row-value${empty ? ' field-row-value-empty' : ''}`}>{summary}</span>
+        {dirty && <Tag color="processing" className="field-row-dirty">待保存</Tag>}
+        <span className="field-row-status"><StatusTag row={row} /></span>
+        <span className="field-row-source"><SourceNote row={row} /></span>
+        <span className="field-row-toggle">{open ? '收起' : '展开'}</span>
+      </button>
+      {open && (
+        <div className="field-row-body">
+          {/* 左边是落表的框（值就是落表的值），右边固定一小块放"去哪看原件"。
+              两块并排，值再长也不会把定位按钮挤到看不见的地方。 */}
+          <div className="field-row-main">
+            <div className="field-row-value-box">
+              {/* 空值也是合法结果（例如"汇款附言为空"），所以空着也要能填，不能显示成只读文字。 */}
+              <FieldValueEditor row={row} value={value} onChange={onDraft} />
+            </div>
+            <div className="field-row-locate">
+              {validLocator(source) && (
+                <Button size="small" block onClick={() => onLocate(locateTarget(row, source))}>定位原文</Button>
+              )}
+              {!validLocator(source) && row.document.pdf_file && (<>
+                <Button size="small" block onClick={() => onLocate(locateTarget(row, {} as FieldSource))}>查看原件</Button>
+                <span className="field-row-locate-note">无法定位到页</span>
+              </>)}
+              {!validLocator(source) && !row.document.pdf_file
+                && <span className="field-row-locate-note">无原件</span>}
+            </div>
+          </div>
+          {explain && <div className="field-row-reason">{explain}</div>}
+          <div className="field-row-actions">
+            <Button type="primary" size="small" onClick={onCommit}>{dirty ? '保存并确认' : '确认'}</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function sourceLabel(source: FieldSource | null): string {
@@ -119,44 +338,6 @@ function validLocator(source: ParsedField['source']): source is NonNullable<Pars
     && Array.isArray(bbox) && bbox.length === 4 && bbox.every(Number.isFinite)
     && bbox.every((value) => value >= 0 && value <= 1)
     && bbox[2] > bbox[0] && bbox[3] > bbox[1]
-}
-
-/**
- * 候选原文默认收敛（防止把解析器内部材料整摊在表格里）：
- *   默认只给「最终采用值 + 与它不一致的候选」，其余折成「另有 N 条候选（展开）」——
- *   与采用值一致的候选没有信息量，而"不一致"的候选才是要人看一眼"是不是选错了"的。
- *   这里收敛的只是**显示**：解析回执、审计与导出报告里仍是全量候选，候选没有被丢弃。
- *   采用值本身在左侧「保存值」列已显示，故不在这里另造一条；若采用值也出现在候选里，则把它排在最前。
- */
-const MAX_INLINE_CANDIDATES = 1
-
-function CandidateCell({ row }: { row: FieldRow }) {
-  const [expanded, setExpanded] = useState(false)
-  const norm = (value: string) => value.replace(/\s+/g, '').toLowerCase()
-  const adopted = row.value == null || row.value === '' ? '' : textValue(row.value).trim()
-  const ordered = (() => {
-    if (!row.candidates.length) return []
-    if (!adopted) return row.candidates
-    const same = row.candidates.filter((candidate) => norm(candidate) === norm(adopted))
-    const differs = row.candidates.filter((candidate) => norm(candidate) !== norm(adopted))
-    return same.length ? [same[0], ...differs] : differs
-  })()
-  if (!ordered.length) return <Typography.Text type="secondary">暂无候选原文</Typography.Text>
-  const shown = expanded ? ordered : ordered.slice(0, MAX_INLINE_CANDIDATES)
-  const hidden = ordered.length - shown.length
-  return (
-    <Space direction="vertical" size={2}>
-      {shown.map((candidate, index) => (
-        <CandidateText key={`${row.key}-${index}`} text={candidate} />
-      ))}
-      {hidden > 0 && (
-        <Typography.Link onClick={() => setExpanded(true)}>另有 {hidden} 条候选（展开）</Typography.Link>
-      )}
-      {expanded && hidden === 0 && ordered.length > MAX_INLINE_CANDIDATES && (
-        <Typography.Link onClick={() => setExpanded(false)}>收起其余候选</Typography.Link>
-      )}
-    </Space>
-  )
 }
 
 function getRows(document: DocumentOut): FieldRow[] {
@@ -216,158 +397,80 @@ function getRows(document: DocumentOut): FieldRow[] {
   })
 }
 
-export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onEditField, onConfirmField }: Props) {
+export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onSaveField, onConfirmField }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
-  const [expandedDocuments, setExpandedDocuments] = useState<string[] | null>(null)
-  const [filteredExpansion, setFilteredExpansion] = useState<{ signature: string; keys: string[] } | null>(null)
-  const documentRows = useMemo(() => documents.map((document) => ({ document, rows: getRows(document) })), [documents])
+  const [openDocs, setOpenDocs] = useState<Record<string, boolean>>({})
+  // 就地改过的值先放草稿里，点「确认」才落表；没有草稿就是原值。
+  const [drafts, setDrafts] = useState<Record<string, unknown>>({})
+  const documentRows = useMemo(() => documents.map((document) => {
+    const rows = getRows(document)
+    return { document, rows, pendingCount: rows.filter(needsReview).length, doneCount: rows.filter((row) => !needsReview(row)).length }
+  }), [documents])
   const allRows = documentRows.flatMap(({ rows }) => rows)
-  const needsReview = (row: FieldRow) => !['accepted', 'confirmed', 'verified'].includes(row.status)
   const unresolved = allRows.filter(needsReview).length
   const noLocator = allRows.filter((row) => !validLocator(row.source)).length
   const withCandidates = allRows.filter((row) => row.candidates.length > 0).length
   const filtering = !!query.trim() || filter !== 'all'
-  const filterSignature = JSON.stringify([query, filter])
-  const visibleDocuments = documentRows.map(({ document, rows }) => ({ document, total: rows.length,
+  const visibleDocuments = documentRows.map(({ document, rows, pendingCount, doneCount }) => ({ document, total: rows.length, pendingCount, doneCount,
     rows: rows.filter(row => {
       if (filter === 'review' && !needsReview(row)) return false
       if (filter === 'unlocated' && validLocator(row.source)) return false
       const term = query.trim().toLocaleLowerCase()
-      return !term || [row.label, row.key, textValue(row.value), document.doc_code, typeLabel(document.type_code)]
+      return !term || [row.label, row.key, fieldValueText(row.key, row.value), document.doc_code, typeLabel(document.type_code)]
         .some(value => value.toLocaleLowerCase().includes(term))
     }),
   })).filter(({ rows }) => rows.length > 0)
+    // 待核查多的材料浮在上面，全部核对完的材料沉到末尾（默认还会收成一行）。
+    .sort((a, b) => b.pendingCount - a.pendingCount)
   const visibleCount = visibleDocuments.reduce((count, { rows }) => count + rows.length, 0)
   const resetFilters = () => { setQuery(''); setFilter('all') }
 
-  const columns: ColumnsType<FieldRow> = [
-    {
-      title: '字段 / 状态',
-      width: 180,
-      render: (_, row) => {
-        const autoAdopted = row.status === 'accepted' && row.machine.adoption_basis === 'auto_basic_field'
-        return <Space direction="vertical" size={2}>
-        <Typography.Text strong>{row.label}</Typography.Text>
-        <Tooltip title={autoAdopted
-          ? '该字段的值由规则自动采信（原文可核、格式可过、无互相矛盾），未经人工确认；可以直接修改，改动会留痕。真出错由后续规则和跨单据比对发现。'
-          : row.status === 'verified'
-            ? '这是系统对字段的核对结果，不代表人工确认、业务规则通过或最终批准。'
-            : undefined}>
-          <Tag color={['accepted', 'confirmed', 'verified'].includes(row.status) ? 'success' : 'warning'}>
-            {autoAdopted ? '自动采信（可改）'
-              : row.status === 'verified' && row.sourceLabel === 'AI' ? 'AI已核对' : statusLabels[row.status] ?? row.status}
-          </Tag>
-        </Tooltip>
-        <Tag>
-          {row.hasWorkingValue || row.effectiveValue != null ? '工作值' : row.suggestedValue != null ? '建议值' : '无值'}
-        </Tag>
-        <Tooltip title={row.sourceLabel === 'AI' && row.confidence != null
-          ? '模型自报置信度，不是经过统计验证的准确率，也不代表人工确认。'
-          : row.sourceLabel === '人工保存' ? '存在登录账号保存记录（可能为同值保存）；这项来源记录不代表已执行人工核实。是否确认请以字段状态为准。' : undefined}>
-          <Typography.Text type="secondary">{row.sourceLabel}{row.confidence != null
-            ? ` · ${row.sourceLabel === 'AI' ? '自报置信度' : '置信度'} ${(row.confidence * 100).toFixed(0)}%` : ''}</Typography.Text>
-        </Tooltip>
-      </Space>
-      },
-    },
-    {
-      title: '当前值（可修改）',
-      dataIndex: 'value',
-      width: 260,
-      render: (value, row) => <Space direction="vertical" size={2} style={{ width: '100%' }}>
-        {value == null || value === ''
-          ? <Typography.Text type="secondary">未识别到</Typography.Text>
-          : <Typography.Text strong style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {textValue(value)}
-            </Typography.Text>}
-        {row.effectiveValue != null && row.suggestedValue != null && textValue(row.effectiveValue) !== textValue(row.suggestedValue) && (
-          <Typography.Text type="warning" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-            建议：{textValue(row.suggestedValue)}
-          </Typography.Text>
-        )}
-        {!row.hasWorkingValue && row.effectiveValue == null && row.suggestedValue != null && <Tag color="warning">待核实建议</Tag>}
-      </Space>,
-    },
-    {
-      title: '候选原文',
-      width: 260,
-      render: (_, row) => <CandidateCell row={row} />,
-    },
-    {
-      title: '判定原因 / 提醒',
-      width: 280,
-      render: (_, row) => <Space direction="vertical" size={6} style={{ width: '100%' }}>
-        {row.audit.reason && <Typography.Text>{row.audit.reason}</Typography.Text>}
-        {row.audit.reminder && <Typography.Text type="warning">提醒：{Array.isArray(row.audit.reminder) ? row.audit.reminder.join('；') : row.audit.reminder}</Typography.Text>}
-        {!!row.audit.evidence_refs?.length && <Collapse size="small" items={[{
-          key: 'refs', label: '字段证据引用',
-          children: <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(row.audit.evidence_refs, null, 2)}</pre>,
-        }]} />}
-        {row.issues.length
-          ? row.issues.map((issue) => <Tooltip key={issue} title={issueLabels[issue] ?? '解析器返回的原因码'}>
-              <Tag>{issueLabels[issue] ?? '此项尚未完成核实'}</Tag>
-            </Tooltip>)
-          : row.audit.confirmation_reason
-            ? <Typography.Text>{row.audit.confirmation_reason}</Typography.Text>
-            : !row.audit.reason && !row.audit.reminder
-              ? <Typography.Text type="secondary">未提供补充说明</Typography.Text> : null}
-      </Space>,
-    },
-    {
-      title: '原文位置',
-      width: 170,
-      render: (_, row) => {
-        const decision = row.document.field_decisions?.[row.key]
-        const edited = Array.isArray(row.document.fields?._field_edits)
-          && row.document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === row.key)
-        const source = decision
-          ? (decision.source ?? row.document.field_sources?.[row.key] ?? null)
-          : (row.document.field_sources?.[row.key] ?? (edited ? null : row.machine.source))
-        if (validLocator(source)) {
-          return <Button type="link" size="small" onClick={() => onLocate({
-            doc_code: row.document.doc_code,
-            type_code: row.document.type_code,
-            field_key: row.key,
-            pdf_file: row.document.pdf_file,
-            page: source.page,
-            bbox: source.bbox,
-          })}>{`定位原文 · 第 ${source.page} 页`}</Button>
-        }
-        if (row.document.pdf_file) {
-          return <Space direction="vertical" size={0}>
-            <Tag color="warning">无法定位</Tag>
-            <Button type="link" size="small" onClick={() => onLocate({
-              doc_code: row.document.doc_code,
-              type_code: row.document.type_code,
-              field_key: row.key,
-              pdf_file: row.document.pdf_file,
-            })}>查看原件</Button>
-          </Space>
-        }
-        return <Tag color="warning">无法定位：无原件</Tag>
-      },
-    },
-    {
-      title: '操作',
-      width: 150,
-      render: (_, row) => <Space size={4} wrap>
-        {onEditField && <Button size="small" icon={<EditOutlined />} onClick={() => onEditField(row.document, row)}>修改</Button>}
-        {onConfirmField && !['accepted', 'confirmed', 'verified'].includes(row.status) && <Button size="small" type="link" onClick={() => onConfirmField(row.document, row)}>确认</Button>}
-      </Space>,
-    },
-  ]
-
+  const valueOf = (row: FieldRow) => {
+    const key = draftKey(row)
+    return key in drafts ? drafts[key] : row.value
+  }
+  const isDirty = (row: FieldRow) => {
+    const key = draftKey(row)
+    return key in drafts && JSON.stringify(drafts[key]) !== JSON.stringify(row.value)
+  }
+  const setDraft = (row: FieldRow, next: unknown) => {
+    setDrafts(state => ({ ...state, [draftKey(row)]: next }))
+  }
+  /** 点「确认」：改过就先存新值并重跑核对，没改就是单纯确认；落定后清掉草稿。 */
+  const commit = (row: FieldRow) => {
+    if (isDirty(row) && onSaveField) {
+      const saved = onSaveField(row.document, row, drafts[draftKey(row)])
+      // 保存没落定就把草稿留着，别让人以为已经存进去了。
+      void Promise.resolve(saved).then(() => {
+        setDrafts(state => {
+          const next = { ...state }
+          delete next[draftKey(row)]
+          return next
+        })
+      }).catch(() => {})
+      return
+    }
+    onConfirmField?.(row.document, row)
+  }
   if (!allRows.length) return <Empty description="该任务没有可展示的解析核验记录" />
 
   return <div className="field-evidence-panel">
-    <Alert
-      type={unresolved || noLocator ? 'warning' : 'success'}
-      showIcon
-      style={{ marginBottom: 14 }}
-      message={`${allRows.length} 个字段，${unresolved} 项待核实，${withCandidates} 项有候选原文，${noLocator} 项无法定位`}
-      description="这里展示字段工作值及核对状态。AI已核对是模型对字段的判断；人工确认以人工核实记录为准，字段核对不代表业务规则通过。空值、候选冲突和缺少有效页码/坐标都不会自动判为通过。"
-    />
+    {unresolved > 0
+      ? <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message={`还有 ${unresolved} 项待核查（共 ${allRows.length} 个字段，已核对 ${allRows.length - unresolved} 项）`}
+          description={`待核查的排在最上面，已核对的缩成一行沉在末尾。AI 已核对只表示模型没看出问题，不代表人工确认，随时可以点开改。${withCandidates ? `其中 ${withCandidates} 项有候选原文可对照。` : ''}${noLocator ? ` ${noLocator} 项缺原文坐标，需对照原件。` : ''}`}
+        />
+      : <Alert
+          type="success"
+          showIcon
+          style={{ marginBottom: 14 }}
+          message={`${allRows.length} 个字段全部核对完`}
+          description="没有待核查项。AI 已核对只表示模型没看出问题，不代表人工确认，也不代表业务规则通过；改动会留痕。"
+        />}
     <div className="field-evidence-toolbar" role="group" aria-label="字段筛选">
       <Input.Search aria-label="搜索字段" placeholder="搜索字段名、当前值或材料编号" allowClear
         value={query} onChange={event => setQuery(event.target.value)} />
@@ -383,55 +486,61 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
     {!visibleDocuments.length && <Empty description="没有符合条件的字段">
       <Button onClick={resetFilters}>清除字段筛选</Button>
     </Empty>}
-    <Collapse
-      activeKey={filtering ? filteredExpansion?.signature === filterSignature ? filteredExpansion.keys
-        : visibleDocuments.map(({ document }) => String(document.id))
-        : expandedDocuments ?? (visibleDocuments[0] ? [String(visibleDocuments[0].document.id)] : [])}
-      onChange={keys => {
-        const next = Array.isArray(keys) ? keys : [keys]
-        if (filtering) setFilteredExpansion({ signature: filterSignature, keys: next })
-        else setExpandedDocuments(next)
-      }}
-      items={visibleDocuments.map(({ document, rows, total }) => ({
-        key: String(document.id),
-        label: <Space wrap>
-          <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
-          <Typography.Text type="secondary">{filtering ? `${rows.length} / ${total}` : total} 个字段</Typography.Text>
-          <Typography.Text type="secondary">
-            {rows.filter((row) => !['accepted', 'confirmed', 'verified'].includes(row.status)).length} 项待核实
-          </Typography.Text>
-          {onBrowseDocument && document.pdf_file && (
-            <Button type="link" size="small"
-              onClick={(event) => {
-                // 阻止冒泡，避免点击按钮同时折叠/展开该面板
-                event.stopPropagation()
-                onBrowseDocument(document.doc_code)
-              }}>浏览整份原件</Button>
-          )}
-        </Space>,
-        children: <>
-          {documentIssues(document).length > 0 && <Alert style={{ marginBottom: 10 }} type="warning"
-            message={documentIssues(document).join('；')}
-            description="相关字段和比较保持未核验；其他检查继续。可查看原件，修复解析后通过发起审核页重新解析并关联补件。" />}
-          <Collapse size="small" style={{ marginBottom: 10 }} items={[{ key: 'diagnostics', label: '解析诊断详情', children: <>
-            <Typography.Text>材料编号：{document.doc_code}</Typography.Text>
-            <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify({ errors: (document.fields?._parsing_current ?? document.fields?._parsing)?.document_errors ?? [],
-              fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
-          </> }]} />
-          <Table<FieldRow>
-          key={`${filter}-${query}`}
-          className="field-evidence-table"
-          rowKey="key"
-          size="small"
-          tableLayout="fixed"
-          columns={columns}
-          dataSource={rows}
-          pagination={rows.length > 12 ? { pageSize: 12, size: 'small', showSizeChanger: false } : false}
-          scroll={{ x: 1280 }}
-          />
-        </>,
-      }))}
-    />
+    {visibleDocuments.map(({ document, rows, total, pendingCount, doneCount }) => {
+      const key = String(document.id)
+      // 有待核查的默认展开；全部核对完的默认收成一行，这就是"确认完了"的样子。
+      const open = openDocs[key] ?? (pendingCount > 0 || filtering)
+      const pendingRows = rows.filter(needsReview).sort((a, b) => pendingRank(a) - pendingRank(b))
+      const doneRows = rows.filter((row) => !needsReview(row))
+      return (
+        <section key={key} className="evidence-doc">
+          <div className="evidence-doc-head" role="button" tabIndex={0} aria-expanded={open}
+            onClick={() => setOpenDocs(state => ({ ...state, [key]: !open }))}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                setOpenDocs(state => ({ ...state, [key]: !open }))
+              }
+            }}>
+            <span className="evidence-doc-caret">{open ? '▾' : '▸'}</span>
+            <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
+            <Typography.Text type="secondary">{document.doc_code}</Typography.Text>
+            <Typography.Text type="secondary">{filtering ? `${rows.length} / ${total}` : total} 个字段</Typography.Text>
+            {pendingCount > 0
+              ? <Tag color="warning">{pendingCount} 项待核查</Tag>
+              : <Tag color="success">全部 {doneCount} 项已核对</Tag>}
+            {onBrowseDocument && document.pdf_file && (
+              <Button type="link" size="small"
+                onClick={(event) => {
+                  // 阻止冒泡，避免点按钮同时折叠/展开这份材料
+                  event.stopPropagation()
+                  onBrowseDocument(document.doc_code)
+                }}>浏览整份原件</Button>
+            )}
+          </div>
+          {open && <div className="evidence-doc-body">
+            {documentIssues(document).length > 0 && <Alert style={{ marginBottom: 10 }} type="warning"
+              message={documentIssues(document).join('；')}
+              description="相关字段和比较保持未核验；其他检查继续。可查看原件，修复解析后通过发起审核页重新解析并关联补件。" />}
+            <Collapse size="small" style={{ marginBottom: 10 }} items={[{ key: 'diagnostics', label: '解析诊断详情', children: <>
+              <Typography.Text>材料编号：{document.doc_code}</Typography.Text>
+              <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify({ errors: (document.fields?._parsing_current ?? document.fields?._parsing)?.document_errors ?? [],
+                fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
+            </> }]} />
+            {pendingRows.length > 0 && <div className="field-group">
+              <div className="field-group-title">待核查 {pendingRows.length} 项（点开核对，改完点确认）</div>
+              {pendingRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
+                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} />)}
+            </div>}
+            {doneRows.length > 0 && <div className="field-group">
+              <div className="field-group-title">已核对 {doneRows.length} 项（点开可看完整值、原件位置，也能直接改）</div>
+              {doneRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
+                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} />)}
+            </div>}
+          </div>}
+        </section>
+      )
+    })}
   </div>
 }
 

@@ -24,6 +24,8 @@ import type {
   TaskDetail,
 } from '@/types'
 import { fieldReview } from './fieldReview'
+import { fieldValueText } from './fieldRowsText'
+import { ValueText } from './ValueText'
 import { RowEvidenceTable } from './RowEvidenceTable'
 import { CandidateText } from './CandidateText'
 
@@ -89,15 +91,11 @@ interface EvidenceRow {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function textValue(value: unknown): string {
-  if (value == null || value === '') return '未识别'
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
+/** 人工填写框要能回写原字段，行字段仍按 JSON 预填（那是机器契约，不是给人读的）。 */
+function editableValue(value: unknown): string {
+  if (value == null) return ''
+  if (typeof value === 'object') return JSON.stringify(value, null, 2)
+  return String(value)
 }
 
 function candidateTexts(machine: ParsedField): string[] {
@@ -218,7 +216,7 @@ export default function TaskFieldEvidencePanel({
   const openVerify = (row: EvidenceRow) => {
     setTarget(row)
     setMode('confirmed')
-    setChosen(row.finalValue == null ? '' : textValue(row.finalValue))
+    setChosen(editableValue(row.finalValue))
     setBasis('')
     setSourceRef('')
   }
@@ -279,7 +277,7 @@ export default function TaskFieldEvidencePanel({
       width: 170,
       render: (_, row) => row.finalValue == null || row.finalValue === ''
         ? <Typography.Text type="secondary">未识别</Typography.Text>
-        : textValue(row.finalValue),
+        : <ValueText text={fieldValueText(row.key, row.finalValue)} />,
     },
     {
       title: '机器候选（默认折叠）',
@@ -287,7 +285,7 @@ export default function TaskFieldEvidencePanel({
       render: (_, row) => (
         <CandidateCell
           candidates={candidateTexts(row.machine)}
-          adopted={row.finalValue == null ? '' : textValue(row.finalValue).trim()}
+          adopted={row.finalValue == null ? '' : fieldValueText(row.key, row.finalValue).trim()}
         />
       ),
     },
@@ -375,7 +373,8 @@ export default function TaskFieldEvidencePanel({
             size="small"
             columns={columns}
             dataSource={rows}
-            pagination={rows.length > 12 ? { pageSize: 12, size: 'small', showSizeChanger: false } : false}
+            /* 字段不多，一页铺开往下滚就好：翻页会把同一份材料的字段切开，核对时容易漏。 */
+            pagination={false}
             scroll={{ x: 1260 }}
             expandable={{
               rowExpandable: (row) => !!row.machine.row_results?.length,
