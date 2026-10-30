@@ -32,7 +32,7 @@ import {
   WarningFilled,
   EyeOutlined,
 } from '@ant-design/icons'
-import { api, type MaterialSetsResponse } from '@/api'
+import { api } from '@/api'
 import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
 import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
@@ -157,20 +157,6 @@ function parseErrorMessage(error: unknown): string {
   return '解析未完成，请检查材料后重试。'
 }
 
-// blob 请求失败时后端把 JSON 错误体当成 Blob 返回，detail 不会自动展开，需读出来再解析
-async function materialErrorMessage(error: unknown): Promise<string> {
-  const data = (error as { response?: { data?: unknown } })?.response?.data
-  if (data instanceof Blob) {
-    try {
-      const parsed = JSON.parse(await data.text()) as { detail?: unknown }
-      if (typeof parsed.detail === 'string' && parsed.detail.trim()) return parsed.detail
-    } catch {
-      // 非 JSON 错误体：回退到通用提示
-    }
-  }
-  return parseErrorMessage(error)
-}
-
 function fieldStatusLabel(status?: string): string {
   if (status === 'accepted') return '已识别'
   if (status === 'confirmed') return '人工确认'
@@ -240,14 +226,6 @@ export default function CreateTaskView() {
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
 
-  // 真实材料套（本机 BUSINESS_MATERIALS_ROOT 下的原件，不是仓库示例 PDF）
-  const [materialSets, setMaterialSets] = useState<MaterialSetsResponse | null>(null)
-  const [materialSetsError, setMaterialSetsError] = useState('')
-  const [loadingSets, setLoadingSets] = useState(false)
-  const [selectedCaseCode, setSelectedCaseCode] = useState<string | null>(null)
-  const selectedMaterialSet = materialSets?.sets.find((item) => item.case_code === selectedCaseCode)
-  const [loadingMaterial, setLoadingMaterial] = useState(false)
-  const [materialProgress, setMaterialProgress] = useState('')
   const [activeDocs, setActiveDocs] = useState<string[]>([])
   const [taskForm, setTaskForm] = useState<TaskForm>({
     customer_no: null,
@@ -291,24 +269,6 @@ export default function CreateTaskView() {
     rememberParseRun(token, runId)
   }
 
-  // 挂载时读取本机真实材料套；读取失败只提示，不提供任何示例数据兜底
-  useEffect(() => {
-    let cancelled = false
-    setLoadingSets(true)
-    setMaterialSetsError('')
-    void (async () => {
-      try {
-        const resp = await api.materialSets()
-        if (!cancelled) setMaterialSets(resp)
-      } catch (error) {
-        if (!cancelled) setMaterialSetsError(parseErrorMessage(error))
-      } finally {
-        if (!cancelled) setLoadingSets(false)
-      }
-    })()
-    return () => { cancelled = true }
-  }, [])
-
   // 上传列表变化（阻止自动上传，手动收集 File）
   const onUploadChange = (info: { fileList: UploadFile[] }) => {
     setFileList(info.fileList)
@@ -334,42 +294,6 @@ export default function CreateTaskView() {
     }
     setActiveDocs(res.documents.map((_, i) => String(i)))
     setStep(1)
-  }
-
-  // 载入本机真实材料套：先取清单，再逐份取原件字节
-  // 只在全部成功后才替换文件状态，失败时保留经办人已选的文件
-  const loadMaterialSet = async () => {
-    const code = selectedCaseCode
-    if (!code) return
-    setLoadingMaterial(true)
-    setMaterialProgress('正在读取材料清单…')
-    try {
-      const listed = await api.materialDocuments(code)
-      if (!listed.documents.length) throw new Error('该套材料没有可用原件')
-      const made: File[] = []
-      for (let i = 0; i < listed.documents.length; i += 1) {
-        const item = listed.documents[i]
-        setMaterialProgress(`正在载入 ${i + 1}/${listed.documents.length}：${item.filename}`)
-        const blob = await api.materialDocumentBlob(code, item.index)
-        // 解析按文件名推断单据类型，必须沿用后端原文件名，不能改名
-        made.push(new File([blob], item.filename, { type: 'application/pdf' }))
-      }
-      setFiles(made)
-      setFileList(
-        made.map((f, i) => ({
-          uid: `${Date.now()}-${i}`,
-          name: f.name,
-          status: 'done' as const,
-          originFileObj: f as unknown as UploadFile['originFileObj'],
-        })),
-      )
-      message.success(`已载入第${Number(code)}套真实材料共 ${made.length} 份原件，请核对下方文件名与材料文件夹后再提交`)
-    } catch (error) {
-      message.error(await materialErrorMessage(error))
-    } finally {
-      setLoadingMaterial(false)
-      setMaterialProgress('')
-    }
   }
 
   // 开始智能识别
@@ -815,66 +739,7 @@ export default function CreateTaskView() {
         <Card
           className="create-task-upload"
           title="📎 上传材料"
-          extra={materialSets?.configured ? (
-            <div className="create-task-material-controls">
-              <Select
-                aria-label="本机真实材料套"
-                style={{ width: 'min(320px, 100%)' }}
-                loading={loadingSets}
-                placeholder="选择本机真实材料套"
-                value={selectedCaseCode ?? undefined}
-                onChange={setSelectedCaseCode}
-                disabled={loadingMaterial}
-                options={materialSets.sets.map((item) => ({
-                  value: item.case_code,
-                  disabled: !item.available,
-                  title: [item.focus, item.reason].filter(Boolean).join(' · ') || undefined,
-                  label: item.available
-                    ? `${item.title} · ${item.expected_documents} 份`
-                    : `${item.title} · 不可用：${item.reason}`,
-                }))}
-              />
-              <Button
-                color="green"
-                variant="outlined"
-                loading={loadingMaterial}
-                disabled={!selectedCaseCode || loadingMaterial}
-                onClick={() => void loadMaterialSet()}
-              >
-                载入这套真实材料
-              </Button>
-            </div>
-          ) : undefined}
         >
-          {materialSets && !materialSets.configured && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginBottom: 14 }}
-              message="本机未配置真实材料目录"
-              description={`${materialSets.reason || '未找到材料根目录。'}请在运行本服务的机器上配置真实材料目录后刷新本页；这里不会用仓库示例 PDF 代替真实材料，请手工上传。`}
-            />
-          )}
-
-          {materialSetsError && (
-            <Alert
-              type="error"
-              showIcon
-              style={{ marginBottom: 14 }}
-              message="材料清单读取失败"
-              description={`${materialSetsError}已选文件不受影响，仍可手工上传。`}
-            />
-          )}
-
-          {loadingMaterial && (
-            <Alert
-              type="info"
-              showIcon
-              style={{ marginBottom: 14 }}
-              message={materialProgress || '正在载入真实材料'}
-            />
-          )}
-
           <Upload.Dragger
             multiple
             fileList={fileList}
@@ -888,16 +753,6 @@ export default function CreateTaskView() {
             <p className="ant-upload-text">点击或拖拽上传材料</p>
             <p className="ant-upload-hint">支持 PDF 或图片，可多选；原始文件名会保留用于材料类型推断</p>
           </Upload.Dragger>
-
-          {selectedMaterialSet && (
-            <Alert
-              type="info"
-              showIcon
-              style={{ marginTop: 14 }}
-              message={`${selectedMaterialSet.title} · ${selectedMaterialSet.focus}`}
-              description={`${selectedMaterialSet.expected_documents} 份材料；下方清单保留原始文件名，系统仍按文件名推断类型。`}
-            />
-          )}
 
           <Alert
             type="info"

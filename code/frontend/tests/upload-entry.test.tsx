@@ -56,20 +56,12 @@ describe('上传入口减法回归', () => {
     expect(api.createTask).not.toHaveBeenCalled()
   })
 
-  it('统一后端状态：材料套字节和原文件名原样进入同一个上传入口（隔离合成）', async () => {
+  it('用户选择的原件字节和文件名原样进入上传入口（隔离合成）', async () => {
     const bytes = new Uint8Array([37, 80, 68, 70, 45, 0, 255, 10])
-    vi.mocked(api.materialSets).mockResolvedValue({ configured: true, reason: '', sets: [{
-      case_code: '08', title: '隔离合成第8套', focus: '字节透传验证', expected_documents: 1, available: true, reason: '',
-    }] })
-    vi.mocked(api.materialDocuments).mockResolvedValue({ case_code: '08', focus: '隔离', documents: [
-      { index: 0, filename: '隔离合成原件.pdf', type_code: 'UNKNOWN' },
-    ] })
-    vi.mocked(api.materialDocumentBlob).mockResolvedValue(new Blob([bytes], { type: 'application/pdf' }))
     vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: 'c'.repeat(32), state: 'queued' })
-    render(<App><CreateTaskView /></App>)
-    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '本机真实材料套' }))
-    fireEvent.click(await screen.findByText('隔离合成第8套 · 1 份', { selector: '.ant-select-item-option-content' }))
-    fireEvent.click(screen.getByRole('button', { name: '载入这套真实材料' }))
+    const { container } = render(<App><CreateTaskView /></App>)
+    const original = new File([bytes], '隔离合成原件.pdf', { type: 'application/pdf' })
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [original] } })
     await screen.findByText('隔离合成原件.pdf')
     fireEvent.click(screen.getByRole('button', { name: /上传并自动初审/ }))
     await waitFor(() => expect(api.submitTaskFiles).toHaveBeenCalledTimes(1))
@@ -83,7 +75,8 @@ describe('上传入口减法回归', () => {
       reader.readAsArrayBuffer(file)
     })
     expect(new Uint8Array(copied)).toEqual(bytes)
-    expect(api.materialDocumentBlob).toHaveBeenCalledExactlyOnceWith('08', 0)
+    expect(file).toBe(original)
+    expect(api.materialDocumentBlob).not.toHaveBeenCalled()
     expect(api.parseFiles).not.toHaveBeenCalled()
     expect(api.createTask).not.toHaveBeenCalled()
   })
@@ -125,9 +118,7 @@ describe('上传入口减法回归', () => {
   })
 
   it('只显示 Upload 自带的一份文件清单，加入和移除文件不改原始 File.name', async () => {
-    vi.mocked(api.materialSets).mockResolvedValue({ configured: true, sets: [{ case_code: 'set_8', title: '第8套材料', focus: '跨境贸易融资', expected_documents: 7, available: true }] })
     const { container } = render(<App><CreateTaskView /></App>)
-    await screen.findByRole('combobox', { name: '本机真实材料套' })
     const first = new File(['first'], '贷款合同-原件.pdf', { type: 'application/pdf' })
     const second = new File(['second'], '提款指令-原件.pdf', { type: 'application/pdf' })
     const chooser = container.querySelector('input[type="file"]')!
@@ -143,15 +134,15 @@ describe('上传入口减法回归', () => {
     expect(first.name).toBe('贷款合同-原件.pdf')
   })
 
-  it('套次说明只出现一次，主按钮走自动初审，恢复入口默认收起', async () => {
-    vi.mocked(api.materialSets).mockResolvedValue({ configured: true, sets: [{ case_code: 'set_8', title: '第8套材料', focus: '跨境贸易融资', expected_documents: 7, available: true }] })
+  it('正式上传页不查询测试材料目录、不展示配置警告，恢复入口默认收起', async () => {
+    vi.mocked(api.materialSets).mockResolvedValue({ configured: false, reason: '未配置材料根目录（BUSINESS_MATERIALS_ROOT）', sets: [] })
     const { container } = render(<App><CreateTaskView /></App>)
-    const picker = await screen.findByRole('combobox', { name: '本机真实材料套' })
-    fireEvent.mouseDown(picker)
-    fireEvent.click(await screen.findByText('第8套材料 · 7 份', { selector: '.ant-select-item-option-content' }))
-    fireEvent.click(screen.getByRole('button', { name: '载入这套真实材料' }))
-    await screen.findByText('第8套材料 · 跨境贸易融资')
-    expect(screen.getAllByText('第8套材料 · 跨境贸易融资').length).toBe(1)
+    expect(api.materialSets).not.toHaveBeenCalled()
+    expect(api.materialDocuments).not.toHaveBeenCalled()
+    expect(screen.queryByRole('combobox', { name: '本机真实材料套' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '载入这套真实材料' })).toBeNull()
+    expect(screen.queryByText('本机未配置真实材料目录')).toBeNull()
+    expect(screen.queryByText('材料清单读取失败')).toBeNull()
     expect(screen.getByRole('button', { name: /上传并自动初审/ })).toBeTruthy()
     expect(screen.getByText('恢复已有解析（次级入口）')).toBeTruthy()
     expect(screen.queryByLabelText('解析任务编号')).toBeNull()
