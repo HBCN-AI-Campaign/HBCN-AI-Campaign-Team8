@@ -5,6 +5,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
 import './MainLayout.css'
 import { http } from '@/api'
+import AssistantDock from '@/components/AssistantDock'
 
 const { Header, Content } = Layout
 
@@ -109,6 +110,9 @@ export default function MainLayout() {
       <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : 20, overflow: isAssistant ? 'hidden' : 'auto', minHeight: 0 }}>
         <Outlet />
       </Content>
+
+      {/* 悬浮式「慧眼助手」：右下角触发按钮 + 右侧抽屉；组件内部判断仅 reviewer 且非全屏助手页时显示 */}
+      <AssistantDock />
     </Layout>
   )
 }
