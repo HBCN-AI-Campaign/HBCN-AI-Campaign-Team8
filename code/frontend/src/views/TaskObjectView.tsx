@@ -476,7 +476,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   // 统计严格按「规则序号」计：一个规则序号计 1 项，状态取该序号下最严重的一条明细。
   // 「原件识别待核实」这类无规则序号的技术提示仍在列表中展示，但不计入统计。
-  const countedGroups = ruleGroups.filter((g) => g.no > 0)
+  // 兼容旧数据：本版之前落库的记录 rule_no 全为 0，此时退回按明细逐条计数，
+  // 否则统计会全部显示 0（DDL 加了列但没有回填的库就是这个状态）。
+  const numberedGroups = ruleGroups.filter((g) => g.no > 0)
+  const countedGroups = numberedGroups.length ? numberedGroups : ruleGroups
   const groupCounts = countedGroups.reduce<Record<string, number>>((acc, g) => {
     acc[g.status] = (acc[g.status] || 0) + 1
     return acc
@@ -564,9 +567,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <Statistic title="提示" value={groupCounts.warn || 0} valueStyle={{ color: statColor.warn }} />
           <Statistic title="不适用" value={groupCounts.skip || 0} valueStyle={{ color: 'var(--text-secondary)' }} />
           <Statistic title="合计" value={countedGroups.length} />
-          {ruleGroups.length > countedGroups.length && (
+          {numberedGroups.length > 0 && ruleGroups.length > numberedGroups.length && (
             <span className="muted" style={{ alignSelf: 'flex-end', paddingBottom: 6 }}>
-              另有 {ruleGroups.length - countedGroups.length} 项技术提示未计入
+              另有 {ruleGroups.length - numberedGroups.length} 项技术提示未计入
+            </span>
+          )}
+          {numberedGroups.length === 0 && ruleGroups.length > 0 && (
+            <span className="muted" style={{ alignSelf: 'flex-end', paddingBottom: 6 }}>
+              本任务结果未含规则序号，按明细逐条统计
             </span>
           )}
         </Space>
