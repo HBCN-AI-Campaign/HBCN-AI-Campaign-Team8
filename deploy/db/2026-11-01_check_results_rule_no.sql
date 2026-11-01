@@ -16,6 +16,11 @@
 -- 一、PostgreSQL（生产）
 -- =============================================================================
 
+-- 0. 业务表在独立的非 public schema（BUSINESS_DATABASE_SCHEMA），
+--    执行前先把 search_path 指过去，否则会去 public 找表/类型报「不存在」：
+--      SET search_path TO "<你的业务 schema>";      -- 例如 hbcn_business
+--    或用连接串参数：psql "postgresql://...?options=-csearch_path%3D<schema>"
+
 -- 1.1 新增两列（幂等）
 ALTER TABLE check_results
     ADD COLUMN IF NOT EXISTS rule_no INTEGER NOT NULL DEFAULT 0,
@@ -27,6 +32,8 @@ COMMENT ON COLUMN check_results.sub_no  IS '明细序号（同一规则序号下
 -- 1.2 枚举增加 SKIP
 --     模型里 Enum(CheckStatus) 取成员名，故新增值为大写 'SKIP'。
 --     先确认现有取值大小写，再执行对应语句（见文末校验 3.1）。
+--     若报 type "checkstatus" does not exist，说明该库 status 是 varchar，跳过本节即可。
+--     ALTER TYPE ... ADD VALUE 需单独提交，不要和后续语句包在同一个事务里。
 ALTER TYPE checkstatus ADD VALUE IF NOT EXISTS 'SKIP';
 -- 若线上枚举是小写取值，改用：ALTER TYPE checkstatus ADD VALUE IF NOT EXISTS 'skip';
 
