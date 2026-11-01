@@ -124,6 +124,18 @@ class AssistantSkillOut(BaseModel):
     is_custom: bool = False
     editable: bool = False
     revision: int | None = None
+    category: Literal["office", "review"] = "review"
+    order: int = 1000
+    reference_url: str | None = None
+
+
+class AssistantSkillDetail(AssistantSkillOut):
+    instructions: str
+
+
+class AssistantSkillExport(BaseModel):
+    filename: str
+    content: str
 
 
 class AssistantLibrarySkillOut(AssistantSkillOut):

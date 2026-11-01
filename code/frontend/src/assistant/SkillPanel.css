@@ -20,4 +20,11 @@
 .hy-skill-bookmark { margin: 8px 0 -8px -12px; color: #7a89a1; font-size: 12px; }
 .hy-skill-instructions { background: #f4f6fa; border-radius: 8px; padding: 16px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 340px; overflow: auto; font-family: inherit; font-size: 13px; line-height: 1.8; }
 .hy-skill-form { margin-top: 22px; }
+.hy-skill-panel .ant-segmented { margin-bottom: 8px; max-width: 100%; }
+.hy-skill-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hy-skill-row > div { min-width: 0; }
+.hy-skill-row strong { display: block; font-size: 14px; }
+.hy-skill-row > div > span { display: block; font-size: 12px; color: #7b879a; margin-top: 4px; overflow-wrap: anywhere; }
+.hy-skill-icon-tile { display: flex; align-items: center; justify-content: center; flex: 0 0 40px; height: 40px; background: #edf2ff; color: #5775bc; border-radius: 10px; font-size: 20px; }
+.hy-skill-origin { margin: 8px 0; color: #8794a8; font-size: 12px; }
 @media (max-width: 600px) { .hy-skill-grid { grid-template-columns: 1fr; } .hy-skill-hero > .anticon { display: none; } .hy-skill-hero h2 { font-size: 22px; } }

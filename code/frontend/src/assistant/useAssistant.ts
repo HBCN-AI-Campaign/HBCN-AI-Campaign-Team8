@@ -205,6 +205,26 @@ export function useAssistant(initialTask = '') {
     }
   }, [])
 
+  // Persist the selected task context for collaboration without asking the model first.
+  const preparingWorkspace = useRef<number|null>(null)
+  const prepareWorkspace = useCallback(async (): Promise<number|null> => {
+    if(activeId!==null)return activeId
+    const request=generation.current
+    if(loading||switching||stream.current||preparingWorkspace.current===request)return null
+    preparingWorkspace.current=request
+    setSwitching(true);setError('')
+    try{
+      const created=await assistantApi.createSession('新会话',taskCode)
+      if(request!==generation.current)return null
+      setSessions(items=>[created,...items.filter(item=>item.id!==created.id)])
+      setActiveId(created.id)
+      return created.id
+    }catch(cause){if(request===generation.current)setError(errorText(cause));return null}
+    finally{
+      if(preparingWorkspace.current===request)preparingWorkspace.current=null
+      if(request===generation.current)setSwitching(false)
+    }
+  },[activeId,taskCode,loading,switching])
   const deleteSession = useCallback(async (id: number) => {
     if (stream.current) return false
     try {
@@ -320,7 +340,7 @@ export function useAssistant(initialTask = '') {
     sessions, activeId, messages, capabilities, tasks, skills, taskCode, skillId,
     loading, capabilitiesLoading, switching, sending, error, notice, setSkillId, setError,
     refreshCapabilities, refreshSkills, newConversation, selectSession, deleteSession, send,
-    shared, activeRun, refreshSession, discuss,
+    shared, activeRun, refreshSession, discuss, prepareWorkspace,
     stop: () => stream.current?.abort(STOP_ASSISTANT_RUN),
   }
 }

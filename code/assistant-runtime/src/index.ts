@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { businessInputInfo, businessPrompt, readBusinessEvidence, structuredResult } from "./business-mode"
 import { prepareBusinessEvidence, queryBusinessEvidence, type EvidenceQuery, type PreparedBusinessEvidence } from "./business-evidence"
 import { finalAnswer } from './final-answer'
+import { WORKSPACE_TOOL, parseWorkspace, executeWorkspace, workspaceInput, workspacePrompt, type FileWorkspace } from './file-workspace'
 import { executionWarning } from './execution-warning'
 import { compactionTrace } from './compaction-trace'
 import { APPROVED_MODELS, providerModels } from './model-config'
@@ -31,6 +32,7 @@ type Evidence = {
 }
 
 type RunInput = {
+  workspace?: FileWorkspace
   mode: "chat" | "business"
   operation?: "field_resolution" | "rule_review"
   business_payload?: Record<string, unknown>
@@ -128,7 +130,9 @@ function parseRun(value: unknown): RunInput | null {
   const operation = input.operation === "field_resolution" || input.operation === "rule_review" ? input.operation : undefined
   const business_payload = input.business_payload && typeof input.business_payload === "object" ? input.business_payload as Record<string, unknown> : undefined
   if (mode === "business" && (!operation || !business_payload)) return null
-  return { mode, operation, business_payload,
+  let fileWorkspace: FileWorkspace | undefined
+  try { fileWorkspace = mode === "chat" ? parseWorkspace(input.workspace) : undefined } catch { return null }
+  return { mode, operation, business_payload, workspace: fileWorkspace,
     business_evidence: mode === "business" ? prepareBusinessEvidence(business_payload!) : undefined,
     message: input.message, instructions: input.instructions, conversation, evidence }
 }
@@ -166,6 +170,18 @@ function runtimePlugin() {
     id: "hbcn-authorized-evidence",
     async setup(context) {
       await context.tool.transform((tools) => {
+        tools.add({
+          name: WORKSPACE_TOOL,
+          description: 'Read this conversation’s uploaded files (XLSX rows, PDF text pages, UTF-8 text/CSV/JSON), read authorized task facts, or batch-fill an Excel template. Inspect before mapping; use next_start to continue. fill_excel returns a real downloadable file and a per-cell receipt.',
+          input: workspaceInput,
+          options: { codemode: false, permission: WORKSPACE_TOOL },
+          async execute(input, toolContext) {
+            const run = activeRuns.get(toolContext.sessionID)
+            if (!run?.workspace || run.mode !== 'chat') throw new Error('本轮没有已授权附件工作区')
+            return executeWorkspace(run.workspace, input)
+          },
+        })
+
         tools.add({
           name: EVIDENCE_TOOL,
           description: "Read authorized evidence for this request. In business mode use literal keywords, document/page filters or source_ref; empty query lists the selected evidence. Explicit offset keeps the legacy raw JSON reader.",
@@ -302,11 +318,12 @@ function getHost() {
         },
         "loan-review-assistant": {
           name: "慧眼审核助手",
-          description: "只读境外贷款单据审核辅助 agent",
+          description: "办公文件生成与境外贷款材料辅助 agent",
           mode: "primary",
           model: `${providerID}/${modelID}`,
           system: [
-            "你是境外贷款单据审核辅助助手，只能解释证据、整理风险和起草人工复核意见。",
+            "你是慧眼助手，可按用户需求分析材料、填写 Excel 模板及生成办公文件；业务数据只读，不替代审批。",
+            "有 file_workspace 工具时，可读取附件和授权业务数据、填写模板并生成成品附件；这是办公文件输出，不是修改业务数据库或审批。文件操作据实引用文件名、单元格或业务字段及执行回执，不伪造 E 编号。",
             `仅在需要引用单据、规则或知识库证据时调用 ${EVIDENCE_TOOL}；寒暄或流程性问题可直接回答。`,
             `需要法规依据时可调用 ${PKULAW_SERVER}_search_article，按需用 ${PKULAW_SERVER}_get_article 补查；需要内部制度或业务口径时可调用 ${RAG_TOOL}，由你自行判断是否需要。`,
             "法规检索与知识库检索只作为证据引用，不等于法律适用结论，也不构成审批意见；工具调用成功不代表证据充分。检索不到时明确说未检索到，不得据标题推定结论。",
@@ -388,7 +405,7 @@ async function handleRun(request: Request) {
       agent: input.mode === "business" ? "loan-business-analysis" : "loan-review-assistant",
       title: "慧眼助手单次运行",
       location: { directory: workspace },
-      permissions,
+      permissions: [...permissions, ...(input.workspace ? [{action: WORKSPACE_TOOL, resource: "*", effect: "allow" as const}] : [])],
     })
     sessionID = session.id
     activeRuns.set(session.id, input)
@@ -467,6 +484,7 @@ async function handleRun(request: Request) {
           JSON.stringify(input!.conversation),
           "\n本轮用户问题：",
           input!.message,
+          workspacePrompt(input!.workspace),
           `\n如需引用本轮已授权证据，可调用 ${EVIDENCE_TOOL}；也可按需检索北大法宝和内部知识库。只引用实际工具返回的证据，保留来源，证据不足时明确说明。`,
         ].join("\n")
 
@@ -577,6 +595,7 @@ const server = Bun.serve({
         runtime: "@opencode/sdk@2.0.32",
         assistant_protocol: ASSISTANT_PROTOCOL,
         business_protocol: 1,
+        workspace_protocol: 1,
         request_timeout_ms: timeoutMs,
       }, { status: configured() ? 200 : 503 })
     }

@@ -9,6 +9,7 @@ import type { AssistantCitation, AssistantMessage } from '@/assistant/types'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
+import { ConversationFiles } from '@/assistant/ConversationFiles'
 import { SkillLibraryDrawer } from '@/assistant/SkillLibraryDrawer'
 import { collaborationApi } from '@/assistant/collaboration'
 import { ragApi, type RagScope } from '@/assistant/ragApi'
@@ -233,6 +234,7 @@ export default function AssistantView() {
   const assistant = useAssistant(query.get('task_code') || query.get('task') || '')
   const { modal } = App.useApp()
   const [draft, setDraft] = useState('')
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [skillsOpen, setSkillsOpen] = useState(false)
@@ -473,13 +475,14 @@ export default function AssistantView() {
           {!assistant.loading && !assistant.capabilities?.configured && <Alert type="warning" showIcon
             message={assistant.capabilities?.message || '暂未确认模型服务状态，请检查后端与 OpenCode runtime。'}
             action={<Button size="small" icon={<ReloadOutlined />} onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}
-          <Sender value={draft} onChange={setDraft} onSubmit={submit} onCancel={assistant.stop}
-            loading={assistant.sending} disabled={assistant.loading || assistant.switching}
+          <ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled||Boolean(assistant.activeRun)} onUploading={setUploadingAttachment} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`}/>
+          <Sender value={draft} onChange={setDraft} onSubmit={uploadingAttachment?undefined:submit} onCancel={assistant.stop}
+            loading={assistant.sending} disabled={assistant.loading || assistant.switching || uploadingAttachment}
             placeholder={assistant.taskCode ? '询问此任务的风险、依据或复核建议…' : '输入问题，或关联任务后开始审核问答…'}
             autoSize={{ minRows: 2, maxRows: 6 }}
             actions={(_, { components: { SendButton, LoadingButton } }) => assistant.sending
               ? <LoadingButton aria-label="停止接收" title="停止接收" />
-              : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun} />}
+              : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun || uploadingAttachment} />}
             header={<div className="hy-sender-options"><Segmented size="small" options={['问 AI', '查知识库']} value={messageMode === '发给成员' ? '问 AI' : messageMode} onChange={(value) => setMessageMode(String(value))} />{messageMode === '查知识库' && <Select aria-label="查询资料范围" size="small" value={knowledgeScope} options={ragScopeOptions} onChange={setKnowledgeScope} disabled={assistant.sending} />}{activeSkill && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
           <div className="hy-composer-footer"><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>

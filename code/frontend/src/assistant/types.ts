@@ -84,6 +84,9 @@ export interface AssistantSkill {
   is_custom?: boolean
   editable?: boolean
   revision?: number | null
+  category?: 'office' | 'review'
+  order?: number
+  reference_url?: string | null
 }
 
 export interface AssistantStreamEvent {

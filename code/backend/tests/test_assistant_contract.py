@@ -164,7 +164,7 @@ class ContractTests(unittest.TestCase):
                 transport=httpx.ASGITransport(app=self.client.app),
             )
         with patch('app.routers.assistant.runtime_readiness', return_value={'ready': True, 'model': 'test', 'code': 'ready'}), patch(
-            'app.routers.assistant.rag_readiness', return_value={'ready': False}
+            'app.routers.assistant.rag_connection', return_value={'ready': False}
         ), patch('app.routers.assistant.sdk_configured', return_value=True), patch(
             'app.assistant_service.run_agent_events', fake_model
         ):
@@ -182,7 +182,7 @@ class ContractTests(unittest.TestCase):
             return await verify_site('http://business', jwt, jwt, 'REVIEWER-ONLY', self.reviewer_id,
                                      transport=httpx.ASGITransport(app=self.client.app), **kwargs)
         with patch('app.routers.assistant.runtime_readiness', return_value={'ready': True, 'model': 'test', 'code': 'ready'}), patch(
-            'app.routers.assistant.rag_readiness', return_value={'ready': False}
+            'app.routers.assistant.rag_connection', return_value={'ready': False}
         ), patch('app.routers.assistant.sdk_configured', return_value=True), patch(
             'app.assistant_service.run_agent_events'
         ) as model:

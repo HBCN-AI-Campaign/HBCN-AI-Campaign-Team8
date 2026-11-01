@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import hashlib
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -18,10 +17,10 @@ from ..assistant_models import AssistantAudit, AssistantCustomSkill, AssistantEv
 from ..assistant_schemas import (AssistantChatIn, AssistantMessageOut, AssistantRunOut,
     AssistantEventPage, AssistantExpertOut, AssistantMemberOut, AssistantLibrarySkillOut,
     AssistantCustomSkillIn, AssistantCustomSkillUpdate, AssistantCustomSkillDetail,
-    AssistantCustomSkillOut)
+    AssistantCustomSkillOut, AssistantSkillDetail, AssistantSkillExport)
 from ..assistant_service import task_for_user
-from ..assistant_skills import (custom_skill_document, get_skill, get_skill_for_user,
-    list_skills, list_user_skills, new_custom_skill_id)
+from ..assistant_skills import (custom_skill_document, get_skill_for_user,
+    list_skills, list_user_skills, new_custom_skill_id, skill_content_hash, export_skill_document)
 from ..database import get_db
 from ..security import get_current_user
 
@@ -33,16 +32,18 @@ def skill_library(db: Session = Depends(get_db), user: models.User = Depends(get
     installed = {row.skill_id: row for row in db.query(AssistantUserSkill).filter_by(user_id=user.id)}
     result = []
     for skill in list_skills():
-        digest = hashlib.sha256(skill['instructions'].encode()).hexdigest()
+        digest = skill_content_hash(skill)
         saved = installed.get(skill['id'])
         result.append({**{key: value for key, value in skill.items() if key != 'instructions'},
                        "source": "项目审核目录 · 随版本发布", "installed": saved is not None,
                        "update_available": bool(saved and (saved.version != skill['version'] or saved.content_hash != digest)),
                        "is_custom": False, "editable": False})
     for skill in list_user_skills(db, user.id):
+        saved = installed.get(skill['id'])
         result.append({key: value for key, value in skill.items() if key != 'instructions'} | {
-            "source": "个人技能 · 仅自己可见", "installed": True,
-            "update_available": False, "is_custom": True, "editable": True,
+            "source": "个人技能 · 仅自己可见", "installed": saved is not None,
+            "update_available": bool(saved and (saved.version != skill['version'] or saved.content_hash != skill_content_hash(skill))),
+            "is_custom": True, "editable": True,
         })
     return result
 
@@ -94,24 +95,46 @@ def update_custom_skill(skill_id: str, payload: AssistantCustomSkillUpdate, db: 
 
 
 @router.delete("/skill-library/custom/{skill_id}")
-def delete_custom_skill(skill_id: str, db: Session = Depends(get_db),
+def delete_custom_skill(skill_id: str, expected_revision: int = Query(ge=1), db: Session = Depends(get_db),
                         user: models.User = Depends(get_current_user)):
     row = db.get(AssistantCustomSkill, skill_id)
     if row is None or row.user_id != user.id:
         raise HTTPException(404, "个人技能不存在")
-    db.delete(row)
+    deleted = db.query(AssistantCustomSkill).filter_by(
+        id=skill_id, user_id=user.id, revision=expected_revision,
+    ).delete(synchronize_session=False)
+    if not deleted:
+        db.rollback()
+        raise HTTPException(409, "此技能已被其他操作更新，请刷新后再删除")
+    db.query(AssistantUserSkill).filter_by(user_id=user.id, skill_id=skill_id).delete(synchronize_session=False)
     db.commit()
     return {"deleted": True}
 
 
+@router.get("/skill-library/{skill_id}/export", response_model=AssistantSkillExport)
+def export_skill(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    skill = get_skill_for_user(db, user.id, skill_id)
+    if not skill:
+        raise HTTPException(404, "技能不存在或无权访问")
+    return {"filename": f"{skill_id}/SKILL.md", "content": export_skill_document(skill)}
+
+
+@router.get("/skill-library/{skill_id}", response_model=AssistantSkillDetail)
+def skill_detail(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    skill = get_skill_for_user(db, user.id, skill_id)
+    if not skill:
+        raise HTTPException(404, "技能不存在或无权访问")
+    return skill
+
+
 @router.put("/skill-library/{skill_id}")
 def install_skill(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    skill = get_skill(skill_id)
+    skill = get_skill_for_user(db, user.id, skill_id)
     if not skill:
         raise HTTPException(404, "技能不存在或未通过项目发布审核")
     saved = db.get(AssistantUserSkill, (user.id, skill_id)) or AssistantUserSkill(user_id=user.id, skill_id=skill_id)
     saved.version = skill['version']
-    saved.content_hash = hashlib.sha256(skill['instructions'].encode()).hexdigest()
+    saved.content_hash = skill_content_hash(skill)
     db.add(saved); db.commit()
     return {"installed": True, "version": saved.version}
 

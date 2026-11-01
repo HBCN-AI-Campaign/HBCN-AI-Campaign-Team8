@@ -286,6 +286,8 @@ _implementation = router
 router = APIRouter(prefix="/api/assistant")
 router.include_router(_implementation)
 router.include_router(_implementation, prefix="/v1")
+from .assistant_workspace import router as workspace_router
+router.include_router(workspace_router, prefix="/v1")
 
 
 def public_openapi() -> dict:

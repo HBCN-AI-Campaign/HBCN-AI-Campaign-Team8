@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # Internal Bun service hosting the OpenCode SDK. Keep this on the private network.
     ASSISTANT_RUNTIME_URL: str = ""
     ASSISTANT_RUNTIME_TOKEN: str = ""
+    # Backend callback as seen by the runtime; override for containers/remote hosts.
+    ASSISTANT_WORKSPACE_URL: str = "http://127.0.0.1:8001/api/assistant/v1/workspace"
     # Assistant-owned transport budget for enhanced knowledge retrieval.
     ASSISTANT_RAG_REQUEST_TIMEOUT: float = 300.0
 

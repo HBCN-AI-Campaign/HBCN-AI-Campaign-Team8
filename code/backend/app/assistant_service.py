@@ -24,8 +24,9 @@ from .assistant_knowledge import RAG_QUERY_LIMIT_WARNING, query_business_knowled
 from .config import settings
 
 ASSISTANT_INSTRUCTIONS = (
-    "你是境外贷款单据审核辅助助手。只能解释证据、检索知识、整理风险和起草人工复核意见。"
+    "你是慧眼助手，可按用户需求分析材料、填写 Excel 模板及生成办公文件；业务数据只读，不替代审批。"
     "不得直接批准、拒绝或改变贷款审核结论；结论必须交给有权限的审核人员。"
+    "文件工具可读取附件和授权业务数据并生成办公成品；业务数据库保持只读。文件处理按实际回执说明来源、字段和位置，不伪造证据编号。"
     "回答要引用任务材料或规则结果，证据不足时明确说需要人工确认。"
     "引用具体任务事实或知识时，先读取授权证据工具，在相关句后标注工具给出的编号，例如 [E1]；只能使用本轮 reference_id，不得沿用历史编号或自编来源。"
     "寒暄、能力说明及一般建议不必强行引用；专家目录只用于推荐协作人员，不是审核证据。"
@@ -326,6 +327,12 @@ async def run_agent_events(
                 return
             # Check the runtime before starting any external retrieval work.
             retrieval_warnings: list[str] = []
+            workspace = context.get('workspace')
+            if workspace and readiness.get('workspace_protocol') != 1:
+                workspace = None
+                yield {'event': 'step', 'step': {'key': 'workspace-unavailable', 'label': '附件工具尚未加载',
+                       'detail': '附件已保存；当前 SDK 服务尚未加载文件工具，更新运行服务后才能读表和生成 Excel。', 'status': 'error'}}
+                instructions += '\n本轮附件工具尚未加载，不能读取附件或生成文件。请据实说明，继续可独立回答的内容。'
             retrieved = await asyncio.to_thread(_rag_search, context, message, retrieval_warnings)
             evidence = prepare_evidence(retrieved, context.get("expert_candidates", []))
             if (len(context.get('documents', [])) + len(context.get('results', [])) > 7
@@ -341,6 +348,7 @@ async def run_agent_events(
                 headers={"Authorization": f"Bearer {settings.ASSISTANT_RUNTIME_TOKEN}"},
                 json={
                     "assistant_protocol": ASSISTANT_PROTOCOL,
+                    **({"workspace": workspace} if workspace else {}),
                     "message": message,
                     "instructions": instructions,
                     "conversation": [
@@ -382,14 +390,14 @@ async def run_agent_events(
                         }
                     elif event.get("event") == "tool":
                         status = event.get("tool", {}).get("status")
-                        if status == "completed":
+                        if status == "completed" and event.get("tool", {}).get("name") != "file_workspace":
                             tool_used = True
                         yield {
                             "event": "tool",
                             "tool": {
-                                "name": "read_authorized_evidence",
+                                "name": event.get("tool", {}).get("name", "read_authorized_evidence"),
                                 "status": status if status in {"running", "completed", "error"} else "error",
-                                "result_count": sum(bool(item.get('reference_id')) for item in evidence),
+                                **({"result_count": sum(bool(item.get('reference_id')) for item in evidence)} if event.get("tool", {}).get("name") != "file_workspace" else {}),
                             },
                         }
                     elif event.get("event") == "step" and isinstance(event.get("step"), dict):
@@ -415,6 +423,10 @@ async def stream_assistant(
 ) -> AsyncIterator[dict[str, Any]]:
     task = task_for_user(db, user, task_code or session.task_code)
     context = task_context(task, db)
+    from .assistant_workspace import workspace_context
+    workspace = workspace_context(db, session.id, user.id, run_id)
+    if workspace:
+        context["workspace"] = workspace
     citations: list[dict[str, Any]] = []
     conversation = []
     for item in session.messages[-12:]:
@@ -493,8 +505,9 @@ async def stream_assistant(
             tool_status = tool.get("status")
             tool_steps[tool["name"]] = {
                 "key": f"tool:{tool['name']}",
-                "label": "读取授权证据",
+                "label": "处理会话文件" if tool['name'] == 'file_workspace' else "检索知识库" if tool['name'] == 'rag_search' else "读取授权证据",
                 "detail": (
+                    ("文件工具执行完成，请查看会话附件" if tool_status == "completed" else "正在处理会话附件" if tool_status == "running" else "文件工具执行失败") if tool["name"] == "file_workspace" else
                     f"已检索 {tool.get('result_count', 0)} 条证据"
                     if tool_status == "completed"
                     else "正在向模型提供本轮已授权证据" if tool_status == "running"
