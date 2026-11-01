@@ -1,0 +1,1428 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智能审核 · 界面原型（2026-0004）</title>
+<style>
+  :root{
+    --bg:#f4f6f9; --panel:#fff; --line:#e6eaf0; --line-2:#eef1f6;
+    --ink:#1f2733; --ink-2:#4a5563; --muted:#7a8695; --faint:#9aa5b1;
+    --blue:#2f6fe9; --blue-bg:#eef4fe;
+    --high:#cf2f24; --high-bg:#fdeeec; --high-line:#f3c4bf;
+    --mid:#b45309; --mid-bg:#fdf5e6; --mid-line:#f2ddb4;
+    --low:#1c7a43; --low-bg:#eaf6ee; --low-line:#c3e3cd;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font:13px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit;color:inherit;cursor:pointer}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#d7dde6;border-radius:6px}
+  ::-webkit-scrollbar-thumb:hover{background:#c3ccd8}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  .app{min-height:100vh;display:flex;flex-direction:column}
+
+  /* ---------- 顶部筛选条 ---------- */
+  .filterbar{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:9px 16px;background:var(--panel);border-bottom:1px solid var(--line);
+    position:sticky;top:0;z-index:30;box-shadow:0 1px 3px rgba(31,39,51,.04);
+  }
+  .task-chip{display:flex;align-items:center;gap:8px;font-weight:600}
+  .task-chip small{font-weight:400;color:var(--muted)}
+  .task-chip .code{
+    font-variant-numeric:tabular-nums;background:#f1f4f9;border:1px solid var(--line);
+    border-radius:6px;padding:1px 7px;font-size:12px;
+  }
+  .seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+  .seg button{
+    display:flex;align-items:center;gap:6px;padding:5px 12px;border:0;background:#fff;
+    font-size:12.5px;color:var(--ink-2);border-right:1px solid var(--line-2);
+  }
+  .seg button:last-child{border-right:0}
+  .seg button:hover{background:#f7f9fc}
+  .seg button.on{background:var(--blue-bg);color:var(--blue);font-weight:600}
+  .seg .num{font-variant-numeric:tabular-nums;color:var(--muted);font-size:11.5px;margin-left:4px}
+  .seg button.on .num{color:var(--blue)}
+  .dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+  .dot.high{background:var(--high)} .dot.mid{background:#e0a020} .dot.low{background:#2fa060}
+  .dot.all{background:#8c96a3}
+  .bar-right{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+  .progress{display:flex;align-items:center;gap:7px}
+  .progress .track{width:88px;height:5px;border-radius:3px;background:#e9edf3;overflow:hidden}
+  .progress .fill{height:100%;background:var(--blue);width:0;transition:width .25s}
+  .btn{
+    border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 12px;
+    font-size:12.5px;color:var(--ink-2);
+  }
+  .btn:hover{border-color:#c9d3e0;background:#fafbfd}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.primary:hover{background:#2760d0}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+
+  /* ---------- 上版面：三列 ---------- */
+  .workspace{
+    display:grid;grid-template-columns:242px minmax(0,1fr) 322px;
+    gap:1px;background:var(--line);border-bottom:1px solid var(--line);
+    min-height:min(74vh, 790px);
+  }
+  .col{background:var(--panel);display:flex;flex-direction:column}
+  .col-head{
+    display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line-2);
+    font-size:12px;font-weight:600;color:var(--ink-2);flex:0 0 auto;background:#fbfcfe;
+  }
+  .col-head .tag{
+    margin-left:auto;font-weight:400;color:var(--muted);font-size:11.5px;
+    background:#f1f4f9;border-radius:20px;padding:1px 8px;
+  }
+  .col-body{flex:1 1 auto;overflow:visible}
+
+  /* 材料树 */
+  .tree{padding:8px 6px 16px;display:flex;flex-direction:column}
+  .tree-foot{
+    margin:auto 8px 0;margin-top:auto;padding:9px 10px;border:1px solid var(--line-2);
+    border-radius:9px;background:#fafbfd;
+  }
+  .tree-foot .tf-title{font-size:11px;color:var(--muted);margin-bottom:5px;font-weight:600}
+  .tree-foot .tf-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0;font-size:11.5px;color:var(--ink-2)}
+  .tree-foot .tf-row span{color:var(--muted)}
+  .tree-foot .tf-row b{font-variant-numeric:tabular-nums;font-weight:600}
+  .tree-foot .tf-row b.warn{color:var(--mid)}
+  .tree-foot .tf-row b.miss{color:var(--faint);font-weight:500}
+  .tree-foot .tf-sub{font-size:10.5px;color:var(--mid);text-align:right;margin:-1px 0 3px}
+  .node{
+    display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:8px;
+    cursor:pointer;position:relative;user-select:none;
+  }
+  .node:hover{background:#f6f8fb}
+  .node.sel{background:var(--blue-bg)}
+  .node.sel .label{color:var(--blue);font-weight:600}
+  .node .caret{
+    width:14px;flex:0 0 14px;text-align:center;color:var(--faint);font-size:10px;
+    transition:transform .15s;
+  }
+  .node .caret.hidden{visibility:hidden}
+  .node .label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+  .node .sub{font-size:11px;color:var(--faint);margin-left:2px}
+  .node .pills{display:flex;gap:3px;flex:0 0 auto}
+  .pill{
+    font-size:10.5px;line-height:1.5;padding:0 5px;border-radius:20px;font-variant-numeric:tabular-nums;
+    border:1px solid transparent;
+  }
+  .pill.high{background:var(--high-bg);color:var(--high);border-color:var(--high-line)}
+  .pill.mid{background:var(--mid-bg);color:var(--mid);border-color:var(--mid-line)}
+  .pill.low{background:var(--low-bg);color:var(--low);border-color:var(--low-line)}
+  .pill.none{background:#f2f4f8;color:var(--faint)}
+  .node.missing .label{color:var(--faint);font-style:italic}
+  .node.missing .caret{color:#e2e8f1}
+  .tree-group{margin-left:14px;border-left:1px dashed #e2e8f1;padding-left:4px}
+  .tree-group.collapsed{display:none}
+  .t-link{
+    display:flex;align-items:center;gap:6px;padding:4px 8px 6px;color:var(--blue);
+    font-size:11.5px;background:none;border:0;
+  }
+  .t-link:hover{text-decoration:underline}
+
+  /* 概览 */
+  .over{padding:12px 16px 24px}
+  .over-top{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+  .over-title{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .over-title h2{margin:0;font-size:14.5px;font-weight:650;display:flex;align-items:center;gap:8px}
+  .over-title .meta{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .over-actions{margin-left:auto;display:flex;gap:6px;flex:0 0 auto}
+  .risk-strip{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;
+    font-size:12px;border:1px solid transparent;
+  }
+  .chip.high{background:var(--high-bg);color:var(--high);border-color:var(--high-line)}
+  .chip.mid{background:var(--mid-bg);color:var(--mid);border-color:var(--mid-line)}
+  .chip.low{background:var(--low-bg);color:var(--low);border-color:var(--low-line)}
+  .chip.plain{background:#f6f8fb;color:var(--ink-2);border-color:var(--line)}
+  .kv{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;
+    border:1px solid var(--line-2);border-radius:var(--radius);overflow:hidden;background:#fff;
+  }
+  .kv .row{
+    display:flex;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line-2);min-width:0;
+  }
+  .kv .row:nth-last-child(-n+2){border-bottom:0}
+  .kv .k{flex:0 0 92px;color:var(--muted);font-size:12px}
+  .kv .v{flex:1 1 auto;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
+  .kv .v.num{font-variant-numeric:tabular-nums;font-weight:600}
+  .kv .v.warn{color:var(--high)}
+  .kv .v .hint{display:block;font-weight:400;color:var(--muted);font-size:11px;margin-top:1px}
+  .sec-title{
+    display:flex;align-items:center;gap:8px;margin:16px 0 8px;font-size:12.5px;font-weight:650;color:var(--ink-2);
+  }
+  .sec-title .line{flex:1 1 auto;height:1px;background:var(--line-2)}
+  .pay-table{width:100%;border-collapse:collapse;font-size:12px}
+  .pay-table th{
+    text-align:left;font-weight:500;color:var(--muted);padding:6px 8px;background:#fafbfd;
+    border-bottom:1px solid var(--line-2);white-space:nowrap;
+  }
+  .pay-table td{padding:7px 8px;border-bottom:1px solid var(--line-2);vertical-align:middle}
+  .pay-table tr:last-child td{border-bottom:0}
+  .pay-table tr.total td{background:#fafbfd;font-weight:600}
+  .pay-table td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mini{display:inline-flex;gap:3px}
+  .note{
+    display:flex;gap:8px;padding:9px 11px;border-radius:8px;background:#f8fafc;
+    border:1px solid var(--line-2);color:var(--ink-2);font-size:12px;line-height:1.7;
+  }
+  .note b{font-weight:600}
+  .empty-box{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+    padding:26px 12px;border:1px dashed #dbe2ec;border-radius:var(--radius);color:var(--muted);font-size:12px;
+  }
+  .empty-box .big{font-size:13px;color:var(--ink-2);font-weight:600}
+
+  /* 慧眼助手 */
+  .assist{padding:0}
+  .hy-head{
+    display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line-2);
+    background:linear-gradient(180deg,#f7faff,#fbfcfe);
+  }
+  .hy-logo{
+    width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#4d8bff,#7b5cff);
+    color:#fff;display:grid;place-items:center;font-size:12px;
+  }
+  .hy-name{font-weight:650;font-size:12.5px}
+  .hy-sub{font-size:11px;color:var(--muted)}
+  .hy-ctx{
+    margin:8px 10px 0;padding:6px 9px;border-radius:8px;background:#f6f8fb;
+    border:1px solid var(--line-2);font-size:11px;color:var(--muted);display:flex;gap:6px;align-items:center;
+  }
+  .hy-msgs{padding:10px;display:flex;flex-direction:column;gap:10px;overflow:visible;flex:0 0 auto;min-height:0}
+  .msg{display:flex;flex-direction:column;gap:3px;max-width:100%}
+  .msg .who{font-size:10.5px;color:var(--faint)}
+  .msg .bubble{
+    padding:8px 10px;border-radius:10px;font-size:12.3px;line-height:1.75;
+    background:#f5f7fb;border:1px solid var(--line-2);white-space:pre-wrap;
+  }
+  .msg.me{align-items:flex-end}
+  .msg.me .bubble{background:var(--blue);border-color:var(--blue);color:#fff}
+  .msg .ref{
+    margin-top:6px;padding:6px 8px;border-radius:7px;background:#fff;border:1px solid var(--line);
+    font-size:11px;color:var(--ink-2);
+  }
+  .msg .ref b{color:var(--ink)}
+  .hy-input{border-top:1px solid var(--line-2);padding:9px 10px;background:#fff;margin-top:auto}
+  .hy-input textarea{
+    width:100%;resize:none;border:1px solid var(--line);border-radius:9px;padding:7px 9px;
+    font:inherit;font-size:12.3px;outline:none;height:46px;color:var(--ink);
+  }
+  .hy-input textarea:focus{border-color:var(--blue);box-shadow:0 0 0 2px rgba(47,111,233,.1)}
+  .hy-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .hy-row .tip{font-size:10.5px;color:var(--faint);flex:1 1 auto}
+  .quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+  .quick button{
+    border:1px solid var(--line);background:#fff;border-radius:20px;padding:3px 9px;
+    font-size:11px;color:var(--ink-2);
+  }
+  .quick button:hover{border-color:#c9d3e0;background:#fafbfd}
+
+  /* ---------- 下版面：AI 对比结果 ---------- */
+  .findings{display:flex;flex-direction:column;background:var(--bg)}
+  .fs-head{
+    display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--panel);
+    border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap;
+  }
+  .fs-title{font-size:13px;font-weight:650}
+  .fs-scope{
+    font-size:11.5px;color:var(--ink-2);background:#f3f6fb;border:1px solid var(--line);
+    border-radius:20px;padding:2px 9px;
+  }
+  .fs-scope b{color:var(--blue)}
+  .fs-legend{margin-left:auto;display:flex;gap:12px;font-size:11px;color:var(--muted);align-items:center}
+  .fs-legend span{display:flex;align-items:center;gap:5px}
+  .fs-note{font-size:11px;color:var(--faint)}
+  .fs-body{padding:10px 16px 44px}
+
+  .f-row{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;
+    background:#fff;border:1px solid var(--line);border-left:4px solid transparent;
+    border-radius:var(--radius);padding:10px 12px;margin-bottom:8px;
+    transition:opacity .2s,box-shadow .15s,transform .2s;
+  }
+  .f-row:hover{box-shadow:0 2px 10px rgba(31,39,51,.06)}
+  .f-row.lv-high{border-left-color:var(--high)}
+  .f-row.lv-mid{border-left-color:#e0a020}
+  .f-row.lv-low{border-left-color:#2fa060}
+  .f-row.done{background:#fbfcfd;opacity:.72}
+  .f-row.done:hover{opacity:1}
+  .f-main{min-width:0}
+  .f-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .lvl{
+    font-size:11px;font-weight:600;padding:1px 8px;border-radius:20px;border:1px solid transparent;white-space:nowrap;
+  }
+  .lvl.high{background:var(--high-bg);color:var(--high);border-color:var(--high-line)}
+  .lvl.mid{background:var(--mid-bg);color:var(--mid);border-color:var(--mid-line)}
+  .lvl.low{background:var(--low-bg);color:var(--low);border-color:var(--low-line)}
+  .f-name{font-size:13px;font-weight:600}
+  .rid{
+    font-size:11px;color:var(--muted);background:#f3f5f9;border:1px solid var(--line);
+    border-radius:5px;padding:0 5px;font-variant-numeric:tabular-nums;
+  }
+  .doc-chip{
+    font-size:11px;padding:1px 7px;border-radius:5px;background:#eef4fe;color:var(--blue);
+    border:1px solid #d6e4fd;white-space:nowrap;
+  }
+  .f-cmp{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .cmp{
+    display:flex;flex-direction:column;gap:1px;padding:5px 10px;border-radius:8px;
+    background:#f7f9fc;border:1px solid var(--line-2);min-width:0;max-width:100%;
+  }
+  .cmp .k{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cmp .v{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .cmp.bad{background:var(--high-bg);border-color:var(--high-line)}
+  .cmp.bad .v{color:var(--high)}
+  .vs{font-size:11px;color:var(--faint);flex:0 0 auto}
+  .f-reason{margin-top:8px;font-size:12.3px;color:var(--ink-2);line-height:1.75}
+  .f-reason .k{color:var(--muted)}
+  .f-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+  .acts{display:flex;gap:6px}
+  .act{
+    border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 11px;
+    font-size:12.3px;color:var(--ink-2);white-space:nowrap;
+  }
+  .act:hover{background:#fafbfd}
+  .act.pass:hover{border-color:var(--low);color:var(--low);background:var(--low-bg)}
+  .act.hold:hover{border-color:var(--mid);color:var(--mid);background:var(--mid-bg)}
+  .act.reject:hover{border-color:var(--high);color:var(--high);background:var(--high-bg)}
+  .state{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+  .state.pass{color:var(--low)} .state.hold{color:var(--mid)} .state.reject{color:var(--high)}
+  .undo{border:0;background:none;color:var(--muted);font-size:11.5px;padding:0}
+  .undo:hover{color:var(--blue);text-decoration:underline}
+
+  .group-sep{
+    display:flex;align-items:center;gap:10px;margin:14px 0 8px;color:var(--muted);font-size:11.5px;
+  }
+  .group-sep .line{flex:1 1 auto;height:1px;background:#e2e8f1}
+  .none-hit{
+    padding:30px;text-align:center;color:var(--muted);font-size:12.5px;background:#fff;
+    border:1px dashed #dbe2ec;border-radius:var(--radius);
+  }
+  .demo-badge{display:none}
+  @media (max-width:1280px){
+    .workspace{grid-template-columns:210px minmax(0,1fr) 286px}
+  }
+
+  /* ---------- 新增：可点的树徽标 / 概览高亮 / 定位原文 / 批量通过 ---------- */
+  .all-node{margin-bottom:2px;padding-bottom:8px;border-bottom:1px dashed #e9eef5}
+  .all-node .label{font-weight:650}
+  .pill.click{cursor:pointer}
+  .pill.click:hover{box-shadow:0 0 0 2px rgba(47,111,233,.16)}
+
+  .kv .row.hl{cursor:pointer}
+  .kv .row.hl-high{background:var(--high-bg)}
+  .kv .row.hl-mid{background:var(--mid-bg)}
+  .kv .row.hl-low{background:var(--low-bg)}
+  .kv .row .flag{
+    flex:0 0 auto;align-self:center;margin-left:auto;font-size:10.5px;line-height:1.6;
+    padding:0 7px;border-radius:20px;background:#fff;border:1px solid transparent;
+  }
+  .kv .row .flag.high{color:var(--high);border-color:var(--high-line)}
+  .kv .row .flag.mid{color:var(--mid);border-color:var(--mid-line)}
+  .kv .row .flag.low{color:var(--low);border-color:var(--low-line)}
+
+  .pay-wrap{border-radius:8px;transition:background .15s}
+  .pay-wrap.hl-high{background:var(--high-bg);padding:0 4px}
+  .pay-wrap.hl-mid{background:var(--mid-bg);padding:0 4px}
+  .pay-wrap.hl-low{background:var(--low-bg);padding:0 4px}
+
+  .cmp{align-items:flex-start}
+  .cmp .ck{display:flex;align-items:center;gap:14px;width:100%}
+  .cmp .ck .k{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cmp .loc{
+    flex:0 0 auto;border:0;background:none;color:var(--blue);font-size:10.5px;padding:0;
+    line-height:1.5;white-space:nowrap;opacity:.9;
+  }
+  .cmp .loc:hover{opacity:1}
+  .cmp .loc:hover{text-decoration:underline}
+  .f-cmp{gap:8px}
+  .cmp{max-width:360px}
+
+  /* ---------- 批量处理 ---------- */
+  .batch-btn{
+    border:1px solid var(--line);background:#fff;color:var(--ink-2);
+    border-radius:8px;padding:4px 11px;font-size:12px;font-weight:600;white-space:nowrap;
+  }
+  .batch-btn:hover{border-color:#c9d3e0;background:#fafbfd}
+  .batch-btn.on{background:var(--blue);border-color:var(--blue);color:#fff}
+  .batch-btn.on:hover{background:#2760d0}
+
+  .f-row.batch{grid-template-columns:18px minmax(0,1fr) auto;cursor:pointer}
+  .f-row.picked{border-color:#b9cffa;background:#f7faff}
+  .chkwrap{display:flex;align-items:flex-start;padding-top:3px}
+  .chk{width:15px;height:15px;margin:0;accent-color:var(--blue);cursor:pointer}
+
+  .batch-bar{
+    position:sticky;bottom:0;z-index:25;display:flex;align-items:center;gap:8px;
+    padding:9px 16px;background:#fff;border-top:1px solid var(--line);
+    box-shadow:0 -3px 14px rgba(31,39,51,.08);flex-wrap:wrap;
+  }
+  .batch-bar[hidden]{display:none}
+  .batch-bar .cnt{font-size:12.5px;color:var(--ink-2)}
+  .batch-bar .cnt b{color:var(--blue);font-variant-numeric:tabular-nums;font-size:13.5px}
+  .batch-bar .sp{margin-left:auto}
+  .btn.danger{border-color:var(--high-line);color:var(--high)}
+  .btn.danger:hover{background:var(--high-bg)}
+
+  .basis{
+    font-size:10.5px;padding:0 6px;border-radius:5px;background:#f5f7fb;
+    border:1px solid var(--line);color:var(--ink-2);white-space:nowrap;
+  }
+  .basis.infer{background:#f2f3ff;border-color:#dbdefb;color:#4a4fc0}
+  .basis.diff{background:#fdf7e9;border-color:var(--mid-line);color:var(--mid)}
+  .basis.match{background:#f3faf5;border-color:var(--low-line);color:var(--low)}
+  .dev{font-size:10.5px;color:var(--mid);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  /* 顶部总览：只读统计，不参与筛选 */
+  .stats{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+  .stats .it{
+    display:flex;align-items:center;gap:6px;padding:5px 12px;font-size:12.5px;color:var(--ink-2);
+    border-right:1px solid var(--line-2);white-space:nowrap;
+  }
+  .stats .it:last-child{border-right:0}
+  .stats .it b{font-variant-numeric:tabular-nums;font-weight:650;color:var(--ink)}
+  .stats .it.lead{background:#fafbfd;color:var(--muted);font-size:11.5px;font-weight:600}
+  .fs-head .seg button{padding:4px 10px;font-size:12px}
+  .progress .pct{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:650;min-width:34px;text-align:right}
+  .kf{
+    font-size:10.5px;color:var(--mid);background:var(--mid-bg);border:1px solid var(--mid-line);
+    border-radius:5px;padding:0 5px;white-space:nowrap;
+  }
+  .toast{
+    position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(8px);
+    background:#1f2733;color:#fff;padding:9px 16px;border-radius:9px;font-size:12.5px;
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:60;
+    box-shadow:0 6px 24px rgba(31,39,51,.22);max-width:70vw;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============ 顶部：一行筛选器 ============ -->
+  <div class="filterbar">
+    <div class="task-chip">
+      <span>智能审核</span>
+      <span class="code">2026-0004</span>
+      <small>提款指令 1 笔 · 支付指令 3 笔</small>
+    </div>
+
+    <div class="stats" title="全单口径统计，仅作总览，不参与筛选">
+      <span class="it lead">总览</span>
+      <span class="it"><span class="dot all"></span>全部 <b id="n-all">0</b></span>
+      <span class="it"><span class="dot high"></span>高风险 <b id="n-high">0</b></span>
+      <span class="it"><span class="dot mid"></span>中风险 <b id="n-mid">0</b></span>
+      <span class="it"><span class="dot low"></span>低风险 <b id="n-low">0</b></span>
+    </div>
+
+    <div class="bar-right">
+      <div class="progress" title="全部对比条目中已处置的比例">
+        <span class="pct" id="p-pct">0%</span>
+        <span class="track"><span class="fill" id="p-fill"></span></span>
+        <span>已处理 <b id="p-done">0</b>/<span id="p-total">36</span> 条</span>
+      </div>
+      <button class="btn" id="btn-reset">重置处置</button>
+      <button class="btn primary" id="btn-submit">提交复核</button>
+    </div>
+  </div>
+
+  <!-- ============ 上版面：材料树 / 概览 / 助手 ============ -->
+  <div class="workspace">
+    <aside class="col">
+      <div class="col-head">材料<span class="tag" id="tree-count"></span></div>
+      <div class="col-body tree" id="tree"></div>
+    </aside>
+
+    <main class="col">
+      <div class="col-head">概览<span class="tag" id="over-scope"></span></div>
+      <div class="col-body over" id="overview"></div>
+    </main>
+
+    <aside class="col">
+      <div class="hy-head">
+        <span class="hy-logo">⚡</span>
+        <div>
+          <div class="hy-name">慧眼助手</div>
+          <div class="hy-sub">审核协作空间</div>
+        </div>
+      </div>
+      <div class="hy-ctx" id="hy-ctx"></div>
+      <div class="hy-msgs" id="hy-msgs"></div>
+      <div class="hy-input">
+        <textarea id="hy-text" placeholder="就当前材料提问，例如：为什么这笔付款日期判为高风险？"></textarea>
+        <div class="hy-row">
+          <span class="tip">原型演示 · 回复为预设文案</span>
+          <button class="btn primary" id="hy-send">发送</button>
+        </div>
+        <div class="quick" id="hy-quick"></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ============ 下版面：AI 对比结果 ============ -->
+  <section class="findings">
+    <div class="fs-head">
+      <span class="fs-title">AI 对比结果</span>
+      <div class="seg" id="seg">
+        <button data-level="all" class="on">全部<span class="num" id="f-all">0</span></button>
+        <button data-level="high"><span class="dot high"></span>高风险<span class="num" id="f-high">0</span></button>
+        <button data-level="mid"><span class="dot mid"></span>中风险<span class="num" id="f-mid">0</span></button>
+        <button data-level="low"><span class="dot low"></span>低风险<span class="num" id="f-low">0</span></button>
+      </div>
+      <button class="batch-btn" id="btn-batch">批量处理</button>
+      <span class="fs-scope" id="fs-scope"></span>
+      <div class="fs-legend">
+        <span><span class="dot low"></span>低 · 比对一致</span>
+        <span><span class="dot mid"></span>中 · 不一致待判断</span>
+        <span><span class="dot high"></span>高 · AI 流程结论待判断</span>
+      </div>
+    </div>
+    <div class="fs-body" id="fs-body"></div>
+    <div class="batch-bar" id="batch-bar" hidden>
+      <span class="cnt">已选 <b id="b-sel">0</b> 条</span>
+      <button class="btn" id="b-all">全选当前 <span id="b-total">0</span> 条</button>
+      <button class="btn" id="b-clear">清空选择</button>
+      <span class="sp"></span>
+      <button class="btn" id="b-pass">批量通过</button>
+      <button class="btn danger" id="b-reject">批量不通过</button>
+      <button class="btn primary" id="b-done">完成</button>
+    </div>
+  </section>
+</div>
+
+<div class="demo-badge">界面原型 · 数据取自 2026-0004 真实解析结果</div>
+
+<script>
+/* =========================================================
+   1. 数据
+   ========================================================= */
+
+const LEVEL_NAME = { high:'高风险', mid:'中风险', low:'低风险' };
+const RANK = { high:0, mid:1, low:2 };
+
+/* 风险口径 v0.3：等级由「这条结论怎么得出来的」决定，不再看差异大小
+     match 信息比对完全一致（含单位换算、币种折算、等价写法）        → 低风险
+     diff  信息比对不一致，差异看得见，是否可接受要人判断             → 中风险
+     infer 没有可比对的一对值，结论由 AI 调取流程/规则推理得出        → 高风险
+   level 由 basis 统一换算，只保留一处口径。 */
+const LEVEL_OF  = { match:'low', diff:'mid', infer:'high' };
+const BASIS_NAME = { match:'完全一致', diff:'不一致', infer:'AI 流程判定' };
+
+/* 材料树：提款指令是一切的主单；一份提款对一份 FOL、一笔或多笔支付指令；
+   每笔支付指令下面是它自己的支持性材料（不再跨支付指令重复出现）。 */
+const TREE = [{
+  id:'dd', label:'提款指令', code:'DRAWDOWN_INSTRUCTION-01', kind:'dd', children:[
+    { id:'fol', label:'授信函 FOL', code:'FACILITY_LETTER-01', kind:'fol' },
+    { id:'pi1', label:'支付指令 1', code:'PAYMENT_INSTRUCTION-01', kind:'pi', children:[
+      { id:'cc',  label:'商业合同', code:'COMMERCIAL_CONTRACT-01', kind:'cc' },
+      { id:'pfi', label:'形式发票', code:'PROFORMA_INVOICE-01', kind:'pfi' },
+      { id:'wb',  label:'运单',     code:'WAYBILL-01', kind:'wb' },
+      { id:'po',  label:'商业订单', code:null, kind:'po', missing:true },
+      { id:'cd',  label:'报关单',   code:'CUSTOMS_DECLARATION-01', kind:'cd' }
+    ]},
+    { id:'pi2', label:'支付指令 2', code:'PAYMENT_INSTRUCTION-02', kind:'pi' },
+    { id:'pi3', label:'支付指令 3', code:'PAYMENT_INSTRUCTION-03', kind:'pi' }
+  ]
+}];
+
+/* 风险口径 v0.3（见上方 LEVEL_OF）：每条只写 basis，level 自动换算。
+   kv 指向概览里对应的那一行，用于高亮定位。 */
+const FINDINGS = [
+
+  /* ---------- 提款指令 ---------- */
+  { id:'F01', node:'dd', rule:'T06', name:'买方与借款人', basis:'infer', kv:'borrower',
+    src:'支持性文件检查!C8',
+    sides:[{doc:'提款指令',field:'借款人',value:'授权签字人签章 (公章)',page:1},
+           {doc:'授信函 FOL',field:'借款人清单',value:'ABCD-CHINA HOLDING CORP. 等 14 家',page:7}],
+    badIdx:0,
+    reason:'借款人栏位读到的是印章区域文字，不是主体名称，没有可逐字比对的值。AI 只能调取 FOL 的 14 家借款人清单、结合提款主体去反推本笔应归属哪一家——这是流程推理结论，必须人工确认后才能做买方比对。' },
+
+  { id:'F02', node:'dd', rule:'B01', name:'支付指令加总与提款金额', basis:'diff', dev:'偏差 96.3%', kv:'payments',
+    src:'Sheet1!B01',
+    sides:[{doc:'三笔支付指令',field:'合计',value:'CNY 441,593.46 + USD 1,000.00',page:1},
+           {doc:'提款指令',field:'提款金额',value:'CNY 12,000,000.00',page:1}],
+    badIdx:0,
+    reason:'两笔数字都能直接读出来，差异明确：人民币合计 441,593.46，仅为提款金额的 3.7%，差 11,557,406.54。是否属分次提用、剩余资金怎么支付，需要业务判断。' },
+
+  { id:'F03', node:'dd', rule:'A12', name:'贷款用途与产品例外', basis:'infer', kv:'purpose',
+    src:'Sheet1!G13',
+    sides:[{doc:'提款指令',field:'用途',value:'货款,技术服务费',page:1},
+           {doc:'授信函 FOL',field:'用途范围',value:'原材料及其他货物采购、工资/费用等',page:7}],
+    reason:'「货款」在 FOL 列举范围内；「技术服务费」能否归入「费用等」，不是字面比对能定的，要 AI 调 FOL 用途条款加产品例外清单做适用性推理。这类结论一律交人工。' },
+
+  { id:'F04', node:'dd', rule:'A08', name:'对应授信额度', basis:'match', kv:'facility_amount',
+    src:'Sheet1!G9',
+    sides:[{doc:'提款指令',field:'金额',value:'CNY 12,000,000.00',page:1},
+           {doc:'授信函 FOL',field:'授信额度',value:'USD 60,000,000.00',page:7}],
+    reason:'按 1 USD≈7.1 CNY 折算约合 4.26 亿人民币，本次 1,200 万远在额度内。跨币种折算后可直接比较且落在范围内，属完全一致。' },
+
+  { id:'F05', node:'dd', rule:'A11', name:'期限、到期日与还款计划', basis:'match', kv:'maturity',
+    src:'Sheet1!G12',
+    sides:[{doc:'提款指令',field:'期限',value:'2026-10-12 → 2026-11-11（30 天）',page:1},
+           {doc:'授信函 FOL',field:'期限',value:'每笔 1、3 或 6 个月',page:7}],
+    reason:'30 天即 1 个月，落在 FOL 允许的 1/3/6 个月里；到期日非节假日。取值落在允许集合内，属完全一致。' },
+
+  { id:'F06', node:'dd', rule:'A14', name:'受托支付限额', basis:'infer', kv:'disbursement',
+    src:'Sheet1!G15',
+    sides:[{doc:'提款指令',field:'放款方式',value:'银行受托支付',page:1},
+           {doc:'授信函 FOL',field:'单笔阈值',value:'RMB 10,000,000 以上须受托支付',page:7}],
+    reason:'提款 1,200 万超过单笔 1,000 万阈值，表上已勾选受托支付。但「勾了」不等于「实际走了受托」，需要 AI 调取放款流程去核实际路径——属流程结论，人工确认。' },
+
+  { id:'F07', node:'dd', rule:'B03', name:'付款账号一致', basis:'match', kv:'payment_account',
+    src:'Sheet1!B03',
+    sides:[{doc:'三笔支付指令',field:'付款账号',value:'012-345678-901',page:1},
+           {doc:'提款指令',field:'放款账号',value:'012-345678-901',page:1}],
+    reason:'三笔支付指令的付款账号与提款指令放款账号逐位一致，属完全一致。' },
+
+  /* ---------- 授信函 FOL ---------- */
+  { id:'F08', node:'fol', rule:'A07', name:'授信允许币种', basis:'match', kv:'allowed_currencies',
+    src:'Sheet1!G8',
+    sides:[{doc:'提款指令',field:'币种',value:'CNY',page:1},
+           {doc:'授信函 FOL',field:'允许币种',value:'RMB / USD',page:7}],
+    reason:'CNY 与 RMB 按 ISO 4217 归一为同一币种，落在 FOL 允许的范围内，属完全一致。' },
+
+  { id:'F09', node:'fol', rule:'A10', name:'结构化利率', basis:'infer', kv:'interest_rate',
+    src:'Sheet1!G11',
+    sides:[{doc:'提款指令',field:'利率',value:'[1]年期LPR 减年利率3%',page:1},
+           {doc:'授信函 FOL',field:'利率条款',value:'由贷款人与借款人在提用日前约定',page:7}],
+    reason:'FOL 把利率交给「提用日前另行约定」，本身没有给数值，没有可比对的一对。AI 只能调取约定记录与同期同类业务利率区间去推断，结论必须人工确认。' },
+
+  { id:'F10', node:'fol', rule:'A09', name:'利息期', basis:'match', kv:'interest_period',
+    src:'Sheet1!G10',
+    sides:[{doc:'提款指令',field:'利息期',value:'1 个月',page:1},
+           {doc:'授信函 FOL',field:'利息期',value:'1、3 或 6 个月',page:7}],
+    reason:'1 个月落在 FOL 给出的 1/3/6 个月可选值内，符合「符合一个即可」，属完全一致。' },
+
+  { id:'F11', node:'fol', rule:'A01', name:'申请书日期', basis:'match', kv:'date',
+    src:'Sheet1!G2',
+    sides:[{doc:'提款指令',field:'日期',value:'2026-10-12',page:1},
+           {doc:'授信函 FOL',field:'授信函日期',value:'2026-10-12',page:7}],
+    reason:'提款指令日期不早于授信函订立日期，两者同日，属完全一致。' },
+
+  /* ---------- 支付指令 1 ---------- */
+  { id:'F12', node:'pi1', rule:'T04', name:'付款日期与提款日', basis:'diff', dev:'晚 62 天', kv:'payment_date',
+    src:'支持性文件检查!C6',
+    sides:[{doc:'支付指令 1',field:'付款日期',value:'2026-12-13',page:1},
+           {doc:'提款指令',field:'提款日 / 到期日',value:'2026-10-12 / 2026-11-11',page:1}],
+    badIdx:0,
+    reason:'规则要求付款日不晚于提款日。本笔 2026-12-13 比提款日晚 62 天，比该笔到期日也晚 32 天。两个日期都能直接读出来，差异明确；是否属已批准的延期付款，需人工判断。' },
+
+  { id:'F13', node:'pi1', rule:'T08', name:'交易金额与支付分配', basis:'diff', dev:'差 439,593.46', kv:'amount',
+    src:'支持性文件检查!C10',
+    sides:[{doc:'支付指令 1',field:'金额',value:'CNY 1,000.00',page:1},
+           {doc:'合同 / 发票 / 报关单',field:'金额',value:'CNY 440,593.46',page:1}],
+    badIdx:0,
+    reason:'本笔 1,000.00 与同一套支持性单据的应付额 440,593.46 相差 439,593.46，对不上任何一张单据。而金额完全相等的 440,593.46 出现在支付指令 3，疑似材料挂错。差异明确，需人工判断。' },
+
+  { id:'F14', node:'pi1', rule:'B02', name:'大写金额', basis:'match', kv:'amount_in_words',
+    src:'Sheet1!B02',
+    sides:[{doc:'支付指令 1',field:'大写',value:'One thousand RMB',page:1},
+           {doc:'支付指令 1',field:'小写',value:'CNY 1,000.00',page:1}],
+    reason:'大写 One thousand RMB 与小写 CNY 1,000.00 完全对得上，属完全一致。' },
+
+  { id:'F15', node:'pi1', rule:'T07', name:'贷款去向与国别', basis:'match', kv:'payee_bank_country',
+    src:'支持性文件检查!C9',
+    sides:[{doc:'支付指令 1',field:'收款行国别',value:'KOREA, REPUBLIC OF',page:1},
+           {doc:'运单 / 报关单',field:'启运国',value:'KOREA / 韩国',page:1}],
+    reason:'「KOREA, REPUBLIC OF」与「KOREA / 韩国」按 ISO 3166 归一为同一国家（KR），属等价写法，完全一致。' },
+
+  /* ---------- 支付指令 2 ---------- */
+  { id:'F16', node:'pi2', rule:'B01', name:'支付币种与提款币种', basis:'diff', dev:'USD ≠ CNY', kv:'currency',
+    src:'Sheet1!B01',
+    sides:[{doc:'支付指令 2',field:'币种 / 金额',value:'USD 1,000.00',page:1},
+           {doc:'提款指令',field:'币种 / 金额',value:'CNY 12,000,000.00',page:1}],
+    badIdx:0,
+    reason:'本笔提款是人民币，本笔支付是美元。FOL 虽允许多币种，但两者币种不同是明确差异，额度占用与折算汇率需人工说明。' },
+
+  { id:'F17', node:'pi2', rule:'T04', name:'付款日期与提款日', basis:'diff', dev:'晚 63 天', kv:'payment_date',
+    src:'支持性文件检查!C6',
+    sides:[{doc:'支付指令 2',field:'付款日期',value:'2026-12-14',page:1},
+           {doc:'提款指令',field:'提款日 / 到期日',value:'2026-10-12 / 2026-11-11',page:1}],
+    badIdx:0,
+    reason:'比提款日晚 63 天、比到期日晚 33 天，属贷款到期后才支付。日期差异明确，需人工说明。' },
+
+  { id:'F18', node:'pi2', rule:'T05', name:'卖方与收款人', basis:'infer', kv:'payee',
+    src:'支持性文件检查!C7',
+    sides:[{doc:'支付指令 2',field:'收款人',value:'EFG有限公司',page:1},
+           {doc:'支持性材料',field:'状态',value:'无（本笔未挂支持性文件）',page:1}],
+    reason:'本笔一份支持性材料都没有，收款人没有可比对的单据。AI 只能依据收款账号、历史交易与合同卖方名册去推断是否即合同卖方、是否属关联方／涉制裁国别，属流程结论，必须人工判断。' },
+
+  { id:'F19', node:'pi2', rule:'T05', name:'交易金额与支付分配', basis:'infer', kv:'amount',
+    src:'支持性文件检查!C10',
+    sides:[{doc:'支付指令 2',field:'金额',value:'USD 1,000.00',page:1},
+           {doc:'支持性材料',field:'状态',value:'无',page:1}],
+    reason:'本笔没有任何单据金额可与 1,000.00 对照。AI 只能按同套单据的应付额反推应支付多少，属推理结论，需人工判断；材料补齐后可重算。' },
+
+  { id:'F20', node:'pi2', rule:'B02', name:'大写金额', basis:'match', kv:'amount_in_words',
+    src:'Sheet1!B02',
+    sides:[{doc:'支付指令 2',field:'大写',value:'One thousand USD',page:1},
+           {doc:'支付指令 2',field:'小写',value:'USD 1,000.00',page:1}],
+    reason:'大写 One thousand USD 与小写 USD 1,000.00 完全对得上，属完全一致。' },
+
+  /* ---------- 支付指令 3 ---------- */
+  { id:'F21', node:'pi3', rule:'T04', name:'付款日期与提款日', basis:'diff', dev:'晚 59 天', kv:'payment_date',
+    src:'支持性文件检查!C6',
+    sides:[{doc:'支付指令 3',field:'付款日期',value:'2026-12-10',page:1},
+           {doc:'提款指令',field:'提款日 / 到期日',value:'2026-10-12 / 2026-11-11',page:1}],
+    badIdx:0,
+    reason:'比提款日晚 59 天、比到期日晚 29 天。日期差异明确，需人工说明。' },
+
+  { id:'F22', node:'pi3', rule:'T08', name:'交易金额与支付分配', basis:'infer', kv:'amount',
+    src:'支持性文件检查!C10',
+    sides:[{doc:'支付指令 3',field:'金额',value:'CNY 440,593.46',page:1},
+           {doc:'商业合同 / 形式发票 / 报关单',field:'金额',value:'CNY 440,593.46',page:1}],
+    reason:'金额与单据完全相等，但材料并不挂在本笔名下，而是挂在只有 1,000 元的支付指令 1。AI 是通过金额匹配反推出「材料应属本笔」，属流程结论，需人工确认后改挂，改挂后 T05/T08/T09 会自动重算。' },
+
+  { id:'F23', node:'pi3', rule:'T05', name:'卖方与收款人', basis:'infer', kv:'payee',
+    src:'支持性文件检查!C7',
+    sides:[{doc:'支付指令 3',field:'收款人',value:'EFG有限公司',page:1},
+           {doc:'支持性材料',field:'状态',value:'无（本笔未挂支持性文件）',page:1}],
+    reason:'收款人没有挂在本笔的支持性材料可比，AI 只能按金额推断本笔对应的应是那套 440,593.46 的材料，属推理结论。确认改挂后可自动核过。' },
+
+  { id:'F24', node:'pi3', rule:'B02', name:'大写金额', basis:'match', kv:'amount_in_words',
+    src:'Sheet1!B02',
+    sides:[{doc:'支付指令 3',field:'大写',value:'Four Hundred Forty Thousand Five Hundred Ninety-three Renminbi Yuans AND Forty-six Fens',page:1},
+           {doc:'支付指令 3',field:'小写',value:'CNY 440,593.46',page:1}],
+    reason:'大写与小写一致（44 万 0,593.46），仅写法冗长，属完全一致。' },
+
+  { id:'F25', node:'pi3', rule:'T07', name:'贷款去向与国别', basis:'match', kv:'payee_bank_country',
+    src:'支持性文件检查!C9',
+    sides:[{doc:'支付指令 3',field:'收款行国别',value:'REPUBLIC OF KOREA',page:1},
+           {doc:'支付指令 1',field:'收款行国别',value:'KOREA, REPUBLIC OF',page:1}],
+    reason:'同一国家的两种写法，归一后一致，属完全一致。' },
+
+  /* ---------- 商业合同 ---------- */
+  { id:'F26', node:'cc', rule:'T04', name:'日期与支付账期', basis:'diff', dev:'晚约 10 个月', kv:'payment_terms',
+    src:'支持性文件检查!C6',
+    sides:[{doc:'商业合同',field:'付款条件',value:'O/A 90 days from B/L date（提单日 2025-10-29）',page:1},
+           {doc:'三笔支付指令',field:'付款日期',value:'2026-12-10 ~ 2026-12-14',page:1}],
+    badIdx:0,
+    reason:'按合同账期应付日约为 2026-01-27，实际付款晚了约 10 个月。日期都能算出来，差异明确；若属已批准的延期付款，请在处置时选「通过」并写说明。' },
+
+  { id:'F27', node:'cc', rule:'T01', name:'合同与订单关联', basis:'match', kv:'contract_no',
+    src:'支持性文件检查!C2:C3',
+    sides:[{doc:'商业合同',field:'合同号',value:'AB-CDEF2025-OCT 28',page:1},
+           {doc:'形式发票',field:'合同号',value:'AB CDEF2025-OCT 28',page:1},
+           {doc:'报关单',field:'合同号',value:'AB-CDEF2025-OCT 28',page:1}],
+    reason:'编号按规则先去掉空格与连字符、统一大小写再比：三份归一后都是 ABCDEF2025OCT28，属完全一致。' },
+
+  { id:'F28', node:'cc', rule:'T03', name:'标的、货品及用途适用性', basis:'match', kv:'goods_or_service',
+    src:'支持性文件检查!C5',
+    sides:[{doc:'商业合同',field:'货品',value:'CR POSMAC 1.5 COIL GS93032 CR210BH-ZM35/35-U 0.80 × 968 × C',page:1},
+           {doc:'形式发票 / 运单',field:'货品',value:'CR POSMAC 1.5 COIL',page:1}],
+    reason:'发票与运单的品名是合同品名的包含关系（省去规格明细），主体名一致，属完全一致。是否属禁限领域由 A12 用途条款另行判断。' },
+
+  { id:'F29', node:'cc', rule:'T05', name:'卖方与收款人', basis:'match', kv:'seller',
+    src:'支持性文件检查!C7',
+    sides:[{doc:'商业合同',field:'卖方',value:'EFG有限公司',page:1},
+           {doc:'三笔支付指令',field:'收款人',value:'EFG有限公司',page:1}],
+    reason:'合同卖方与三笔支付指令收款人逐字一致，属完全一致。关联方与制裁国别由独立名单核验，不在本条。' },
+
+  /* ---------- 形式发票 ---------- */
+  { id:'F30', node:'pfi', rule:'T10', name:'货物单价与税基', basis:'match', kv:'unit_price',
+    src:'支持性文件检查!C12',
+    sides:[{doc:'形式发票',field:'单价',value:'CNY 4,903.11/MT',page:1},
+           {doc:'商业合同',field:'单价',value:'CNY 4,903.11/MT',page:1},
+           {doc:'报关单',field:'单价',value:'4.9031 CNY/kg → 4,903.10/MT',page:1}],
+    reason:'与合同完全一致；报关单按 1 MT=1000 kg 折算后为 4,903.10，差 0.01 属四舍五入，属完全一致。' },
+
+  { id:'F31', node:'pfi', rule:'T09', name:'货物数量', basis:'match', kv:'quantity',
+    src:'支持性文件检查!C11',
+    sides:[{doc:'形式发票',field:'数量',value:'89.860 MT',page:1},
+           {doc:'运单',field:'净重',value:'89.860 MT',page:1},
+           {doc:'报关单',field:'数量',value:'89,860 kg',page:1}],
+    reason:'89.860 MT 与 89,860 kg 换算后等价，三者完全一致。' },
+
+  /* ---------- 运单 ---------- */
+  { id:'F32', node:'wb', rule:'T02', name:'提单号一致', basis:'match', kv:'bill_no',
+    src:'支持性文件检查!C4',
+    sides:[{doc:'运单',field:'提单号',value:'HIJKLMN2512301',page:1},
+           {doc:'报关单',field:'提单号',value:'HIJKLMN2512301',page:1}],
+    reason:'提单号逐位一致，属完全一致。真伪需在船公司或海关网站另行核验，当前未接入，不在本条的比对范围内。' },
+
+  { id:'F33', node:'wb', rule:'T09', name:'货物数量', basis:'match', kv:'quantity',
+    src:'支持性文件检查!C11',
+    sides:[{doc:'运单',field:'净重 / 毛重',value:'89.860 MT / 90.832 MT',page:1},
+           {doc:'形式发票',field:'数量',value:'89.860 MT',page:1}],
+    reason:'净重与发票数量一致；毛重多 0.972 MT 为 12 卷的包装重量，属完全一致。' },
+
+  /* ---------- 报关单 ---------- */
+  { id:'F34', node:'cd', rule:'T07', name:'贷款去向与国别', basis:'diff', dev:'通化 ≠ 鲅鱼圈', kv:'destination',
+    src:'支持性文件检查!C9',
+    sides:[{doc:'报关单',field:'目的地',value:'通化',page:1},
+           {doc:'运单',field:'卸货港',value:'BAYUQUAN, CHINA',page:1}],
+    reason:'两处地名不一样。通化是申报关区、鲅鱼圈是卸货港，很可能只是转关——差异看得见，是不是转关需一句人工确认。' },
+
+  { id:'F35', node:'cd', rule:'T10', name:'货物单价与税基', basis:'match', kv:'unit_price',
+    src:'支持性文件检查!C12',
+    sides:[{doc:'报关单',field:'单价',value:'4.9031 CNY/kg',page:1},
+           {doc:'商业合同',field:'单价',value:'4,903.11 CNY/MT',page:1}],
+    reason:'按 1 MT=1000 kg 折算为 4,903.10，与合同 4,903.11 差 0.01（约 0.0002%），属计量单位换算与四舍五入，完全一致。' },
+
+  { id:'F36', node:'cd', rule:'T02', name:'提单号一致', basis:'match', kv:'bill_no',
+    src:'支持性文件检查!C4',
+    sides:[{doc:'报关单',field:'提单号',value:'HIJKLMN2512301',page:1},
+           {doc:'运单',field:'提单号',value:'HIJKLMN2512301',page:1}],
+    reason:'报关单与运单提单号逐位一致，属完全一致。' }
+];
+
+/* level 由 basis 统一换算，避免口径两处各写一份 */
+FINDINGS.forEach(f => { f.level = LEVEL_OF[f.basis]; });
+
+/* ---------- 概览数据：每行带 key，供风险高亮定位 ---------- */
+const OVERVIEW = {
+  all: {
+    title:'全部材料', code:'2026-0004', sub:'9 份材料 · 1 笔提款 / 1 份 FOL / 3 笔支付 / 4 份支持性材料',
+    kv:[
+      ['task','任务编号','2026-0004','num'], ['borrower_all','借款人（以 FOL 为准）','ABCD-CHINA HOLDING CORP. 等 14 家',''],
+      ['amount_all','提款金额','CNY 12,000,000.00','num'], ['dates_all','提款日 / 到期日','2026-10-12 / 2026-11-11','num'],
+      ['pays_all','支付指令','3 笔（其中 2 笔无支持性材料）',''], ['sum_all','支付合计','CNY 441,593.46 + USD 1,000.00','num'],
+      ['supp_all','支持性材料','4 份（商业订单未提供）',''], ['risk_all','对比结果','高 8 · 中 8 · 低 20',''],
+      ['status_all','提交状态','未提交','']
+    ],
+    payments:[
+      {no:'1', date:'2026-12-13', amount:'CNY 1,000.00', payee:'EFG有限公司', supp:'4 份', high:0, mid:2, low:2},
+      {no:'2', date:'2026-12-14', amount:'USD 1,000.00', payee:'EFG有限公司', supp:'无', high:2, mid:2, low:1},
+      {no:'3', date:'2026-12-10', amount:'CNY 440,593.46', payee:'EFG有限公司', supp:'无', high:2, mid:1, low:2}
+    ],
+    note:'三笔支付合计为提款金额的 3.7%；三笔付款日均晚于提款到期日 2026-11-11。支付指令 2、3 没有支持性材料，而金额最匹配的支持性材料挂在支付指令 1 名下。'
+  },
+  dd: {
+    title:'提款指令', code:'DRAWDOWN_INSTRUCTION-01', sub:'主单 · 对应 1 份 FOL、3 笔支付指令',
+    kv:[
+      ['borrower','借款人','授权签字人签章 (公章)','warn','解析异常：读到印章文字，非主体名称'],
+      ['date','提款日期','2026-10-12','num'],
+      ['amount','提款金额','CNY 12,000,000.00','num'],
+      ['purpose','用途','货款,技术服务费',''],
+      ['interest_period','期限','1 个月',''],
+      ['maturity','到期日','2026-11-11','num'],
+      ['interest_rate','利率','[1]年期LPR 减年利率3%',''],
+      ['disbursement','放款方式','银行受托支付',''],
+      ['payment_account','放款账号','012-345678-901','num'],
+      ['facility_date','授信函日期','2026-10-12','num'],
+      ['facility_amount','授信额度','USD 60,000,000.00','num'],
+      ['payments','支付指令','3 笔','']
+    ],
+    payments:[
+      {no:'1', date:'2026-12-13', amount:'CNY 1,000.00', payee:'EFG有限公司', supp:'4 份', high:0, mid:2, low:2},
+      {no:'2', date:'2026-12-14', amount:'USD 1,000.00', payee:'EFG有限公司', supp:'无', high:2, mid:2, low:1},
+      {no:'3', date:'2026-12-10', amount:'CNY 440,593.46', payee:'EFG有限公司', supp:'无', high:2, mid:1, low:2}
+    ],
+    note:'三笔支付合计 CNY 441,593.46 + USD 1,000.00，为提款金额的 3.7%；且三笔付款日均晚于本笔提款到期日 2026-11-11。'
+  },
+  fol: {
+    title:'授信函 FOL', code:'FACILITY_LETTER-01', sub:'授信依据 · 借款人 14 家',
+    kv:[
+      ['date','授信函日期','2026-10-12','num'], ['facility','授信品种','Combined uncommitted revolving Facilities',''],
+      ['facility_amount','授信额度','USD 60,000,000.00','num'], ['allowed_currencies','允许币种','RMB / USD',''],
+      ['interest_period','期限','每笔 1、3 或 6 个月',''], ['interest_rate','利率','由双方在提用日前约定',''],
+      ['lender','贷款人','AA Bank (China) Company Limited',''], ['borrowers_count','借款人家数','14 家',''],
+      ['threshold','受托支付阈值','单笔 RMB 10,000,000 以上','num'], ['branch','分支行','通过任一或多个分支行行事','']
+    ],
+    note:'FOL 借款人清单为 14 家境内主体；提款指令借款人栏位解析异常，需人工确认本笔借款人后再做买方比对。'
+  },
+  pi1: {
+    title:'支付指令 1', code:'PAYMENT_INSTRUCTION-01', sub:'支持性材料 4 份（商业订单未提供）',
+    kv:[
+      ['payee','收款人','EFG有限公司',''], ['amount','金额','CNY 1,000.00','num'],
+      ['payment_date','付款日期','2026-12-13','num'], ['debit_date','扣款日期','2026-12-13','num'],
+      ['application_date','申请日期','2026-12-13','num'], ['currency','币种','CNY',''],
+      ['payee_account','收款账号','12091000000123','num'], ['payee_bank_name','收款银行','KEBHANABANK',''],
+      ['payee_bank_code','银行代码','KDEXKRSE','num'], ['payee_bank_country','收款行国别','KOREA, REPUBLIC OF',''],
+      ['remitter_name','汇款人','ABCD有限公司',''], ['transaction_remark','汇款附言','（空）','warn'],
+      ['amount_in_words','大写金额','One thousand RMB',''], ['payment_account','付款账号','012-345678-901','num']
+    ],
+    note:'本笔 1,000.00 与名下 4 份支持性材料的 440,593.46 不匹配；金额相等的支付指令 3 反而没有支持性材料。'
+  },
+  pi2: {
+    title:'支付指令 2', code:'PAYMENT_INSTRUCTION-02', sub:'无支持性材料',
+    kv:[
+      ['payee','收款人','EFG有限公司',''], ['amount','金额','USD 1,000.00','num'],
+      ['payment_date','付款日期','2026-12-14','num'], ['debit_date','扣款日期','2026-12-14','num'],
+      ['application_date','申请日期','2026-12-13','num'], ['currency','币种','USD','warn'],
+      ['payee_account','收款账号','12091000000123','num'], ['payee_bank_name','收款银行','KEBHANABANK',''],
+      ['payee_bank_code','银行代码','KDEXKRSE','num'], ['payee_bank_country','收款行国别','KOREA, REPUBLIC OF',''],
+      ['remitter_name','汇款人','ABCD有限公司',''], ['transaction_remark','汇款附言','（空）','warn'],
+      ['amount_in_words','大写金额','One thousand USD',''], ['payment_account','付款账号','012-345678-901','num']
+    ],
+    note:'美元支付，与本笔人民币提款币种不同；且本笔无任何支持性材料，金额与收款人均无法与单据核对。'
+  },
+  pi3: {
+    title:'支付指令 3', code:'PAYMENT_INSTRUCTION-03', sub:'无支持性材料（金额与合同等值，疑材料错挂）',
+    kv:[
+      ['payee','收款人','EFG有限公司',''], ['amount','金额','CNY 440,593.46','num'],
+      ['payment_date','付款日期','2026-12-10','num'], ['debit_date','扣款日期','2026-12-10','num'],
+      ['application_date','申请日期','2026-12-10','num'], ['currency','币种','CNY',''],
+      ['payee_account','收款账号','12091000000123','num'], ['payee_bank_name','收款银行','KEBHANABANK',''],
+      ['payee_bank_code','银行代码','KDEXKRSE','num'], ['payee_bank_country','收款行国别','REPUBLIC OF KOREA',''],
+      ['remitter_name','汇款人','ABCD有限公司',''], ['transaction_remark','汇款附言','（空）','warn'],
+      ['amount_in_words','大写金额','Four Hundred Forty Thousand Five Hundred Ninety-three ...',''], ['payment_account','付款账号','012-345678-901','num']
+    ],
+    note:'金额与商业合同 / 形式发票 / 报关单完全相等（440,593.46），但本笔未挂支持性材料——建议把支付指令 1 名下的 4 份材料改挂到本笔。'
+  },
+  cc: {
+    title:'商业合同', code:'COMMERCIAL_CONTRACT-01', sub:'支付指令 1 名下的支持性材料',
+    kv:[
+      ['contract_no','合同号','AB-CDEF2025-OCT 28','num'], ['date','合同日期','2025-10-28','num'],
+      ['buyer','买方','ABCD有限公司',''], ['seller','卖方','EFG有限公司',''],
+      ['amount','合同金额','CNY 440,593.46','num'], ['quantity','数量','89.86 MT','num'],
+      ['unit_price','单价','CNY 4,903.11/MT','num'], ['quantity_unit','计量单位','MT',''],
+      ['payment_terms','付款条件','O/A 90 days from B/L date',''], ['goods_or_service','货品','CR POSMAC 1.5 COIL GS93032 ...',''],
+      ['related','关联单据','形式发票 9000123456 / 报关单 同合同号',''], ['payee_account','收款账户','合同未载明','warn']
+    ],
+    note:'付款条件为提单日后 90 天，与三笔支付的实际付款日相差约 10 个月；合同未载明收款账户，T12 无法比对。'
+  },
+  pfi: {
+    title:'形式发票', code:'PROFORMA_INVOICE-01', sub:'支付指令 1 名下的支持性材料',
+    kv:[
+      ['invoice_no','发票号','9000123456','num'], ['date','发票日期','2025-10-29','num'],
+      ['contract_no','合同号','AB CDEF2025-OCT 28',''], ['buyer','买方','ABCD有限公司',''],
+      ['seller','卖方','EFG有限公司',''], ['amount','金额','CNY 440,593.46','num'],
+      ['quantity','数量','89.860 MT','num'], ['unit_price','单价','CNY 4,903.11/MT','num'],
+      ['payment_terms','贸易条款','CFR BAYUQUAN, CHINA',''], ['goods_or_service','货品','CR POSMAC 1.5 COIL','']
+    ]
+  },
+  wb: {
+    title:'运单', code:'WAYBILL-01', sub:'支付指令 1 名下的支持性材料',
+    kv:[
+      ['bill_no','提单号','HIJKLMN2512301','num'], ['shipment_date','装运日','2025-10-29','num'],
+      ['seller','发货人','EFG有限公司',''], ['buyer','收货人','ABCD有限公司',''],
+      ['quantity','数量','89.860 MT','num'], ['net_weight','净重','89.860 MT','num'],
+      ['gross_weight','毛重','90.832 MT','num'], ['package_count','件数','12 COILS','num'],
+      ['destination','卸货港','BAYUQUAN, CHINA',''], ['country','启运国','KOREA',''],
+      ['goods_or_service','货品','CR POSMAC 1.5 COIL','']
+    ]
+  },
+  cd: {
+    title:'报关单', code:'CUSTOMS_DECLARATION-01', sub:'支付指令 1 名下的支持性材料',
+    kv:[
+      ['date','申报日期','2025-11-02','num'], ['contract_no','合同号','AB-CDEF2025-OCT 28','num'],
+      ['bill_no','提单号','HIJKLMN2512301','num'], ['amount','金额','CNY 440,593.46','num'],
+      ['quantity','数量','89,860 kg','num'], ['unit_price','单价','CNY 4.9031/kg','num'],
+      ['destination','目的地','通化',''], ['country','启运国','韩国',''],
+      ['goods_or_service','货品','非合金钢镀锌镁铝卷板','']
+    ],
+    note:'报关单以 kg 计价，与合同 MT 计价折算后差 0.01；目的地「通化」与运单卸货港「鲅鱼圈」不同，需确认是否转关。'
+  },
+  po: {
+    title:'商业订单', code:null, sub:'本套材料未提供',
+    empty:true
+  }
+};
+
+/* =========================================================
+   2. 状态与工具
+   ========================================================= */
+/* node: 'all' 表示不限材料；level: 'all' 表示不限风险；batch 批量处理模式；sel 勾选集合 */
+const state = { node:'all', level:'all', decisions:{}, batch:false, sel:new Set() };
+
+function walk(nodes, fn){
+  nodes.forEach(n => { fn(n); if (n.children) walk(n.children, fn); });
+}
+function labelOf(id){
+  if (id === 'all') return '全部材料';
+  let s = ''; walk(TREE, n => { if (n.id === id) s = n.label; }); return s;
+}
+function isMissing(id){ let r = false; walk(TREE, n => { if (n.id === id && n.missing) r = true; }); return r; }
+
+/* 某份材料自己的对比条目（不含下级材料） */
+function ownFindings(id){
+  return id === 'all' ? FINDINGS.slice() : FINDINGS.filter(f => f.node === id);
+}
+function scopeList(){
+  const base = ownFindings(state.node);
+  return state.level === 'all' ? base : base.filter(f => f.level === state.level);
+}
+function counts(list){
+  return { high:list.filter(f=>f.level==='high').length,
+           mid:list.filter(f=>f.level==='mid').length,
+           low:list.filter(f=>f.level==='low').length };
+}
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* 定位原文：原型里给一个回执，真做时跳原件并高亮 bbox */
+let toastTimer = null;
+function locate(text){
+  let el = document.getElementById('toast');
+  if (!el){ el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; document.body.appendChild(el); }
+  el.textContent = '定位原文 · ' + text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* =========================================================
+   3. 材料树
+   ========================================================= */
+function pillsFor(c, node){
+  const out = [];
+  if (c.high) out.push('<span class="pill high click" data-node="'+node+'" data-level="high">'+c.high+'</span>');
+  if (c.mid)  out.push('<span class="pill mid click" data-node="'+node+'" data-level="mid">'+c.mid+'</span>');
+  if (c.low)  out.push('<span class="pill low click" data-node="'+node+'" data-level="low">'+c.low+'</span>');
+  return out.join('');
+}
+
+function renderTree(){
+  const host = document.getElementById('tree');
+  const total = counts(FINDINGS);
+
+  let html = '<div class="node all-node' + (state.node==='all' ? ' sel' : '') + '" data-id="all">'
+    + '<span class="caret hidden">·</span><span class="label">全部材料</span>'
+    + '<span class="pills">' + pillsFor(total, 'all') + '</span></div>';
+
+  function nodeHtml(n){
+    const c = counts(ownFindings(n.id));
+    const sel = state.node === n.id;
+    const pills = n.missing ? '<span class="pill none">未提供</span>' : pillsFor(c, n.id);
+    const caret = n.children ? '<span class="caret" data-toggle="'+n.id+'">▾</span>'
+                             : '<span class="caret hidden">·</span>';
+    return '<div class="node' + (sel?' sel':'') + (n.missing?' missing':'') + '" data-id="'+n.id+'">'
+      + caret + '<span class="label">'+esc(n.label)+'</span>'
+      + '<span class="pills">'+pills+'</span></div>';
+  }
+  function branch(nodes){
+    return nodes.map(n => {
+      let s = nodeHtml(n);
+      if (n.children) s += '<div class="tree-group" id="grp-'+n.id+'">' + branch(n.children) + '</div>';
+      return s;
+    }).join('');
+  }
+
+  html += branch(TREE);
+  html += '<button class="t-link" id="btn-expand">展开 / 收起全部</button>';
+  html += '<div class="tree-foot">'
+    + '<div class="tf-title">材料齐全度</div>'
+    + '<div class="tf-row"><span>提款指令</span><b>1 份</b></div>'
+    + '<div class="tf-row"><span>授信函 FOL</span><b>1 份</b></div>'
+    + '<div class="tf-row"><span>支付指令</span><b class="warn">3 笔</b></div>'
+    + '<div class="tf-sub">其中 2 笔无支持性材料</div>'
+    + '<div class="tf-row"><span>支持性材料</span><b>4 份</b></div>'
+    + '<div class="tf-row"><span>商业订单</span><b class="miss">未提供（可选）</b></div>'
+    + '</div>';
+  host.innerHTML = html;
+
+  /* 点徽标 = 材料 + 该风险；点整行 = 该材料的全部条目 */
+  host.querySelectorAll('.node').forEach(el => {
+    el.addEventListener('click', e => {
+      const pill = e.target.closest ? e.target.closest('.pill.click') : null;
+      if (pill){
+        e.stopPropagation();
+        state.node = pill.dataset.node;
+        state.level = pill.dataset.level;
+        renderAll();
+        return;
+      }
+      if (e.target.dataset && e.target.dataset.toggle) return;
+      state.node = el.dataset.id;
+      state.level = 'all';
+      renderAll();
+    });
+  });
+  host.querySelectorAll('.caret[data-toggle]').forEach(el => {
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      const grp = document.getElementById('grp-' + el.dataset.toggle);
+      if (!grp) return;
+      grp.classList.toggle('collapsed');
+      el.textContent = grp.classList.contains('collapsed') ? '▸' : '▾';
+    });
+  });
+
+  const n = []; walk(TREE, x => { if (!x.missing) n.push(x.id); });
+  document.getElementById('tree-count').textContent = (n.length + 1) + ' 份';
+}
+
+/* =========================================================
+   4. 概览（含风险高亮 + 点击定位）
+   ========================================================= */
+function renderOverview(){
+  const d = OVERVIEW[state.node] || OVERVIEW.all;
+  const host = document.getElementById('overview');
+  document.getElementById('over-scope').textContent = d.title;
+
+  if (d.empty){
+    host.innerHTML = '<div class="over"><div class="over-top"><div class="over-title">'
+      + '<h2>'+d.title+'</h2><div class="meta">本套材料未提供</div></div></div>'
+      + '<div class="empty-box"><div class="big">商业订单未提供</div>'
+      + '<div>T03 / T01 中「订单号」相关比对已跳过，不视为缺陷；如后续补件，材料树会自动挂到支付指令 1 名下。</div>'
+      + '</div></div>';
+    return;
+  }
+
+  /* 当前材料 + 当前风险 下，每个字段最严重的等级 */
+  const hl = {};
+  if (state.node !== 'all'){
+    ownFindings(state.node)
+      .filter(f => f.kv && (state.level === 'all' || f.level === state.level))
+      .forEach(f => { const cur = hl[f.kv]; if (!cur || RANK[f.level] < RANK[cur]) hl[f.kv] = f.level; });
+  }
+
+  const c = counts(ownFindings(state.node));
+  const scopeText = state.level === 'all' ? '全部风险' : LEVEL_NAME[state.level];
+
+  const kv = d.kv.map(row => {
+    const key = row[0], label = row[1], value = row[2], cls = row[3], hint = row[4];
+    const lv = hl[key];
+    return '<div class="row' + (lv ? ' hl hl-'+lv : '') + '" data-loc="' + esc(d.title + ' · ' + label) + '">'
+      + '<div class="k">' + esc(label) + '</div>'
+      + '<div class="v ' + (cls||'') + '">' + esc(value) + (hint ? '<span class="hint">'+esc(hint)+'</span>' : '') + '</div>'
+      + (lv ? '<span class="flag '+lv+'">'+LEVEL_NAME[lv]+'</span>' : '')
+      + '</div>';
+  }).join('');
+
+  let html = '<div class="over-top"><div class="over-title">'
+    + '<h2>' + esc(d.title) + ' <span class="rid">' + esc(d.code || '—') + '</span></h2>'
+    + '<div class="meta">' + esc(d.sub || '') + '</div></div>'
+    + '<div class="over-actions"><button class="btn" data-loc="' + esc(d.title + ' · 首页') + '">定位原件</button></div></div>';
+
+  html += '<div class="risk-strip">'
+    + (c.high ? '<span class="chip high"><span class="dot high"></span>高风险 '+c.high+'</span>' : '')
+    + (c.mid  ? '<span class="chip mid"><span class="dot mid"></span>中风险 '+c.mid+'</span>' : '')
+    + (c.low  ? '<span class="chip low"><span class="dot low"></span>低风险 '+c.low+'</span>' : '')
+    + '<span class="chip plain">共 ' + (c.high+c.mid+c.low) + ' 项对比</span>'
+    + (state.level !== 'all' ? '<span class="chip plain">已按「'+scopeText+'」高亮</span>' : '')
+    + '</div>';
+
+  html += '<div class="kv">' + kv + '</div>';
+
+  if (d.payments){
+    const lvp = hl['payments'];
+    html += '<div class="sec-title">本笔提款对应的支付指令<span class="line"></span>'
+      + '<span style="font-weight:400;color:var(--muted);font-size:11.5px">共 ' + d.payments.length + ' 笔</span></div>';
+    html += '<div class="pay-wrap' + (lvp ? ' hl-'+lvp : '') + '">'
+      + '<table class="pay-table"><thead><tr>'
+      + '<th>#</th><th>付款日</th><th>金额</th><th>收款人</th><th>支持性材料</th><th>风险</th></tr></thead><tbody>';
+    d.payments.forEach(p => {
+      html += '<tr>'
+        + '<td class="num">'+p.no+'</td>'
+        + '<td class="num">'+p.date+'</td>'
+        + '<td class="num">'+p.amount+'</td>'
+        + '<td>'+esc(p.payee)+'</td>'
+        + '<td>'+(p.supp === '无' ? '<span style="color:var(--mid)">无</span>' : esc(p.supp))+'</td>'
+        + '<td><span class="mini">'
+        + (p.high ? '<span class="pill high">'+p.high+'</span>' : '')
+        + (p.mid ? '<span class="pill mid">'+p.mid+'</span>' : '')
+        + (p.low ? '<span class="pill low">'+p.low+'</span>' : '')
+        + '</span></td></tr>';
+    });
+    html += '<tr class="total"><td></td><td>合计</td><td class="num">CNY 441,593.46 + USD 1,000.00</td>'
+      + '<td colspan="3" style="font-weight:400;color:var(--muted)">占提款金额 3.7%</td></tr>';
+    html += '</tbody></table></div>';
+  }
+
+  if (d.note) html += '<div class="sec-title">要点<span class="line"></span></div><div class="note">'+esc(d.note)+'</div>';
+
+  host.innerHTML = html;
+
+  host.querySelectorAll('[data-loc]').forEach(el => {
+    el.addEventListener('click', () => locate(el.dataset.loc + ' · 第 1 页'));
+  });
+}
+
+/* =========================================================
+   5. 对比结果
+   ========================================================= */
+function renderFindings(){
+  const list = scopeList();
+  const all = counts(FINDINGS);
+  const mine = counts(ownFindings(state.node));
+
+  /* 顶部总览：全单口径，只读，不参与筛选 */
+  document.getElementById('n-all').textContent = FINDINGS.length;
+  document.getElementById('n-high').textContent = all.high;
+  document.getElementById('n-mid').textContent = all.mid;
+  document.getElementById('n-low').textContent = all.low;
+
+  /* 下版面筛选：跟随左侧选中的材料 */
+  document.getElementById('f-all').textContent = mine.high + mine.mid + mine.low;
+  document.getElementById('f-high').textContent = mine.high;
+  document.getElementById('f-mid').textContent = mine.mid;
+  document.getElementById('f-low').textContent = mine.low;
+
+  /* 顶部进度：全单口径 */
+  const total = FINDINGS.length;
+  const done = FINDINGS.filter(f => state.decisions[f.id]).length;
+  document.getElementById('p-done').textContent = done;
+  document.getElementById('p-total').textContent = total;
+  document.getElementById('p-pct').textContent = Math.round(done / total * 100) + '%';
+  document.getElementById('p-fill').style.width = (done / total * 100) + '%';
+
+  const lvLabel = state.level === 'all' ? '全部风险' : LEVEL_NAME[state.level];
+  document.getElementById('fs-scope').innerHTML =
+    '当前：<b>' + esc(labelOf(state.node)) + '</b> · ' + lvLabel + ' · <b>' + list.length + '</b> 条';
+
+  /* 批量处理：勾选框与底部操作条 */
+  const selInList = list.filter(f => state.sel.has(f.id)).length;
+  document.getElementById('btn-batch').classList.toggle('on', state.batch);
+  document.getElementById('btn-batch').textContent = state.batch ? '退出批量' : '批量处理';
+  document.getElementById('batch-bar').hidden = !state.batch;
+  document.getElementById('b-sel').textContent = state.sel.size;
+  document.getElementById('b-total').textContent = list.length;
+  document.getElementById('b-pass').disabled = state.sel.size === 0;
+  document.getElementById('b-reject').disabled = state.sel.size === 0;
+  document.getElementById('b-all').disabled = list.length === 0;
+
+  const host = document.getElementById('fs-body');
+  if (!list.length){
+    host.innerHTML = '<div class="none-hit">「' + esc(labelOf(state.node)) + '」在「' + esc(lvLabel)
+      + '」下没有对比条目。可以换一份材料，或把风险筛选切回「全部」。</div>';
+    return;
+  }
+
+  const open = list.filter(f => !state.decisions[f.id]);
+  const closed = list.filter(f => state.decisions[f.id]);
+  open.sort((a,b) => RANK[a.level] - RANK[b.level]);
+
+  host.innerHTML = open.map(rowHtml).join('')
+    + (closed.length ? '<div class="group-sep"><span>已处置 ' + closed.length + ' 条</span><span class="line"></span></div>'
+        + closed.map(rowHtml).join('') : '');
+
+  host.querySelectorAll('[data-act]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      state.decisions[b.dataset.id] = b.dataset.act;
+      renderFindings();
+    });
+  });
+  host.querySelectorAll('[data-undo]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      delete state.decisions[b.dataset.undo];
+      renderFindings();
+    });
+  });
+  host.querySelectorAll('[data-loc]').forEach(b => {
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      locate(b.dataset.loc);
+    });
+  });
+
+  /* 批量模式：点整行切换勾选（点定位原文不切换） */
+  if (state.batch){
+    host.querySelectorAll('.f-row').forEach(row => {
+      row.addEventListener('click', () => togglePick(row.dataset.row));
+    });
+    host.querySelectorAll('.chk').forEach(c => {
+      c.addEventListener('click', e => e.stopPropagation());
+      c.addEventListener('change', () => togglePick(c.dataset.pick));
+    });
+  }
+}
+
+function togglePick(id){
+  if (state.sel.has(id)) state.sel.delete(id); else state.sel.add(id);
+  renderFindings();
+}
+
+function rowHtml(f){
+  const d = state.decisions[f.id];
+  const picked = state.sel.has(f.id);
+  const sides = f.sides.map((s, i) => {
+    const bad = (f.badIdx === i) ? ' bad' : '';
+    return '<div class="cmp' + bad + '">'
+      + '<div class="ck"><span class="k">' + esc(s.doc) + ' · ' + esc(s.field) + '</span>'
+      + '<button class="loc" data-loc="' + esc(s.doc + ' · ' + s.field + ' · 第 ' + s.page + ' 页') + '">定位原文</button></div>'
+      + '<span class="v">' + esc(s.value) + '</span>'
+      + '</div>';
+  }).join('<span class="vs">对比</span>');
+
+  let side = '';
+  if (!state.batch){
+    if (d){
+      const label = d === 'pass' ? '已通过' : d === 'hold' ? '已待定' : '已不通过';
+      side = '<div class="state '+d+'">'+label+' <button class="undo" data-undo="'+f.id+'">撤销</button></div>';
+    } else {
+      side = '<div class="acts">'
+        + '<button class="act pass" data-act="pass" data-id="'+f.id+'">通过</button>'
+        + '<button class="act hold" data-act="hold" data-id="'+f.id+'">待定</button>'
+        + '<button class="act reject" data-act="reject" data-id="'+f.id+'">不通过</button>'
+        + '</div>';
+    }
+  }
+
+  const chk = state.batch
+    ? '<div class="chkwrap"><input type="checkbox" class="chk" data-pick="'+f.id+'"'+(picked?' checked':'')+'></div>'
+    : '';
+
+  return '<article class="f-row lv-'+f.level+(d?' done':'')+(state.batch?' batch':'')+(picked?' picked':'')+'" data-row="'+f.id+'">'
+    + chk
+    + '<div class="f-main">'
+    +   '<div class="f-head">'
+    +     '<span class="lvl '+f.level+'">'+LEVEL_NAME[f.level]+'</span>'
+    +     '<span class="f-name">'+esc(f.name)+'</span>'
+    +     '<span class="rid">'+esc(f.rule)+'</span>'
+    +     '<span class="basis '+f.basis+'">'+BASIS_NAME[f.basis]+'</span>'
+    +     (f.dev ? '<span class="dev">'+esc(f.dev)+'</span>' : '')
+    +     '<span class="doc-chip">'+esc(labelOf(f.node))+'</span>'
+    +     (d && state.batch ? '<span class="state '+d+'" style="margin-left:auto">'
+    +        (d === 'pass' ? '已通过' : d === 'hold' ? '已待定' : '已不通过') + '</span>' : '')
+    +   '</div>'
+    +   '<div class="f-cmp">' + sides + '</div>'
+    +   '<div class="f-reason"><span class="k">AI 判定：</span>'+esc(f.reason)+'</div>'
+    + '</div>'
+    + '<div class="f-side">'+side+'</div>'
+    + '</article>';
+}
+
+/* =========================================================
+   6. 慧眼助手（原型：预设问答）
+   ========================================================= */
+const QUICK = [
+  '为什么付款日期判中风险？',
+  '高风险和中风险差在哪？',
+  '支持性材料是不是挂错了？',
+  '这笔提款还差多少钱没支付？'
+];
+
+const MSGS = [
+  { role:'me', text:'三笔付款日期都被判中风险，为什么不是高风险？' },
+  { role:'ai', text:'规则 T04 要求付款日不晚于提款日。本笔 10-12 放款、11-11 到期，三笔却在 12-10 ~ 12-14 付款，最晚晚 63 天。\n\n这条是两个日期直接比出来的，差异摆在那里、看得见，所以判中风险——需要你判断「这个晚付是否已有批准」。如果结论不是比出来的、而是 AI 调取放款流程推理出来的（比如受托支付是否真的走了受托），才判高风险。',
+    ref:'T04 日期与支付账期 · 涉及支付指令 1 / 2 / 3' }
+];
+
+function renderAssistant(){
+  const host = document.getElementById('hy-msgs');
+  host.innerHTML = MSGS.map(m => {
+    const mine = m.role === 'me';
+    return '<div class="msg'+(mine?' me':'')+'">'
+      + '<div class="who">'+(mine?'你':'慧眼助手')+'</div>'
+      + '<div class="bubble">'+esc(m.text).replace(/\n/g,'<br>')
+      + (m.ref ? '<div class="ref">'+esc(m.ref)+'</div>' : '') + '</div></div>';
+  }).join('');
+  host.scrollTop = host.scrollHeight;
+
+  document.getElementById('hy-ctx').innerHTML = '上下文 · 2026-0004 · ' + esc(labelOf(state.node));
+
+  document.getElementById('hy-quick').innerHTML = QUICK.map(q =>
+    '<button data-q="'+esc(q)+'">'+esc(q)+'</button>').join('');
+  document.querySelectorAll('#hy-quick button').forEach(b => {
+    b.addEventListener('click', () => { document.getElementById('hy-text').value = b.dataset.q; send(); });
+  });
+}
+
+function reply(question){
+  if (question.includes('风险') && (question.includes('差') || question.includes('区别') || question.includes('为什么')))
+    return '看的是「这条结论怎么得出来的」，不是差异大小：\n\n· 低风险 — 两边值完全一致（含单位换算、币种折算、同义写法），规则比对直接通过。\n· 中风险 — 两边值不一致，差异摆在那儿看得见，要不要接受由你判断。比如付款日晚了 62 天。\n· 高风险 — 没有可比对的一对值，结论是 AI 调取流程与规则推理出来的，必须你判断。比如受托支付是否真的走了受托、材料该挂在谁名下。\n\n所以差异越大不等于等级越高：中风险是「看得见的不一致」，高风险是「AI 替你做了一步推理」。';
+  if (question.includes('差') || question.includes('多少'))
+    return '三笔支付合计 CNY 441,593.46 + USD 1,000.00。按 B01 口径折算后约为提款金额 12,000,000 的 3.7%，尚有约 1,155 万未支付。\n\n如果这是分次提用、分次支付，需要在业务说明里写清剩余资金的支付计划。';
+  if (question.includes('挂错') || question.includes('材料'))
+    return '从金额看很可能错挂：支付指令 1 只有 1,000.00，却挂着 440,593.46 的四份支持性材料；而金额恰好等于 440,593.46 的支付指令 3 一份都没有。\n\n建议核对后把这四份材料改挂到支付指令 3，改挂后 T05 / T08 / T09 会自动重算。';
+  return '从本页数据看，最需要先处理的是三件事：① 三笔付款日都晚于提款到期日（T04，3 条中风险，差异明确）；② 支付指令 2 是美元、与本次人民币提款币种不同（B01）；③ 支持性材料疑似错挂到支付指令 1（T08/T05，AI 按金额反推，属高风险需你确认）。\n\n以上不改变审核结论，处置仍需你确认。';
+}
+
+function send(){
+  const box = document.getElementById('hy-text');
+  const q = box.value.trim();
+  if (!q) return;
+  MSGS.push({ role:'me', text:q });
+  box.value = '';
+  renderAssistant();
+  const host = document.getElementById('hy-msgs');
+  const thinking = document.createElement('div');
+  thinking.className = 'msg';
+  thinking.innerHTML = '<div class="who">慧眼助手</div><div class="bubble">正在核对当前材料…</div>';
+  host.appendChild(thinking);
+  host.scrollTop = host.scrollHeight;
+  setTimeout(() => { MSGS.push({ role:'ai', text:reply(q) }); renderAssistant(); }, 700);
+}
+
+/* =========================================================
+   7. 装配
+   ========================================================= */
+function renderAll(){
+  renderTree();
+  renderOverview();
+  renderFindings();
+  renderAssistant();
+  document.querySelectorAll('#seg button').forEach(b => {
+    b.classList.toggle('on', b.dataset.level === state.level);
+  });
+}
+
+/* 下版面的风险筛选：只在当前材料范围内换风险，不改材料 */
+document.querySelectorAll('#seg button').forEach(b => {
+  b.addEventListener('click', () => {
+    state.level = b.dataset.level;
+    state.sel.clear();
+    renderAll();
+  });
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  state.decisions = {};
+  state.sel.clear();
+  renderAll();
+});
+
+document.getElementById('btn-submit').addEventListener('click', () => {
+  const done = FINDINGS.filter(f => state.decisions[f.id]).length;
+  const highLeft = FINDINGS.filter(f => f.level === 'high' && !state.decisions[f.id]).length;
+  const midLeft  = FINDINGS.filter(f => f.level === 'mid'  && !state.decisions[f.id]).length;
+  alert('原型演示\n\n全单 ' + FINDINGS.length + ' 条，已处置 ' + done + ' 条；未处置：高风险 ' + highLeft
+    + ' 条、中风险 ' + midLeft + ' 条。\n'
+    + (highLeft ? '真实系统中，高风险未处置完不允许提交复核。' : '可以提交复核。'));
+});
+
+/* ---------- 批量处理 ---------- */
+document.getElementById('btn-batch').addEventListener('click', () => {
+  state.batch = !state.batch;
+  state.sel.clear();
+  renderFindings();
+  if (state.batch) locate('批量处理已开启：勾选左侧方框，或直接点整行');
+});
+
+document.getElementById('b-all').addEventListener('click', () => {
+  scopeList().forEach(f => state.sel.add(f.id));
+  renderFindings();
+});
+document.getElementById('b-clear').addEventListener('click', () => {
+  state.sel.clear();
+  renderFindings();
+});
+document.getElementById('b-done').addEventListener('click', () => {
+  state.batch = false;
+  state.sel.clear();
+  renderFindings();
+});
+
+function batchDecide(act, word){
+  if (!state.sel.size) return;
+  const ids = Array.from(state.sel);
+  ids.forEach(id => { state.decisions[id] = act; });
+  const high = ids.filter(id => (FINDINGS.find(f => f.id === id) || {}).level === 'high').length;
+  state.sel.clear();
+  renderFindings();
+  locate('已批量' + word + ' ' + ids.length + ' 条' + (high ? '（其中高风险 ' + high + ' 条）' : ''));
+}
+document.getElementById('b-pass').addEventListener('click', () => batchDecide('pass', '通过'));
+document.getElementById('b-reject').addEventListener('click', () => batchDecide('reject', '不通过'));
+
+document.getElementById('hy-send').addEventListener('click', send);
+document.getElementById('hy-text').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send();
+});
+document.addEventListener('click', e => {
+  if (e.target.id === 'btn-expand'){
+    document.querySelectorAll('.tree-group').forEach(g => g.classList.toggle('collapsed'));
+  }
+});
+
+renderAll();
+
+</script>
+</body>
+</html>
