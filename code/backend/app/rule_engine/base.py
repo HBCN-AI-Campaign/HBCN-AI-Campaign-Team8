@@ -36,6 +36,8 @@ class RuleResult:
     automation_blocked: bool = False
     # Explicit final-approval cause; explanatory text never controls new results.
     completion_cause: str | None = None
+    rule_no: int = 0
+    sub_no: int = 0
 
 
 @dataclass
@@ -95,6 +97,8 @@ class Rule:
     id: str = ""
     name: str = ""
     dimension: str = ""  # A~F
+    rule_no: int = 0  # 规则序号（明细规则表 1~33）
+    sub_no: int = 0   # 明细序号
 
     def evaluate(self, docs: DocBundle) -> RuleResult:  # pragma: no cover - 抽象
         raise NotImplementedError

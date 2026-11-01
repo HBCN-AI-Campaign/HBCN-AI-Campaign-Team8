@@ -114,7 +114,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     mailStale,
     includeAttachments,
     setIncludeAttachments,
-    counts,
     attachableDocs,
     downloadDoc,
     genMail,
@@ -428,7 +427,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     || (selectedMaterial ? [selectedMaterial] : detail?.documents ?? []).some(doc => Object.values(
       doc.fields?._parsing_current?.fields ?? {},
     ).some((entry: any) => (entry.machine?.issues ?? []).some((issue: string) => issue.startsWith('SDK_FIELD_RESOLUTION_'))))
-  const visibleChecks = selectedMaterial ? results.filter((rule) =>
+  // One displayed conclusion per detail: C1 uses the original calculation as
+  // input and the current persisted review supplies the actual initial verdict.
+  const currentFindings = new Map(reviewVerified ? reviewFindings.map(f => [f.rule_id, f]) : [])
+  const currentChecks = results.map(r => {
+    const finding = currentFindings.get(r.rule_id)
+    if (!finding?.c1_review) return r
+    const status = ({ pass: 'pass', fail: 'fail', needs_review: 'warn', not_applicable: 'skip' } as const)[finding.status]
+    return { ...r, status, why: finding.why,
+      suggestion: Array.isArray(finding.reminder) ? finding.reminder.join('；') : finding.reminder ?? '' }
+  })
+  const visibleChecks = selectedMaterial ? currentChecks.filter((rule) =>
     rule.doc1_type === selectedMaterial.type_code || rule.doc2_type === selectedMaterial.type_code
     || rule.detail.some((row) => {
       const source = row[3]
@@ -436,56 +445,122 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         && (source.doc_id === selectedMaterial.id || source.doc_code === selectedMaterial.doc_code)
     })
     // Rules with no material metadata remain visible rather than silently disappearing.
-    || (!rule.doc1_type && !rule.doc2_type)) : results
-  const otherChecks = visibleChecks.filter((r) => !r.doc2_type && (r.dimension === 'E' || !!r.doc1_type))
-  const comparisonChecks = visibleChecks.filter((r) => !otherChecks.includes(r))
-  const comparisonGroups = new Map<string, CheckResult[]>()
-  for (const result of comparisonChecks) {
-    const group = result.doc1_type && result.doc2_type
-      ? `${typeLabel(result.doc1_type)} ↔ ${typeLabel(result.doc2_type)}`
-      : '其他交叉核对（未提供双方类型）'
-    comparisonGroups.set(group, [...(comparisonGroups.get(group) ?? []), result])
+    || (!rule.doc1_type && !rule.doc2_type)) : currentChecks
+
+  // 明细规则表里一个「规则序号」可含多条明细（如规则 11 有 6 条），
+  // 页面上一行对应一个规则序号，同序号的明细收进该行的展开区。
+  // 优先级：不通过 > 提示 > 通过 > 不适用。
+  // 「不适用」排在「通过」之后——同组里一条通过、一条移交专项（不适用）时，
+  // 这行应显示通过，否则通过结论会被不适用的明细掩盖。
+  const STATUS_RANK: Record<string, number> = { fail: 3, warn: 2, pass: 1, skip: 0 }
+  type RuleNoGroup = {
+    key: string
+    no: number
+    name: string
+    dimension: string
+    status: string
+    items: CheckResult[]
   }
-  const renderRuleChecks = (items: CheckResult[]) => items.length ? (
+  const groupByRuleNo = (items: CheckResult[]): RuleNoGroup[] => {
+    const groups = new Map<string, RuleNoGroup>()
+    for (const r of items) {
+      const key = r.rule_no > 0 ? `no-${r.rule_no}` : `one-${r.rule_id}`
+      let g = groups.get(key)
+      if (!g) {
+        g = {
+          key,
+          no: r.rule_no || 0,
+          name: (r.rule_no > 0 && r.rule_no_name) || r.rule_name,
+          dimension: r.dimension,
+          status: r.status,
+          items: [],
+        }
+        groups.set(key, g)
+      }
+      g.items.push(r)
+      // 一行取组内最严重的判定：不通过 > 提示 > 通过 > 不适用
+      if ((STATUS_RANK[r.status] ?? 0) > (STATUS_RANK[g.status] ?? 0)) g.status = r.status
+    }
+    return [...groups.values()]
+      .sort((a, b) => (a.no || 999) - (b.no || 999))
+      .map((g) => ({ ...g, items: g.items.slice().sort((a, b) => (a.sub_no || 0) - (b.sub_no || 0)) }))
+  }
+
+  const ruleGroups = groupByRuleNo(visibleChecks)
+
+  // 统计按规则序号计；解析提示仍展示，单独列出数量。
+  const numberedGroups = ruleGroups.filter((g) => g.no > 0)
+  const countedGroups = numberedGroups
+  const groupCounts = countedGroups.reduce<Record<string, number>>((acc, g) => {
+    acc[g.status] = (acc[g.status] || 0) + 1
+    return acc
+  }, {})
+
+  // 分组沿用「文件配对」口径：取该规则序号内第一条跨文件明细的配对作为组标签；
+  // 全部为单文件（或缺少材料类型）的规则序号归入「其他交叉核对」。
+  const comparisonGroups = new Map<string, RuleNoGroup[]>()
+  const orphanGroups: RuleNoGroup[] = []
+  for (const g of ruleGroups) {
+    const paired = g.items.find((r) => r.doc1_type && r.doc2_type)
+    if (paired) {
+      // 同一对文件不论比对方向都归一组，避免「A ↔ B」和「B ↔ A」重复出现
+      const [left, right] = [paired.doc1_type ?? '', paired.doc2_type ?? ''].sort()
+      const label = `${typeLabel(left)} ↔ ${typeLabel(right)}`
+      comparisonGroups.set(label, [...(comparisonGroups.get(label) ?? []), g])
+    } else {
+      orphanGroups.push(g)
+    }
+  }
+
+  const renderSubRule = (r: CheckResult) => (
+    <div className="sub-rule" key={r.rule_id}>
+      <div className="sub-rule-head">
+        <Tag color={checkType(r.status)} style={{ marginRight: 8 }}>{checkText(r.status)}</Tag>
+        <span className="rname">{r.rule_name}</span>
+      </div>
+      {r.why && (
+        <div className="why">
+          <strong>判定说明：</strong>
+          {/* 就地高亮说明文字里的专业术语（点击/悬浮查看释义）；仅审核人员启用。 */}
+          {canReview ? <GlossaryText as="span" text={r.why} index={glossary} /> : r.why}
+        </div>
+      )}
+      {r.detail?.length > 0 && (
+        <Table<RowData>
+          columns={detailColumns}
+          dataSource={toRows(r.detail)}
+          size="small"
+          bordered
+          pagination={false}
+          style={{ margin: '8px 0' }}
+        />
+      )}
+      {r.suggestion && (
+        <div className="sug">
+          <strong>处理建议：</strong>
+          {canReview ? <GlossaryText as="span" text={r.suggestion} index={glossary} /> : r.suggestion}
+        </div>
+      )}
+    </div>
+  )
+
+  const renderRuleChecks = (groups: RuleNoGroup[]) => groups.length ? (
     <Collapse accordion
-      items={items.map((r: CheckResult) => ({
-        key: r.rule_id,
+      items={groups.map((g) => ({
+        key: g.key,
         label: (
           <span>
-            <Tag color={checkType(r.status)} style={{ marginRight: 10 }}>
-              {checkText(r.status)}
+            <Tag color={checkType(g.status)} style={{ marginRight: 10 }}>
+              {checkText(g.status)}
             </Tag>
-            <span className="rname">{r.rule_name}</span>
+            <span className="rname">{g.name}</span>
             <Tag style={{ marginLeft: 10 }}>
-              {DIMENSION_NAME[r.dimension]}
+              {DIMENSION_NAME[g.dimension]}
             </Tag>
+            {g.items.length > 1 && <span className="muted" style={{ marginLeft: 8 }}>{g.items.length} 条明细</span>}
           </span>
         ),
-        children: (
-          <div>
-            <div className="why">
-              <strong>判定说明：</strong>
-              {/* 就地高亮说明文字里的专业术语（点击/悬浮查看释义）；仅审核人员启用。 */}
-              {canReview ? <GlossaryText as="span" text={r.why} index={glossary} /> : r.why}
-            </div>
-            {r.detail?.length > 0 && (
-              <Table<RowData>
-                columns={detailColumns}
-                dataSource={toRows(r.detail)}
-                size="small"
-                bordered
-                pagination={false}
-                style={{ margin: '10px 0' }}
-              />
-            )}
-            {r.suggestion && (
-              <div className="sug">
-                <strong>处理建议：</strong>
-                {canReview ? <GlossaryText as="span" text={r.suggestion} index={glossary} /> : r.suggestion}
-              </div>
-            )}
-          </div>
-        ),
+        children: <div className="sub-rules">{g.items.map(renderSubRule)}</div>,
       }))}
     />
   ) : <Empty description="暂无对应检查结果" />
@@ -499,28 +574,32 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       <p className="muted">原规则结果（包含单份材料与专项检查，保留原始判定；当前审核结论见顶部与待处理事项）</p>
       <div className="tab-head">
         <Space size="large" wrap>
-          <Statistic title="通过" value={counts.pass || 0} valueStyle={{ color: statColor.pass }} />
-          <Statistic title="不通过" value={counts.fail || 0} valueStyle={{ color: statColor.fail }} />
-          <Statistic title="提示" value={counts.warn || 0} valueStyle={{ color: statColor.warn }} />
-          <Statistic title="合计" value={results.length} />
+          <Statistic title="通过" value={groupCounts.pass || 0} valueStyle={{ color: statColor.pass }} />
+          <Statistic title="不通过" value={groupCounts.fail || 0} valueStyle={{ color: statColor.fail }} />
+          <Statistic title="提示" value={groupCounts.warn || 0} valueStyle={{ color: statColor.warn }} />
+          <Statistic title="不适用" value={groupCounts.skip || 0} valueStyle={{ color: 'var(--text-secondary)' }} />
+          <Statistic title="合计" value={countedGroups.length} />
+          {numberedGroups.length > 0 && ruleGroups.length > numberedGroups.length && (
+            <span className="muted" style={{ alignSelf: 'flex-end', paddingBottom: 6 }}>
+              另有 {ruleGroups.length - numberedGroups.length} 项技术提示未计入
+            </span>
+          )}
+
         </Space>
       </div>
       <p className="muted">展开核对项查看原因与证据。缺少材料关联信息的全案规则仍保留展示；点击“定位原文”后才打开原件。</p>
-      {!comparisonGroups.size && <Empty description="暂无交叉核对结果" />}
+      {!comparisonGroups.size && !orphanGroups.length && <Empty description="暂无交叉核对结果" />}
       {[...comparisonGroups]
-        .sort(([left], [right]) => {
-          const unknown = '其他交叉核对（未提供双方类型）'
-          return Number(left === unknown) - Number(right === unknown)
-        })
-        .map(([label, items]) => (
-        <section key={label} className="comparison-group">
-          <h3>{label} <Tag>{items.length} 项</Tag></h3>
-          {renderRuleChecks(items)}
-        </section>
-      ))}
-      {otherChecks.length > 0 && <section className="comparison-group">
-        <h3>单份材料与专项检查 <Tag>{otherChecks.length} 项</Tag></h3>
-        {renderRuleChecks(otherChecks)}
+        .sort(([, left], [, right]) => (left[0]?.no ?? 999) - (right[0]?.no ?? 999))
+        .map(([label, groups]) => (
+          <section key={label} className="comparison-group">
+            <h3>{label} <Tag>{groups.length} 项</Tag></h3>
+            {renderRuleChecks(groups)}
+          </section>
+        ))}
+      {orphanGroups.length > 0 && <section className="comparison-group">
+        <h3>其他交叉核对（未提供双方类型） <Tag>{orphanGroups.length} 项</Tag></h3>
+        {renderRuleChecks(orphanGroups)}
       </section>}
     </>
   )
@@ -877,8 +956,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       label: (
         <span className="tab-label">
           <FileDoneOutlined /> 智能审核
-          {comparisonChecks.some((item) => item.status === 'fail') &&
-            <Badge count={comparisonChecks.filter((item) => item.status === 'fail').length} />}
+          {ruleGroups.some((item) => item.status === 'fail') &&
+            <Badge count={ruleGroups.filter((item) => item.status === 'fail').length} />}
         </span>
       ),
       children: reviewTab,

@@ -459,9 +459,9 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
         decision=field_decisions(documents[0])['amount']
         self.assertEqual(decision['working_value'],'100.00')
         self.assertEqual(decision['verification_status'],'conflict')
-        result=next(r for r in run_all(documents) if r.rule_id=='DRAWDOWN_VS_PAYMENT__AMOUNT')
+        result=next(r for r in run_all(documents) if r.rule_id=='R17S01')
         self.assertEqual(result.status.value,'fail')
-        self.assertIn('60.00',result.why)
+        self.assertIn('40.00 < 提款金额 100.00',result.why)
         self.assertEqual([d.fields for d in documents],original)
 
     def test_all_ids_including_pass_fail_na_batch_and_partial_failure(self):
@@ -497,17 +497,17 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
 
     def test_source_groups_previously_missing_now_have_explicit_results(self):
         findings={r.rule_id:r for r in run_all([])}
-        self.assertIn('DRAWDOWN_VS_PAYMENT__CURRENCY',findings)
-        self.assertIn('DRAWDOWN__COMMITMENT_TEXT',findings)
-        self.assertEqual(findings['DRAWDOWN_VS_PAYMENT__CURRENCY'].status.value,'skip')
-        self.assertIn('不设币种相等约束',findings['DRAWDOWN_VS_PAYMENT__CURRENCY'].why)
-        self.assertIn('未提供标准全文',findings['DRAWDOWN__COMMITMENT_TEXT'].why)
+        self.assertIn('R16S01',findings)
+        self.assertIn('R15S01',findings)
+        self.assertEqual(findings['R16S01'].status.value,'skip')
+        self.assertIn('缺少提款指令或支付指令',findings['R16S01'].why)
+        self.assertIn('缺少提款指令',findings['R15S01'].why)
 
     def test_commitment_uses_canonical_field_without_inventing_standard(self):
         document=doc('DRAWDOWN_INSTRUCTION','100.00')
         document.fields['commitment']='Actual commitment from source'
         document.fields['commitment_text']='Obsolete alias must not win'
-        finding=next(r for r in run_all([document]) if r.rule_id=='DRAWDOWN__COMMITMENT_TEXT')
+        finding=next(r for r in run_all([document]) if r.rule_id=='R15S01')
         self.assertEqual(finding.status.value,'warn')
         self.assertEqual(finding.detail[0][1],'Actual commitment from source')
         self.assertIn('未提供标准全文',finding.why)
@@ -539,9 +539,9 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
             db.add(case);db.flush()
             run_and_persist(db,case,actor_id=9,run_models=False)
             db.flush()
-            actual=db.query(models.CheckResult).filter_by(task_id=case.id,rule_id='DRAWDOWN_VS_PAYMENT__AMOUNT').one()
+            actual=db.query(models.CheckResult).filter_by(task_id=case.id,rule_id='R17S01').one()
             self.assertEqual(actual.status.value,'fail')
-            self.assertIn('60.00',actual.why)
+            self.assertIn('40.00 < 提款金额 100.00',actual.why)
             self.assertEqual(case.documents[0].fields['amount'],'100.00')
             before=input_fingerprint(case)
             from app.business_review.service import persist_working_values

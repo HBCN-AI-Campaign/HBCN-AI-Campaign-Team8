@@ -94,7 +94,6 @@ def _term_location(docs,fact):
 # ================================================================
 # A 维度：授信层（提款指令 ↔ FOL）
 # ================================================================
-@register
 class R_DrawdownCurrencyInFacilityScope(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__CURRENCY"
     name = "提款币种 ∈ 授信条款币种范围"
@@ -149,7 +148,6 @@ class R_DrawdownCurrencyInFacilityScope(Rule):
         )
 
 
-@register
 class R_DrawdownAmountWithinFacility(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__AMOUNT"
     name = "提款金额 ≤ 授信额度"
@@ -198,7 +196,6 @@ class R_DrawdownAmountWithinFacility(Rule):
         )
 
 
-@register
 class R_DrawdownBranch(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__BRANCH"
     name = "提款分行 == FOL 指定分行"
@@ -234,7 +231,6 @@ class R_DrawdownBranch(Rule):
                           detail=[["提款分行", dd_branch, "bad"], ["FOL 分行", fol_branch, "bad"]])
 
 
-@register
 class R_DrawdownTranche(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__TRANCHE"
     name = "授信段存在于 FOL"
@@ -268,7 +264,6 @@ class R_DrawdownTranche(Rule):
                           detail=[["提款授信段", tranche, "bad"], ["FOL 授信品种", fol_facility, "bad"]])
 
 
-@register
 class R_DrawdownPurpose(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE"
     name = "提款用途非禁止用途"
@@ -315,7 +310,6 @@ class R_DrawdownPurpose(Rule):
                           detail=[["提款用途", purpose, "", loc_dd], ["FOL 用途范围", "未提供", "bad"]])
 
 
-@register
 class R_DrawdownDisbursementThreshold(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__DISBURSEMENT"
     name = "大额提款须银行受托支付"
@@ -345,7 +339,6 @@ class R_DrawdownDisbursementThreshold(Rule):
                           detail=[["提款金额", f"{amt:,.2f}", ""], ["放款方式", method, ""]])
 
 
-@register
 class R_DrawdownLoanTenor(Rule):
     id = "DRAWDOWN_VS_FACILITY_LETTER__TENOR"
     name = "本次贷款期限符合所选授信条款"
@@ -385,7 +378,6 @@ class R_DrawdownLoanTenor(Rule):
                     ['日期差观察值',f'{elapsed}天；不是已核实贷款期限' if elapsed is not None else '日期待核实','']])
 
 
-@register
 class R_DrawdownDates(Rule):
     id = "DRAWDOWN__DRAWDOWN_DATE"
     name = "提款日/到期日节假日与时效校验"
@@ -414,7 +406,6 @@ def _is_agreed_by_lender(s: str) -> bool:
     return any(k.lower() in low for k in _AGREED_BY_LENDER)
 
 
-@register
 class R_DrawdownDate(Rule):
     """申请书『日期』时效校验：不早于 FOL 订立日、不早于拟提款日。"""
     id = "DRAWDOWN__DATE"
@@ -454,7 +445,6 @@ class R_DrawdownDate(Rule):
                                   ["拟提款日", _norm(dd.get("drawdown_date")) or "—", ""]])
 
 
-@register
 class R_DrawdownFacilityLetterDate(Rule):
     """提款指令引用的授信函日期，应为 FOL 最初或最新订立日期。"""
     id = "DRAWDOWN_VS_FACILITY_LETTER__FACILITY_LETTER_DATE"
@@ -487,7 +477,6 @@ class R_DrawdownFacilityLetterDate(Rule):
                                   ["FOL 最新日期", _norm(fol.get("latest_date")) or "—", "bad"]])
 
 
-@register
 class R_DrawdownFacility(Rule):
     """拟使用授信内容：必填，且应在 FOL 授信内容中有一致表述。"""
     id = "DRAWDOWN_VS_FACILITY_LETTER__FACILITY"
@@ -520,7 +509,6 @@ class R_DrawdownFacility(Rule):
                           detail=[["拟使用授信内容", facility, "bad", loc], ["FOL 授信内容", fol_facility, "bad"]])
 
 
-@register
 class R_DrawdownInterestPeriod(Rule):
     """利息期：可空；若填写且 FOL 为可选列表，须命中其一；FOL 为『另行同意』则跳过。"""
     id = "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_PERIOD"
@@ -557,7 +545,6 @@ class R_DrawdownInterestPeriod(Rule):
                           detail=[["提款利息期", dd_ip, "bad", loc], ["FOL 可选利息期", "、".join(options), "bad"]])
 
 
-@register
 class R_DrawdownInterestRate(Rule):
     """贷款利率：必填；FOL 为『另行同意』则跳过；精确组合比对涉及多字段 → 专项。"""
     id = "DRAWDOWN_VS_FACILITY_LETTER__INTEREST_RATE"
@@ -596,7 +583,6 @@ class R_DrawdownInterestRate(Rule):
                         suggestion="由专项审核按 FOL 利率条款逐项还原组合利率后比对。")
 
 
-@register
 class R_DrawdownMaturityDate(Rule):
     """到期日：必填；节假日判定交专项；期限≤FOL 特别条款最长期限。"""
     id = "DRAWDOWN_VS_FACILITY_LETTER__MATURITY_DATE"
@@ -625,7 +611,6 @@ class R_DrawdownMaturityDate(Rule):
 # ================================================================
 # B 维度：资金拆分（提款 ↔ 支付）
 # ================================================================
-@register
 class R_RemitterEqualsBorrower(Rule):
     id = "FACILITY_LETTER_VS_PAYMENT__REMITTER"
     name = "借款人 == 支付指令汇款人"
@@ -650,7 +635,6 @@ class R_RemitterEqualsBorrower(Rule):
                                     for p in mismatched])
 
 
-@register
 class R_PaymentCurrencyScope(Rule):
     id = "DRAWDOWN_VS_PAYMENT__CURRENCY"
     name = "提款与支付币种无需强制相等"
@@ -666,7 +650,6 @@ class R_PaymentCurrencyScope(Rule):
                    for i, p in enumerate(payments)])
 
 
-@register
 class R_DrawdownCommitmentText(Rule):
     id = "DRAWDOWN__COMMITMENT_TEXT"
     name = "提款承诺内容与适用标准文本核对"
@@ -681,7 +664,6 @@ class R_DrawdownCommitmentText(Rule):
             detail=[_field_row(docs, "DRAWDOWN_INSTRUCTION", "commitment", "提款承诺", text)])
 
 
-@register
 class R_PaymentSumCoversDrawdown(Rule):
     id = "DRAWDOWN_VS_PAYMENT__AMOUNT"
     name = "支付指令加总 ≥ 提款金额"
@@ -728,7 +710,6 @@ class R_PaymentSumCoversDrawdown(Rule):
                                   ["缺口", f"{dd_amt - total:,.2f}", "bad"]])
 
 
-@register
 class R_PaymentAccountMatchesDrawdown(Rule):
     id = "DRAWDOWN_VS_PAYMENT__ACCOUNT"
     name = "放款账号 == 支付收款账号"
@@ -757,7 +738,6 @@ class R_PaymentAccountMatchesDrawdown(Rule):
 # ================================================================
 # C 维度：贸易背景（支付 ↔ 外部单据：合同/订单/发票/运单/报关）
 # ================================================================
-@register
 class R_SupportingContractNo(Rule):
     id = "SUPPORTING__CONTRACT_NO"
     name = "合同号 / 订单号勾稽一致"
@@ -839,7 +819,6 @@ class R_SupportingContractNo(Rule):
                           why=f"合同号、可用订单号及报关协议号均按允许关联关系勾稽一致。", detail=rows)
 
 
-@register
 class R_SupportingBillOfLading(Rule):
     id = "SUPPORTING__BILL_OF_LADING_NO"
     name = "提单号相符（运单 == 报关单）"
@@ -869,7 +848,6 @@ class R_SupportingBillOfLading(Rule):
                           ])
 
 
-@register
 class R_SupportingGoods(Rule):
     id = "SUPPORTING__GOODS_OR_SERVICE"
     name = "采购标的物各单据一致"
@@ -898,7 +876,6 @@ class R_SupportingGoods(Rule):
                           why=f"所提供贸易单据的采购标的物字面一致或互为包含（{base}）；本项不判定提款用途覆盖。", detail=rows)
 
 
-@register
 class R_SupportingPurposeCoverage(Rule):
     """Workbook row 57 is independent of trade-to-trade goods, row 53."""
     id = "SUPPORTING__PURPOSE_COVERAGE"
@@ -923,7 +900,6 @@ class R_SupportingPurposeCoverage(Rule):
             suggestion="独立进行用途覆盖语义判断，不以商品单据一致代替用途核验。", detail=rows)
 
 
-@register
 class R_SupportingGoodsFolPurpose(Rule):
     """Workbook row 60: goods eligibility under the applicable FOL purpose."""
     id = "SUPPORTING__GOODS_FOL_PURPOSE"
@@ -945,7 +921,6 @@ class R_SupportingGoodsFolPurpose(Rule):
             detail=rows, automation_blocked=not purpose or len(rows) < 2)
 
 
-@register
 class R_SupportingAmountChain(Rule):
     id = "SUPPORTING__AMOUNT"
     name = "金额链：支付 ≤ 发票 ≤ 订单 ≤ 合同"
@@ -1015,7 +990,6 @@ class R_SupportingAmountChain(Rule):
                           why="金额链满足 合同 ≥ 订单 ≥ 发票 ≥ 支付。", detail=rows)
 
 
-@register
 class R_SupportingQuantity(Rule):
     id = "SUPPORTING__QUANTITY"
     name = "发票数量 ≤ 订单/合同数量"
@@ -1046,7 +1020,6 @@ class R_SupportingQuantity(Rule):
                           why="形式发票数量未超过上游单据数量。", detail=rows)
 
 
-@register
 class R_SupportingUnitPrice(Rule):
     id = "SUPPORTING__UNIT_PRICE"
     name = "发票单价 == 报关/订单/合同单价"
@@ -1077,7 +1050,6 @@ class R_SupportingUnitPrice(Rule):
                           why="发票单价与上游单据单价一致。", detail=rows)
 
 
-@register
 class R_SupportingDate(Rule):
     id = "SUPPORTING__DATE_AND_TERM"
     name = "日期逻辑：合同最早 / 付款不晚于提款"
@@ -1117,7 +1089,6 @@ class R_SupportingDate(Rule):
                           why="单据日期逻辑正常：合同日期最早，支付日不晚于提款日。", detail=rows)
 
 
-@register
 class R_SupportingSeller(Rule):
     id = "SUPPORTING__SELLER"
     name = "卖方一致且 == 支付收款人"
@@ -1153,7 +1124,6 @@ class R_SupportingSeller(Rule):
                           why=f"卖方一致（{base}）且与支付收款人相符；是否为借款人关联方由专项审核研判。", detail=rows)
 
 
-@register
 class R_SupportingBuyer(Rule):
     id = "SUPPORTING__BUYER"
     name = "买方一致且 == 借款人"
@@ -1191,7 +1161,6 @@ class R_SupportingBuyer(Rule):
                           why=f"各单据买方一致且与借款人“{borrower}”相符。", detail=rows)
 
 
-@register
 class R_SupportingPayeeAccount(Rule):
     id = "SUPPORTING__PAYEE_ACCOUNT"
     name = "支付收款账号 == 合同/订单约定账号"
@@ -1219,7 +1188,6 @@ class R_SupportingPayeeAccount(Rule):
                           why="支付收款账号与合同/订单约定账号一致。", detail=rows)
 
 
-@register
 class R_SupportingPaymentMethod(Rule):
     id = "SUPPORTING__PAYMENT_METHOD"
     name = "支付方式为转账/TT/现金"
@@ -1246,7 +1214,6 @@ class R_SupportingPaymentMethod(Rule):
 # ================================================================
 # E 维度：合规与制裁（制裁名单/法规检索依赖外部库 → 移交专项审核）
 # ================================================================
-@register
 class R_FundFlowCountry(Rule):
     id = "SUPPORTING__FUND_FLOW"
     name = "收款行国别 == 启运国"
@@ -1278,7 +1245,6 @@ class R_FundFlowCountry(Rule):
                           why=f"收款行所在国与启运国一致（{departure or '—'}）；制裁名单筛查由专项审核完成。", detail=rows)
 
 
-@register
 class R_SanctionScreening(Rule):
     id = "COMPLIANCE__SANCTION_SCREENING"
     name = "制裁名单 / 反洗钱筛查"
@@ -1302,7 +1268,6 @@ class R_SanctionScreening(Rule):
         )
 
 
-@register
 class R_RegulationCheck(Rule):
     id = "COMPLIANCE__REGULATION"
     name = "标的物监管/法规符合性"
@@ -1323,7 +1288,6 @@ class R_RegulationCheck(Rule):
 # ================================================================
 # F 维度：形式与完整性
 # ================================================================
-@register
 class R_PaymentAmountInWords(Rule):
     id = "PAYMENT__AMOUNT_IN_WORDS"
     name = "支付指令金额大写完整"
@@ -1343,7 +1307,6 @@ class R_PaymentAmountInWords(Rule):
                           detail=[[f"{p.get('payee','?')}", "大写缺失", "bad"] for p in missing])
 
 
-@register
 class R_DrawdownPaymentAccountFormat(Rule):
     id = "DRAWDOWN__PAYMENT_ACCOUNT"
     name = "放款账号格式合法（12 位）"
@@ -1368,7 +1331,6 @@ class R_DrawdownPaymentAccountFormat(Rule):
                           detail=[["放款账号", acc, "bad"]])
 
 
-@register
 class R_SupportingValidity(Rule):
     id = "SUPPORTING__VALIDITY"
     name = "合同/发票盖章签字有效性"

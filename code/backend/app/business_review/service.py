@@ -160,6 +160,8 @@ def _finding(result: RuleResult) -> dict:
         "tier": "strong_rule",
         "rule_id": result.rule_id,
         "rule_name": result.rule_name,
+        "rule_no": result.rule_no,
+        "sub_no": result.sub_no,
         "dimension": result.dimension,
         "status": state,
         "raw_status": raw_status,

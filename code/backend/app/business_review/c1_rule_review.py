@@ -1,5 +1,6 @@
 """Bounded all-rule C1 review; schema/ID checks only on result application."""
 import json
+import re
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
@@ -43,6 +44,40 @@ def _mapping_reference(row):
 
 
 def _source_rule(rid):
+    numbered = re.fullmatch(r"R(\d{2})S(\d{2})", rid)
+    if numbered:
+        rule_no, sub_no = map(int, numbered.groups())
+        # V2 regroups the same 86 source details: amount-in-words joins 17,
+        # contract/order numbers split into 20~22, and buyers join sellers in 26.
+        source_group = {
+            18: "DRAWDOWN_VS_PAYMENT__ACCOUNT", 19: "FACILITY_LETTER_VS_PAYMENT__REMITTER",
+            20: "SUPPORTING__CONTRACT_NO", 21: "SUPPORTING__CONTRACT_NO",
+            22: "SUPPORTING__CONTRACT_NO", 23: "SUPPORTING__BILL_OF_LADING_NO",
+            24: "SUPPORTING__GOODS_OR_SERVICE", 25: "SUPPORTING__DATE_AND_TERM",
+            26: "SUPPORTING__SELLER",
+        }
+        group_id = source_group.get(rule_no) or list(_checklist_rules())[rule_no - 1]
+        source_seq = sub_no
+        if rid == "R17S03":
+            group_id, source_seq = "PAYMENT__AMOUNT_IN_WORDS", 1
+        elif rule_no == 21:
+            source_seq = 2
+        elif rule_no == 22:
+            source_seq = sub_no + 2
+        elif rule_no == 26 and sub_no >= 5:
+            group_id, source_seq = "SUPPORTING__BUYER", sub_no - 4
+        elif rid == "R30S03":
+            source_seq = 4
+        definition = _checklist_rules()[group_id]
+        subrule = next(sub for sub in definition["sub_rules"] if sub["seq"] == source_seq)
+        rows = [row for row in _finding_source_rows()
+                if row.get("subrule_id") == f"{definition['id']}__{source_seq}"]
+        return {"status": "mapped", "website_finding_id": rid,
+                "business_group_id": definition["id"],
+                "mapping_kind": "numbered_workbook_detail", "rule_no": rule_no, "sub_no": sub_no,
+                "source_file": "database/material/checklist_rules.json",
+                "mapping_rows": [_mapping_reference(row) for row in rows],
+                "source_definition": {**definition, "sub_rules": [subrule]}}
     mapping_rows = [row for row in _finding_source_rows() if row.get("website_finding_id") == rid]
     alias = _SOURCE_ALIASES.get(rid)
     if alias:
@@ -180,6 +215,16 @@ def review_rules(task, findings, client, *, previous_findings=None):
                     sub for sub in source_definition["sub_rules"]
                     if sub["seq"] not in {transfer["seq"] for transfer in transfers}]}
         proposition = None
+        numbered_context = {
+            "R06S02": "DRAWDOWN_VS_FACILITY_LETTER__FACILITY",
+            "R12S02": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+            "R24S01": "SUPPORTING__GOODS_OR_SERVICE",
+            "R24S05": "SUPPORTING__PURPOSE_COVERAGE",
+            "R24S08": "SUPPORTING__GOODS_FOL_PURPOSE",
+        }
+        if rid in numbered_context:
+            from .c1_workflow import RULE_PROPOSITIONS
+            proposition = RULE_PROPOSITIONS[numbered_context[rid]][1]
         if rid in {"SUPPORTING__PURPOSE_COVERAGE", "SUPPORTING__GOODS_FOL_PURPOSE"}:
             from .c1_workflow import RULE_PROPOSITIONS
             proposition = RULE_PROPOSITIONS[rid][1]
@@ -189,7 +234,7 @@ def review_rules(task, findings, client, *, previous_findings=None):
             json.dumps({key: finding.get(key) for key in ('rule_name', 'why', 'suggestion')}, ensure_ascii=False))
         if proposition:
             question_definition += "\n现行分题条件：" + proposition
-        if rid == 'DRAWDOWN__COMMITMENT_TEXT':
+        if rid in {'DRAWDOWN__COMMITMENT_TEXT', 'R15S01'}:
             question_definition += (
                 "\n承诺内容是固定字段表既定字段，规范键为commitment；旧来源表达式commitment_text指同一业务内容。"
                 "字段空值或RULE_FIELD_NOT_INSTANTIATED不是原件无承诺的证据。"
@@ -206,7 +251,7 @@ def review_rules(task, findings, client, *, previous_findings=None):
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
             "不得编造原件、金额或外部核验结果。"))
         rules.append({**{k: finding.get(k) for k in ('rule_id', 'rule_name', 'status', 'raw_status',
-            'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')},
+            'rule_no', 'sub_no', 'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')},
             "source_mapping": {k: v for k, v in source_mapping.items() if k not in {"source_definition", "mapping_rows"}},
             "source_mapping_rows": source_mapping.get("mapping_rows", []),
             "source_definition": source_definition,

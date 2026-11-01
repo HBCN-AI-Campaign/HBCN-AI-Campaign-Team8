@@ -236,6 +236,7 @@ class CheckStatus(str, enum.Enum):
     PASS = "pass"
     FAIL = "fail"
     WARN = "warn"
+    SKIP = "skip"  # 规则不适用（字段为空且非必填 / 需专项能力），保留展示
 
 
 class CheckResult(Base):
@@ -245,6 +246,8 @@ class CheckResult(Base):
     task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
     rule_id: Mapped[str] = mapped_column(String(64))         # R04 / DRAWDOWN_VS_FACILITY_LETTER__CURRENCY
     rule_name: Mapped[str] = mapped_column(String(256))
+    rule_no: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 规则序号（明细规则表 1~33），0 表示未归入序号
+    sub_no: Mapped[int] = mapped_column(Integer, default=0, server_default="0")   # 明细序号（同一规则序号下的子规则序号）
     dimension: Mapped[str] = mapped_column(String(8))         # A~F
     status: Mapped[CheckStatus] = mapped_column(Enum(CheckStatus))
     why: Mapped[str] = mapped_column(Text, default="")

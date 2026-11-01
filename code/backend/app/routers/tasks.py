@@ -27,7 +27,7 @@ from ..config import settings
 from ..models import Role, TaskStatus, User
 from ..parse_agent import parse_files
 from ..rule_engine import summarize
-from ..rule_engine.rule_meta import get_rule_meta
+from ..rule_engine.rule_meta import get_rule_meta, get_rule_no_meta
 from ..schemas import (
     BusinessReviewAdviceIn,
     BusinessReviewResolutionIn,
@@ -247,7 +247,12 @@ def run_checks(
         counts=summarize(persisted),
         results=[
             CheckResultOut(
-                rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
+                rule_id=r.rule_id, rule_name=r.rule_name,
+                rule_no=getattr(r, "rule_no", 0) or 0,
+                sub_no=getattr(r, "sub_no", 0) or 0,
+                rule_no_name=(get_rule_no_meta(getattr(r, "rule_no", 0) or 0) or {}).get("name", ""),
+                rule_no_category=(get_rule_no_meta(getattr(r, "rule_no", 0) or 0) or {}).get("category", ""),
+                dimension=r.dimension,
                 status=r.status.value, why=r.why, suggestion=r.suggestion, detail=r.detail,
                 **{k: v or "" for k, v in (get_rule_meta(r.rule_id) or {}).items()},
             )
@@ -566,14 +571,18 @@ def get_results(
 ):
     task = _get_task(db, task_code)
     rows = db.query(models.CheckResult).filter_by(task_id=task.id).all()
-    return [
-        CheckResultOut(
-            rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
+    out = []
+    for r in rows:
+        no_meta = get_rule_no_meta(r.rule_no) or {}
+        out.append(CheckResultOut(
+            rule_id=r.rule_id, rule_name=r.rule_name, rule_no=r.rule_no or 0,
+            sub_no=r.sub_no or 0,
+            rule_no_name=no_meta.get("name", ""), rule_no_category=no_meta.get("category", ""),
+            dimension=r.dimension,
             status=r.status.value, why=r.why, suggestion=r.suggestion, detail=r.detail,
             **{k: v or "" for k, v in (get_rule_meta(r.rule_id) or {}).items()},
-        )
-        for r in rows
-    ]
+        ))
+    return out
 
 
 def _current_business_run(db: Session, task: models.ReviewTask):

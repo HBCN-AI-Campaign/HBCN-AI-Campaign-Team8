@@ -101,7 +101,7 @@ class BusinessReviewReportTests(unittest.TestCase):
             task = db.query(models.ReviewTask).filter_by(task_code=code).one()
             run = latest_review_run(db, task.id)
             findings = run.findings or []
-            expected = sum(1 for f in findings if f.get("requires_resolution"))
+            expected = sum(1 for f in findings if f.get("requires_resolution") and f.get('rule_no'))
         resp = self.client.get(f"/api/tasks/{code}/business-review/process-report", headers=self.reviewer)
         self.assertIn(f"需人工处置 {expected}", resp.text)
 

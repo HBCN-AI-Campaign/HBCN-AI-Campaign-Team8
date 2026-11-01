@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping
 
-from . import rules as _rules  # noqa: F401  触发 @register 注册
+from . import rules_v2 as _rules  # noqa: F401  触发 @register 注册（明细规则 v2）
 from .base import RULES, DocBundle, RuleResult, Status
 
 # 逐字段未核实的两个来源（`app/parsing/jobs.py:120-138` 建单时写入）
@@ -315,6 +315,9 @@ def run_all(documents: list) -> list[RuleResult]:
         for tracker in trackers.values():
             tracker.reset()
         result = rule.evaluate(bundle)
+        # 回填规则序号与明细序号（规则类声明的元数据）
+        result.rule_no = getattr(rule, "rule_no", 0)
+        result.sub_no = getattr(rule, "sub_no", 0)
         # 质量与核实状态随 C1 传递；不因字段未核实覆盖确定性规则结果。
         results.append(result)
     return results
