@@ -30,6 +30,10 @@ class RuleResult:
     status: Status
     why: str = ""
     suggestion: str = ""
+    # 规则序号（明细规则表 1~33），前端「智能审核」按此合并展示；未归入序号的为 0
+    rule_no: int = 0
+    # 明细序号（同一规则序号下的子规则序号）
+    sub_no: int = 0
     # 判定明细行：[label, value, flag] 或 [label, value, flag, source]
     # source = {doc_code, type_code, pdf_file, page, bbox} —— 供前端「定位原文」高亮
     detail: list = field(default_factory=list)
@@ -95,6 +99,8 @@ class Rule:
     id: str = ""
     name: str = ""
     dimension: str = ""  # A~F
+    rule_no: int = 0  # 规则序号（明细规则表 1~33）
+    sub_no: int = 0   # 明细序号
 
     def evaluate(self, docs: DocBundle) -> RuleResult:  # pragma: no cover - 抽象
         raise NotImplementedError

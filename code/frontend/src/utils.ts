@@ -50,11 +50,11 @@ export function statusType(s: string): string {
 
 // 规则判定状态
 export function checkText(s: string): string {
-  return { pass: '通过', fail: '不通过', warn: '提示' }[s] || s
+  return { pass: '通过', fail: '不通过', warn: '提示', skip: '不适用' }[s] || s
 }
 // antd Tag color
 export function checkType(s: string): string {
-  return { pass: 'success', fail: 'error', warn: 'warning' }[s] || 'default'
+  return { pass: 'success', fail: 'error', warn: 'warning', skip: 'default' }[s] || 'default'
 }
 
 export const DIMENSION_NAME: Record<string, string> = {

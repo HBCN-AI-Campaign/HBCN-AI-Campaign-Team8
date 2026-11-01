@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..config import settings
 from ..rule_engine import run_all
+from ..rule_engine.rule_meta import get_rule_no
 from .service import (
     create_review_run, eager_load_verifications, evaluate_review,
     input_fingerprint, latest_review_run, lock_task_inputs,
@@ -95,10 +96,10 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
     db.query(models.CheckResult).filter_by(task_id=task.id).delete()
     persisted = []
     for r in results:
-        if r.status.value == "skip":
-            continue
         db.add(models.CheckResult(
             task_id=task.id, rule_id=r.rule_id, rule_name=r.rule_name,
+            rule_no=getattr(r, "rule_no", 0) or 0,
+            sub_no=getattr(r, "sub_no", 0) or 0,
             dimension=r.dimension, status=r.status.value,
             why=r.why, suggestion=r.suggestion, detail=r.detail,
         ))

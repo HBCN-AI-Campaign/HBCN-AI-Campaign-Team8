@@ -112,6 +112,10 @@ class CheckResultOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     rule_id: str
     rule_name: str
+    rule_no: int = 0          # 规则序号（明细规则表 1~33）
+    sub_no: int = 0           # 明细序号（同一规则序号下的子规则序号）
+    rule_no_name: str = ""    # 规则序号名称（如「日期」「分支行」）
+    rule_no_category: str = ""  # 规则序号所属比对类别（如「核心授信比对」）
     dimension: str
     status: str
     why: str
