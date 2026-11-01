@@ -376,6 +376,10 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             if not isinstance(reminder, list) or any(not isinstance(value, str) for value in reminder):
                 row.update(reason="SDK reminder类型无效", service_error="invalid_sdk_item")
                 continue
+            # Keep the actual per-subrule analysis even when its overall verdict
+            # needs review; evidence doubts must not erase the returned detail.
+            if isinstance(item.get("subrule_results"), list):
+                row["subrule_results"] = item["subrule_results"]
             issue, gap = None, None
             if status in {"pass", "fail", "not_applicable"} and not _evidence_refs_supported(
                     refs, sdk_context.get("documents", [])):
@@ -395,8 +399,5 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             row.update(status=status, value={"pass": True, "fail": False}.get(status),
                 confidence=confidence, reason=reason, reminder=reminder,
                 evidence_refs=refs or [])
-            # Preserve SDK subrule assessments for audit without a local coverage gate.
-            if isinstance(item.get("subrule_results"), list):
-                row["subrule_results"] = item["subrule_results"]
     return {"version": VERSION, "input_sha256": digest, "thresholds": {"low": .1, "high": .9},
             "items": rows, "sdk_request_chars": sdk_trace["request_chars"] if pending else 0}

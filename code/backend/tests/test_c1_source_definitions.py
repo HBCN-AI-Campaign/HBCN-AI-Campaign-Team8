@@ -240,6 +240,10 @@ class C1SourceDefinitionTests(unittest.TestCase):
             self.assertEqual(finding["c1_review"]["subrule_results"], row["subrule_results"])
             self.assertEqual(finding["c1"]["items"][rid]["subrule_results"], row["subrule_results"])
             self.assertEqual(finding["rule_result_before_c1"]["status"], "pass")
+            # The fixture has no source quotations: retain the actual analysis,
+            # while keeping its unsupported pass as an unresolved verdict.
+            self.assertEqual(row["status"], "needs_review")
+            self.assertNotIn("service_error", row)
         self.assertEqual(findings[0]["status"], "needs_review")
         self.assertEqual(findings[0]["c1_review"]["subrule_results"][5]["status"], "needs_review")
 
