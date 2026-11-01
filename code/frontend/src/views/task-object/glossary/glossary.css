@@ -1,0 +1,43 @@
+/* 术语就地高亮：虚线下划线、浅色、可点击 */
+.glossary-term {
+  border-bottom: 1px dashed #8aa6e0;
+  color: #315fc4;
+  cursor: help;
+  padding-bottom: 1px;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.glossary-term:hover,
+.glossary-term:focus-visible {
+  background: #eef3fd;
+  border-bottom-color: #315fc4;
+  outline: none;
+  border-radius: 3px;
+}
+
+/* 术语气泡内容 */
+.glossary-popover .ant-popover-inner { max-width: 320px; }
+.glossary-pop-term { font-weight: 600; color: #25334a; display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.glossary-pop-term .anticon { color: #527fe2; }
+.glossary-pop-cat {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 11px;
+  color: #7b889d;
+  background: #f1f4fa;
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+.glossary-pop-def.ant-typography { margin-bottom: 4px; font-size: 13px; line-height: 1.7; }
+.glossary-pop-detail.ant-typography { margin-bottom: 0; font-size: 12px; line-height: 1.6; }
+
+/* 右栏术语表卡片 */
+.glossary-card-title { display: inline-flex; align-items: center; gap: 6px; }
+.glossary-card-title .anticon { color: #527fe2; }
+.glossary-card-intro { font-size: 12px; line-height: 1.6; margin-bottom: 10px; }
+.glossary-card .ant-collapse { border-inline: 0; background: transparent; }
+.glossary-item-label { font-weight: 500; color: #334866; display: inline-flex; align-items: center; gap: 8px; }
+.glossary-item-cat { font-weight: 400; font-size: 11px; }
+.glossary-item-def.ant-typography { margin-bottom: 4px; font-size: 13px; line-height: 1.7; }
+.glossary-item-detail.ant-typography { margin-bottom: 6px; font-size: 12px; line-height: 1.6; }
+.glossary-item-aliases { font-size: 12px; color: #8b96a8; }
+.glossary-item-aliases .ant-tag { margin-inline-end: 4px; }

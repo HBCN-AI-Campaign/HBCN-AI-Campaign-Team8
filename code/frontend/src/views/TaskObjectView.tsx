@@ -56,6 +56,8 @@ import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEviden
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
 import FieldResolutionNotice from './task-object/FieldResolutionNotice'
 import { findingNeedsAction, reviewVersionKey, summarizeReview } from './task-object/reviewSnapshot'
+import GlossaryText from './task-object/glossary/GlossaryText'
+import { useGlossary } from './task-object/glossary/useGlossary'
 
 const statColor: Record<string, string> = {
   pass: 'var(--green)',
@@ -94,6 +96,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [processReportPreviewError, setProcessReportPreviewError] = useState<string | null>(null)
   const [processReportPreviewLoading, setProcessReportPreviewLoading] = useState(false)
   const canReview = role === 'reviewer'
+  // 术语解释：命中索引用于规则说明文字的就地高亮；仅审核人员用到（卡片在右栏按 canReview 渲染）。
+  const glossary = useGlossary()
 
   const checks = useChecks(code, displayName, message, reviewPending, reviewFindings, reviewVerified, reviewVersion, reviewLoaded)
   const {
@@ -510,7 +514,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {r.why && (
         <div className="why">
           <strong>判定说明：</strong>
-          {r.why}
+          {/* 就地高亮说明文字里的专业术语（点击/悬浮查看释义）；仅审核人员启用。 */}
+          {canReview ? <GlossaryText as="span" text={r.why} index={glossary} /> : r.why}
         </div>
       )}
       {r.detail?.length > 0 && (
@@ -526,7 +531,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {r.suggestion && (
         <div className="sug">
           <strong>处理建议：</strong>
-          {r.suggestion}
+          {canReview ? <GlossaryText as="span" text={r.suggestion} index={glossary} /> : r.suggestion}
         </div>
       )}
     </div>
