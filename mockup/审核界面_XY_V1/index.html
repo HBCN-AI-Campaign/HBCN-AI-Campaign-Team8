@@ -522,19 +522,20 @@ const LEVEL_OF  = { match:'low', diff:'mid', infer:'high' };
 const BASIS_NAME = { match:'完全一致', diff:'不一致', infer:'AI 流程判定' };
 
 /* 材料树：提款指令是一切的主单；一份提款对一份 FOL、一笔或多笔支付指令；
-   每笔支付指令下面是它自己的支持性材料（不再跨支付指令重复出现）。 */
+   每笔支付指令下面是它自己的支持性材料（不再跨支付指令重复出现）。
+   支持性材料归支付指令 3——四份单据金额 440,593.46 与支付指令 3 等额。 */
 const TREE = [{
   id:'dd', label:'提款指令', code:'DRAWDOWN_INSTRUCTION-01', kind:'dd', children:[
     { id:'fol', label:'授信函 FOL', code:'FACILITY_LETTER-01', kind:'fol' },
-    { id:'pi1', label:'支付指令 1', code:'PAYMENT_INSTRUCTION-01', kind:'pi', children:[
+    { id:'pi1', label:'支付指令 1', code:'PAYMENT_INSTRUCTION-01', kind:'pi' },
+    { id:'pi2', label:'支付指令 2', code:'PAYMENT_INSTRUCTION-02', kind:'pi' },
+    { id:'pi3', label:'支付指令 3', code:'PAYMENT_INSTRUCTION-03', kind:'pi', children:[
       { id:'cc',  label:'商业合同', code:'COMMERCIAL_CONTRACT-01', kind:'cc' },
       { id:'pfi', label:'形式发票', code:'PROFORMA_INVOICE-01', kind:'pfi' },
       { id:'wb',  label:'运单',     code:'WAYBILL-01', kind:'wb' },
       { id:'po',  label:'商业订单', code:null, kind:'po', missing:true },
       { id:'cd',  label:'报关单',   code:'CUSTOMS_DECLARATION-01', kind:'cd' }
-    ]},
-    { id:'pi2', label:'支付指令 2', code:'PAYMENT_INSTRUCTION-02', kind:'pi' },
-    { id:'pi3', label:'支付指令 3', code:'PAYMENT_INSTRUCTION-03', kind:'pi' }
+    ]}
   ]
 }];
 
@@ -620,12 +621,11 @@ const FINDINGS = [
     badIdx:0,
     reason:'规则要求付款日不晚于提款日。本笔 2026-12-13 比提款日晚 62 天，比该笔到期日也晚 32 天。两个日期都能直接读出来，差异明确；是否属已批准的延期付款，需人工判断。' },
 
-  { id:'F13', node:'pi1', rule:'T08', name:'交易金额与支付分配', basis:'diff', dev:'差 439,593.46', kv:'amount',
+  { id:'F13', node:'pi1', rule:'T08', name:'交易金额与支付分配', basis:'infer', kv:'amount',
     src:'支持性文件检查!C10',
     sides:[{doc:'支付指令 1',field:'金额',value:'CNY 1,000.00',page:1},
-           {doc:'合同 / 发票 / 报关单',field:'金额',value:'CNY 440,593.46',page:1}],
-    badIdx:0,
-    reason:'本笔 1,000.00 与同一套支持性单据的应付额 440,593.46 相差 439,593.46，对不上任何一张单据。而金额完全相等的 440,593.46 出现在支付指令 3，疑似材料挂错。差异明确，需人工判断。' },
+           {doc:'支持性材料',field:'状态',value:'无（本笔未挂支持性文件）',page:1}],
+    reason:'本笔没有任何单据金额可与 1,000.00 对照。AI 只能按整笔贸易的单据总额去反推本笔应支付多少，属推理结论，需人工判断；补件后可重算。' },
 
   { id:'F14', node:'pi1', rule:'B02', name:'大写金额', basis:'match', kv:'amount_in_words',
     src:'Sheet1!B02',
@@ -633,11 +633,11 @@ const FINDINGS = [
            {doc:'支付指令 1',field:'小写',value:'CNY 1,000.00',page:1}],
     reason:'大写 One thousand RMB 与小写 CNY 1,000.00 完全对得上，属完全一致。' },
 
-  { id:'F15', node:'pi1', rule:'T07', name:'贷款去向与国别', basis:'match', kv:'payee_bank_country',
-    src:'支持性文件检查!C9',
-    sides:[{doc:'支付指令 1',field:'收款行国别',value:'KOREA, REPUBLIC OF',page:1},
-           {doc:'运单 / 报关单',field:'启运国',value:'KOREA / 韩国',page:1}],
-    reason:'「KOREA, REPUBLIC OF」与「KOREA / 韩国」按 ISO 3166 归一为同一国家（KR），属等价写法，完全一致。' },
+  { id:'F15', node:'pi1', rule:'T05', name:'卖方与收款人', basis:'infer', kv:'payee',
+    src:'支持性文件检查!C7',
+    sides:[{doc:'支付指令 1',field:'收款人',value:'EFG有限公司',page:1},
+           {doc:'支持性材料',field:'状态',value:'无（本笔未挂支持性文件）',page:1}],
+    reason:'本笔没有支持性材料，收款人没有合同卖方可比。AI 只能依据收款账号、历史交易与合同卖方名册去推断是否同一主体、是否属关联方／涉制裁国别，属流程结论，必须人工判断。' },
 
   /* ---------- 支付指令 2 ---------- */
   { id:'F16', node:'pi2', rule:'B01', name:'支付币种与提款币种', basis:'diff', dev:'USD ≠ CNY', kv:'currency',
@@ -680,17 +680,17 @@ const FINDINGS = [
     badIdx:0,
     reason:'比提款日晚 59 天、比到期日晚 29 天。日期差异明确，需人工说明。' },
 
-  { id:'F22', node:'pi3', rule:'T08', name:'交易金额与支付分配', basis:'infer', kv:'amount',
+  { id:'F22', node:'pi3', rule:'T08', name:'交易金额与支付分配', basis:'match', kv:'amount',
     src:'支持性文件检查!C10',
     sides:[{doc:'支付指令 3',field:'金额',value:'CNY 440,593.46',page:1},
            {doc:'商业合同 / 形式发票 / 报关单',field:'金额',value:'CNY 440,593.46',page:1}],
-    reason:'金额与单据完全相等，但材料并不挂在本笔名下，而是挂在只有 1,000 元的支付指令 1。AI 是通过金额匹配反推出「材料应属本笔」，属流程结论，需人工确认后改挂，改挂后 T05/T08/T09 会自动重算。' },
+    reason:'三份单据金额与支付指令金额完全相等，折算到分位也一致。材料归属正确后本条可直接通过。' },
 
-  { id:'F23', node:'pi3', rule:'T05', name:'卖方与收款人', basis:'infer', kv:'payee',
+  { id:'F23', node:'pi3', rule:'T05', name:'卖方与收款人', basis:'match', kv:'payee',
     src:'支持性文件检查!C7',
     sides:[{doc:'支付指令 3',field:'收款人',value:'EFG有限公司',page:1},
-           {doc:'支持性材料',field:'状态',value:'无（本笔未挂支持性文件）',page:1}],
-    reason:'收款人没有挂在本笔的支持性材料可比，AI 只能按金额推断本笔对应的应是那套 440,593.46 的材料，属推理结论。确认改挂后可自动核过。' },
+           {doc:'商业合同',field:'卖方',value:'EFG有限公司',page:1}],
+    reason:'收款人与合同卖方逐字一致，属完全一致。关联方与制裁国别由独立名单核验，不在本条。' },
 
   { id:'F24', node:'pi3', rule:'B02', name:'大写金额', basis:'match', kv:'amount_in_words',
     src:'Sheet1!B02',
@@ -701,16 +701,16 @@ const FINDINGS = [
   { id:'F25', node:'pi3', rule:'T07', name:'贷款去向与国别', basis:'match', kv:'payee_bank_country',
     src:'支持性文件检查!C9',
     sides:[{doc:'支付指令 3',field:'收款行国别',value:'REPUBLIC OF KOREA',page:1},
-           {doc:'支付指令 1',field:'收款行国别',value:'KOREA, REPUBLIC OF',page:1}],
-    reason:'同一国家的两种写法，归一后一致，属完全一致。' },
+           {doc:'运单 / 报关单',field:'启运国',value:'KOREA / 韩国',page:1}],
+    reason:'「REPUBLIC OF KOREA」与「KOREA / 韩国」按 ISO 3166 归一为同一国家（KR），资金去向与物流方向一致，属完全一致。' },
 
   /* ---------- 商业合同 ---------- */
   { id:'F26', node:'cc', rule:'T04', name:'日期与支付账期', basis:'diff', dev:'晚约 10 个月', kv:'payment_terms',
     src:'支持性文件检查!C6',
     sides:[{doc:'商业合同',field:'付款条件',value:'O/A 90 days from B/L date（提单日 2025-10-29）',page:1},
-           {doc:'三笔支付指令',field:'付款日期',value:'2026-12-10 ~ 2026-12-14',page:1}],
+           {doc:'支付指令 3',field:'付款日期',value:'2026-12-10',page:1}],
     badIdx:0,
-    reason:'按合同账期应付日约为 2026-01-27，实际付款晚了约 10 个月。日期都能算出来，差异明确；若属已批准的延期付款，请在处置时选「通过」并写说明。' },
+    reason:'按合同账期应付日约为 2026-01-27，本笔 2026-12-10 才付，晚了约 10 个月。日期都能算出来，差异明确；若属已批准的延期付款，请在处置时选「通过」并写说明。' },
 
   { id:'F27', node:'cc', rule:'T01', name:'合同与订单关联', basis:'match', kv:'contract_no',
     src:'支持性文件检查!C2:C3',
@@ -790,15 +790,15 @@ const OVERVIEW = {
       ['task','任务编号','2026-0004','num'], ['borrower_all','借款人（以 FOL 为准）','ABCD-CHINA HOLDING CORP. 等 14 家',''],
       ['amount_all','提款金额','CNY 12,000,000.00','num'], ['dates_all','提款日 / 到期日','2026-10-12 / 2026-11-11','num'],
       ['pays_all','支付指令','3 笔（其中 2 笔无支持性材料）',''], ['sum_all','支付合计','CNY 441,593.46 + USD 1,000.00','num'],
-      ['supp_all','支持性材料','4 份（商业订单未提供）',''], ['risk_all','对比结果','高 8 · 中 8 · 低 20',''],
+      ['supp_all','支持性材料','4 份（商业订单未提供）',''], ['risk_all','对比结果','高 8 · 中 7 · 低 21',''],
       ['status_all','提交状态','未提交','']
     ],
     payments:[
-      {no:'1', date:'2026-12-13', amount:'CNY 1,000.00', payee:'EFG有限公司', supp:'4 份', high:0, mid:2, low:2},
+      {no:'1', date:'2026-12-13', amount:'CNY 1,000.00', payee:'EFG有限公司', supp:'无', high:2, mid:1, low:1},
       {no:'2', date:'2026-12-14', amount:'USD 1,000.00', payee:'EFG有限公司', supp:'无', high:2, mid:2, low:1},
-      {no:'3', date:'2026-12-10', amount:'CNY 440,593.46', payee:'EFG有限公司', supp:'无', high:2, mid:1, low:2}
+      {no:'3', date:'2026-12-10', amount:'CNY 440,593.46', payee:'EFG有限公司', supp:'4 份', high:0, mid:1, low:4}
     ],
-    note:'三笔支付合计为提款金额的 3.7%；三笔付款日均晚于提款到期日 2026-11-11。支付指令 2、3 没有支持性材料，而金额最匹配的支持性材料挂在支付指令 1 名下。'
+    note:'三笔支付合计为提款金额的 3.7%；三笔付款日均晚于提款到期日 2026-11-11。支付指令 1、2 没有支持性材料，四份单据全部挂在支付指令 3 名下。'
   },
   dd: {
     title:'提款指令', code:'DRAWDOWN_INSTRUCTION-01', sub:'主单 · 对应 1 份 FOL、3 笔支付指令',
@@ -817,9 +817,9 @@ const OVERVIEW = {
       ['payments','支付指令','3 笔','']
     ],
     payments:[
-      {no:'1', date:'2026-12-13', amount:'CNY 1,000.00', payee:'EFG有限公司', supp:'4 份', high:0, mid:2, low:2},
+      {no:'1', date:'2026-12-13', amount:'CNY 1,000.00', payee:'EFG有限公司', supp:'无', high:2, mid:1, low:1},
       {no:'2', date:'2026-12-14', amount:'USD 1,000.00', payee:'EFG有限公司', supp:'无', high:2, mid:2, low:1},
-      {no:'3', date:'2026-12-10', amount:'CNY 440,593.46', payee:'EFG有限公司', supp:'无', high:2, mid:1, low:2}
+      {no:'3', date:'2026-12-10', amount:'CNY 440,593.46', payee:'EFG有限公司', supp:'4 份', high:0, mid:1, low:4}
     ],
     note:'三笔支付合计 CNY 441,593.46 + USD 1,000.00，为提款金额的 3.7%；且三笔付款日均晚于本笔提款到期日 2026-11-11。'
   },
@@ -835,7 +835,7 @@ const OVERVIEW = {
     note:'FOL 借款人清单为 14 家境内主体；提款指令借款人栏位解析异常，需人工确认本笔借款人后再做买方比对。'
   },
   pi1: {
-    title:'支付指令 1', code:'PAYMENT_INSTRUCTION-01', sub:'支持性材料 4 份（商业订单未提供）',
+    title:'支付指令 1', code:'PAYMENT_INSTRUCTION-01', sub:'无支持性材料',
     kv:[
       ['payee','收款人','EFG有限公司',''], ['amount','金额','CNY 1,000.00','num'],
       ['payment_date','付款日期','2026-12-13','num'], ['debit_date','扣款日期','2026-12-13','num'],
@@ -845,7 +845,7 @@ const OVERVIEW = {
       ['remitter_name','汇款人','ABCD有限公司',''], ['transaction_remark','汇款附言','（空）','warn'],
       ['amount_in_words','大写金额','One thousand RMB',''], ['payment_account','付款账号','012-345678-901','num']
     ],
-    note:'本笔 1,000.00 与名下 4 份支持性材料的 440,593.46 不匹配；金额相等的支付指令 3 反而没有支持性材料。'
+    note:'本笔未挂支持性材料。金额 1,000.00 与收款人「EFG有限公司」都缺少单据可核，T08 / T05 只能给出推理结论。'
   },
   pi2: {
     title:'支付指令 2', code:'PAYMENT_INSTRUCTION-02', sub:'无支持性材料',
@@ -861,7 +861,7 @@ const OVERVIEW = {
     note:'美元支付，与本笔人民币提款币种不同；且本笔无任何支持性材料，金额与收款人均无法与单据核对。'
   },
   pi3: {
-    title:'支付指令 3', code:'PAYMENT_INSTRUCTION-03', sub:'无支持性材料（金额与合同等值，疑材料错挂）',
+    title:'支付指令 3', code:'PAYMENT_INSTRUCTION-03', sub:'支持性材料 4 份（商业订单未提供）',
     kv:[
       ['payee','收款人','EFG有限公司',''], ['amount','金额','CNY 440,593.46','num'],
       ['payment_date','付款日期','2026-12-10','num'], ['debit_date','扣款日期','2026-12-10','num'],
@@ -871,10 +871,10 @@ const OVERVIEW = {
       ['remitter_name','汇款人','ABCD有限公司',''], ['transaction_remark','汇款附言','（空）','warn'],
       ['amount_in_words','大写金额','Four Hundred Forty Thousand Five Hundred Ninety-three ...',''], ['payment_account','付款账号','012-345678-901','num']
     ],
-    note:'金额与商业合同 / 形式发票 / 报关单完全相等（440,593.46），但本笔未挂支持性材料——建议把支付指令 1 名下的 4 份材料改挂到本笔。'
+    note:'四份支持性材料挂在本笔名下，金额与合同 / 发票 / 报关单完全相等（440,593.46），T08 / T05 / T07 均由推理级降为完全一致。'
   },
   cc: {
-    title:'商业合同', code:'COMMERCIAL_CONTRACT-01', sub:'支付指令 1 名下的支持性材料',
+    title:'商业合同', code:'COMMERCIAL_CONTRACT-01', sub:'支付指令 3 名下的支持性材料',
     kv:[
       ['contract_no','合同号','AB-CDEF2025-OCT 28','num'], ['date','合同日期','2025-10-28','num'],
       ['buyer','买方','ABCD有限公司',''], ['seller','卖方','EFG有限公司',''],
@@ -886,7 +886,7 @@ const OVERVIEW = {
     note:'付款条件为提单日后 90 天，与三笔支付的实际付款日相差约 10 个月；合同未载明收款账户，T12 无法比对。'
   },
   pfi: {
-    title:'形式发票', code:'PROFORMA_INVOICE-01', sub:'支付指令 1 名下的支持性材料',
+    title:'形式发票', code:'PROFORMA_INVOICE-01', sub:'支付指令 3 名下的支持性材料',
     kv:[
       ['invoice_no','发票号','9000123456','num'], ['date','发票日期','2025-10-29','num'],
       ['contract_no','合同号','AB CDEF2025-OCT 28',''], ['buyer','买方','ABCD有限公司',''],
@@ -896,7 +896,7 @@ const OVERVIEW = {
     ]
   },
   wb: {
-    title:'运单', code:'WAYBILL-01', sub:'支付指令 1 名下的支持性材料',
+    title:'运单', code:'WAYBILL-01', sub:'支付指令 3 名下的支持性材料',
     kv:[
       ['bill_no','提单号','HIJKLMN2512301','num'], ['shipment_date','装运日','2025-10-29','num'],
       ['seller','发货人','EFG有限公司',''], ['buyer','收货人','ABCD有限公司',''],
@@ -907,7 +907,7 @@ const OVERVIEW = {
     ]
   },
   cd: {
-    title:'报关单', code:'CUSTOMS_DECLARATION-01', sub:'支付指令 1 名下的支持性材料',
+    title:'报关单', code:'CUSTOMS_DECLARATION-01', sub:'支付指令 3 名下的支持性材料',
     kv:[
       ['date','申报日期','2025-11-02','num'], ['contract_no','合同号','AB-CDEF2025-OCT 28','num'],
       ['bill_no','提单号','HIJKLMN2512301','num'], ['amount','金额','CNY 440,593.46','num'],
@@ -1057,7 +1057,7 @@ function renderOverview(){
     host.innerHTML = '<div class="over"><div class="over-top"><div class="over-title">'
       + '<h2>'+d.title+'</h2><div class="meta">本套材料未提供</div></div></div>'
       + '<div class="empty-box"><div class="big">商业订单未提供</div>'
-      + '<div>T03 / T01 中「订单号」相关比对已跳过，不视为缺陷；如后续补件，材料树会自动挂到支付指令 1 名下。</div>'
+      + '<div>T03 / T01 中「订单号」相关比对已跳过，不视为缺陷；如后续补件，材料树会自动挂到支付指令 3 名下。</div>'
       + '</div></div>';
     return;
   }
@@ -1284,7 +1284,7 @@ function rowHtml(f){
 const QUICK = [
   '为什么付款日期判中风险？',
   '高风险和中风险差在哪？',
-  '支持性材料是不是挂错了？',
+  '支付指令 1 为什么有两条高风险？',
   '这笔提款还差多少钱没支付？'
 ];
 
@@ -1315,13 +1315,15 @@ function renderAssistant(){
 }
 
 function reply(question){
-  if (question.includes('风险') && (question.includes('差') || question.includes('区别') || question.includes('为什么')))
-    return '看的是「这条结论怎么得出来的」，不是差异大小：\n\n· 低风险 — 两边值完全一致（含单位换算、币种折算、同义写法），规则比对直接通过。\n· 中风险 — 两边值不一致，差异摆在那儿看得见，要不要接受由你判断。比如付款日晚了 62 天。\n· 高风险 — 没有可比对的一对值，结论是 AI 调取流程与规则推理出来的，必须你判断。比如受托支付是否真的走了受托、材料该挂在谁名下。\n\n所以差异越大不等于等级越高：中风险是「看得见的不一致」，高风险是「AI 替你做了一步推理」。';
-  if (question.includes('差') || question.includes('多少'))
+  if (question.includes('两条') || question.includes('支付指令 1'))
+    return '支付指令 1 是 CNY 1,000.00，名下没有任何支持性材料，所以 T08（金额）和 T05（收款人）都拿不到可比对的一对值——AI 只能按整笔贸易的单据总额、收款账号和历史交易去反推。\n\n依据是「推理」而不是「比对」，按口径就是高风险，需要人判断推理成不成立。对比支付指令 3：材料挂对了之后，T08 / T05 / T07 三样全部变成「完全一致」的低风险。\n\n这就是材料归属为什么重要。';
+  if (question.includes('差在哪') || question.includes('区别') || question.includes('怎么分') || question.includes('口径'))
+    return '看的是「这条结论怎么得出来的」，不是差异大小：\n\n· 低风险 — 两边值完全一致（含单位换算、币种折算、同义写法），规则比对直接通过。\n· 中风险 — 两边值不一致，差异摆在那儿看得见，要不要接受由你判断。比如付款日晚了 62 天。\n· 高风险 — 没有可比对的一对值，结论是 AI 调取流程与规则推理出来的，必须你判断。比如受托支付是否真的走了受托、某笔支付有没有材料可核。\n\n所以差异越大不等于等级越高：中风险是「看得见的不一致」，高风险是「AI 替你做了一步推理」。';
+  if (question.includes('多少') || question.includes('还差'))
     return '三笔支付合计 CNY 441,593.46 + USD 1,000.00。按 B01 口径折算后约为提款金额 12,000,000 的 3.7%，尚有约 1,155 万未支付。\n\n如果这是分次提用、分次支付，需要在业务说明里写清剩余资金的支付计划。';
-  if (question.includes('挂错') || question.includes('材料'))
-    return '从金额看很可能错挂：支付指令 1 只有 1,000.00，却挂着 440,593.46 的四份支持性材料；而金额恰好等于 440,593.46 的支付指令 3 一份都没有。\n\n建议核对后把这四份材料改挂到支付指令 3，改挂后 T05 / T08 / T09 会自动重算。';
-  return '从本页数据看，最需要先处理的是三件事：① 三笔付款日都晚于提款到期日（T04，3 条中风险，差异明确）；② 支付指令 2 是美元、与本次人民币提款币种不同（B01）；③ 支持性材料疑似错挂到支付指令 1（T08/T05，AI 按金额反推，属高风险需你确认）。\n\n以上不改变审核结论，处置仍需你确认。';
+  if (question.includes('挂') || question.includes('材料'))
+    return '四份支持性材料（金额都是 440,593.46）现在挂在支付指令 3 名下，与这笔的金额完全等额。\n\n原来挂在支付指令 1 时，支付指令 1 只有 1,000.00 却背着 440,593.46 的单据，而金额真正相等的支付指令 3 一份都没有。归属修正后，支付指令 3 的 T08 / T05 / T07 从推理级降为完全一致，支付指令 1 反过来多了两条高风险。';
+  return '从本页数据看，最需要先处理的是三件事：① 三笔付款日都晚于提款到期日（T04，3 条中风险，差异明确）；② 支付指令 2 是美元、与本次人民币提款币种不同（B01）；③ 支付指令 1、2 都没有支持性材料，因此 T05 / T08 只能给推理级结论（4 条高风险）。\n\n以上不改变审核结论，处置仍需你确认。';
 }
 
 function send(){
