@@ -41,7 +41,12 @@ class _RuleItem(_ResultItem):
     subrule_results: list[dict[str, Any]] = Field(default_factory=list)
 
 
-OPERATIONS = {"field_resolution", "rule_review"}
+class _SemanticItem(_ResultItem):
+    equal: bool
+    reason: str = ""
+
+
+OPERATIONS = {"field_resolution", "rule_review", "semantic_match"}
 _DEFAULT_TIMEOUT = httpx.Timeout(settings.AI_REQUEST_TIMEOUT, connect=5.0)
 _RUNTIME_EVENTS = {"session.execution.failed", "session.execution.interrupted"}
 _RUNTIME_TYPES = {
@@ -88,6 +93,38 @@ def _safe_runtime_warning(event: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _business_instructions(operation: str) -> str:
+    if operation == "semantic_match":
+        return (
+            "Return JSON only, with object {items:[...]}. "
+            "For every input item preserve id exactly and return equal (boolean), "
+            "confidence (number or null), reason (string), reminder (string or array), evidence_refs (array). "
+            "Judge whether the two values a and b are SEMANTICALLY EQUIVALENT, not just equal strings. "
+            "They may be in Chinese or English and may be paraphrases, synonyms, abbreviations vs full names, "
+            "or the same entity written differently. "
+            "kind hints the comparison domain: name=company/entity names, purpose=loan purpose category, "
+            "goods=trade goods/service description, country=country/region, currency=currency, "
+            "forbidden_purpose=whether value 'a' expresses a forbidden loan purpose, account=account numbers, "
+            "text=general text. "
+            "For kind=goods, trade documents describe the SAME cargo at different granularity: "
+            "a customs declaration uses the broad HS tariff description (e.g. 非合金钢镀锌卷板, "
+            "'non-alloy steel, galvanized, in coils'), while the commercial contract / invoice / waybill "
+            "uses a specific brand, grade and dimension (e.g. 'CR POSMAC 1.5 COIL'). "
+            "Treat a broad tariff description and a specific grade as SEMANTICALLY EQUIVALENT when they are "
+            "compatible on goods category, base material, coating/grade family and product form "
+            "(coil/sheet/plate/bar); a specific grade is a subset of the broad tariff description. "
+            "Brand or trademark names imply their product family (e.g. POSMAC denotes a Zn-Al-Mg coated "
+            "steel coil). Numeric dimensions such as thickness or width do not change the goods identity. "
+            "Still return equal=false when the goods category or product form genuinely differs "
+            "(e.g. steel coil vs aluminium sheet, hot-rolled vs cold-rolled where the distinction is stated). "
+            "For kind=forbidden_purpose, b is empty; return equal=true when value a expresses a forbidden "
+            "loan purpose (e.g. shareholder dividend, equity/securities/futures/real-estate investment, "
+            "re-lending, bill settlement, bonus payment, penalty payment, inflating fiscal revenue, "
+            "new local government hidden debt, or state-prohibited production/trading), else equal=false. "
+            "Do not treat mere spelling/case/whitespace/format differences as different meaning. "
+            "Do not invent facts; when genuinely unable to determine, set equal=false and confidence=null "
+            "with a reason explaining the uncertainty. "
+            "Set confidence as a number 0..1 or null. Keep reason concise and in Chinese."
+        )
     if operation == "field_resolution":
         return (
             "Return JSON only, with object {items:[...]}. "
@@ -182,7 +219,9 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
                 raise ValueError("missing_or_duplicate_item")
             if matches[0].get("error"):
                 raise ValueError("upstream_item_error")
-            candidate = (_FieldItem if operation == "field_resolution" else _RuleItem).model_validate(matches[0]).model_dump()
+            candidate = (_FieldItem if operation == "field_resolution"
+                         else _SemanticItem if operation == "semantic_match"
+                         else _RuleItem).model_validate(matches[0]).model_dump()
             candidate["id"] = item_id
             if operation == "field_resolution":
                 doc_code = original.get("doc_code") or item_id.rsplit(":", 1)[0]
@@ -201,6 +240,8 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
             fallback = dict(id=item_id, confidence=None, reason="AI structured item missing or invalid", reminder="本项技术失败，已有值与证据应由调用方保留", evidence_refs=[], error="invalid_item")
             if operation == "field_resolution":
                 fallback.update(value=original.get("value", original.get("current_value")), value_origin=original.get("value_origin", "unknown"), verification_status="needs_review")
+            elif operation == "semantic_match":
+                fallback.update(equal=False, reason="AI 语义判断失败或返回无效")
             else:
                 fallback.update(status="needs_review")
             output.append(fallback)

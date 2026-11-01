@@ -32,7 +32,7 @@ type Evidence = {
 
 type RunInput = {
   mode: "chat" | "business"
-  operation?: "field_resolution" | "rule_review"
+  operation?: "field_resolution" | "rule_review" | "semantic_match"
   business_payload?: Record<string, unknown>
   business_evidence?: PreparedBusinessEvidence
   evidence_reads?: Array<Record<string, unknown>>
@@ -125,7 +125,7 @@ function parseRun(value: unknown): RunInput | null {
       page: typeof item.page === "number" && Number.isFinite(item.page) ? item.page : null,
       reference_id: typeof item.reference_id === 'string' && /^E[1-9][0-9]*$/.test(item.reference_id) ? item.reference_id : null,
     }))
-  const operation = input.operation === "field_resolution" || input.operation === "rule_review" ? input.operation : undefined
+  const operation = input.operation === "field_resolution" || input.operation === "rule_review" || input.operation === "semantic_match" ? input.operation : undefined
   const business_payload = input.business_payload && typeof input.business_payload === "object" ? input.business_payload as Record<string, unknown> : undefined
   if (mode === "business" && (!operation || !business_payload)) return null
   return { mode, operation, business_payload,

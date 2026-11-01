@@ -110,6 +110,30 @@ body {
 .rname {
   font-weight: 600;
 }
+/* 规则序号（明细规则表编号，如「11.」），灰色等宽小字 */
+.sub-no {
+  font-weight: 600;
+  color: var(--text-secondary, #8c8c8c);
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+/* 同一规则序号下的多条明细，收在展开区里逐条列出 */
+.sub-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sub-rule + .sub-rule {
+  border-top: 1px dashed var(--border, #f0f0f0);
+  padding-top: 12px;
+}
+.sub-rule-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
 /* 极简比对字段名（如「币种」），加粗、不换行 */
 .rname-short {
   font-weight: 600;

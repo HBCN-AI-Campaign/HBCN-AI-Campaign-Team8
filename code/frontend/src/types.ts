@@ -130,11 +130,15 @@ export interface RefreshParsingResponse {
   field_resolution?: Record<string, unknown> | null
 }
 
-export type CheckStatus = 'pass' | 'fail' | 'warn'
+export type CheckStatus = 'pass' | 'fail' | 'warn' | 'skip'
 
 export interface CheckResult {
   rule_id: string
   rule_name: string
+  rule_no: number       // 规则序号（明细规则表 1~33），0 表示未归入序号
+  sub_no: number        // 明细序号（同一规则序号下的子规则序号）
+  rule_no_name?: string    // 规则序号名称（如「日期」「分支行」）
+  rule_no_category?: string  // 规则序号所属比对类别
   dimension: string
   status: CheckStatus
   why: string
