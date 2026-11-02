@@ -38,6 +38,8 @@ import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import { useAuthStore } from '@/stores/auth'
 import { isParseRunId, readParseRun, rememberParseRun } from '@/parsing/runStorage'
+import { rowsText } from '@/parsing/fieldRowsText'
+import { ValueText } from '@/parsing/ValueText'
 import { createUploadId } from '@/parsing/uploadId'
 import './CreateTaskView.css'
 
@@ -592,7 +594,18 @@ export default function CreateTaskView() {
           ? { background: '#fff8e6', boxShadow: '0 0 0 1px var(--amber) inset' }
           : undefined
         if (row.kind === 'json') {
-          return <Input.TextArea aria-label={row.label} rows={4} readOnly value={JSON.stringify(row.value, null, 2)} />
+          // 行字段给人看的是"哪一家、哪个品种、多少钱"，不是内部行结构。
+          // 行字段这里只读（要改在核对面板按行改），按统一口径限高滚动，不折叠、不截断。
+          return (
+            <div
+              style={{
+                border: '1px solid #d9d9d9', borderRadius: 6, padding: '4px 8px',
+                fontSize: 13, lineHeight: 1.7, background: '#fafafa',
+              }}
+            >
+              <ValueText text={rowsText(row.key, row.value) || '未识别'} />
+            </div>
+          )
         }
         if (row.kind === 'list') {
           return (
@@ -618,10 +631,13 @@ export default function CreateTaskView() {
           )
         }
         return (
-          <Input
+          // 文本字段也按统一口径：短值就是一行输入框，长值（用途、提款方式这类）自己撑到
+          // 约 240px 就在框内滚，不压成一行让人横向拖着看。
+          <Input.TextArea
             aria-label={row.label}
-            value={row.value as string}
-            style={reviewStyle}
+            value={(row.value as string | null | undefined) ?? ''}
+            autoSize={{ minRows: 1, maxRows: 10 }}
+            style={{ fontSize: 13, lineHeight: 1.7, ...reviewStyle }}
             onChange={(e) => updateField(docIdx, fieldIdx, e.target.value)}
           />
         )

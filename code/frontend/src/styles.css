@@ -110,6 +110,30 @@ body {
 .rname {
   font-weight: 600;
 }
+/* 规则序号（明细规则表编号，如「11.」），灰色等宽小字 */
+.sub-no {
+  font-weight: 600;
+  color: var(--text-secondary, #8c8c8c);
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+/* 同一规则序号下的多条明细，收在展开区里逐条列出 */
+.sub-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sub-rule + .sub-rule {
+  border-top: 1px dashed var(--border, #f0f0f0);
+  padding-top: 12px;
+}
+.sub-rule-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
 /* 极简比对字段名（如「币种」），加粗、不换行 */
 .rname-short {
   font-weight: 600;
@@ -574,6 +598,69 @@ tr:hover .rule-edit-btn,
 .field-evidence-table .ant-space-vertical { max-width: 100%; }
 .field-evidence-table .ant-tag { white-space: normal; margin-inline-end: 0; }
 .field-evidence-table pre { overflow-wrap: anywhere; max-width: 100%; }
+/* 核对面板：待核查与已核对共用一套"一行一条"，区别只在默认展开与否 + 图标颜色。 */
+.evidence-doc { border: 1px solid #dce2eb; border-radius: 10px; background: #fff; margin-bottom: 12px; overflow: hidden; }
+.evidence-doc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; cursor: pointer; background: #fbfcfe; }
+.evidence-doc-head:hover { background: #f5f8fd; }
+.evidence-doc-head:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.evidence-doc-caret { color: var(--muted); width: 12px; flex: 0 0 auto; }
+.evidence-doc-body { padding: 10px 12px 6px; border-top: 1px solid #dce2eb; }
+.field-group { margin-top: 8px; }
+.field-group + .field-group { margin-top: 8px; border-top: 1px dashed #dce2eb; padding-top: 8px; }
+.field-group-title { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.field-row { border-bottom: 1px solid #eef1f6; }
+.field-row:last-child { border-bottom: none; }
+.field-row-pending { background: #fffdf6; }
+.field-row-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 2px; background: none; border: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.field-row-head:hover { background: #f7f9fc; }
+.field-row-head:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.field-row-label { flex: 0 0 152px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-row-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-row-value-empty { color: var(--muted); font-style: italic; }
+/* 右侧三列固定宽度：状态框宽度随文字长短变，一行里几个状态框就参差不齐，
+   扫一列时眼睛找不到落点。定宽 + 右对齐，让它们成一竖条。 */
+.field-row-status { flex: 0 0 84px; display: flex; justify-content: flex-end; }
+.field-row-status .ant-tag { width: 100%; margin-inline-end: 0; text-align: center; font-size: 12px; }
+.field-row-dirty { margin-inline-end: 0; }
+.field-row-source { flex: 0 0 86px; text-align: right; white-space: nowrap; font-size: 12px; }
+.field-row-source .ant-typography { font-size: 12px; }
+.field-row-toggle { flex: 0 0 30px; text-align: right; color: var(--blue); font-size: 12px; }
+.field-row-body { padding: 6px 2px 10px 24px; display: flex; flex-direction: column; gap: 6px; }
+/* 左边落表的值框，右边一小块固定留给"去哪看原件"。两块并排，
+   值再长也不会把定位按钮挤到看不见的地方。 */
+.field-row-main { display: flex; align-items: flex-start; gap: 8px; }
+/* 值框：高度跟着值走，封顶 168px，超过就在框里滚。
+   固定高度对一行值太空、对长值是浪费；封顶是为了让展开三四个字段时还能一屏看全。 */
+.field-row-value-box {
+  flex: 1 1 auto; min-width: 0; min-height: 42px; max-height: 168px; overflow: auto;
+  padding: 6px 10px; border: 1px solid #d9d9d9; border-radius: 8px; background: #fff;
+}
+.field-row-value-box:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(47, 111, 233, .12); }
+/* 框里只留一个框：值本身那个输入域去掉边框，避免"框中框"。
+   只针对直接子元素——行字段表格里的单元格输入框要保留自己的边框。 */
+.field-row-value-box > .ant-input,
+.field-row-value-box > .ant-input:focus,
+.field-row-value-box > .ant-input-focused { border: none; box-shadow: none; background: transparent; padding: 0; resize: none; }
+.field-row-locate {
+  flex: 0 0 96px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 6px; border: 1px solid #dce2eb; border-radius: 8px; background: #fbfcfe;
+}
+.field-row-locate .ant-btn { padding-inline: 4px; }
+.field-row-locate-note { font-size: 11px; color: var(--muted); line-height: 1.4; text-align: center; }
+/* 值框下面就是这条判定的理由：为什么该你看、哪里读坏了。一段话，不堆标签。 */
+.field-row-reason { font-size: 12px; color: var(--muted); line-height: 1.7; white-space: pre-wrap; }
+.field-row-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px; }
+@media (max-width: 900px) {
+  /* 右侧三列固定宽度加起来 194px，窄屏要收，不然值列没地方了。 */
+  .field-row-status { flex-basis: 68px; }
+  .field-row-source { flex-basis: 72px; }
+}
+@media (max-width: 720px) {
+  .field-row-label { flex-basis: 104px; }
+  /* 窄屏并排放不下：值框占满一行，定位原文挪到下面右对齐。 */
+  .field-row-main { flex-direction: column; align-items: stretch; }
+  .field-row-locate { flex: 0 0 auto; align-self: flex-end; min-width: 96px; }
+}
 .todo-overview {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

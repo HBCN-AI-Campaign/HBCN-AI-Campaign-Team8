@@ -27,7 +27,7 @@ from ..config import settings
 from ..models import Role, TaskStatus, User
 from ..parse_agent import parse_files
 from ..rule_engine import summarize
-from ..rule_engine.rule_meta import get_rule_meta
+from ..rule_engine.rule_meta import get_rule_meta, get_rule_no, get_rule_no_meta
 from ..schemas import (
     BusinessReviewAdviceIn,
     BusinessReviewResolutionIn,
@@ -37,14 +37,23 @@ from ..schemas import (
     FieldVerificationIn,
     FieldVerificationOut,
     ParseResult,
+    ReviewerOut,
     RunSummary,
     StatusAction,
+    SubmitReviewIn,
     SupplementIn,
     TaskCreate,
     TaskDetail,
     TaskOut,
 )
-from ..security import get_current_user, require_role
+from ..security import (
+    can_finalize_task,
+    can_write_task,
+    ensure_can_finalize,
+    ensure_can_write,
+    get_current_user,
+    require_role,
+)
 
 
 def _loan_contract_numbers(task: "models.ReviewTask", documents=None) -> list[str]:
@@ -59,6 +68,28 @@ def _loan_contract_numbers(task: "models.ReviewTask", documents=None) -> list[st
     return numbers
 
 
+def _display_status(task: "models.ReviewTask") -> str:
+    """对外展示状态（四态）：pending / ai_reviewing / to_recheck / completed。
+
+    「智能审核中」(ai_reviewing) 是**派生态**，不落库：当任务底层仍是 PENDING，
+    但已经产生过规则核对结果（check_results）时，对外显示为 ai_reviewing。
+    这样「待处理 vs 智能审核中」只由"有没有核对结果"决定，各页面口径统一，
+    也不需要在任何写路径里维护 ai_reviewing 的状态流转。
+    """
+    from sqlalchemy.orm import object_session
+    raw = task.status.value if hasattr(task.status, 'value') else task.status
+    if raw != models.TaskStatus.PENDING.value:
+        return raw
+    db = object_session(task)
+    if db is None:
+        return raw
+    has_results = db.query(models.CheckResult.id).filter(
+        models.CheckResult.task_id == task.id
+    ).first() is not None
+    return models.TaskStatus.AI_REVIEWING.value if has_results else raw
+
+
+
 def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None) -> TaskOut:
     """统一构建 TaskOut DTO，避免各处重复。"""
     from sqlalchemy.orm import object_session
@@ -70,11 +101,13 @@ def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None) -> TaskO
         customer_no=task.customer.customer_no if task.customer else None,
         customer_name=task.customer.name if task.customer else None,
         drawdown_currency=task.drawdown_currency,
-        drawdown_amount=task.drawdown_amount, status=task.status.value,
+        drawdown_amount=task.drawdown_amount, status=_display_status(task),
         needs_recheck=bool(task.needs_recheck),
         created_at=task.created_at,
         review_comment=task.review_comment,
         supplement_note=task.supplement_note,
+        submitted_by=task.submitted_by,
+        assigned_reviewer_id=task.assigned_reviewer_id,
         execution=latest_execution(db, task.id) if db is not None else None,
     )
 
@@ -124,14 +157,40 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
     # 经办人只统计自己提交的任务；审核人统计全部
     if user.role == Role.OPERATOR:
         q = q.filter_by(submitted_by=user.id)
+    # 四态统计：pending / ai_reviewing / to_recheck / completed。
+    # ai_reviewing 为派生态 = 底层 PENDING 且已有 check_results；pending = 底层 PENDING 且无结果。
+    pending_ids = [tid for (tid,) in q.filter_by(status=TaskStatus.PENDING)
+                   .with_entities(models.ReviewTask.id).all()]
+    reviewed = set()
+    if pending_ids:
+        reviewed = {tid for (tid,) in db.query(models.CheckResult.task_id)
+                    .filter(models.CheckResult.task_id.in_(pending_ids)).distinct().all()}
+    ai_reviewing = len(reviewed)
+    pending = len(pending_ids) - ai_reviewing
     return DashboardStats(
         total_tasks=q.count(),
-        pending=q.filter_by(status=TaskStatus.PENDING).count(),
-        ai_reviewing=q.filter_by(status=TaskStatus.AI_REVIEWING).count(),
+        pending=pending,
+        ai_reviewing=ai_reviewing,
         to_recheck=q.filter_by(status=TaskStatus.TO_RECHECK).count(),
-        need_supplement=q.filter_by(status=TaskStatus.NEED_SUPPLEMENT).count(),
+        need_supplement=0,  # 四态设计已取消「补件中」独立状态；字段保留以兼容 schema
         completed=q.filter_by(status=TaskStatus.COMPLETED).count(),
     )
+
+
+@router.get("/reviewers", response_model=list[ReviewerOut])
+def list_reviewers(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """可指定的终审审核人列表（B 类最终结论选收件人用）。
+
+    仅返回在职审核人，按 id 升序（前端默认取第一个作为默认终审人）。
+    只读、不涉及任何状态流转。
+    """
+    reviewers = (
+        db.query(models.User)
+        .filter(models.User.is_active.is_(True), models.User.role == Role.REVIEWER)
+        .order_by(models.User.id)
+        .all()
+    )
+    return [ReviewerOut(id=r.id, display_name=r.display_name) for r in reviewers]
 
 
 @router.post("", response_model=TaskOut, status_code=201)
@@ -202,11 +261,13 @@ def get_task_detail(
         customer_no=task.customer.customer_no if task.customer else None,
         customer_name=task.customer.name if task.customer else None,
         drawdown_currency=task.drawdown_currency,
-        drawdown_amount=task.drawdown_amount, status=task.status.value,
+        drawdown_amount=task.drawdown_amount, status=_display_status(task),
         needs_recheck=bool(task.needs_recheck),
         created_at=task.created_at,
         review_comment=task.review_comment,
         supplement_note=task.supplement_note,
+        submitted_by=task.submitted_by,
+        assigned_reviewer_id=task.assigned_reviewer_id,
         execution=latest_execution(db, task.id),
         documents=[
             {"id": d.id, "doc_code": d.doc_code,
@@ -227,10 +288,11 @@ def get_task_detail(
 def run_checks(
     task_code: str,
     db: Session = Depends(get_db),
-    # 审核人员触发核对
-    user: User = Depends(require_role(Role.REVIEWER)),
+    # 任务创建者或被指派复核者触发核对
+    user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
+    ensure_can_write(user, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能重跑核对")
 
@@ -247,7 +309,12 @@ def run_checks(
         counts=summarize(persisted),
         results=[
             CheckResultOut(
-                rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
+                rule_id=r.rule_id, rule_name=r.rule_name,
+                rule_no=getattr(r, "rule_no", 0) or 0,
+                sub_no=getattr(r, "sub_no", 0) or 0,
+                rule_no_name=(get_rule_no_meta(getattr(r, "rule_no", 0) or 0) or {}).get("name", ""),
+                rule_no_category=(get_rule_no_meta(getattr(r, "rule_no", 0) or 0) or {}).get("category", ""),
+                dimension=r.dimension,
                 status=r.status.value, why=r.why, suggestion=r.suggestion, detail=r.detail,
                 **{k: v or "" for k, v in (get_rule_meta(r.rule_id) or {}).items()},
             )
@@ -263,8 +330,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     """Refresh unfinished cached fields and continue the existing rule/C1 chain."""
     from ..business_review.parsing_refresh import refresh_task_documents
     task = _get_task(db, task_code)
-    if user.role != Role.REVIEWER and task.submitted_by != user.id:
-        raise HTTPException(403, detail="无权修改其他经办人提交的任务")
+    ensure_can_write(user, task)
     if document_id is not None and not any(doc.id == document_id for doc in task.documents):
         raise HTTPException(404, detail="单据不属于当前任务")
     if settings.BUSINESS_EXECUTION_MODE == 'postgres':
@@ -332,8 +398,7 @@ def update_document_fields(
     - 返回最新 TaskDetail（含刷新后的核对结果）。
     """
     task = _get_task(db, task_code)
-    if user.role != Role.REVIEWER and task.submitted_by != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权修改其他经办人提交的任务")
+    ensure_can_write(user, task)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能更正字段")
@@ -416,8 +481,7 @@ def create_field_verifications(
     - 写入后自动重跑核对（与更正字段值同一行为）。
     """
     task = _get_task(db, task_code)
-    if user.role != Role.REVIEWER and task.submitted_by != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权修改其他经办人提交的任务")
+    ensure_can_write(user, task)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能登记核实")
@@ -476,14 +540,18 @@ def return_for_supplement(
     task_code: str,
     payload: StatusAction,
     db: Session = Depends(get_db),
-    # 审核人退回，催促经办人补件
-    user: User = Depends(require_role(Role.REVIEWER)),
+    # 仅被指派的复核者可退回给创建者修改
+    user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
+    ensure_can_finalize(user, task)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可退回补件")
-    task.status = models.TaskStatus.NEED_SUPPLEMENT
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可退回修改")
+    # 四态设计：退回即回到初审人可写态（底层 PENDING；因已有核对结果，对外显示「智能审核中」）。
+    # 保留 assigned_reviewer_id——初审人改完后仍提交给同一复核者，无需重新指派。
+    task.status = models.TaskStatus.PENDING
+    task.needs_recheck = True
     task.review_comment = payload.comment or task.review_comment
     db.commit()
     db.refresh(task)
@@ -495,10 +563,11 @@ def complete_task(
     task_code: str,
     payload: StatusAction,
     db: Session = Depends(get_db),
-    # 审核人确认通过，归档
-    user: User = Depends(require_role(Role.REVIEWER)),
+    # 仅被指派的复核者可终审通过并归档
+    user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
+    ensure_can_finalize(user, task)
     review_run = latest_review_run(db, task.id)
     if review_run is None:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="尚未运行贷款文件业务审核")
@@ -513,16 +582,57 @@ def complete_task(
     return _task_out(task)
 
 
+@router.post("/{task_code}/submit-review", response_model=TaskOut)
+def submit_for_review(
+    task_code: str,
+    payload: SubmitReviewIn,
+    db: Session = Depends(get_db),
+    # 仅任务创建者可提交终审并指派复核者
+    user: User = Depends(get_current_user),
+):
+    """经办人把任务的最终结论提交给指定复核者终审。
+
+    - 仅任务创建者（owner）可调用；
+    - 被指派者必须是具备终审资格的用户（Role.REVIEWER），且不能是 owner 本人；
+    - 写入 assigned_reviewer_id 后，该复核者获得与 owner 同等读写权限及终审归档权；
+    - 状态流转到「待终审」(to_recheck)。
+    """
+    task = _get_task(db, task_code)
+    from ..security import is_task_owner
+    if not is_task_owner(user, task):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅任务创建者可提交终审")
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可再提交终审")
+    reviewer = db.query(models.User).filter(
+        models.User.id == payload.reviewer_id,
+        models.User.is_active.is_(True),
+        models.User.role == Role.REVIEWER,
+    ).first()
+    if reviewer is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="指定的复核者不存在或不具备终审资格")
+    if reviewer.id == task.submitted_by:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="不能把任务提交给自己终审")
+    task = lock_task_inputs(db, task)
+    task.assigned_reviewer_id = reviewer.id
+    task.status = models.TaskStatus.TO_RECHECK
+    if payload.comment.strip():
+        task.supplement_note = payload.comment.strip()
+    db.commit()
+    db.refresh(task)
+    return _task_out(task)
+
+
 @router.post("/{task_code}/supplement", response_model=TaskOut)
 def supplement_task(
     task_code: str,
     payload: SupplementIn,
     db: Session = Depends(get_db),
-    # 仅业务经办人可补件
-    user: User = Depends(require_role(Role.OPERATOR)),
+    # 任务创建者或被指派复核者可补件
+    user: User = Depends(get_current_user),
 ):
     """经办人提交当前版本的真实补件，自动完成字段与 C1 初审并留痕。"""
     task = _get_task(db, task_code)
+    ensure_can_write(user, task)
     task = lock_task_inputs(db, task)
     from ..business_review.supplements import apply_supplement_locked
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
@@ -566,14 +676,18 @@ def get_results(
 ):
     task = _get_task(db, task_code)
     rows = db.query(models.CheckResult).filter_by(task_id=task.id).all()
-    return [
-        CheckResultOut(
-            rule_id=r.rule_id, rule_name=r.rule_name, dimension=r.dimension,
+    out = []
+    for r in rows:
+        no_meta = get_rule_no_meta(r.rule_no) or {}
+        out.append(CheckResultOut(
+            rule_id=r.rule_id, rule_name=r.rule_name, rule_no=r.rule_no or 0,
+            sub_no=r.sub_no or 0,
+            rule_no_name=no_meta.get("name", ""), rule_no_category=no_meta.get("category", ""),
+            dimension=r.dimension,
             status=r.status.value, why=r.why, suggestion=r.suggestion, detail=r.detail,
             **{k: v or "" for k, v in (get_rule_meta(r.rule_id) or {}).items()},
-        )
-        for r in rows
-    ]
+        ))
+    return out
 
 
 def _current_business_run(db: Session, task: models.ReviewTask):
@@ -647,10 +761,8 @@ def export_business_review_process_report(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """过程报告：**未归档也能下载**（演示与待核实阶段就靠这一份）。"""
+    """过程报告：**未归档也能下载**（演示与待核实阶段就靠这一份）。任意登录用户可读。"""
     task = _get_task(db, task_code)
-    if user.role != Role.REVIEWER and task.submitted_by != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权查看其他经办人的初审报告")
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务请下载最终审核报告")
     review_run = latest_review_run(db, task.id)
@@ -663,7 +775,8 @@ def export_business_review_process_report(
 def export_business_review_report(
     task_code: str,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    # 读动作：归档后任意登录用户可下载最终报告
+    user: User = Depends(get_current_user),
 ):
     """最终报告：仅在**归档且无未处置项**时可导出（与"不得绕过未核验阻断"一致）。"""
     task = _get_task(db, task_code)
@@ -681,22 +794,22 @@ def export_business_review_report(
 def run_business_review(
     task_code: str,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
+    ensure_can_write(user, task)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
     orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True)
-    # A real review run, rather than a client-side playback event, advances the
-    # task into the reviewer decision stage.
-    from ..business_review.execution import latest_execution
-    execution = latest_execution(db, task.id)
-    task.status = (models.TaskStatus.AI_REVIEWING if settings.BUSINESS_EXECUTION_MODE == 'postgres'
-                   and execution and execution['status'] != 'completed' else models.TaskStatus.TO_RECHECK)
+    # 四态设计：跑业务审核只是产出核对结果，不自动流转到「待复核」。
+    # 任务底层保持 PENDING；因已有 check_results，对外派生显示为「智能审核中」。
+    # 只有初审人显式「提交终审」(submit-review) 才会流转到 TO_RECHECK 并指派复核者。
+    task.status = models.TaskStatus.PENDING
     task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)
+    from ..business_review.execution import latest_execution
     return {**run_response(review_run, task), 'execution': latest_execution(db, task.id)}
 
 
@@ -705,9 +818,10 @@ def resolve_business_review(
     task_code: str,
     payload: BusinessReviewResolutionIn,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
+    ensure_can_write(user, task)
     review_run = _current_business_run(db, task)
     try:
         record_resolution(
@@ -732,9 +846,10 @@ async def business_review_advice(
     task_code: str,
     payload: BusinessReviewAdviceIn,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(get_current_user),
 ):
     task = _get_task(db, task_code)
+    ensure_can_write(user, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可追加 AI 参考")
     review_run = _current_business_run(db, task)

@@ -1,2 +1,17 @@
 # 忽略本地实验目录
 .agent-bench/
+
+# 运行时产物（pid / 日志 / 上传文件）
+code/data/
+
+# 本地数据库与备份
+*.db.bak
+*.db.bak2
+*.db.bak*
+
+# WorkBuddy 本地工作区数据
+.workbuddy/
+code/.workbuddy/
+
+# 截图验证时 Chrome 生成的临时配置目录
+code/frontend/.chrome-cdp*/

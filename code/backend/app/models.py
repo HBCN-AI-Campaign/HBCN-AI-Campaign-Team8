@@ -146,6 +146,12 @@ class ReviewTask(Base):
     supplement_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     submitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # 被指派的终审复核者（经办人提交终审时选定）。对该任务**只读**，
+    # 另加「终审决定」：退回经办人修改 / 微调最终结论草稿并放行归档。
+    # 不含改字段 / 跑核对等经办写动作。为空表示尚未提交终审。
+    assigned_reviewer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     customer: Mapped["Customer | None"] = relationship(back_populates="tasks")
@@ -236,6 +242,7 @@ class CheckStatus(str, enum.Enum):
     PASS = "pass"
     FAIL = "fail"
     WARN = "warn"
+    SKIP = "skip"  # 规则不适用（字段为空且非必填 / 需专项能力），保留展示
 
 
 class CheckResult(Base):
@@ -245,6 +252,8 @@ class CheckResult(Base):
     task_id: Mapped[int] = mapped_column(ForeignKey("review_tasks.id"), index=True)
     rule_id: Mapped[str] = mapped_column(String(64))         # R04 / DRAWDOWN_VS_FACILITY_LETTER__CURRENCY
     rule_name: Mapped[str] = mapped_column(String(256))
+    rule_no: Mapped[int] = mapped_column(Integer, default=0)  # 规则序号（明细规则表 1~33），0 表示未归入序号
+    sub_no: Mapped[int] = mapped_column(Integer, default=0)   # 明细序号（同一规则序号下的子规则序号）
     dimension: Mapped[str] = mapped_column(String(8))         # A~F
     status: Mapped[CheckStatus] = mapped_column(Enum(CheckStatus))
     why: Mapped[str] = mapped_column(Text, default="")

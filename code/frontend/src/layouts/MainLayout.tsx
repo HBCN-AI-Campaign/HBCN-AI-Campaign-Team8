@@ -32,8 +32,8 @@ function VersionTag() {
 
 function roleTag(role: string): { label: string; color: string } {
   const map: Record<string, { label: string; color: string }> = {
-    reviewer: { label: '审核人员', color: 'success' },
-    operator: { label: '业务经办人', color: 'warning' },
+    reviewer: { label: '复核人 checker', color: 'success' },
+    operator: { label: '初审人 maker', color: 'warning' },
   }
   return map[role] || { label: '未知', color: 'default' }
 }
