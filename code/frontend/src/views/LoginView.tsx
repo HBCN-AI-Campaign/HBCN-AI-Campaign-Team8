@@ -17,8 +17,8 @@ interface PresetAccount {
 }
 
 const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
-  { u: 'reviewer', p: 'reviewer123', label: '审核人员 reviewer' },
-  { u: 'operator', p: 'operator123', label: '业务经办人 operator' },
+  { u: 'maker', p: 'maker123', label: '初审人 maker' },
+  { u: 'checker', p: 'checker123', label: '复核人 checker' },
 ] : []
 
 /** 接受单账号 {username,password} 或多账号 {accounts:[{label,username,password}]}。 */
@@ -86,7 +86,7 @@ export default function LoginView() {
     setLoading(true)
     try {
       const resp = await api.login(values.username, values.password)
-      setAuth(resp.access_token, resp.role, resp.display_name)
+      setAuth(resp.access_token, resp.role, resp.display_name, resp.user_id)
       message.success(`欢迎，${resp.display_name}`)
       const redirect = (location.state as LocationState)?.redirect || '/dashboard'
       navigate(redirect, { replace: true })

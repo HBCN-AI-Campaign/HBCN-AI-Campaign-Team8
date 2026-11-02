@@ -64,8 +64,9 @@ def _execute(request):
         review = db.query(models.BusinessReviewRun).filter_by(task_id=task.id).order_by(
             models.BusinessReviewRun.id.desc()).first()
         task.needs_recheck = False
-        if request['payload'].get('advance_stage') or task.status == models.TaskStatus.AI_REVIEWING:
-            task.status = models.TaskStatus.TO_RECHECK
+        # 四态设计：跑业务审核（含异步队列）只产出核对结果，不自动流转到「待复核」。
+        # 任务保持 PENDING（因已有 check_results，对外派生为「智能审核中」）；
+        # 只有初审人显式「提交终审」(submit-review) 才流转 TO_RECHECK 并指派复核者。
         result = dict(task_id=task.id, task_code=task.task_code, review_run_id=review.id,
                       input_hash=review.input_hash)
         if refreshed:

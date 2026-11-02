@@ -44,4 +44,4 @@ if __name__ == "__main__":
     codes = sys.argv[1:] or ["2026-0005", "2026-0006"]
     for code in codes:
         run_engine(code)
-    print("\n全部完成。前端 http://127.0.0.1:5173 用 reviewer/reviewer123 登录查看。")
+    print("\n全部完成。前端 http://127.0.0.1:5173 用 checker/checker123 登录查看。")

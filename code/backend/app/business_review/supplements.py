@@ -23,8 +23,11 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     """Caller holds lock_task_inputs and owns the transaction and review audit."""
     if user.role!=Role.OPERATOR or task.submitted_by!=user.id:
         raise HTTPException(403,"只能为自己提交的任务补件")
-    if task.status!=TaskStatus.NEED_SUPPLEMENT:
-        raise HTTPException(409,"仅待补件任务可以补件")
+    # 四态设计：补件由初审人自主发起（看完智能审核结果自行判断是否需要补件）。
+    # 仅「待复核(to_recheck)」与「已完成(completed)」不可补件；其余（底层 PENDING，
+    # 无论是否已有核对结果=待处理/智能审核中）均可补件。
+    if task.status in (TaskStatus.TO_RECHECK, TaskStatus.COMPLETED):
+        raise HTTPException(409,"任务已提交终审或已归档，当前不可补件")
     current_digest=input_fingerprint(task)
     if payload.input_digest!=supplement_input_digest(task):
         raise HTTPException(409,"材料版本已变化，请刷新后重新提交补件")
@@ -72,8 +75,11 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     before=deepcopy([dict(doc_code=doc.doc_code,
         type_code=getattr(doc.type_code,"value",doc.type_code),pdf_file=doc.pdf_file,
         fields=doc.fields,field_sources=doc.field_sources,supplement_id=doc.supplement_id) for doc in task.documents])
-    # State compare-and-set admits one supplement; a second stale submission fails.
-    changed=db.query(type(task)).filter_by(id=task.id,status=TaskStatus.NEED_SUPPLEMENT).update(
+    # 四态设计：补件时任务底层恒为 PENDING（待处理/智能审核中都是 PENDING 派生）。
+    # 旧的 NEED_SUPPLEMENT→PENDING 一次性闸门已不存在；防重放改由上面的
+    # input_digest 校验（含最新补件 seq）保证——过期批次会在那里被 409 拦下。
+    # 这里把 needs_recheck 置 True，标记需重新核对。
+    changed=db.query(type(task)).filter_by(id=task.id,status=TaskStatus.PENDING).update(
         {"status":TaskStatus.PENDING,"needs_recheck":True},synchronize_session=False)
     if changed!=1:
         db.rollback();raise HTTPException(409,"任务已更新，请刷新后再提交")

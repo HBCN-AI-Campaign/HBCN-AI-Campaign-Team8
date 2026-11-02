@@ -14,25 +14,17 @@ export function fmt(n: string | number | null | undefined): string {
   return `${sign === '-' ? '-' : ''}${integer}.${fraction.padEnd(2, '0')}`
 }
 
-// 任务状态文案（按角色区分视角）
-// 审核人：待处理 / 智能审核中 / 待复核 / 待复核(退回) / 已完成
-// 经办人：待处理 / 审核中 / 审核中 / 待我补件 / 已完成
-export function statusText(s: string, role?: string): string {
-  const reviewer: Record<string, string> = {
+// 任务状态文案（四态，对所有用户一致）：
+//   待处理 / 智能审核中 / 待复核 / 已完成
+// need_supplement 为历史兼容值（四态设计已取消「补件中」独立状态）。
+export function statusText(s: string, _role?: string): string {
+  const map: Record<string, string> = {
     pending: '待处理',
     ai_reviewing: '智能审核中',
     to_recheck: '待复核',
-    need_supplement: '待复核',
+    need_supplement: '待处理',   // 兼容历史数据：退回后回落「待处理」
     completed: '已完成',
   }
-  const operator: Record<string, string> = {
-    pending: '待处理',
-    ai_reviewing: '审核中',
-    to_recheck: '审核中',
-    need_supplement: '待我补件',
-    completed: '已完成',
-  }
-  const map = role === 'operator' ? operator : reviewer
   return map[s] || s
 }
 

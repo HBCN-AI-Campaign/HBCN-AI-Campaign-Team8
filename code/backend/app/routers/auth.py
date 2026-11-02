@@ -20,9 +20,9 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
             detail="用户名或密码错误",
         )
     token = create_access_token(subject=user.username, role=user.role.value)
-    return Token(access_token=token, role=user.role.value, display_name=user.display_name)
+    return Token(access_token=token, role=user.role.value, display_name=user.display_name, user_id=user.id)
 
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
-    return {"username": user.username, "display_name": user.display_name, "role": user.role.value}
+    return {"user_id": user.id, "username": user.username, "display_name": user.display_name, "role": user.role.value}

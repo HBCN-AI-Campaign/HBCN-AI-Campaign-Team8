@@ -14,7 +14,6 @@ import {
   Form,
   Input,
   Modal,
-  Result,
   Row,
   Space,
   Statistic,
@@ -74,6 +73,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
   const displayName = useAuthStore((s) => s.displayName)
+  const userId = useAuthStore((s) => s.userId)
   const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview } = useBusinessReview(code)
   const reviewLoaded = !reviewLoading && review !== null
   const reviewVerified = reviewLoaded && review.is_current
@@ -86,16 +86,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [fieldResolutionNotice, setFieldResolutionNotice] = useState<FieldResolutionSummary | null>(null)
   const reviewFieldErrors = review?.decision_model?.field_resolution?.errors ?? []
   const previousExecution = useRef<{ code: string; execution: ExecutionInfo | null } | null>(null)
+  const canReview = role === 'reviewer'
+  // 审核人（终审）默认进「最终结论」页；经办人（初审）默认进「智能审核」页。
+  const defaultTab = canReview ? 'final' : 'review'
   const [activeTab, setActiveTab] = useState(() =>
-    requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
+    requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : defaultTab)
   useEffect(() => {
-    setActiveTab(requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
-  }, [code, requestedTab])
+    setActiveTab(requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : defaultTab)
+  }, [code, requestedTab, defaultTab])
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
   const [processReportPreviewHtml, setProcessReportPreviewHtml] = useState<string | null>(null)
   const [processReportPreviewError, setProcessReportPreviewError] = useState<string | null>(null)
   const [processReportPreviewLoading, setProcessReportPreviewLoading] = useState(false)
-  const canReview = role === 'reviewer'
   // 术语解释：命中索引用于规则说明文字的就地高亮；仅审核人员用到（卡片在右栏按 canReview 渲染）。
   const glossary = useGlossary()
 
@@ -112,6 +114,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     mail,
     setMail,
     mailStale,
+    mailKind,
+    setMailKind,
+    clarifications,
+    archiveClarification,
+    insertClarificationSummary,
+    reviewers,
+    assignedReviewerId,
+    setAssignedReviewerId,
     includeAttachments,
     setIncludeAttachments,
     attachableDocs,
@@ -142,9 +152,58 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results)
 
-  const canSupplement = !canReview && detail?.status === 'need_supplement'
+  // 补件由创建者（owner）自主发起：看完智能审核结果自行判断是否需要补件。
+  // 四态设计：仅「待复核(to_recheck)」与「已完成(completed)」不可补件；
+  // 其余（待处理 / 智能审核中，底层均为 pending）均可补件。任务完成前一直有效。
+  // 任务级权限（与后端 security.py 的 can_write / can_finalize 对齐）：
+  //  - owner（创建者，detail.submitted_by）：拥有全部经办写权限（改字段/核实/跑核对/补件/起草A·B草稿/提交终审）；
+  //  - assignedReviewer（被指派复核者，detail.assigned_reviewer_id）：对任务只读，另加「终审决定」
+  //    （退回 / 微调最终结论草稿并放行归档）——不参与经办写动作；
+  //  - 其他登录用户：只读。
+  const isTaskOwner = !!detail && detail.submitted_by != null && detail.submitted_by === userId
+  const isAssignedReviewer = !!detail && detail.assigned_reviewer_id != null && detail.assigned_reviewer_id === userId
+  const canSupplement = isTaskOwner
+    && detail?.status !== 'to_recheck' && detail?.status !== 'completed'
+  // 经办写动作：仅 owner。且一旦**真正提交终审**（已指派复核者 + 待复核）或已归档（completed），
+  // 经办人不宜再编辑。注意：仅 status===to_recheck 但 assigned_reviewer_id 为空，属历史脏数据，
+  // 不应锁定 owner —— 必须同时满足"已指派复核者"才视为提交终审。
+  const ownerEditLocked =
+    detail?.status === 'completed' ||
+    (detail?.status === 'to_recheck' && detail?.assigned_reviewer_id != null)
+  const canWrite = isTaskOwner && !ownerEditLocked
+  // 微调 B 类「最终结论」草稿：owner（提交前）或被指派复核者（终审时）。
+  const canEditFinalDraft = (isTaskOwner && !ownerEditLocked) || isAssignedReviewer
+  // 终审决定（退回 / 归档）：仅被指派复核者。
+  const canFinalize = isAssignedReviewer
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
   const decisionHint = reviewSummary.hint
+  const [submittingReview, setSubmittingReview] = useState(false)
+
+  // B 类最终结论：经办人把任务提交给指定复核者终审（写入 assigned_reviewer_id，状态→待终审）
+  const doSubmitReview = async () => {
+    if (!assignedReviewerId) {
+      message.warning('请先选择终审审核人')
+      return
+    }
+    setSubmittingReview(true)
+    try {
+      const updated = await api.submitReview(code, assignedReviewerId, comment)
+      // submit-review 返回 TaskOut（无 documents/result_counts）；只合并任务级字段，保留明细
+      setDetail((prev) => prev ? {
+        ...prev,
+        status: updated.status,
+        assigned_reviewer_id: updated.assigned_reviewer_id,
+        submitted_by: updated.submitted_by,
+        review_comment: updated.review_comment,
+        supplement_note: updated.supplement_note,
+      } : prev)
+      message.success('已提交终审，任务已指派给选定审核人')
+    } catch {
+      // 共享拦截器会提示后端错误
+    } finally {
+      setSubmittingReview(false)
+    }
+  }
 
   const downloadBusinessReport = async () => {
     try {
@@ -380,7 +439,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       title: '值',
       dataIndex: 'value',
       render: (v: string, row) => {
-        const editable = !!(row.source?.doc_id && row.source?.field_key)
+        const editable = canWrite && !!(row.source?.doc_id && row.source?.field_key)
         return (
           <span className="rule-value-cell">
             <span className={row.flag === 'bad' ? 'badvalue' : undefined}>{v}</span>
@@ -514,8 +573,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {r.why && (
         <div className="why">
           <strong>判定说明：</strong>
-          {/* 就地高亮说明文字里的专业术语（点击/悬浮查看释义）；仅审核人员启用。 */}
-          {canReview ? <GlossaryText as="span" text={r.why} index={glossary} /> : r.why}
+          {/* 就地高亮说明文字里的专业术语（点击/悬浮查看释义）；审核人员与经办人均可见。 */}
+          <GlossaryText as="span" text={r.why} index={glossary} />
         </div>
       )}
       {r.detail?.length > 0 && (
@@ -531,7 +590,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {r.suggestion && (
         <div className="sug">
           <strong>处理建议：</strong>
-          {canReview ? <GlossaryText as="span" text={r.suggestion} index={glossary} /> : r.suggestion}
+          <GlossaryText as="span" text={r.suggestion} index={glossary} />
         </div>
       )}
     </div>
@@ -615,7 +674,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             loading={reviewLoading}
             onRefresh={loadReview}
             documents={detail?.documents ?? []}
-            canReview={canReview && detail?.status !== 'completed'}
+            canReview={canWrite}
             onProcessingFinished={load}
             onLocate={pdf.locateRow}
             onReviewChanged={applyReview}
@@ -655,6 +714,187 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     },
   ]
 
+  // 补件卡（客户澄清 A 子tab 内、草稿下方）：创建者自主提交补件。
+  // 客户发来补件材料后，由创建者上传并附说明；任务完成前一直可用。
+  const supplementCard = (
+    <Card size="small" style={{ marginTop: 16 }}
+      title={<span><PaperClipOutlined style={{ verticalAlign: -2 }} /> 提交补件材料</span>}>
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 14 }}
+        message="客户发来补件材料后，在此上传并附补件说明，提交后将重跑整个任务的规则核对。"
+      />
+      {detail?.review_comment && (
+        <Card
+          size="small"
+          style={{ marginBottom: 14 }}
+          title={<span><RollbackOutlined style={{ verticalAlign: -2 }} /> 复核人退回意见</span>}
+        >
+          <div className="supp-comment">{detail.review_comment}</div>
+        </Card>
+      )}
+      {!supp.inputDigest && (
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前材料版本未取得，请刷新后再操作。" />
+      )}
+      <Upload.Dragger
+        multiple
+        accept="application/pdf,.pdf"
+        beforeUpload={() => false}
+        fileList={supp.suppFileList}
+        disabled={supp.supping || supp.parsing}
+        onChange={supp.onSuppUploadChange}
+      >
+        <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+        <p className="ant-upload-text">点击或拖拽上传补件材料</p>
+        <p className="ant-upload-hint">支持一次上传多个 PDF。识别后提交，将只记录本次补件文件，并重跑整个任务的规则核对。</p>
+      </Upload.Dragger>
+      {(supp.parsing || supp.parseProgress) && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginTop: 12 }}
+          message={supp.parseProgress || '材料已提交，正在排队解析'}
+          description={supp.parseRunId ? `解析任务编号：${supp.parseRunId}` : undefined}
+        />
+      )}
+      {supp.parsed && !supp.parsing && (
+        <Alert
+          type="success"
+          showIcon
+          style={{ marginTop: 12 }}
+          message={`识别完成，共 ${supp.parsed.documents.length} 份补件单据，可提交核对`}
+        />
+      )}
+      <Input.TextArea
+        value={supp.suppNote}
+        rows={3}
+        placeholder="补件说明（可空；可记录本次补充或更正内容）"
+        style={{ margin: '12px 0' }}
+        onChange={(e) => supp.setSuppNote(e.target.value)}
+      />
+      <Button
+        type="primary"
+        style={{ width: '100%' }}
+        icon={<SendOutlined />}
+        loading={supp.supping || supp.parsing}
+        disabled={!supp.suppFiles.length || !supp.inputDigest || supp.supping || supp.parsing}
+        onClick={() => void supp.doSupplement()}
+      >
+        上传补件并重新核对
+      </Button>
+    </Card>
+  )
+
+  // ======= 回复草稿编辑卡（A 类 / B 类复用）=======
+  // A 类（客户澄清）：仅 owner 且未锁定可编辑；
+  // B 类（最终结论）：owner（提交前）或被指派复核者（终审微调）可编辑。
+  const draftEditable = mailKind === 'final' ? canEditFinalDraft : canWrite
+  // 只读原因（用于提示文案，区分三种情形）：
+  const draftReadOnlyReason = (() => {
+    if (draftEditable) return null
+    if (isTaskOwner && ownerEditLocked) {
+      return detail?.status === 'completed'
+        ? '本任务已终审归档，草稿不可再编辑。'
+        : '本任务已提交终审，正等待复核者处理；提交后经办人暂不编辑草稿。如需修改，请待复核者退回。'
+    }
+    if (isAssignedReviewer && mailKind === 'clarification') {
+      return '客户澄清历史归经办人所有，复核者仅可查看，不参与经办编辑。'
+    }
+    return '你不是本任务的创建者，也未被指派为本任务的复核者，仅可查看草稿，不能编辑或提交。'
+  })()
+  const draftEditorCard = (
+    <Card size="small" title={mailKind === 'final' ? '最终结论草稿' : '客户澄清草稿'}>
+      <Alert type="info" showIcon style={{ marginBottom: 16 }} message="草稿预览 · 不自动发送"
+        description={mailKind === 'final'
+          ? '最终结论由经办人起草、提交指定审核人终审；审核人可微调后放行。草稿依据当前有效审核版本生成，人工修改会保留。'
+          : '客户澄清/补件邮件可多轮发出，归档后进入下方历史。草稿依据当前有效审核版本生成，人工修改会保留。'} />
+      {mailStale && <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+        message="审核版本已变化，当前草稿未对应最新结果"
+        description="已保留人工编辑内容；请对照当前审核结果，保存需要的修改后重新生成草稿。" />}
+      {draftReadOnlyReason && <Alert type="info" showIcon style={{ marginBottom: 16 }}
+        message="只读模式"
+        description={draftReadOnlyReason} />}
+      <Space wrap style={{ marginBottom: 16 }}>
+        <span>邮件语言</span>
+        <Select aria-label="邮件语言" value={mailLanguage} style={{ width: 160 }}
+          options={[{ value: 'en', label: '英文' }, { value: 'zh', label: '中文' }]}
+          onChange={setMailLanguage} />
+        {mailKind === 'final' && (
+          <>
+            <span>指定审核人</span>
+            <Select aria-label="指定审核人" value={assignedReviewerId ?? undefined} style={{ width: 200 }}
+              placeholder="选择终审审核人"
+              disabled={!isTaskOwner || ownerEditLocked}
+              options={reviewers.map((r) => ({ value: r.id, label: r.display_name }))}
+              onChange={(v) => setAssignedReviewerId(v)} />
+          </>
+        )}
+        <span className="muted">切换后点击重新生成草稿</span>
+      </Space>
+      <Form labelCol={{ flex: '72px' }} labelAlign="left">
+        <Form.Item label="收件人">
+          <Input aria-label="邮件收件人" placeholder={mailKind === 'final' ? '默认指定审核人，可修改' : '请填写并核对实际客户收件人'}
+            value={mail.to} disabled={!draftEditable} onChange={(e) => setMail({ ...mail, to: e.target.value })} />
+        </Form.Item>
+        <Form.Item label="主题">
+          <Input aria-label="邮件主题" value={mail.subject} disabled={!draftEditable} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
+        </Form.Item>
+        <Form.Item label="正文">
+          <Input.TextArea aria-label="邮件正文" value={mail.body} rows={14} disabled={!draftEditable}
+            onChange={(e) => setMail({ ...mail, body: e.target.value })} />
+        </Form.Item>
+      </Form>
+      <div style={{ textAlign: 'right' }}>
+        <Space wrap>
+          {mailKind === 'final' && clarifications.length > 0 && (
+            <Button icon={<PaperClipOutlined />} disabled={!draftEditable} onClick={insertClarificationSummary}>插入澄清历史摘要</Button>
+          )}
+          <Button icon={<DownloadOutlined />} onClick={downloadMail}>下载草稿 .eml</Button>
+          <Button icon={<ReloadOutlined />} disabled={!draftEditable} onClick={() => Modal.confirm({
+            title: '重新生成将替换当前主题和正文', content: '收件人会保留；请先保存需要保留的手工修改。',
+            okText: '替换草稿', cancelText: '取消', onOk: genMail,
+          })}>重新生成草稿</Button>
+          {mailKind === 'clarification' && isTaskOwner && !ownerEditLocked && (
+            <Button type="primary" icon={<FileDoneOutlined />} onClick={archiveClarification}>归档为一轮澄清</Button>
+          )}
+          {mailKind === 'final' && isTaskOwner && !ownerEditLocked && (
+            <Button type="primary" icon={<SendOutlined />} loading={submittingReview}
+              disabled={!assignedReviewerId || submittingReview}
+              onClick={() => Modal.confirm({
+                title: '提交终审',
+                content: '将把本任务指派给选定审核人终审，任务状态流转到「待终审」。提交后审核人可微调最终结论并放行归档；提交后经办人不再编辑。',
+                okText: '确认提交', cancelText: '取消', onOk: doSubmitReview,
+              })}>提交终审</Button>
+          )}
+          <Button type="primary" icon={<SendOutlined />} onClick={() => void copyMail()}>复制邮件内容</Button>
+        </Space>
+      </div>
+    </Card>
+  )
+
+  // A 类客户澄清历史（归经办人所有；审核人只读）
+  const clarificationHistoryCard = (
+    <Card size="small" style={{ marginTop: 16 }}
+      title={<span><MailOutlined style={{ verticalAlign: -2 }} /> 客户澄清历史 <Tag>{clarifications.length} 轮</Tag></span>}>
+      {!clarifications.length ? (
+        <Empty description={canReview ? '经办人尚未归档任何客户澄清' : '尚无历史；起草并「归档为一轮澄清」后在此显示'} imageStyle={{ height: 60 }} />
+      ) : (
+        <Collapse size="small" items={clarifications.map((round) => ({
+          key: String(round.seq),
+          label: `第 ${round.seq} 轮 · ${round.createdAt.slice(0, 10)} · ${round.authorName} · ${round.subject}`,
+          children: (
+            <div>
+              <p className="muted" style={{ margin: '0 0 6px' }}>收件人：{round.to || '（未填写）'}</p>
+              <pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{round.body}</pre>
+            </div>
+          ),
+        }))} />
+      )}
+      {canReview && <p className="muted" style={{ marginTop: 8 }}>该历史归经办人所有，审核人仅可查看。</p>}
+    </Card>
+  )
+
   const finalTab = (
     <>
     {canReview && detail?.status === 'completed' && <Space style={{ marginBottom: 12 }}>
@@ -672,224 +912,100 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </Button>
     </Space>}
     <Row gutter={16}>
-      {canReview && (
-        <Col xs={24} xl={14}>
-          <Card size="small" title="回复邮件草稿">
-            <Alert type="info" showIcon style={{ marginBottom: 16 }} message="草稿预览 · 不自动发送"
-              description="草稿依据当前有效审核版本生成。未修改的草稿会随版本更新；人工修改会保留，版本变化后请核对并重新生成。收件人、适用期限和附件由审核人员确认。" />
-            {mailStale && <Alert type="warning" showIcon style={{ marginBottom: 16 }}
-              message="审核版本已变化，当前草稿未对应最新结果"
-              description="已保留人工编辑内容；请对照当前审核结果，保存需要的修改后重新生成草稿。" />}
-            <Space wrap style={{ marginBottom: 16 }}>
-              <span>邮件形式</span>
-              <Select aria-label="邮件形式" value={mailLanguage} style={{ width: 180 }}
-                options={[{ value: 'en', label: '英文客户澄清邮件' }, { value: 'zh', label: '中文内部反馈' }]}
-                onChange={setMailLanguage} />
-              <span className="muted">切换后点击重新生成草稿</span>
-            </Space>
-            <Form labelCol={{ flex: '72px' }} labelAlign="left">
-              <Form.Item label="收件人">
-                <Input aria-label="邮件收件人" placeholder="请填写并核对实际收件人" value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} />
-              </Form.Item>
-              <Form.Item label="主题">
-                <Input aria-label="邮件主题" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
-              </Form.Item>
-              <Form.Item label="正文">
-                <Input.TextArea
-                  aria-label="邮件正文"
-                  value={mail.body}
-                  rows={14}
-                  onChange={(e) => setMail({ ...mail, body: e.target.value })}
-                />
-              </Form.Item>
-            </Form>
-            <div style={{ textAlign: 'right' }}>
-              <Space>
-                <Button icon={<DownloadOutlined />} onClick={downloadMail}>下载邮件草稿 .eml</Button>
-                <Button icon={<ReloadOutlined />} onClick={() => Modal.confirm({
-                  title: '重新生成将替换当前主题和正文', content: '收件人会保留；请先保存需要保留的手工修改。',
-                  okText: '替换草稿', cancelText: '取消', onOk: genMail,
-                })}>
-                  重新生成草稿
-                </Button>
-                <Button type="primary" icon={<SendOutlined />} onClick={() => void copyMail()}>
-                  复制邮件内容
-                </Button>
-              </Space>
-            </div>
-          </Card>
-
-          <Card
-            size="small"
-            style={{ marginTop: 16 }}
-            title={
-              <div className="attach-head">
-                <span>
-                  <PaperClipOutlined style={{ verticalAlign: -2 }} /> 附件原文（手动添加）
-                </span>
-                <Checkbox
-                  checked={includeAttachments}
-                  onChange={(e) => setIncludeAttachments(e.target.checked)}
-                >
-                  生成时列出拟附材料清单
-                </Checkbox>
-              </div>
-            }
-          >
-            {!detail?.documents?.length ? (
-              <Empty description="本任务暂无单据" imageStyle={{ height: 60 }} />
-            ) : (
-              <Table
-                rowKey="id"
-                columns={attachColumns}
-                dataSource={detail.documents}
-                size="small"
-                bordered
-                pagination={false}
-              />
-            )}
-            <p className="attach-tip">
-              共 {attachableDocs.length} 份可随附原件。回复邮件时请将上述 PDF 作为附件一并发送给经办人。
-            </p>
-          </Card>
-        </Col>
-      )}
-
-      <Col xs={24} xl={canReview ? 10 : 24}>
-        <Card size="small" title="审核决定">
-          {canReview ? (
-            <>
-              <Alert
-                type={decisionHint.type}
-                showIcon
-                style={{ marginBottom: 14 }}
-                message={decisionHint.message}
-              />
-              <Input.TextArea
-                value={comment}
-                rows={4}
-                placeholder="审核意见 / 补件说明（将同步给经办人）"
-                style={{ marginBottom: 12 }}
-                onChange={(e) => setComment(e.target.value)}
-              />
-              <Button
-                danger
-                type="primary"
-                style={{ width: '100%', marginBottom: 10 }}
-                icon={<RollbackOutlined />}
-                loading={acting}
-                disabled={acting || detail?.status === 'completed' || detail?.status === 'need_supplement'}
-                onClick={() => void doReturn()}
-              >
-                退回补件（催促经办人）
-              </Button>
-              <Button
-                type="primary"
-                style={{ width: '100%', background: 'var(--green)', borderColor: 'var(--green)' }}
-                icon={<CheckOutlined />}
-                loading={acting}
-                disabled={acting || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
-                onClick={() => Modal.confirm({ title: '提交审核通过并归档', content: '后端将再次校验权限、审核版本、硬规则和必需证据，并留下审核记录。', okText: '确认提交', cancelText: '取消', onOk: doComplete })}
-              >
-                审核通过，归档
-              </Button>
-            </>
-          ) : canSupplement ? (
-            <>
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 14 }}
-                message="审核人已退回，请根据下方补件意见更正字段或补充材料后提交。"
-              />
-
-              {detail?.review_comment && (
-                <Card
-                  size="small"
-                  style={{ marginBottom: 14 }}
-                  title={
-                    <span>
-                      <RollbackOutlined style={{ verticalAlign: -2 }} /> 审核人退回意见
-                    </span>
-                  }
-                >
-                  <div className="supp-comment">{detail.review_comment}</div>
+      <Col xs={24} xl={canReview ? 14 : 24}>
+        <Tabs activeKey={mailKind} onChange={(k) => setMailKind(k as typeof mailKind)} items={[
+          {
+            key: 'clarification',
+            label: '客户澄清（A）',
+            children: (
+              <>
+                {/* 审核人对客户澄清草稿只读历史；经办人可编辑并归档 */}
+                {!canReview && draftEditorCard}
+                {canSupplement && supplementCard}
+                {clarificationHistoryCard}
+              </>
+            ),
+          },
+          {
+            key: 'final',
+            label: '最终结论（B）',
+            children: (
+              <>
+                {draftEditorCard}
+                <Card size="small" style={{ marginTop: 16 }}
+                  title={<div className="attach-head">
+                    <span><PaperClipOutlined style={{ verticalAlign: -2 }} /> 附件原文（手动添加）</span>
+                    <Checkbox checked={includeAttachments} onChange={(e) => setIncludeAttachments(e.target.checked)}>
+                      生成时列出拟附材料清单
+                    </Checkbox>
+                  </div>}>
+                  {!detail?.documents?.length ? (
+                    <Empty description="本任务暂无单据" imageStyle={{ height: 60 }} />
+                  ) : (
+                    <Table rowKey="id" columns={attachColumns} dataSource={detail.documents}
+                      size="small" bordered pagination={false} />
+                  )}
+                  <p className="attach-tip">
+                    共 {attachableDocs.length} 份可随附原件。发送前请将上述 PDF 作为附件一并添加。
+                  </p>
                 </Card>
-              )}
+              </>
+            ),
+          },
+        ]} />
+      </Col>
 
-              <Card
-                size="small"
-                style={{ marginBottom: 14 }}
-                title={
-                  <span>
-                    <PaperClipOutlined style={{ verticalAlign: -2 }} /> 补充文件
-                  </span>
-                }
-              >
-                {!supp.inputDigest && (
-                  <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前材料版本未取得，请刷新后再操作。" />
-                )}
-                <Upload.Dragger
-                  multiple
-                  accept="application/pdf,.pdf"
-                  beforeUpload={() => false}
-                  fileList={supp.suppFileList}
-                  disabled={supp.supping || supp.parsing}
-                  onChange={supp.onSuppUploadChange}
-                >
-                  <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                  <p className="ant-upload-text">点击或拖拽上传补件材料</p>
-                  <p className="ant-upload-hint">支持一次上传多个 PDF。识别后提交，将只记录本次补件文件，并重跑整个任务的规则核对。</p>
-                </Upload.Dragger>
-
-                {(supp.parsing || supp.parseProgress) && (
-                  <Alert
-                    type="info"
-                    showIcon
-                    style={{ marginTop: 12 }}
-                    message={supp.parseProgress || '材料已提交，正在排队解析'}
-                    description={supp.parseRunId ? `解析任务编号：${supp.parseRunId}` : undefined}
-                  />
-                )}
-                {supp.parsed && !supp.parsing && (
-                  <Alert
-                    type="success"
-                    showIcon
-                    style={{ marginTop: 12 }}
-                    message={`识别完成，共 ${supp.parsed.documents.length} 份补件单据，可提交核对`}
-                  />
-                )}
-              </Card>
-
-              <Input.TextArea
-                value={supp.suppNote}
-                rows={3}
-                placeholder="补件说明（可空；可记录本次补充或更正内容）"
-                style={{ marginBottom: 12 }}
-                onChange={(e) => supp.setSuppNote(e.target.value)}
-              />
-              <Button
-                type="primary"
-                style={{ width: '100%' }}
-                icon={<SendOutlined />}
-                loading={supp.supping || supp.parsing}
-                disabled={!supp.suppFiles.length || !supp.inputDigest || supp.supping || supp.parsing}
-                onClick={() => void supp.doSupplement()}
-              >
-                上传补件并重新核对
-              </Button>
-            </>
-          ) : (
-            <Result
-              status={detail?.status === 'completed' ? 'success' : 'info'}
-              title={statusText(detail?.status || '', role)}
-              subTitle={
-                detail?.status === 'completed' ? '任务已审核通过并归档' : '审核进行中，请等待审核人处理'
-              }
+      {canReview && (
+      <Col xs={24} xl={10}>
+        <Card size="small" title="终审决定">
+          <Alert
+            type={decisionHint.type}
+            showIcon
+            style={{ marginBottom: 14 }}
+            message={decisionHint.message}
+          />
+          {!canFinalize && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 14 }}
+              message={detail?.assigned_reviewer_id == null
+                ? '本任务尚未由经办人提交终审，暂无指派复核者，当前仅可查看。'
+                : '本任务已指派给其他复核者终审，你当前仅可查看，不能退回或归档。'}
             />
           )}
+          <Input.TextArea
+            value={comment}
+            rows={4}
+            placeholder="终审意见 / 退回说明（将同步给经办人）"
+            style={{ marginBottom: 12 }}
+            disabled={!canFinalize}
+            onChange={(e) => setComment(e.target.value)}
+          />
+          <Button
+            danger
+            type="primary"
+            style={{ width: '100%', marginBottom: 10 }}
+            icon={<RollbackOutlined />}
+            loading={acting}
+            disabled={!canFinalize || acting || detail?.status === 'completed'}
+            onClick={() => void doReturn()}
+          >
+            退回初审人修改
+          </Button>
+          <Button
+            type="primary"
+            style={{ width: '100%', background: 'var(--green)', borderColor: 'var(--green)' }}
+            icon={<CheckOutlined />}
+            loading={acting}
+            disabled={!canFinalize || acting || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
+            onClick={() => Modal.confirm({ title: '终审通过并归档', content: '后端将再次校验权限、审核版本、硬规则和必需证据，并留下审核记录。', okText: '确认放行', cancelText: '取消', onOk: doComplete })}
+          >
+            微调后放行，归档
+          </Button>
         </Card>
       </Col>
+      )}
     </Row>
     </>
   )
@@ -927,7 +1043,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           message="字段识别存在技术失败"
           description="已有结果与原文证据保留；可重新识别失败材料。"
           action={<Button size="small" type="primary" loading={resolvingFieldsWithAi}
-            disabled={refreshingParsing || serverProcessing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
+            disabled={!canWrite || refreshingParsing || serverProcessing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
         />}
         {!!persistedFieldErrors.length && <Collapse size="small" items={[{
           key: 'field-errors', label: '字段处理技术诊断',
@@ -945,6 +1061,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <ParsingEvidencePanel key={selectedDocumentId ?? 'all'} documents={(detail?.documents ?? []).filter(
           (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
         onBrowseDocument={pdf.browseDocument}
+        editable={canWrite}
         onSaveField={(document, row, value) => saveFieldAndConfirm(document, row, value)}
         onConfirmField={(document, row) => void confirmParsedField(document, row)} /></>,
     },
@@ -963,7 +1080,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       key: 'final',
       label: (
           <span className="tab-label">
-          <MailOutlined /> 最终回复
+          <MailOutlined /> 最终结论
         </span>
       ),
       children: finalTab,

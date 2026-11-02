@@ -44,6 +44,8 @@ interface Props {
   documents: DocumentOut[]
   onLocate: (source: FieldSource) => void
   onBrowseDocument?: (docCode: string) => void
+  /** 是否允许就地编辑 / 确认字段。false 时字段只读（复核者、只读用户、已提交终审的经办人）。默认 true。 */
+  editable?: boolean
   /** 就地改过值后提交：保存新值并按原口径重新核对。返回 Promise 时面板会在落定后清掉草稿。 */
   onSaveField?: (document: DocumentOut, row: FieldRow, value: unknown) => Promise<void> | void
   onConfirmField?: (document: DocumentOut, row: FieldRow) => void
@@ -254,10 +256,11 @@ function FieldValueEditor({ row, value, onChange }: {
  * 建议值、候选原文、问题码标签、证据引用 JSON 都不在这里出现：前两个和落表框说的是同一件事，
  * 后两个是给排障看的，业务员核对时只需要"值对不对"和"为什么让我看"。
  */
-function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate }: {
+function FieldRowItem({ row, value, dirty, editable, onDraft, onCommit, onLocate }: {
   row: FieldRow
   value: unknown
   dirty: boolean
+  editable: boolean
   onDraft: (next: unknown) => void
   onCommit: () => void
   onLocate: (source: FieldSource) => void
@@ -298,7 +301,11 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate }: {
           <div className="field-row-main">
             <div className="field-row-value-box">
               {/* 空值也是合法结果（例如"汇款附言为空"），所以空着也要能填，不能显示成只读文字。 */}
-              <FieldValueEditor row={row} value={value} onChange={onDraft} />
+              {editable
+                ? <FieldValueEditor row={row} value={value} onChange={onDraft} />
+                : <div className="field-row-readonly" style={{ whiteSpace: 'pre-wrap' }}>
+                    {value == null || value === '' ? '（空）' : fieldValueText(row.key, value)}
+                  </div>}
             </div>
             <div className="field-row-locate">
               {validLocator(source) && (
@@ -313,9 +320,9 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate }: {
             </div>
           </div>
           {explain && <div className="field-row-reason">{explain}</div>}
-          <div className="field-row-actions">
+          {editable && <div className="field-row-actions">
             <Button type="primary" size="small" onClick={onCommit}>{dirty ? '保存并确认' : '确认'}</Button>
-          </div>
+          </div>}
         </div>
       )}
     </div>
@@ -397,7 +404,7 @@ function getRows(document: DocumentOut): FieldRow[] {
   })
 }
 
-export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onSaveField, onConfirmField }: Props) {
+export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, editable = true, onSaveField, onConfirmField }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [openDocs, setOpenDocs] = useState<Record<string, boolean>>({})
@@ -530,12 +537,12 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             {pendingRows.length > 0 && <div className="field-group">
               <div className="field-group-title">待核查 {pendingRows.length} 项（点开核对，改完点确认）</div>
               {pendingRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} />)}
+                editable={editable} onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} />)}
             </div>}
             {doneRows.length > 0 && <div className="field-group">
               <div className="field-group-title">已核对 {doneRows.length} 项（点开可看完整值、原件位置，也能直接改）</div>
               {doneRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} />)}
+                editable={editable} onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} />)}
             </div>}
           </div>}
         </section>

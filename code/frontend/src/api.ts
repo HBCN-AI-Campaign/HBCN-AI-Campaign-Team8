@@ -13,6 +13,7 @@ import type {
   ParseRunStatus,
   ParseRunSummary,
   DocumentTypeSelection,
+  Reviewer,
   RunSummary,
   TaskCreate,
   TaskDetail,
@@ -194,6 +195,21 @@ export const api = {
     const params: Record<string, unknown> = { mine }
     if (customerNo) params.customer_no = customerNo
     const { data } = await http.get<TaskOut[]>('/api/tasks', { params })
+    return data
+  },
+
+  // 终审审核人列表（B 类最终结论指定收件人；默认取第一个）
+  async listReviewers(): Promise<Reviewer[]> {
+    const { data } = await http.get<Reviewer[]>('/api/tasks/reviewers')
+    return data
+  },
+
+  // 经办人提交终审：把任务指派给选定复核者，状态流转到「待终审」
+  async submitReview(code: string, reviewerId: number, comment = ''): Promise<TaskOut> {
+    const { data } = await http.post<TaskOut>(
+      `/api/tasks/${encodeURIComponent(code)}/submit-review`,
+      { reviewer_id: reviewerId, comment },
+    )
     return data
   },
 

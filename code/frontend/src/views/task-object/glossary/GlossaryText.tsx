@@ -16,6 +16,9 @@ function TermPopoverContent({ term }: { term: GlossaryTerm }) {
       </div>
       <Typography.Paragraph className="glossary-pop-def">{term.definition}</Typography.Paragraph>
       {term.detail && <Typography.Paragraph type="secondary" className="glossary-pop-detail">{term.detail}</Typography.Paragraph>}
+      {term.source && (
+        <div className="glossary-pop-source">来源：{term.source}</div>
+      )}
       {/*
         预留：待「慧眼助手术语 API」接入后，这里放一个「AI 详解」按钮，
         点击后按当前任务上下文向慧眼助手请求针对性解释。暂不渲染，避免给出点了没反应的入口。

@@ -29,6 +29,14 @@
 }
 .glossary-pop-def.ant-typography { margin-bottom: 4px; font-size: 13px; line-height: 1.7; }
 .glossary-pop-detail.ant-typography { margin-bottom: 0; font-size: 12px; line-height: 1.6; }
+.glossary-pop-source {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #e3e8f0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #8a97ab;
+}
 
 /* 右栏术语表卡片 */
 .glossary-card-title { display: inline-flex; align-items: center; gap: 6px; }

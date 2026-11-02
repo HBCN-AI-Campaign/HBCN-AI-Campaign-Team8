@@ -26,8 +26,8 @@ import { fmt, statusText, statusType } from '@/utils'
 import UploadRunsPanel from '@/components/UploadRunsPanel'
 import { uploadExecutionState } from '@/parsing/progress'
 
-// ---- 搜索条件下拉（底层状态值，label 在组件内按角色渲染）----
-const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'need_supplement', 'completed']
+// ---- 搜索条件下拉（四态；label 由 statusText 渲染）----
+const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'completed']
 
 interface SearchState {
   status: string
@@ -63,18 +63,22 @@ function fmtDate(iso?: string | null): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-function matchTab(status: string, t: string): boolean {
+function matchTab(task: TaskOut, t: string, userId: number): boolean {
   if (t === 'all') return true
-  // 经办人「进行中」= 待处理 + 智能审核中 + 待复核
-  if (t === 'progress')
-    return status === 'pending' || status === 'ai_reviewing' || status === 'to_recheck'
-  return status === t
+  // 「待我复核」= 我是本任务被指派的复核者，且任务在待复核。
+  if (t === 'mine_review')
+    return task.status === 'to_recheck' && task.assigned_reviewer_id === userId
+  // 「待我处理」= 我是创建者(owner)，且任务尚未提交终审/未完成（待处理 / 智能审核中）。
+  if (t === 'mine_todo')
+    return task.submitted_by === userId && (task.status === 'pending' || task.status === 'ai_reviewing')
+  return task.status === t
 }
 
 export default function DashboardView() {
   const navigate = useNavigate()
   const { message } = App.useApp()
   const role = useAuthStore((s) => s.role)
+  const userId = useAuthStore((s) => s.userId)
   const token = useAuthStore((s) => s.token)
   const mounted = useRef(false)
   const isOperator = role === 'operator'
@@ -98,24 +102,18 @@ export default function DashboardView() {
     return () => { mounted.current = false }
   }, [])
 
-  // 列表右上角状态 tab（经办人 / 审核人 视角不同）
-  const tabs = isOperator
-    ? [
-        { value: 'all', label: '所有任务' },
-        { value: 'progress', label: '进行中' },
-        { value: 'need_supplement', label: '待我补件' },
-        { value: 'completed', label: '已完成' },
-      ]
-    : [
-        { value: 'all', label: '全部' },
-        { value: 'pending', label: '待处理' },
-        { value: 'ai_reviewing', label: '智能审核中' },
-        { value: 'to_recheck', label: '待复核' },
-        { value: 'need_supplement', label: '退回待补件' },
-        { value: 'completed', label: '已完成' },
-      ]
+  // 列表右上角状态 tab（所有用户统一六个）：四态 + 待我复核 + 待我处理。
+  const tabs = [
+    { value: 'all', label: '全部' },
+    { value: 'pending', label: '待处理' },
+    { value: 'ai_reviewing', label: '智能审核中' },
+    { value: 'to_recheck', label: '待复核' },
+    { value: 'completed', label: '已完成' },
+    { value: 'mine_review', label: '待我复核' },
+    { value: 'mine_todo', label: '待我处理' },
+  ]
 
-  const tabCount = (t: string) => tasks.filter((x) => matchTab(x.status, t)).length
+  const tabCount = (t: string) => tasks.filter((x) => matchTab(x, t, userId)).length
 
   // 单条任务是否命中搜索条件
   const matchSearch = (x: TaskOut): boolean => {
@@ -146,9 +144,9 @@ export default function DashboardView() {
 
   // 列表 = 状态 tab + 搜索条件 叠加
   const filteredTasks = useMemo(
-    () => tasks.filter((x) => matchTab(x.status, tab) && matchSearch(x)),
+    () => tasks.filter((x) => matchTab(x, tab, userId) && matchSearch(x)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, tab, appliedSearch],
+    [tasks, tab, appliedSearch, userId],
   )
   const hasFilters = tab !== 'all' || !!(appliedSearch.status || appliedSearch.customerNo
     || appliedSearch.borrower || appliedSearch.taskCode || appliedSearch.loanContract || appliedSearch.dateRange)
@@ -248,7 +246,8 @@ export default function DashboardView() {
       width: 150,
       render: (_, row) => (
         <Space size={4}>
-          {isOperator && row.status === 'need_supplement' && (
+          {row.submitted_by === userId
+            && (row.status === 'pending' || row.status === 'ai_reviewing') && (
             <Button
               type="link"
               style={{ color: 'var(--amber)', padding: 0 }}
@@ -257,7 +256,7 @@ export default function DashboardView() {
                 navigate(`/tasks/${encodeURIComponent(row.task_code)}?tab=final`)
               }}
             >
-              去补件
+              补件
             </Button>
           )}
           <Button
@@ -284,7 +283,7 @@ export default function DashboardView() {
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
-          {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>
         </Space>
       </div>
 
@@ -302,7 +301,7 @@ export default function DashboardView() {
           </button>
         ))}
       </div>
-      <p className="muted">数量仅统计已保存的审核任务；上传解析进度在下方单独显示。退回待补件 {loading || loadError ? '—' : tabCount('need_supplement')} 件。</p>
+      <p className="muted">数量仅统计已保存的审核任务；上传解析进度在下方单独显示。</p>
       {loadError && <Alert type="error" showIcon message="任务列表加载失败"
         description="暂时无法取得任务数据，请重试。" style={{ marginBottom: 12 }}
         action={<Button size="small" onClick={() => setRefreshKey(value => value + 1)}>重新加载</Button>} />}
@@ -417,8 +416,8 @@ export default function DashboardView() {
             <Empty description={hasFilters ? '没有符合筛选条件的任务'
               : runs.length ? '暂无可显示的审核任务，请查看上方材料处理记录' : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
               {hasFilters ? <Button onClick={resetSearch}>清除全部筛选</Button>
-                : isOperator && !runs.length && !runsError ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
-                  : <span className="muted">经办人提交材料后，任务会显示在这里。</span>}
+                : !runs.length && !runsError ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
+                  : <span className="muted">提交材料后，任务会显示在这里。</span>}
             </Empty>
           ) }}
         />
