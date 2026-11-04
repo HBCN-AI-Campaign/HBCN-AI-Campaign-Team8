@@ -61,11 +61,13 @@ class GroupValue(BaseModel):
 def document_summary(doc):
     from ..parsing.current import current_parsing
     from .verifications import effective_rule_projection, field_decisions
+    projection = {k: deepcopy(v) for k, v in effective_rule_projection(doc).items() if k in FIELDS}
+    decisions = {k: deepcopy(v) for k, v in field_decisions(doc).items() if k in FIELDS}
     fields = {k: v for k, v in (doc.fields or {}).items() if k in FIELDS}
-    for key, row in effective_rule_projection(doc).items():
+    for key, row in projection.items():
         if key in FIELDS and row.get('source_field_keys') and 'value' in row:
             fields[key] = row['value']
-    for key, row in field_decisions(doc).items():
+    for key, row in decisions.items():
         if key in FIELDS:
             fields[key] = row['working_value']
     parsing = current_parsing(doc.fields or {})
@@ -93,7 +95,8 @@ def document_summary(doc):
     return {'doc_id': doc.id, 'doc_code': doc.doc_code,
             'type_code': getattr(doc.type_code, 'value', doc.type_code),
             'parse_run_id': parsing.get('run_id'), 'original_sha256': parsing.get('source_sha256'),
-            'fields': fields, 'machine_evidence': evidence, 'source_catalog': list(catalog.values()),
+            'fields': fields, 'field_decisions': decisions, '_rule_fields': projection,
+            'machine_evidence': evidence, 'source_catalog': list(catalog.values()),
             'sources': {k: v for k, v in (doc.field_sources or {}).items() if k in FIELDS}}
 
 

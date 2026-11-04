@@ -4,7 +4,8 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
-from app.business_review.transaction_groups import resolve_groups, scope_findings
+from app.business_review.transaction_groups import document_summary, resolve_groups, scope_findings
+from app.business_review.verifications import field_decisions, effective_rule_projection
 from app.business_review.c1 import Question, review_batches
 from app.business_review.service import _finding, evaluate_review
 from app.rule_engine.runner import build_bundle
@@ -47,6 +48,58 @@ def findings(t):
 
 
 class TransactionGroupsTests(unittest.TestCase):
+    def test_current_decision_and_projection_travel_beside_machine_evidence(self):
+        d = doc(1, 'PAYMENT_INSTRUCTION', contract_no='edited',
+            _field_edits=[{'field_key': 'contract_no'}],
+            _parsing={'fields': {'contract_no': {'final_value': 'old', 'machine': {
+                'value': 'old', 'verification_status': 'verified', 'method': 'sdk',
+                'reason': 'synthetic machine reading', 'reminder': ['check original'],
+                'issues': ['IDENTIFIER_SOURCE_INCOMPLETE']}}}},
+            _rule_fields={'contract_no': {'value': 'old', 'source_field_keys': ['contract_no'],
+                'status': 'verified', 'mapping_method': 'fixture', 'issues': []}})
+        before = copy.deepcopy(d.fields)
+        summary = document_summary(d)
+        self.assertEqual(summary['fields']['contract_no'], 'edited')
+        self.assertEqual(summary['field_decisions']['contract_no'], field_decisions(d)['contract_no'])
+        self.assertEqual(summary['field_decisions']['contract_no']['verification_status'], 'needs_review')
+        self.assertEqual(summary['field_decisions']['contract_no']['value_origin'], 'human')
+        self.assertEqual(summary['_rule_fields']['contract_no'], effective_rule_projection(d)['contract_no'])
+        self.assertEqual(summary['machine_evidence']['contract_no']['verification_status'], 'verified')
+        summary['field_decisions']['contract_no']['issues'].append('LOCAL_ONLY')
+        summary['_rule_fields']['contract_no']['issues'].append('LOCAL_ONLY')
+        self.assertEqual(d.fields, before)
+
+    def test_metadata_only_changes_invalidate_same_version_graph_reuse(self):
+        baseline = task()
+        baseline.documents[0].fields['_parsing'] = {'fields': {'amount': {'machine': {
+            'value': '100', 'verification_status': 'verified', 'reason': 'synthetic reason',
+            'reminder': ['synthetic reminder'], 'issues': [], 'method': 'sdk'}}}}
+        baseline.documents[0].fields['_rule_fields'] = {'amount': {
+            'value': '100', 'source_field_keys': ['amount'], 'status': 'verified',
+            'mapping_method': 'fixture', 'reason': 'projection reason', 'issues': []}}
+        with patch('app.assistant_business.run_business_analysis', return_value=output(baseline)):
+            receipt = resolve_groups(baseline, run_models=True)
+        previous = NS(id=8, decision_model={'transaction_groups': receipt})
+        with patch('app.assistant_business.run_business_analysis') as sdk:
+            self.assertEqual(resolve_groups(baseline, run_models=False, previous_run=previous)['reused_from_run_id'], 8)
+            for layer, key, value in (
+                ('decision', 'verification_status', 'needs_review'),
+                ('decision', 'reason', 'new uncertainty'),
+                ('decision', 'reminder', ['new reminder']),
+                ('decision', 'issues', ['NEW_ISSUE']),
+                ('projection', 'reason', 'new projection uncertainty'),
+            ):
+                with self.subTest(layer=layer, key=key):
+                    changed = copy.deepcopy(baseline)
+                    row = (changed.documents[0].fields['_parsing']['fields']['amount']['machine']
+                           if layer == 'decision' else changed.documents[0].fields['_rule_fields']['amount'])
+                    row[key] = value
+                    result = resolve_groups(changed, run_models=False, previous_run=previous)
+                    self.assertNotEqual(result['input_basis'], receipt['input_basis'])
+                    self.assertEqual(result['execution_status'], 'not_run')
+                    self.assertNotIn('reused_from_run_id', result)
+        sdk.assert_not_called()
+
     def test_reverse_supported_edges_form_two_separate_working_groups(self):
         t = task()
         with patch('app.assistant_business.run_business_analysis', return_value=output(t)):
