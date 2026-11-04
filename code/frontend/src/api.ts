@@ -383,7 +383,9 @@ export const api = {
   },
 
   async businessReview(code: string, options?: { silent?: boolean }): Promise<BusinessReviewRun> {
-    const config: AxiosRequestConfig & { silentError?: boolean } = { silentError: options?.silent }
+    const config: AxiosRequestConfig & { silentError?: boolean } = {
+      silentError: options?.silent, timeout: 60000,
+    }
     const { data } = await http.get<BusinessReviewRun>(
       `/api/tasks/${encodeURIComponent(code)}/business-review`,
       config,
