@@ -1427,6 +1427,37 @@ class R20S01_ContractNoCrossMatch(Rule):
     dimension = "D"
 
     def evaluate(self, docs: DocBundle) -> RuleResult:
+        contracts = docs.all("COMMERCIAL_CONTRACT")
+        if len(contracts) > 1:
+            details = []
+            has_reference = False
+            for code, label in [("COMMERCIAL_CONTRACT", "商业合同"), ("COMMERCIAL_ORDER", "商业订单"),
+                                ("WAYBILL", "运单"), ("PROFORMA_INVOICE", "形式发票")]:
+                metas = docs.meta_by_type.get(code) or []
+                for idx, item in enumerate(docs.all(code)):
+                    value = item.get("contract_no")
+                    meta = metas[idx] if idx < len(metas) else {}
+                    identity = meta.get("doc_code") or f"{label}第{idx + 1}份"
+                    source = docs.locate(code, "contract_no", idx)
+                    if source is None:
+                        source = dict(doc_id=meta.get("doc_id"), doc_code=meta.get("doc_code"),
+                                      type_code=code, field_key="contract_no", pdf_file=meta.get("pdf_file"))
+                    details.append([f"{identity} {label}合同号", value, "" if _norm(value) else "warn", source])
+                    if code != "COMMERCIAL_CONTRACT" and _norm(value):
+                        has_reference = True
+            if not has_reference:
+                return RuleResult(self.id, self.name, self.dimension, Status.SKIP,
+                                  why="多份商业合同已保留；订单/运单/发票均未识别合同号，无法执行编号核对。",
+                                  detail=details)
+            # Without transaction membership, the first contract is not a valid
+            # baseline for every supporting document. Preserve all references,
+            # including unmatched ones, for the existing AI review.
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why="存在多份商业合同，支持材料的交易归属未定；不能仅与第一份合同比较或据此判定合同号不一致。"
+                                  "全部合同号和支持材料原引用均已保留，交由AI结合原件继续初判。",
+                              suggestion="结合真实引用、附言及原件确定对应范围，再逐组核对；"
+                                         "未匹配或矛盾引用须具体列出，不得仅挑选相同编号制造通过。",
+                              detail=details)
         ct = docs.first("COMMERCIAL_CONTRACT")
         if not ct:
             return _skip(self.id, self.name, self.dimension, "缺少商业合同，无法校验。")
