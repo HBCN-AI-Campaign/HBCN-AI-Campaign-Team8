@@ -280,7 +280,8 @@ def update_task_association_mode(
         task.association_confirmation_required = payload.required
         task.association_data = {**data, 'required': payload.required, 'events': events}
         if not payload.required and waiting:
-            enqueue_review(db, task, user.id, advance_stage=True)
+            enqueue_review(db, task, user.id, advance_stage=True,
+                           change_scope={'kind': 'associations', 'parse_document_ids': []})
             task.association_data = {**task.association_data, 'status': 'reviewing'}
         db.commit()
     return association_out(task, latest_review_run(db, task.id), latest_execution(db, task.id))
@@ -305,11 +306,13 @@ def update_task_associations(
         return association_out(task, latest_review_run(db, task.id))
     if settings.BUSINESS_EXECUTION_MODE == 'postgres':
         from ..business_review.execution import enqueue_review, latest_execution
-        enqueue_review(db, task, user.id, advance_stage=True)
+        enqueue_review(db, task, user.id, advance_stage=True,
+                       change_scope={'kind': 'associations', 'parse_document_ids': []})
         task.association_data = {**task.association_data, 'status': 'reviewing'}
         db.commit()
         return association_out(task, latest_review_run(db, task.id), latest_execution(db, task.id))
-    orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True)
+    orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True,
+        change_scope={'kind': 'associations', 'parse_document_ids': []})
     task.needs_recheck = False
     task.status = models.TaskStatus.TO_RECHECK
     db.commit()

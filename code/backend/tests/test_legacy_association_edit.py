@@ -61,10 +61,29 @@ class LegacyAssociationEditTests(unittest.TestCase):
             enqueue.assert_not_called()
             task.association_data = {**task.association_data, 'status': 'awaiting_confirmation'}
             update_task_association_mode('LEGACY', TaskAssociationModeIn(required=False), db, maker)
-            enqueue.assert_called_once_with(db, task, maker.id, advance_stage=True)
+            enqueue.assert_called_once_with(db, task, maker.id, advance_stage=True,
+                change_scope={'kind': 'associations', 'parse_document_ids': []})
             self.assertEqual(task.association_data['status'], 'reviewing')
             self.assertEqual(len(task.association_data['events']), 2)
             with self.assertRaises(HTTPException) as denied:
                 update_task_association_mode('LEGACY', TaskAssociationModeIn(required=True), db,
                     SimpleNamespace(id=2, role=models.Role.REVIEWER))
             self.assertEqual(denied.exception.status_code, 403)
+
+    def test_relation_only_review_reuses_recognition_but_evaluates_all_documents(self):
+        from app.business_review.orchestration import evaluate_snapshot
+        task = self.task()
+        task.documents[0].fields = {'_parsing': {'run_id': 'cached-real-parse'}}
+        scope = {'kind': 'associations', 'parse_document_ids': []}
+        with patch('app.business_review.parsing_refresh.refresh_task_documents',
+                   side_effect=AssertionError('unchanged originals must not be re-recognized')), \
+             patch('app.business_review.service.persist_working_values'), \
+             patch('app.business_review.orchestration.run_all', return_value=['all-rules']) as rules, \
+             patch('app.business_review.orchestration.evaluate_review',
+                   return_value=(['findings'], {})) as review:
+            results, evaluation, resolution = evaluate_snapshot(
+                task, None, 1, change_scope=scope)
+        self.assertEqual({doc.id for doc in rules.call_args.args[0]}, {11, 12})
+        self.assertEqual(review.call_args.args[1], ['all-rules'])
+        self.assertEqual(evaluation[1]['change_scope'], scope)
+        self.assertIsNone(resolution)
