@@ -44,6 +44,7 @@ from ..schemas import (
     TaskDetail,
     TaskOut,
     TaskAssociationUpdateIn,
+    TaskAssociationModeIn,
 )
 from ..security import get_current_user, require_role
 
@@ -255,6 +256,34 @@ def get_task_associations(
     from ..business_review.associations import association_out
     return association_out(task, latest_review_run(db, task.id),
                           __import__("app.business_review.execution", fromlist=["latest_execution"]).latest_execution(db, task.id))
+
+
+@router.put("/{task_code}/associations/mode")
+def update_task_association_mode(
+    task_code: str, payload: TaskAssociationModeIn, db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    from datetime import datetime, timezone
+    from ..business_review.associations import association_out
+    from ..business_review.execution import enqueue_review, latest_execution
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(409, '已归档任务不能修改关联确认方式')
+    if bool(task.association_confirmation_required) != payload.required:
+        data = deepcopy(task.association_data or {})
+        waiting = data.get('status') == 'awaiting_confirmation'
+        events = list(data.get('events') or [])
+        events.append({'action': 'association_mode_changed', 'actor_id': user.id,
+            'at': datetime.now(timezone.utc).isoformat(), 'required': payload.required})
+        task.association_confirmation_required = payload.required
+        task.association_data = {**data, 'required': payload.required, 'events': events}
+        if not payload.required and waiting:
+            enqueue_review(db, task, user.id, advance_stage=True)
+            task.association_data = {**task.association_data, 'status': 'reviewing'}
+        db.commit()
+    return association_out(task, latest_review_run(db, task.id), latest_execution(db, task.id))
 
 
 @router.put("/{task_code}/associations")

@@ -801,8 +801,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const materialTree = (
         <aside className="task-reference-materials" aria-label="客户与材料">
           <Card title="客户与材料" size="small" loading={loading}>
-            <h3>{detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
-            <p className="muted">客户号：{detail?.customer_no || '待关联'}</p>
+            <h3>{detail?.customer_name_zh || detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
+            {detail?.customer_name_en && <p className="muted">{detail.customer_name_en}</p>}
+            <p className="muted">客户号：{detail?.customer_no || '未提供'}</p>
             <MaterialSidebar documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               selectedId={selectedDocumentId} onSelect={selectMaterial}
               onOpenOriginal={(document: DocumentOut) => pdf.viewDoc(document.id)}
@@ -1144,10 +1145,13 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               返回我的待办
             </Button>
             <h2>{code}</h2><span className="task-heading-label">智能审核</span>
-            {detail?.customer_name && (
-              <span className="hdr-customer">客户：{detail.customer_name}</span>
+            {detail && (detail.customer_name_zh || detail.customer_name || detail.customer_no) && (
+              <span className="hdr-customer workbench-customer-identity">
+                <span>{detail.customer_no ? `${detail.customer_no} · ` : ''}{detail.customer_name_zh || detail.customer_name}</span>
+                {detail.customer_name_zh && detail.customer_name_en && <span className="muted">{detail.customer_name_en}</span>}
+              </span>
             )}
-            {detail && !detail.customer_name && <Tag color="warning">待关联客户</Tag>}
+            {detail && !detail.customer_name && !detail.customer_name_zh && !detail.customer_no && <Tag color="warning">客户信息未提供</Tag>}
             {detail && <Tag color={statusType(detail.status)}>{statusText(detail.status, role)}</Tag>}
             <Button className="task-heading-pending" onClick={() => setTaskDrawerOpen(true)}>
               任务事项{reviewVerified ? ` ${reviewPending}` : ''}
@@ -1182,7 +1186,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               {graph.headerFacts.contractNo && (
                 <span className="hf">贷款合同号 <b>{graph.headerFacts.contractNo}</b></span>
               )}
-              <span className="hf">客户号 <b>{detail.customer_no || '待关联'}</b></span>
+              <span className="hf">客户号 <b>{detail.customer_no || '未提供'}</b></span>
               <span className="hf muted">单据 {detail.documents.length} 份</span>
             </div>
           )}
@@ -1251,6 +1255,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <Spin spinning={associationLoading}>
           {association && <TaskAssociationPanel association={association}
             canEdit={canEdit && taskReady && detail?.status !== 'completed'} loading={serverProcessing}
+            onModeChange={async required => {
+              const request = ++associationRequest.current
+              try {
+                const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations/mode`, { required })
+                if (request !== associationRequest.current) return
+                setAssociation(response.data); setAssociationError('')
+                await load()
+                message.success(required ? '后续审核将在材料关联完成后等待确认。' : '后续审核自动继续；如正在等待确认，已提交继续审核。')
+              } catch (error) {
+                if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联确认方式保存失败，请重试。'))
+              }
+            }}
             onSave={async (payload: TaskAssociationUpdate) => {
               const request = ++associationRequest.current
               try {
@@ -1258,7 +1274,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 if (request !== associationRequest.current) return
                 setAssociation(response.data); setAssociationError('')
                 await Promise.all([load(), loadReview(false, true)])
-                message.success('材料关联已保存，已提交审核。')
+                message.success(response.data.status === 'awaiting_confirmation' ? '材料关联已保存，等待确认。' : '材料关联已保存，已提交审核。')
               } catch (error) {
                 if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联保存未完成，请重试。'))
               }

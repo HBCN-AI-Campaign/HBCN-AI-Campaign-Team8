@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Select, Space, Tag, Typography } from 'antd'
+import { Alert, Button, Select, Space, Switch, Tag, Typography } from 'antd'
 import type { TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { typeLabel } from '@/utils'
 
@@ -8,11 +8,13 @@ type Props = {
   canEdit: boolean
   loading?: boolean
   onSave: (payload: TaskAssociationUpdate) => Promise<void> | void
+  onModeChange?: (required: boolean) => Promise<void>
 }
 
-export default function TaskAssociationPanel({ association, canEdit, loading = false, onSave }: Props) {
+export default function TaskAssociationPanel({ association, canEdit, loading = false, onSave, onModeChange }: Props) {
   const [selected, setSelected] = useState<Record<number, number[]>>({})
   const [saving, setSaving] = useState(false)
+  const [changingMode, setChangingMode] = useState(false)
 
   useEffect(() => {
     setSelected(Object.fromEntries(association.groups.map(group => [group.payment_doc_id, group.material_doc_ids])))
@@ -43,6 +45,16 @@ export default function TaskAssociationPanel({ association, canEdit, loading = f
 
   return (
     <section aria-label="材料关联">
+      <Space style={{ marginBottom: 12 }}>
+        <Switch aria-label="审核前确认材料关联" checked={association.required}
+          disabled={!canEdit || loading || saving || !onModeChange} loading={changingMode}
+          onChange={async required => {
+            setChangingMode(true)
+            try { await onModeChange?.(required) } finally { setChangingMode(false) }
+          }} />
+        <span>审核前确认材料关联</span>
+      </Space>
+      <Typography.Paragraph type="secondary">开启后，识别与关联完成时等待确认；关闭后直接进入审核。</Typography.Paragraph>
       <Space align="center" style={{ marginBottom: 12 }}>
         <Typography.Title level={5} style={{ margin: 0 }}>材料关联</Typography.Title>
         <Tag color={association.confirmed ? 'green' : association.status === 'failed' ? 'red' : 'blue'}>
@@ -104,7 +116,7 @@ export default function TaskAssociationPanel({ association, canEdit, loading = f
           <Button
             type="primary"
             loading={saving || loading}
-            disabled={!dirty && !showConfirm}
+            disabled={changingMode || (!dirty && !showConfirm)}
             onClick={() => save(showConfirm)}
           >
             {showConfirm ? '确认关联并继续审核' : '保存关联并重新审核'}

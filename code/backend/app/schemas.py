@@ -93,6 +93,10 @@ class TaskAssociationUpdateIn(BaseModel):
     confirm: bool = False
 
 
+class TaskAssociationModeIn(BaseModel):
+    required: bool
+
+
 class FacilityContextIn(BaseModel):
     documents: list[DocumentIn]
     facility_selection: FacilitySelection | None = None

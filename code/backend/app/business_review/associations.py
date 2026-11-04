@@ -16,6 +16,13 @@ def task_association_receipt(task, latest_run=None):
         if isinstance(receipt, dict):
             data = {'status': 'saved', 'required': False, 'confirmed': False,
                     'input_basis': receipt.get('input_basis'), 'receipt': receipt, 'events': []}
+    if not isinstance(receipt, dict):
+        # Older runs may predate association receipts. Expose actual payment
+        # documents for manual selection without inventing any material edges.
+        from .transaction_groups import resolve_groups
+        receipt = resolve_groups(task, run_models=False)
+        data = {**data, 'status': data.get('status', 'not_run'),
+                'input_basis': receipt.get('input_basis'), 'receipt': receipt}
     return data, receipt if isinstance(receipt, dict) else None
 
 

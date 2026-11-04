@@ -115,6 +115,7 @@
 .workbench-center .task-review-runbar { font-size: 11px; gap: 7px; }
 .workbench-center .review-resolution-progress { display: none; }
 .workbench-review-overview { min-width: 0; }
+.workbench-customer-identity { display: inline-flex; flex-direction: column; gap: 2px; line-height: 1.4; max-width: 380px; overflow-wrap: anywhere; }
 .workbench-rule-details { margin-top: 14px; }
 .workbench-parsing-view { min-width: 0; }
 .workbench-association-entry { padding: 12px; border-top: 1px solid #edf0f5; }
