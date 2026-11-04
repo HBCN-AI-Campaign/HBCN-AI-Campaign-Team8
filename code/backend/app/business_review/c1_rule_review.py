@@ -25,6 +25,17 @@ _SOURCE_ALIASES = {
 }
 
 
+# Interpret the existing source rule; these notes supply no case facts or result.
+_RULE_INTERPRETATION_NOTES = {
+    'R07S02': '先区分额度计价币种与可提用币种：额度表或USD等值上限不等于只允许该币种提款。结合本笔拟使用授信、主体及FOL对应品种的Utilization正文、utilization_currency和facility_terms核对，保留provided that等条件；RMB/CNY名称差异应按实际币种语义解释。跨品种条款不能直接套用；对应品种或条件有真实缺口时明确列出，不据单个allowed_currencies字段确定不通过，也不因别处出现允许币种就泛化通过。适用品种对应关系若仍影响本题结论，应给needs_review并说明，不能一边pass一边仅在提醒里要求确认该对应关系。本题只判断币种范围，其他不影响币种适用的额度/主体要求归其对应规则。',
+    'R17S01': '按本条“币种相等时支付指令加总金额应大于等于提款金额”的实际条件判断，保留所有已提供的支付指令。其他规则中的授信名称、额度或日期疑点不能抹掉本题已有证据成立的同币种金额违反；只有本题适用性或计算输入有实际缺口时列明该缺口，不凭假设补出未提供的支付指令。',
+    'R14S02': '顶层disbursement_threshold为空不证明FOL未约定。结合tranches、disbursement_method、facility_terms及相应正文查明门槛所属品种、借款人和计量对象；先列明条款的计算对象：单笔payment、提款总额或累计余额。若原件约束单笔payment，必须使用对应支付金额，不能用提款总额替代后认定已触发；原规则表达式与原件对象不一致应说明该差异，不能静默改套。若在所有有证据支持的可能条件下，已选择的支付方式均满足要求，可据此独立判断而不强制先确认借款人分组；若不同适用条件会改变本题结论，才列出具体未决点。不擅选某组门槛，也不用not_applicable掩盖已存在的条件条款。',
+    'R27S01': '国家比较须解释不同语言、名称顺序或简称所指的实际国家；纯字符串不同不等于国别不符。名称有真实歧义时结合已提供的银行/运单/报关上下文说明疑点，不能凭常识补写原件或自动等同不同国家。',
+    'R30S01': '逐商品比较计价币种、单位、含税口径及原始精度，给出有依据的单位换算和实际差额；不能把不同计量单位的裸数差直接定为不一致，也不能把换算后的微小差额直接改写为相等或自设容差通过。“与显示精度舍入相容”只是可能解释，不能写成“原件已按某位小数舍入”。若换算仍有实际差额而缺少明确舍入/精度依据，应如实列出残差及显示精度可支持的解释，不能声称原件已证实舍入政策、精确相等或税基一致。解释残差不等于已满足严格相等要求；按当前源规则的允许标准判断，不能以自设公差或金额影响替代规则。reason、risk_reason及各subrule_results须保持同一证据确定性，不将可能解释升级为已证实事实。若未决原因是缺少单价完整精度、舍入依据或成交价格口径，应按既有协议标为review_issue=missing_evidence；这类来源缺口不是complex_reasoning，升级更强模型不能补出未提供的来源。只有必要事实和依据已齐备而仍存在具体复杂推理困难时才使用complex_reasoning。只判断本规则实际要求，不因无关事项未核实一概判未决。',
+    'R33S01': '原条件要求合同或订单明确约定支付方式；先依据原件区分结算渠道与账期/付款期限，不把账期字段机械当成触发事实。示例不是封闭允许名单；若原件只给账期，说明可确认的内容及支付方式缺口，不能判支付方式不合规，也不能推定方式已合规。同案支付指令中的实际渠道证据可以辅助说明，但不能冒充合同已有约定；若原件事实已证明当前规则触发条件不成立，可据该条件判not_applicable；若仅当前摘录不足以确认触发，才说明具体证据缺口，不强制补一个业务定义未要求必填的渠道。付款期限疑点属于对应日期规则，不能为本题补造条款或无故推定逾期。',
+}
+
+
 def _has_unversioned_reads(row):
     """External/unknown tool results have no stable version to reuse against."""
     trace = row.get('trace') or []
@@ -298,6 +309,9 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 '。source_definition_original、source_mapping及代码原判只供来源/计算审计，'
                 '不得把历史提示当成另一套现行检查条件。')
             baseline = {**(baseline or {}), 'level': binding['importance']}
+        if note := _RULE_INTERPRETATION_NOTES.get(finding['rule_id']):
+            question_definition += ('\n原规则语义参考（仅在与本轮当前生效的检查条件一致时使用；'
+                '不得覆盖rule_snapshot中用户已编辑生效的描述、条件或适用范围）：' + note)
         if baseline:
             question_definition += (
                 "\n规则预设风险（实质违反时的通常影响，不是本案结论）：" +
