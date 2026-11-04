@@ -963,6 +963,12 @@ def field_resolution_definitions(type_code):
     if type_code=='FACILITY_LETTER':
         for key in ('allowed_currencies','utilization_currency'):
             definitions[key]['semantic_revision']='utilization-currency-scope-20261104'
+        definitions['commitment'].update(label='承诺内容',
+            semantic_revision='borrower-obligations-not-facility-status-20261104',
+            note='识别本件借款人的承诺、声明与持续义务，结合Undertakings/Covenants、Representations及实际相关条款和续文。'
+                 '区分义务主体与适用范围：committed/uncommitted描述银行授信承诺性质，不能替代借款人承诺内容，也不表示借款人没有义务。'
+                 '只保留输入原文能支持的内容，不将条款名称扩写为未提供的详细承诺，不以其他文件或预设标准文本补齐。'
+                 '来源仅覆盖部分条款时，保留有依据的片段并说明覆盖缺口；文字来源核实不等于承诺履行或业务合规已核实。')
         from .structured import STRUCTURED_FIELDS
         from .records import row_schema
         definitions.update({d['key']:{**deepcopy(d),'data_type':'rows',
