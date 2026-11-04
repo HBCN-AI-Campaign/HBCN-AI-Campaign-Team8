@@ -38,6 +38,8 @@ def prepare_review_snapshot(db, task):
         detached.documents.append(copy)
     current = latest_review_run(db, task.id)
     previous = snapshot(current) if current else None
+    from ..workbench_mail_service import prepare_mail_snapshot
+    detached.workbench_mail = prepare_mail_snapshot(db, task)
     digest = input_fingerprint(detached)
     db.commit()
     return detached, digest, previous
@@ -64,6 +66,9 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
         evaluation = evaluate_review(task, results, run_models=run_models, previous_run=previous,
                                      rule_snapshot=rule_snapshot)
         evaluation[1]['change_scope'] = deepcopy(change_scope)
+        if run_models and hasattr(task, 'workbench_mail'):
+            from ..workbench_mail_service import plan_mail_update
+            evaluation[1]['workbench_mail_update'] = plan_mail_update(task.workbench_mail, evaluation[0])
         return results, evaluation, field_resolution
     except Exception as exc:
         raise HTTPException(502, detail={"code": "REVIEW_EXECUTION_FAILED", "inputs_saved": True,
@@ -103,6 +108,7 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
     # A disposition entered while AI was running belongs to the same inputs.
     # Read it under the task lock instead of restoring an older cached copy.
     findings, decision = evaluation
+    planned_mail = decision.pop('workbench_mail_update', None)
     if current:
         old = {f['finding_id']: f for f in current.findings or []}
         for finding in findings:
@@ -134,6 +140,9 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
     if field_resolution is not None and automatic_resolution:
         db.add(models.BusinessReviewEvent(run_id=review.id, task_id=task.id, actor_id=actor_id,
             action='resolve_fields_ai', reason='现有写入主链自动完成未处理字段并继续初审', detail=field_resolution))
+    if planned_mail is not None:
+        from ..workbench_mail_service import apply_planned_update
+        apply_planned_update(db, task, review, planned_mail, actor_id)
     return persisted
 
 

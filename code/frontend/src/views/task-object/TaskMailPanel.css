@@ -1,0 +1,9 @@
+.task-mail-panel .ant-alert { margin-bottom: 12px; }
+.task-mail-version { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; font-size: 12px; color: #62718a; }
+.task-mail-label { display: block; margin: 12px 0; font-size: 12px; color: #57677d; }
+.task-mail-label .ant-input { margin-top: 5px; }
+.task-mail-label textarea { font-size: 13px; line-height: 1.8; }
+.task-mail-history { margin: 8px 0; font-size: 12px; }
+.task-mail-changes { padding: 8px 10px; background: #f5f8fc; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+.task-mail-actions { margin: 6px 0 12px; }
+.task-mail-note { color: #7b8798; font-size: 12px; line-height: 1.7; margin-bottom: 0; }
