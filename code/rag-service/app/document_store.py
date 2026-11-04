@@ -35,8 +35,9 @@ def data_root() -> Path:
 
 
 class DocumentStore:
-    def __init__(self, *, engine=None, schema=None):
+    def __init__(self, *, engine=None, schema=None, root=None):
         self.engine = engine if engine is not None else sql_engine()
+        self.root = root
         schema = settings.RAG_DATABASE_SCHEMA if schema is None else schema
         metadata = MetaData(schema=schema)
         self.table = Table(
@@ -108,7 +109,25 @@ class DocumentStore:
 
     def original_path(self, document_id: str) -> Path:
         normalized = str(uuid.UUID(document_id))
-        return data_root() / "originals" / normalized / "original"
+        return (self.root or data_root()) / "originals" / normalized / "original"
+
+    def set_retrieval(self, document_id, chunks, *, enabled, expected_sha256, actor):
+        """Reversible visibility only; no parsing, embedding or quality approval."""
+        with self.engine.begin() as connection:
+            row = connection.execute(select(self.table).where(
+                self.table.c.id == document_id).with_for_update()).mappings().first()
+            if not row or row["state"] == "withdrawn":
+                raise LookupError("文档不存在")
+            if row["sha256"] != expected_sha256 or row["state"] != "ready":
+                raise DocumentConflict("仅可停启处理完成且版本一致的文档")
+            now = utc_now()
+            provenance = {**row["provenance"], "retrieval_enabled": enabled}
+            connection.execute(update(chunks).where(chunks.c.document_id == document_id).values(searchable=enabled))
+            connection.execute(update(self.table).where(self.table.c.id == document_id).values(
+                provenance=provenance, updated_at=now,
+                events=[*row["events"], {"stage": "retrieval_enabled" if enabled else "retrieval_disabled",
+                    "label": "已启用检索" if enabled else "已停用检索", "at": now.isoformat(), "actor": actor}]))
+            return dict(connection.execute(select(self.table).where(self.table.c.id == document_id)).mappings().one())
 
     def get(self, document_id: str):
         with self.engine.connect() as connection:
@@ -300,7 +319,8 @@ class DocumentStore:
             "failed": "failed",
             "withdrawn": "withdrawn",
         }.get(row["state"], "processing")
-        result["retrievable"] = row["state"] == "ready" and row["chunk_count"] > 0
+        result["retrieval_enabled"] = row["provenance"].get("retrieval_enabled", True) is not False
+        result["retrievable"] = result["retrieval_enabled"] and row["state"] == "ready" and row["chunk_count"] > 0
         result["run"] = ("DONE_WITH_WARNINGS" if result["ingestion_status"] in {
             "ready_with_quality_warning", "stored_with_quality_warning", "stored_quarantined", "quality_rejected", "withdrawn"}
             else "DONE" if row["state"] == "ready" else "FAILED" if row["state"] == "failed" else "RUNNING")

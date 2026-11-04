@@ -6,6 +6,8 @@
   gap: 12px;
 }
 
+.main-header-settings { flex-shrink: 0; }
+
 @media (max-width: 600px) {
   .main-header {
     padding: 0 12px;
@@ -43,4 +45,6 @@
   .main-header-display-name {
     display: none;
   }
+
+  .main-header-user .main-header-settings { padding-inline: 8px; }
 }

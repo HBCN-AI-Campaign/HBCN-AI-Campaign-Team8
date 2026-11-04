@@ -4,7 +4,7 @@ from copy import deepcopy
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, load_only, selectinload
 
 from .. import models
 from ..business_review import orchestration, verifications
@@ -237,7 +237,8 @@ def run_checks(
     persisted = orchestration.run_and_persist(db, task, actor_id=user.id)
 
     # 仅重跑规则核对，不改变任务状态（状态由智能审核/退回/完成驱动）
-    task.needs_recheck = False
+    if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+        task.needs_recheck = False
     db.commit()
 
     from ..business_review.execution import latest_execution
@@ -292,7 +293,8 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
         raise HTTPException(409, detail=str(exc) or "原解析回执不可用") from exc
     changed = bool(refreshed["changed_documents"])
     if (changed or previous is None or not is_current(previous, snapshot)
-            or (previous.decision_model or {}).get('status') == 'pending'):
+            or (previous.decision_model or {}).get('status') in {'pending', 'not_configured'}
+            or (previous.decision_model or {}).get('retryable')):
         results, evaluation, _ = orchestration.evaluate_snapshot(snapshot, previous, actor_id,
             field_resolution=refreshed['field_resolution'])
         orchestration.persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
@@ -348,6 +350,8 @@ def update_document_fields(
 
     old_fields = dict(doc.fields or {})
     old_sources = dict(doc.field_sources or {})
+    eager_load_verifications(db, task)
+    old_digest = input_fingerprint(task)
     doc.fields = _updated_document_fields(doc, payload.updates)
     from datetime import datetime, timezone
     edits = list(doc.fields.get("_field_edits") or [])
@@ -359,8 +363,13 @@ def update_document_fields(
 
     # Save corrections and continue the existing field/rule/C1 chain together.
     db.flush()
-    orchestration.run_and_persist(db, task, actor_id=user.id)
-    task.needs_recheck = False
+    if input_fingerprint(task) != old_digest:
+        orchestration.run_and_persist(db, task, actor_id=user.id,
+            change_scope={'kind': 'fields', 'doc_codes': [doc.doc_code],
+                          'field_keys': [item.field_key for item in payload.updates],
+                          'parse_document_ids': []})
+        if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+            task.needs_recheck = False
     db.commit()
     db.refresh(task)
 
@@ -431,6 +440,8 @@ def create_field_verifications(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="单据不存在")
 
     # 先整批校验再落库：避免"前几条写入成功、后一条被拒"的半写状态
+    eager_load_verifications(db, task)
+    old_digest = input_fingerprint(task)
     parsed: list[tuple[str, models.VerificationStatus, str, str]] = []
     for item in payload:
         try:
@@ -446,8 +457,14 @@ def create_field_verifications(
             basis_note=basis_note, source_ref=source_ref, actor=user,
         )
 
-    orchestration.run_and_persist(db, task, actor_id=user.id)
-    task.needs_recheck = False
+    eager_load_verifications(db, task)
+    if input_fingerprint(task) != old_digest:
+        orchestration.run_and_persist(db, task, actor_id=user.id,
+            change_scope={'kind': 'verification', 'doc_codes': [doc.doc_code],
+                          'field_keys': [item.field_key for item in payload],
+                          'parse_document_ids': []})
+        if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+            task.needs_recheck = False
     db.commit()
     db.refresh(task)
     return get_task_detail(task_code, db=db, user=user, include_audit=True)
@@ -554,12 +571,21 @@ def supplement_task(
     audit = models.BusinessReviewEvent(run_id=anchor.id, task_id=task.id, actor_id=user.id,
         action="supplement", reason=payload.note.strip() or "未填写理由", detail=deepcopy(supplement_detail))
     db.add(audit)
-    orchestration.run_and_persist(db, task, actor_id=user.id)
+    orchestration.run_and_persist(db, task, actor_id=user.id,
+        advance_stage=True,
+        change_scope={'kind': 'supplement', 'changes': [
+            {key: change.get(key) for key in ('doc_code', 'field', 'replaces')}
+            for change in supplement_detail['changes']],
+            'parse_document_ids': [doc.id for doc in task.documents if any(
+                change['doc_code'] == doc.doc_code and 'pdf_file' in change
+                for change in supplement_detail['changes'])]})
     review = latest_review_run(db, task.id)
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
         supplement_detail.update(current_digest=review.input_hash, review_run_id=review.id, review_pending=False)
         audit.run_id, audit.detail = review.id, supplement_detail
-    task.needs_recheck = False
+    if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+        task.needs_recheck = False
+        task.status = models.TaskStatus.TO_RECHECK
     db.commit()
     db.refresh(task)
     return _task_out(task)
@@ -604,9 +630,11 @@ def get_business_review(
     """Page conclusions and evidence; include_audit=true reads full stored traces."""
     task = _get_task(db, task_code)
     from ..business_review.read_projection import review_for_display
+    from ..business_review.read_digest import input_digest_for_display
     from ..business_review.supplements import supplement_input_digest
     from ..business_review.execution import latest_execution
-    result = run_response(review_for_display(db, task.id, include_audit=include_audit), task)
+    result = run_response(review_for_display(db, task.id, include_audit=include_audit), task,
+                          current_input_digest=input_digest_for_display(db, task))
     return {**result, 'execution': latest_execution(db, task.id),
         'current_supplement_digest': supplement_input_digest(task, input_digest=result['current_input_digest'])}
 
@@ -618,8 +646,6 @@ def _render_business_review_report(db: Session, task, review_run, *, process_rep
     并在材料已变化（`is_current=False`）时写明"基于历史版本"。
     """
     from ..business_review.report import render_business_review_report
-    eager_load_verifications(db, task)
-
     rows = db.query(models.BusinessReviewEvent).filter_by(
         task_id=task.id, run_id=review_run.id
     ).order_by(models.BusinessReviewEvent.id).all()
@@ -635,6 +661,7 @@ def _render_business_review_report(db: Session, task, review_run, *, process_rep
             "action": row.action,
             "finding_id": row.finding_id,
             "reason": row.reason,
+            "detail": row.detail,
         }
         for row in rows
     ]
@@ -701,9 +728,11 @@ def run_business_review(
     # task into the reviewer decision stage.
     from ..business_review.execution import latest_execution
     execution = latest_execution(db, task.id)
-    task.status = (models.TaskStatus.AI_REVIEWING if settings.BUSINESS_EXECUTION_MODE == 'postgres'
-                   and execution and execution['status'] != 'completed' else models.TaskStatus.TO_RECHECK)
-    task.needs_recheck = False
+    if task.status != models.TaskStatus.NEED_SUPPLEMENT:
+        task.status = (models.TaskStatus.AI_REVIEWING if settings.BUSINESS_EXECUTION_MODE == 'postgres'
+                       and execution and execution['status'] != 'completed' else models.TaskStatus.TO_RECHECK)
+    if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+        task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)
     return {**run_response(review_run, task), 'execution': latest_execution(db, task.id)}
@@ -717,7 +746,17 @@ def resolve_business_review(
     user: User = Depends(require_role(Role.REVIEWER)),
 ):
     task = _get_task(db, task_code)
-    review_run = _current_business_run(db, task)
+    # record_resolution rechecks freshness after locking task inputs and the run.
+    # A pre-lock fingerprint repeats a full document/PDF read without protecting
+    # the write from concurrent changes.
+    # Only the id is needed before locking; the locked query reloads the full
+    # run once and verifies that this is still the latest review version.
+    review_run = (db.query(models.BusinessReviewRun)
+        .options(load_only(models.BusinessReviewRun.id))
+        .filter_by(task_id=task.id)
+        .order_by(models.BusinessReviewRun.id.desc()).first())
+    if review_run is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="尚未运行贷款文件业务审核")
     try:
         record_resolution(
             db,
@@ -732,8 +771,12 @@ def resolve_business_review(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    # The locked currentness check already matched the run hash to its inputs.
+    # Reuse that digest, and build the response before commit expires the ORM
+    # rows and triggers a full refetch.
+    response = run_response(review_run, task, current_input_digest=review_run.input_hash)
     db.commit()
-    return run_response(review_run, task)
+    return response
 
 
 @router.post("/{task_code}/business-review/advice")

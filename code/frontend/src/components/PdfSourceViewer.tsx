@@ -51,6 +51,7 @@ export default function PdfSourceViewer({
   const renderTaskRef = useRef<RenderTask | null>(null)
   // 用于忽略被取消任务的异常
   const renderSeqRef = useRef(0)
+  const pageRequestRef = useRef(0)
   // 切换文档/关闭时递增，作废所有在飞的渲染，避免写进错误的画布
   const docSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -83,6 +84,7 @@ export default function PdfSourceViewer({
   const renderPage = useCallback(async (pageNum: number) => {
     const pdfDoc = pdfDocRef.current
     if (!pdfDoc) return
+    const seq = ++renderSeqRef.current
     const canvas = canvasRef.current
     if (!canvas) {
       // canvas 还没挂载（Modal 刚打开），记下来等挂载后补渲染
@@ -99,9 +101,14 @@ export default function PdfSourceViewer({
       }
       renderTaskRef.current = null
     }
-    const seq = ++renderSeqRef.current
     const docSeq = docSeqRef.current
-    const page = await pdfDoc.getPage(pageNum)
+    let page
+    try {
+      page = await pdfDoc.getPage(pageNum)
+    } catch (e) {
+      if (docSeq === docSeqRef.current && seq === renderSeqRef.current) throw e
+      return
+    }
     // 等待期间可能已切换文档或关闭弹窗，此时画布已不属于这一页
     if (docSeq !== docSeqRef.current || seq !== renderSeqRef.current) return
     const baseViewport = page.getViewport({ scale: 1 })
@@ -126,7 +133,8 @@ export default function PdfSourceViewer({
       await task.promise
     } catch (e) {
       // 任务被后续渲染取消时会抛 RenderingCancelledException，忽略
-      if ((e as { name?: string })?.name !== 'RenderingCancelledException') throw e
+      if (docSeq === docSeqRef.current && seq === renderSeqRef.current
+        && (e as { name?: string })?.name !== 'RenderingCancelledException') throw e
     } finally {
       if (renderSeqRef.current === seq) renderTaskRef.current = null
     }
@@ -137,7 +145,10 @@ export default function PdfSourceViewer({
     (el: HTMLCanvasElement | null) => {
       canvasRef.current = el
       if (el && pendingPageRef.current != null) {
-        renderPage(pendingPageRef.current)
+        const docSeq = docSeqRef.current
+        void renderPage(pendingPageRef.current).catch((e) => {
+          if (docSeq === docSeqRef.current) setError('读取页面失败：' + ((e as Error)?.message || e))
+        })
       }
     },
     [renderPage],
@@ -145,8 +156,15 @@ export default function PdfSourceViewer({
 
   // 加载 PDF（按需切换文档）+ 渲染命中页
   const loadPdf = useCallback(async () => {
+    const seq = ++docSeqRef.current
     if (!pdfFile) {
+      destroyDocument()
+      pendingPageRef.current = null
+      setPageSizes([])
+      setNumPages(1)
+      setCssW(0); setCssH(0)
       setError('该字段无原件 PDF，无法定位。')
+      setLoading(false)
       return
     }
     setError('')
@@ -154,47 +172,60 @@ export default function PdfSourceViewer({
     try {
       const url = documentUrl(pdfFile)
       if (url !== loadedUrlRef.current) {
-        docSeqRef.current += 1
         destroyDocument()
         setPageSizes([])
+        setCssW(0); setCssH(0)
         const token = useAuthStore.getState().token
         const doc = await pdfjsLib.getDocument({
           url,
           httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
         }).promise
+        if (seq !== docSeqRef.current) {
+          void doc.destroy()
+          return
+        }
         pdfDocRef.current = doc
         loadedUrlRef.current = url
         setNumPages(doc.numPages)
-        if (mode === 'browse') {
-          // 先取各页尺寸，占位块才能按真实高度排布（只读元数据，不渲染）
-          const sizes = await Promise.all(
-            Array.from({ length: doc.numPages }, async (_, index) => {
-              const page = await doc.getPage(index + 1)
-              const base = page.getViewport({ scale: 1 })
-              const scale = RENDER_WIDTH / base.width
-              const viewport = page.getViewport({ scale })
-              return { w: Math.round(viewport.width), h: Math.round(viewport.height) }
-            }),
-          )
-          if (docSeqRef.current !== docSeqRef.current) return
-          setPageSizes(sizes)
-        }
       }
+      if (mode === 'browse' && pdfDocRef.current) {
+        const doc = pdfDocRef.current
+        // Cached PDFs also need page sizes when switching from locate to browse.
+        const sizes = await Promise.all(
+          Array.from({ length: doc.numPages }, async (_, index) => {
+            const page = await doc.getPage(index + 1)
+            const base = page.getViewport({ scale: 1 })
+            const scale = RENDER_WIDTH / base.width
+            const viewport = page.getViewport({ scale })
+            return { w: Math.round(viewport.width), h: Math.round(viewport.height) }
+          }),
+        )
+        if (seq !== docSeqRef.current) return
+        setPageSizes(sizes)
+      }
+      if (seq !== docSeqRef.current) return
       const target = Math.min(source?.page || 1, pdfDocRef.current?.numPages || 1)
       setCurPage(target)
       await renderPage(target)
     } catch (e) {
-      setError('加载 PDF 失败：' + ((e as Error)?.message || e))
+      if (seq === docSeqRef.current) setError('加载 PDF 失败：' + ((e as Error)?.message || e))
     } finally {
-      setLoading(false)
+      if (seq === docSeqRef.current) setLoading(false)
     }
   }, [pdfFile, source?.page, mode, renderPage, destroyDocument])
 
   // source 变化且 Modal 已打开时重新加载（命中页/文件切换）
   useEffect(() => {
-    if (visible && canvasRef.current) loadPdf()
+    if (visible) loadPdf()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdfFile, source?.page])
+  }, [pdfFile, source?.page, mode])
+
+  useEffect(() => () => {
+    docSeqRef.current += 1
+    renderSeqRef.current += 1
+    renderTaskRef.current?.cancel()
+    destroyDocument()
+  }, [destroyDocument])
 
   // 关闭弹窗时释放 pdf.js worker 侧资源
   useEffect(() => {
@@ -220,13 +251,20 @@ export default function PdfSourceViewer({
   }
 
   const goto = async (p: number) => {
-    if (p < 1 || p > numPages) return
+    if (p < 1 || p > numPages || !pdfDocRef.current) return
+    const docSeq = docSeqRef.current
+    const request = ++pageRequestRef.current
     setCurPage(p)
+    setError('')
     setLoading(true)
     try {
       await renderPage(p)
+    } catch (e) {
+      if (docSeq === docSeqRef.current && request === pageRequestRef.current) {
+        setError('读取页面失败：' + ((e as Error)?.message || e))
+      }
     } finally {
-      setLoading(false)
+      if (docSeq === docSeqRef.current && request === pageRequestRef.current) setLoading(false)
     }
   }
 
@@ -256,7 +294,10 @@ export default function PdfSourceViewer({
   useEffect(() => {
     if (mode !== 'browse' || !visible || loading || !pageSizes.length) return
     if (!canvasRef.current) return
-    void renderPage(curPage)
+    const docSeq = docSeqRef.current
+    void renderPage(curPage).catch((e) => {
+      if (docSeq === docSeqRef.current) setError('读取页面失败：' + ((e as Error)?.message || e))
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [curPage, mode, visible, loading, pageSizes.length])
 

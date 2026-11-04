@@ -4,6 +4,7 @@ import { ConfigProvider, App as AntdApp } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { router } from '@/router'
 import { bindNavigate, bindMessage } from '@/api'
+import './feedback.css'
 
 // 将 api 拦截器的导航回调绑定到 router 实例（替代 Vue 的 router.push）
 bindNavigate((path) => router.navigate(path))
@@ -27,7 +28,7 @@ function Bootstrap() {
 export default function App() {
   return (
     <ConfigProvider locale={zhCN} theme={theme}>
-      <AntdApp>
+      <AntdApp message={{ top: 72, maxCount: 3 }}>
         <Bootstrap />
       </AntdApp>
     </ConfigProvider>

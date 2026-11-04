@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import BaseModel,ConfigDict,Field
 
 from .normalization import compact
-from .records import column_value
+from .records import column_value,ocr_quote_text
 
 VERSION='facility-term-facts/1.0'
 
@@ -112,7 +112,7 @@ def _proof(row):
         sources=cell.get('sources') or []
         if cell.get('issues') or not sources or compact(cell.get('value'))!=compact(value.get(key)):return False
         try:
-            raw=cell['raw_value'];text=' '.join(s['text'] for s in sources)
+            raw=ocr_quote_text(cell['raw_value']);text=' '.join(ocr_quote_text(s['text']) for s in sources)
             if compact(column_value(raw,key))!=compact(value[key]):return False
             if key=='clause_text' and compact(raw)!=compact(text):return False
             if key!='clause_text' and compact(raw) not in compact(text):return False

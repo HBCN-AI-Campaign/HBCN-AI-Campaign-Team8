@@ -15,7 +15,7 @@
 }
 
 /* 术语气泡内容 */
-.glossary-popover .ant-popover-inner { max-width: 320px; }
+.glossary-popover .ant-popover-inner { max-width: min(460px, 90vw); max-height: 65vh; overflow: auto; overflow-wrap: anywhere; }
 .glossary-pop-term { font-weight: 600; color: #25334a; display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .glossary-pop-term .anticon { color: #527fe2; }
 .glossary-pop-cat {

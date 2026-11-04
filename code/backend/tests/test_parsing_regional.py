@@ -98,7 +98,9 @@ class RegionalTests(unittest.TestCase):
         self.assertEqual(attempts[0]['bbox'],[0,0,1,1])
         self.assertEqual(attempts[0]['context'],'full_page_choices')
         self.assertEqual(pipeline.ocr.analyze.call_args.args[0].width,2000)
-        self.assertEqual(pipeline.semantic.extract.call_args.args[0][0].image,p.image)
+        self.assertEqual(pipeline.semantic.extract.call_args.args[0][0].image,
+                         pipeline.ocr.analyze.call_args.args[0].image)
+        self.assertNotEqual(pipeline.semantic.extract.call_args.args[0][0].image,p.image)
         self.assertEqual(len(candidates[spec['key']]),2)
         self.assertEqual(candidates[spec['key']][0],old)
         self.assertIn('LOW_OCR_SCORE',candidates[spec['key']][0]['issues'])

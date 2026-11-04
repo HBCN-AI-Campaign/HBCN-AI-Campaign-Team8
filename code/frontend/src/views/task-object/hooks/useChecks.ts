@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
-import type { BusinessReviewFinding, CheckResult, FieldSource, TaskDetail } from '@/types'
+import type { BusinessReviewFinding, BusinessReviewVersion, CheckResult, FieldSource, TaskDetail } from '@/types'
 import { documentUrl } from '@/utils'
 import { useAuthStore } from '@/stores/auth'
-import { createFeedbackMail, mailText, mailEml, type MailLanguage } from '../feedbackMail'
+import { createFeedbackMail, mailText, mailEml, type FeedbackMail, type MailLanguage } from '../feedbackMail'
 
 export type RowData = {
   key: number
@@ -37,27 +37,48 @@ export function useChecks(
   reviewVerified = false,
   reviewVersion = '',
   reviewLoaded = false,
+  reviewBinding?: BusinessReviewVersion | null,
 ) {
-  const [detail, setDetail] = useState<TaskDetail | null>(null)
+  const [detail, setDetailState] = useState<TaskDetail | null>(null)
   const [results, setResults] = useState<CheckResult[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState(false)
+  const [resultsError, setResultsError] = useState(false)
+  const pendingRead = useRef<{
+    code: string; detail: Promise<TaskDetail>; results: Promise<CheckResult[]>; onSettled?: () => void
+  } | null>(null)
   const loadVersion = useRef(0)
+  const generation = useRef(0)
+  const resultVersion = useRef(0)
+  const command = useRef<symbol | null>(null)
+  const currentCode = useRef(code)
+  currentCode.current = code
+  // A write receipt supersedes reads started before it, even within one task.
+  const setDetail = useCallback((next: SetStateAction<TaskDetail | null>) => {
+    if (currentCode.current !== code) return
+    loadVersion.current += 1
+    resultVersion.current += 1
+    pendingRead.current = null
+    setLoading(false)
+    setLoadError(false)
+    setDetailState(next)
+  }, [code])
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
   const [comment, setComment] = useState('')
 
   // 回复邮件草稿
-  const [mail, setMail] = useState({ to: '', subject: '', body: '' })
+  const [mail, setMail] = useState<FeedbackMail>({ to: '', subject: '', body: '' })
   const generatedDraft = useRef<{ code: string; subject: string; body: string } | null>(null)
   const [mailVersion, setMailVersion] = useState<string | null>(null)
-  const currentMailVersion = `${code}:${reviewVerified ? reviewVersion : 'unverified'}`
+  const [includeAttachments, setIncludeAttachments] = useState(true)
+  const [mailLanguage, setMailLanguage] = useState<MailLanguage>('en')
+  const currentMailVersion = JSON.stringify([code, reviewVerified ? reviewVersion : 'unverified', reviewBinding,
+    detail?.status, detail?.review_comment, comment, mailLanguage, includeAttachments])
   const mailEdited = generatedDraft.current?.code === code
     ? mail.subject !== generatedDraft.current.subject || mail.body !== generatedDraft.current.body
     : !generatedDraft.current && Boolean(mail.subject || mail.body)
   const mailStale = Boolean(mail.subject || mail.body) && (mailVersion !== currentMailVersion || !reviewLoaded)
-  const [includeAttachments, setIncludeAttachments] = useState(true)
-  const [mailLanguage, setMailLanguage] = useState<MailLanguage>('en')
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { pass: 0, fail: 0, warn: 0 }
@@ -92,7 +113,10 @@ export function useChecks(
           if (!response.ok) throw new Error(String(response.status))
           const url = URL.createObjectURL(await response.blob())
           const a = document.createElement('a')
-          a.href = url; a.download = `${d.doc_code}.pdf`; a.click()
+          const extension = d.pdf_file!.split('.').pop()?.toLowerCase()
+          a.href = url
+          a.download = `${d.doc_code}.${extension && ['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(extension) ? extension : 'pdf'}`
+          a.click()
           setTimeout(() => URL.revokeObjectURL(url), 1000)
           message.success('原件已下载，请核对后手动添加到邮件附件')
         } catch { message.error('原件下载失败，请确认访问权限及原件是否存在') }
@@ -106,13 +130,14 @@ export function useChecks(
     const draft = createFeedbackMail({ code, detail, results, reviewPending,
       reviewFindings, reviewVerified, comment, displayName, language: mailLanguage,
       attachments: includeAttachments ? attachableDocs : [],
+      reviewVersion: reviewBinding,
     })
     const sameCase = generatedDraft.current?.code === code
     generatedDraft.current = { code, subject: draft.subject, body: draft.body }
     setMail((previous) => ({ ...draft, to: sameCase ? previous.to : '' }))
     setMailVersion(currentMailVersion)
   }, [code, detail, results, reviewPending, reviewFindings, reviewVerified, comment,
-    displayName, mailLanguage, includeAttachments, attachableDocs, currentMailVersion])
+    displayName, mailLanguage, includeAttachments, attachableDocs, currentMailVersion, reviewBinding])
 
   useEffect(() => {
     if (!reviewLoaded || !detail || detail.task_code !== code) return
@@ -130,35 +155,102 @@ export function useChecks(
   const downloadMail = useCallback(() => {
     const url = URL.createObjectURL(new Blob([mailEml(mail)], { type: 'message/rfc822' }))
     const a = document.createElement('a')
-    a.href = url; a.download = `feedback-${code}.eml`; a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    message.success('邮件草稿已下载，未发送；附件需手动添加')
+    try {
+      a.href = url; a.download = `feedback-${code}.eml`
+      document.body.appendChild(a)
+      a.click()
+      message.info('已触发邮件草稿下载，未发送；附件需手动添加')
+    } catch {
+      message.error('邮件草稿下载未能触发，请重试')
+    } finally {
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
   }, [mail, code, message])
 
   // 初始化：并行拉取详情 + 结果
-  const load = useCallback(async () => {
+  const load = useCallback(async (onSettled?: () => void) => {
+    if (currentCode.current !== code) return
     const version = ++loadVersion.current
+    const resultsRequest = ++resultVersion.current
     setLoading(true)
     setLoadError(false)
+    // StrictMode and overlapping refreshes share reads, never across tasks or writes.
+    const request: NonNullable<typeof pendingRead.current> = pendingRead.current?.code === code ? pendingRead.current
+      : { code, detail: api.taskDetail(code), results: api.getResults(code) }
+    if (onSettled) request.onSettled = onSettled
+    pendingRead.current = request
     try {
-      const [d, r] = await Promise.all([api.taskDetail(code), api.getResults(code)])
-      if (version !== loadVersion.current) return
-      setDetail(d)
-      setResults(r)
-    } catch (error) {
-      if (version !== loadVersion.current) return
-      setLoadError(true)
-      throw error
+      const [d, r] = await Promise.allSettled([
+        request.detail.then(value => {
+          if (version === loadVersion.current && currentCode.current === code) {
+            setDetailState(value)
+            setLoading(false)
+          }
+          return value
+        }, error => {
+          if (version === loadVersion.current && currentCode.current === code) {
+            setLoadError(true)
+            setLoading(false)
+          }
+          throw error
+        }),
+        request.results.then(value => {
+          if (version === loadVersion.current && resultsRequest === resultVersion.current && currentCode.current === code) {
+            setResults(value)
+            setResultsError(false)
+          }
+          return value
+        }, error => {
+          if (version === loadVersion.current && resultsRequest === resultVersion.current && currentCode.current === code) {
+            setResults([])
+            setResultsError(true)
+          }
+          throw error
+        }),
+      ])
+      if (version !== loadVersion.current || currentCode.current !== code) return
+      // Initial page reads continue automatically even if one independent read failed.
+      const settled = request.onSettled
+      request.onSettled = undefined
+      settled?.()
+      if (d.status === 'rejected') throw d.reason
+      if (r.status === 'rejected') throw r.reason
+      return d.value
     } finally {
+      if (pendingRead.current === request) pendingRead.current = null
       if (version === loadVersion.current) setLoading(false)
     }
   }, [code])
 
-  useEffect(() => () => { loadVersion.current += 1 }, [code])
+  useEffect(() => {
+    setDetailState(null); setResults([]); setComment(''); setRunning(false); setActing(false); setLoading(false)
+    setMail({ to: '', subject: '', body: '' }); setMailVersion(null)
+    generatedDraft.current = null
+    setLoadError(false)
+    setResultsError(false)
+    command.current = null
+    return () => { loadVersion.current += 1; resultVersion.current += 1; generation.current += 1 }
+  }, [code])
 
   const refreshResults = useCallback(async () => {
-    const r = await api.getResults(code)
-    setResults(r)
+    if (currentCode.current !== code) return
+    pendingRead.current = null
+    const current = generation.current
+    const version = ++resultVersion.current
+    try {
+      const r = await api.getResults(code)
+      if (current !== generation.current || version !== resultVersion.current) return
+      setResults(r)
+      setResultsError(false)
+      return r
+    } catch (error) {
+      if (current === generation.current && version === resultVersion.current) {
+        setResults([])
+        setResultsError(true)
+      }
+      throw error
+    }
   }, [code])
 
   // 字段被更正后：即时把已展示的规则明细值替换为新值（判定仍需「重新核对」才会重算）
@@ -183,12 +275,19 @@ export function useChecks(
   )
 
   const run = useCallback(async () => {
+    if (command.current || currentCode.current !== code) return
+    const operation = Symbol()
+    command.current = operation
+    const current = generation.current
     setRunning(true)
     try {
       const res = await api.runChecks(code)
-      setResults(res.results)
+      if (current !== generation.current) return
       await load()
-      message.success(
+      if (current !== generation.current) return
+      if (res.execution && res.execution.status !== 'completed') {
+        message.info('已读取后台执行状态，请以实际处理结果为准')
+      } else message.success(
         `核对完成：${res.counts.pass || 0} 通过 / ${res.counts.fail || 0} 不通过 / ${
           res.counts.warn || 0
         } 提示`,
@@ -196,35 +295,55 @@ export function useChecks(
     } catch {
       /* 拦截器已提示 */
     } finally {
-      setRunning(false)
+      if (command.current === operation) command.current = null
+      if (current === generation.current) setRunning(false)
     }
   }, [code, load, message])
 
   const doReturn = useCallback(async () => {
+    if (command.current || currentCode.current !== code) return
+    const operation = Symbol()
+    command.current = operation
+    const current = generation.current
+    loadVersion.current += 1
     setActing(true)
+    pendingRead.current = null
     try {
       const t = await api.returnTask(code, comment)
-      setDetail((prev) => (prev ? { ...prev, status: t.status } : prev))
+      if (current !== generation.current) return
+      setDetail((prev) => (prev ? { ...prev, ...t } : prev))
       message.warning('已退回待补件，请通过邮件草稿通知经办人')
     } catch {
-      /* ignore */
+      if (current === generation.current) await load().catch(() => {})
     } finally {
-      setActing(false)
+      if (command.current === operation) command.current = null
+      if (current === generation.current) setActing(false)
     }
-  }, [code, comment, message])
+  }, [code, comment, load, message])
 
   const doComplete = useCallback(async () => {
+    if (currentCode.current !== code) throw new Error('TASK_CHANGED')
+    if (command.current) throw new Error('TASK_ACTION_IN_PROGRESS')
+    const operation = Symbol()
+    command.current = operation
+    const current = generation.current
+    loadVersion.current += 1
     setActing(true)
+    pendingRead.current = null
     try {
       const t = await api.completeTask(code, comment)
-      setDetail((prev) => (prev ? { ...prev, status: t.status } : prev))
+      if (current !== generation.current) return
+      setDetail((prev) => (prev ? { ...prev, ...t } : prev))
       message.success('任务已审核通过并归档')
-    } catch {
-      /* ignore */
+    } catch (error) {
+      if (current === generation.current) await load().catch(() => {})
+      // Modal.confirm keeps its confirmation open when onOk rejects.
+      throw error
     } finally {
-      setActing(false)
+      if (command.current === operation) command.current = null
+      if (current === generation.current) setActing(false)
     }
-  }, [code, comment, message])
+  }, [code, comment, load, message])
 
   return {
     detail,
@@ -232,6 +351,7 @@ export function useChecks(
     results,
     loading,
     loadError,
+    resultsError,
     running,
     acting,
     comment,

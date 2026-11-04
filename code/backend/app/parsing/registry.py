@@ -24,25 +24,22 @@ def guess_type(filename: str) -> str | None:
     return next((code for names, code in HINTS if any(n in filename.lower() for n in names)), None)
 
 
-def spec(key, label, data_type="text", aliases=(), required=False, visual=False, note="", choices=None):
+def spec(key, label, data_type="text", aliases=(), required=False, visual=False, note="", choices=None, visual_context=None):
     result=dict(key=key, label=label, data_type=data_type, aliases=list(aliases),
                 required=required, visual=visual, note=note)
     if choices is not None:result['choices']=choices
+    if visual_context is not None:result['visual_context']=visual_context
     return result
 
 
 B = spec("borrower", "借款人", aliases=("借款人", "Borrower"), required=True,
          note="FOL正文法律主体，不能把封面Customer Name、担保人、集团其他成员直接当作借款人；多个适用借款人未明确时置空。"
-              "Borrower 段常有多家主体，按序号写成\"(1) 英文名（原文简称） / 中文法定名称\"，从第一家一直写到\n"
-              "最后一家（例：\"(1) ABCD-CHINA HOLDING CORP.（ABCD China） / ABCD（中国）投资有限公司\"）；"
-              "不能把 OCR 折行原样搬过来（同一行会被切成两三块、括号会被折到下一行）。")
-# 这张纸是客户写给银行的：文首「致：XXXX（"贷款人"）」写的是**贷款人**（放款银行），
-# 方向与"借款人"相反，绝不能取；正文只用"我司"指代客户自己。借款人凭文末签章页的
-# 盖章主体认定，看不清楚就置为待核实，不猜、不跨文件补齐（肖瑶 2026-10-30）。
+              "Borrower段有多家主体时，按原件顺序保留每家中英文法定名称、简称及原编号，从首家读到末家。"
+              "合并实际折行，不补造名称或重编号；原编号在raw_value及证据中保留，不以整理后的显示序号替代。")
 DDB = dict(B, required=False,
-           note="借款人是客户（我司）一方，凭签章页的盖章主体名称认定；"
-                "文首「致：XXXX（\"贷款人\"）」括号前是贷款人（放款银行），不得当作借款人；"
-                "正文里的\"我司\"只是代词，不是名称；签章处读不到主体名称时置为待核实，不得臆测或从其他文件补齐。")
+           note="结合本件正文角色、填写主体和签章识别借款人；不要因邻近盖章关键词就认定主体。"
+                "区分收件银行/贷款人、借款人和其他签署方；我司等代词不是法定名称。"
+                "可参考真实签章图像及上下文，不局限中文公司后缀；保留名称原文与具体疑点，不跨文件补造名称。")
 C = spec("currency", "币种", "currency_code", ("币种", "Currency", "汇款币种"), True)
 A = spec("amount", "金额", "money", ("金额", "Amount", "总金额", "总价", "数额", "金额数额"), True,
          note="本单据总金额；不得选单价、授信额度、税额或其他文件金额。保留精确十进制。")
@@ -66,13 +63,14 @@ PAYCOUNTRY = spec("payee_bank_country", "收款行国家", aliases=("收款行�
                   note="贷款去向取收款银行区域的Country/Territory，不取汇款人同名地址；国家不能填入收款人或销售方公司名。")
 FIELDS = {
     "FACILITY_LETTER": [B, spec("lender_branch", "贷款人分行", aliases=("贷款人", "Lender")),
-        spec("facility", "授信品种", required=True), spec("facility_amount", "授信额度", "money", required=True),
+        spec("facility", "授信品种", required=True,
+             note="区分原文总称与具体授信品种；保留真实适用范围及多个品种关系，不为缩短展示将具体品种改成笼统总称。"), spec("facility_amount", "授信额度", "money", required=True),
         spec("allowed_currencies", "允许币种", "list", required=True), spec("utilization_currency", "可提用币种"),
         spec("term", "授信期限"), spec("purpose", "资金用途范围"), spec("date", "授信函日期", "date"),
         spec("tranches", "授信段明细", "rows", visual=True,
              note="按授信段保留额度/币种/用途/期限/利率/受托支付门槛及block_ids；有多个适用段时汇总标量置空，不跨段拼接。"
-                  "Facility/Amount 正文里\"(1)~(4)\"是四个授信段，要逐条列全、各带额度；下一级\"(a)(b)\"是(2)的子品种，"
-                  "用2(a)/2(b)接着列，不要并行成新的(5)(6)；不要落 OCR 折行。")],
+                  "结合真实标题、编号与跨页上下文识别各主段及子段，不固定段数或假定字母项属于某个固定序号。"
+                  "保留原件编号和层级，不将总额度、各品种额度、共享组额度或借款人分配额度互相替代。")],
     "DRAWDOWN_INSTRUCTION": [DDB, spec("date", "申请日期", "date", ("日期", "Date")),
         spec("lender_branch", "贷款人分行"), spec("facility_letter_date", "授信函日期", "date"), C, A,
         spec("tranche", "拟使用授信段"), spec("facility", "拟使用授信", required=True),
@@ -80,12 +78,12 @@ FIELDS = {
         spec("maturity_date", "到期日", "date", ("到期日", "Maturity Date"), True),
         spec("interest_period", "利息期", visual=True,
              choices={"1个月":["1 month"],"2个月":["2 months"],"3个月":["3 months"],"6个月":["6 months"]}), spec("interest_rate", "贷款利率", visual=True,
-             note="(g)项先写\"按以下第（X）项计算\"，须从(g)连续读到(h)，逐条核对(i)(ii)(iii)(iv)各自编号后到底是什么，"
-                  "(iii)(iv)常常跨到下一页，不能只看当前页。选中LPR时后面印的是 [1]/[5] 两个方框，业务员用手写勾号（√）点在被选的那个框上，"
-                  "勾的上升笔画常把方框的右括号盖掉，OCR 就会读成裸数字：\"1[5]年\"是勾了 1，\"[1]5年\"是勾了 5，"
-                  "不要把这种被勾号压掉的方框当成删除线；只有横线或叉号真正穿过数字的才是未选。"
-                  "两个选项都带框、也看不出勾号时视为没定下来，不得落表。"
-                  "落表格式：\"[1]年期LPR 减年利率3%\"；固定利率则落\"固定利率X%\"。"),
+             visual_context='selection_group',
+             note="逐组选项说明实际可见的勾、叉、划销与邻近标签，再依据本件填写说明判断有效项；不以选项顺序决定答案。"
+                  "区分贷款期限品种与利息期。读取本件实际所选编号及对应条款，必要时结合续页；不得固定认为第iii项是LPR。"
+                  "勾选、划删及期限以原图像素、整组选项和填表说明判断；OCR括号残缺、裸数字或单个带框均不能单独证明选中。"
+                  "将已选期限、基准与加减点关联到同一条款，不混入未选利率或其他字段文字。"
+                  "只格式化有依据的利率，保留视觉疑点与证据；实际无法确定时返回null并说明。"),
         spec("purpose", "提款用途", required=True, visual=True,
              aliases=("用途(请在授信函约定的用途范围内填写)",),
              note="核对用途各层级的实际所选项与补充文字，不把全部印刷选项拼成所选用途；未选/划删不可作为有效值。"),
@@ -93,17 +91,24 @@ FIELDS = {
         spec("disbursement_method", "放款方式", required=True, visual=True,
              choices={"银行受托支付":["Bank entrusted payment"],"借款人自主支付":["Borrower autonomous payment"]},
              note="勾选、叉号、划线删除必须结合填表说明及同组选项判断；叉号不恒等于否，横线不恒等于未选，不确定置空。"),
-        spec("commitment", "承诺内容", aliases=("我司兹此确认", "We confirm that"), visual=True,
+        spec("commitment", "承诺内容", aliases=("我司兹此确认", "We confirm that"), visual=True, visual_context='continuation',
              note="出处：字段识别（授信部分）中英文授信使用申请书第16行、A16既定承诺内容字段。"
                   "读取第2章（2. 我司兹此确认 / We confirm that）及其跨页续文，保留原文子项、适用条件、删改与证据block_ids。"
-                  "不得以预设标准承诺或其他文件代替当前原文；本批仅有部分页面时保留原文片段及范围/缺口，不宣称完整。")],
-    "PAYMENT_INSTRUCTION": [C, A, spec("amount_in_words", "金额大写"),
+                  "不得以预设标准承诺或其他文件代替当前原文；本批仅有部分页面时保留原文片段及范围/缺口，不宣称完整。"
+                  "原件未使用省略号时，不以省略号替代可见子项或续文；逐字转录与工作值解释分开。")],
+    "PAYMENT_INSTRUCTION": [C, A, spec("amount_in_words", "金额大写", visual=True, visual_context='deleted_text',
+        note="区分当前有效文字、划销文字和邻栏账号；逐行核对笔画、删除线及续行，划销文字仅在reason中说明，不并入有效工作值。"
+             "先区分连续印刷表格边界与新增划销笔画，横线穿过文字本身不足以证明删除；标记性质不清保留疑点。"
+             "保留原文大写及疑似OCR错词；结合图像核清后可返回修正工作值并解释改字。与小写数值相同不是独立核实，不能因此隐藏候选冲突或反造大写；无法看清的有效部分保留疑点，不猜补。"),
         spec("payee", "收款人", required=True), spec("payee_account", "收款账号", "account", required=True),
         spec("payment_account", "汇款人账号", "account",
              note="按字段识别（授信部分）业务映射，核对表单右侧付款账号；不得取收款人账号或同名其他账号。"), spec("remitter_name", "汇款人", required=True),
-        PAYCOUNTRY, spec("payment_date", "付款日期", "date"), spec("purpose", "汇款附言"),
+        PAYCOUNTRY, spec("payment_date", "付款日期", "date",
+            note="分别识别付款日期、扣款日期和申请日期，缺值不代表等同。仅有明确字段业务映射和本件适用依据时可用派生工作值，说明来源与推导，不冒充原件直接填写值；无依据保留null。"), spec("purpose", "汇款附言"),
         # 诸葛字段总览列出、我方先前未抽取的支付指令字段；只做识别落表，是否用以规则为准。
-        spec("payee_bank_code", "收款银行代号", aliases=("银行代号", "Bank Code Type", "Bank Code")),
+        spec("payee_bank_code", "收款银行代号", aliases=("银行代号", "Bank Code Type", "Bank Code"),
+             note="按原件逐字读取银行代号/SWIFT；相似字母或数字以实际笔画为依据，不根据银行名称或常用代号反推、补齐或替换。"
+                  "模糊读数保留原文候选与疑点，不冒充外部核验。"),
         spec("payee_bank_name", "收款银行名称", aliases=("银行名称", "Bank Name")),
         spec("application_date", "申请日期", "date", ("申请日期", "Application Date")),
         spec("debit_date", "扣款日期", "date", ("扣款日期", "Debit Date")),

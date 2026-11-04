@@ -1,7 +1,6 @@
-"""C1: Jev boundary routing with the shared OpenCode SDK fallback.
+"""DeepSeek initial review; explicit complex issues get one GLM review via the same SDK.
 
-No gold labels enter this module. Probabilities are routing scores, not measured
-accuracy. A node decision grants no loan approval; original computations stay recorded.
+A node decision grants no loan approval; source facts and original computations stay recorded.
 """
 from __future__ import annotations
 
@@ -11,77 +10,22 @@ import math
 import re
 import time
 import unicodedata
+from html import unescape
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-import httpx
+VERSION = "c1-material-groups-v1-20261102"
 
-
-VERSION = "c1-sdk-v1-20261026"
+ANALYSIS_ISSUE_MESSAGES = {
+    "incomplete_group_result": "SDK子规则结果缺失或格式不完整",
+    "inconsistent_group_result": "SDK分组状态与子规则状态矛盾",
+    "unsupported_subrule_evidence": "SDK子规则引用未能匹配来源证据",
+    "unsupported_evidence": "SDK结论未能引用并匹配来源证据",
+}
 
 
 class ReviewInputMismatch(ValueError):
     """A response for different inputs cannot be applied to this review."""
-
-_HTTP_ERROR_TYPES = {
-    "invalid_request_error": "invalid_request",
-    "authentication_error": "authentication",
-    "permission_error": "permission",
-    "not_found_error": "not_found",
-    "rate_limit_error": "rate_limited",
-    "server_error": "upstream_error",
-}
-_HTTP_ERROR_CODES = {
-    "invalid_request": "invalid_request",
-    "invalid_parameter": "invalid_request",
-    "model_not_found": "not_found",
-    "invalid_api_key": "authentication",
-    "insufficient_permissions": "permission",
-    "insufficient_quota": "quota",
-    "rate_limit_exceeded": "rate_limited",
-    "context_length_exceeded": "input_too_large",
-    "max_tokens_exceeded": "input_too_large",
-}
-
-
-def _safe_http_error_category(response):
-    """Extract only allowlisted categories from an upstream error envelope."""
-    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    if content_type != "application/json":
-        return "unknown_http_rejection", content_type or "unknown"
-    try:
-        envelope = response.json()
-    except (ValueError, TypeError):
-        return "unknown_http_rejection", content_type
-    error = envelope.get("error") if isinstance(envelope, dict) else None
-    detail = envelope.get("detail") if isinstance(envelope, dict) else None
-    if not isinstance(error, dict) and isinstance(detail, dict):
-        error = detail
-    if not isinstance(error, dict):
-        return "unknown_http_rejection", content_type
-    error_type = error.get("type") or error.get("error_type")
-    error_code = error.get("code")
-    category = (_HTTP_ERROR_TYPES.get(error_type) if isinstance(error_type, str) else None)
-    category = category or (_HTTP_ERROR_CODES.get(error_type) if isinstance(error_type, str) else None)
-    category = category or (_HTTP_ERROR_CODES.get(error_code) if isinstance(error_code, str) else None)
-    return category or "unknown_http_rejection", content_type
-
-
-def answer_json(content):
-    """Accept one complete JSON envelope, never extract JSON from prose."""
-    text = content.strip()
-    fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```", text, re.IGNORECASE)
-    if fenced:
-        text = fenced.group(1)
-    # Reject duplicate keys rather than let the last yes/no silently win.
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate answer key")
-            result[key] = value
-        return result
-    return json.loads(text, object_pairs_hook=unique), bool(fenced)
 
 
 @dataclass(frozen=True)
@@ -90,122 +34,185 @@ class Question:
     proposition: str
 
 
+@dataclass
 class C1Client:
-    def __init__(self, jev_url, jev_key, llm_url, llm_key, *, transport=None):
-        self.jev_url, self.jev_key = jev_url.rstrip("/"), jev_key
-        self.llm_url, self.llm_key = llm_url.rstrip("/"), llm_key
-        # Bound connection/request transfer failures; model execution has no read deadline.
-        self.http = httpx.Client(timeout=httpx.Timeout(None, connect=10, write=10, pool=10),
-                                 transport=transport, follow_redirects=False)
-        self.calls = []
-
-    def close(self):
-        self.http.close()
-
-    def _post(self, url, key, body):
-        start = time.perf_counter()
-        trace = {"model_requested": body["model"], "seconds": 0, "usage": {}, "error": None,
-                 "read_timeout_seconds": None, "thinking_enabled": body.get("enable_thinking"),
-                 "max_output_tokens": body.get("max_tokens"),
-                 "reasoning_effort": body.get("reasoning_effort"),
-                 "response_format": body.get("response_format"),
-                 "request_chars": len(json.dumps(body, ensure_ascii=False, separators=(",", ":")))}
-        if isinstance(body.get("questions"), dict):
-            trace["question_count"] = len(body["questions"])
-        try:
-            if not key or not url.startswith("https://"):
-                trace["error"] = "not_configured"
-                return None, trace
-            response = self.http.post(url, headers={"Authorization": "Bearer " + key}, json=body)
-            if response.status_code != 200:
-                trace["error"] = f"http_{response.status_code}"
-                trace["response_status"] = response.status_code
-                trace["response_error_category"], trace["response_content_type"] = _safe_http_error_category(response)
-                return None, trace
-            data = response.json()
-            if not isinstance(data, dict):
-                raise ValueError("invalid body")
-            trace["model_returned"] = data.get("model")
-            usage = data.get("usage")
-            if isinstance(usage, dict):
-                trace["usage"] = {k: v for k, v in usage.items() if k.endswith("tokens") and type(v) is int and v >= 0}
-                details = usage.get("prompt_tokens_details")
-                if isinstance(details, dict) and type(details.get("cached_tokens")) is int:
-                    trace["usage"]["cached_input_tokens"] = details["cached_tokens"]
-            return data, trace
-        except httpx.TimeoutException as exc:
-            trace["error"] = "timeout"
-            trace["timeout_phase"] = ("read" if isinstance(exc, httpx.ReadTimeout) else
-                                      "connect" if isinstance(exc, httpx.ConnectTimeout) else
-                                      "write" if isinstance(exc, httpx.WriteTimeout) else "pool")
-        except httpx.HTTPError:
-            trace["error"] = "transport"
-        except (ValueError, TypeError):
-            trace["error"] = "invalid_json"
-        finally:
-            trace["seconds"] = round(time.perf_counter() - start, 6)
-            self.calls.append(trace)
-        return None, trace
-
-    def jev(self, state, questions):
-        data, trace = self._post(self.jev_url + "/systemone", self.jev_key, {
-            "model": "jev-latest", "state": state,
-            "questions": {q.id: {"type": "noul", "instructions": q.proposition,
-                "criteria": {"true": "该陈述成立", "false": "该陈述不成立"}} for q in questions}})
-        answers = data.get("answers", {}) if data else {}
-        if not isinstance(answers, dict):
-            answers = {}
-        result = {}
-        for q in questions:
-            entry = answers.get(q.id)
-            p = entry.get("noul") if isinstance(entry, dict) else None
-            result[q.id] = p if type(p) in (float, int) and math.isfinite(p) and 0 <= p <= 1 else None
-        return result, trace
+    """Execution receipts for this review; all inference uses the shared SDK."""
+    calls: list = field(default_factory=list)
+    authorized_documents: list | None = None
 
 
-def run_business_analysis(operation, payload):
-    """Late bind the shared SDK adapter; no direct model HTTP fallback."""
+def run_business_analysis(operation, payload, *, model):
     from ..assistant_business import run_business_analysis as execute
-    return execute(operation, payload)
+    return execute(operation, payload, model=model)
+
+
+def review_payload(context, batch, route):
+    return {**context, "rules": [rule for _, rule in batch], "items": [
+        {"id": q.id, "definition": q.proposition, "rule_result": rule, "route": route}
+        for q, rule in batch]}
+
+
+def review_batch_key(rule):
+    definition = (rule or {}).get("source_definition") or {}
+    documents = set()
+    for subrule in definition.get("sub_rules") or [definition]:
+        documents.update(subrule.get("docs") or definition.get("docs") or [])
+    return tuple(sorted(documents))
+
+
+def review_batches(context, pending, route="deepseek"):
+    """Share one review for rules declaring the same material association.
+
+    Associations organize questions; the caller scopes visible documents while
+    the existing SDK evidence tool retains the complete authorized case.
+    Undeclared associations share a whole-case batch and still execute.
+    """
+    groups = {}
+    for pair in pending:
+        groups.setdefault(review_batch_key(pair[1]), []).append(pair)
+    for batch in groups.values():
+        yield batch, review_payload(context, batch, route)
 
 
 def _normalise_quote(value):
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    from ..parsing.records import ocr_quote_text
+    # Reuse the parser's comparison view, including NUL cell boundaries and
+    # literal deletion/unknown/checkbox markers. Stored quotations stay intact.
+    visible = ocr_quote_text(unescape(value))
+    return " ".join(unicodedata.normalize("NFKC", visible).casefold().split())
 
 
 def _source_spans(document):
-    """Collect material-derived excerpts and their real page numbers."""
+    """Collect OCR/source excerpts with an explicit original-block receipt."""
     spans = []
 
-    def add(value, page):
-        if isinstance(value, str) and value.strip():
-            spans.append((_normalise_quote(value), page))
+    def add(value, page, metadata):
+        if (isinstance(value, str) and value.strip() and type(page) is int and page > 0
+                and isinstance(metadata.get('block_id'), str) and metadata['block_id'].strip()
+                and metadata.get('text_origin') != 'model_transcription'):
+            spans.append((_normalise_quote(value), page, metadata.get('block_id'), metadata.get('method')))
 
-    def walk_source(value, inherited_page=None):
+    def walk_source(value, inherited_page=None, inherited_metadata=None):
+        inherited_metadata = inherited_metadata or {}
         if isinstance(value, dict):
             page = value.get("page", inherited_page)
+            metadata = {**inherited_metadata, **{key: value[key] for key in
+                ('block_id', 'method', 'text_origin') if key in value}}
             for key, item in value.items():
-                if key in {"text", "quote", "excerpt", "clause_text"}:
-                    add(item, page)
+                if key in {"text", "quote", "excerpt", "clause_text"} and isinstance(item, str):
+                    add(item, page, metadata)
                 else:
-                    walk_source(item, page)
+                    walk_source(item, page, metadata)
         elif isinstance(value, list):
             for item in value:
-                walk_source(item, inherited_page)
+                walk_source(item, inherited_page, inherited_metadata)
 
     walk_source({"sources": document.get("sources") or {},
-                 "machine_fields": document.get("machine_fields") or {},
                  "source_context": document.get("source_context") or {}})
-    return [(text, page) for text, page in spans if text]
+    # Parsing records retain OCR blocks alongside normalized values. Read only
+    # their explicit block evidence; never let values, AI quotes or transcriptions
+    # elsewhere in machine_fields prove a quotation.
+    def walk_ocr_sources(value):
+        if isinstance(value, dict):
+            if 'text' in value and 'block_id' in value:
+                add(value.get('text'), value.get('page'), value)
+            for key, child in value.items():
+                if key not in {'value', 'raw_value', 'normalized_value', 'effective_value',
+                               'suggested_value', 'reason', 'reminder', 'evidence_refs'}:
+                    walk_ocr_sources(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk_ocr_sources(child)
+
+    walk_ocr_sources(document.get('machine_fields') or {})
+    return [(text, page, block_id, method) for text, page, block_id, method in spans if text]
 
 
-def _evidence_refs_supported(refs, documents):
+def _annotate_evidence_refs(refs, documents, external_sources=None):
+    """Keep each model quotation and attach its source verification for display."""
+    if not isinstance(refs, list):
+        return []
+    by_code = {doc.get('doc_code'): doc for doc in documents if isinstance(doc, dict)}
+    annotated = []
+    for ref in refs:
+        if isinstance(ref, dict):
+            item = deepcopy(ref)
+            external = 'external_source_ref' in ref
+            supported = _evidence_refs_supported([ref], documents, external_sources)
+            item['verification_status'] = 'verified' if supported else 'unverified'
+            item['source_kind'] = ('external_excerpt' if external else 'original_ocr_quote') if supported else 'unverified_reference'
+            if supported and external:
+                item['verification_note'] = '已匹配获准外部来源回执摘录（仅核实摘录来源，不代表业务结论已核实）'
+            elif supported:
+                item['verification_note'] = '已匹配原件 OCR 引文（仅核实文字来源，不代表业务结论已核实）'
+            else:
+                doc = by_code.get(ref.get('doc_code'))
+                candidates = _source_spans(doc) if doc else []
+                quote = ref.get('text') or ref.get('quote')
+                normalized = _normalise_quote(quote) if isinstance(quote, str) else ''
+                page = ref.get('page')
+                same_page = any(page is None or span_page == page for _, span_page, _, _ in candidates)
+                note = '未核实：缺少可匹配的原件逐字引文'
+                if candidates and not same_page:
+                    note = '未核实：引用页码与可用原件引文不匹配'
+                if 'external_source_ref' in ref:
+                    note = '未核实：缺少可匹配的外部来源摘录回执'
+                item['verification_note'] = note + '；保留原引文供初审参考，不据此定位原文'
+                # A page/box from an unsupported quotation is not a locator.
+                item.pop('page', None)
+                item.pop('bbox', None)
+                if isinstance(item.get('source'), dict):
+                    item['source'] = {k: v for k, v in item['source'].items() if k not in {'page', 'bbox'}}
+            annotated.append(item)
+        else:
+            annotated.append({'text': str(ref), 'verification_status': 'unknown',
+                'source_kind': 'unknown', 'verification_note':
+                    '来源状态未知：旧记录没有可核验的原件引用信息；保留原文供初审参考，不据此定位'})
+    return annotated
+
+
+def _external_quote_matches(quote, excerpt):
+    quote, excerpt = unescape(quote), unescape(excerpt)
+    if quote in excerpt:
+        return True
+    compact_quote = ''.join(quote.split())
+    paragraphs = re.split(r'\n[ \t]*\n', excerpt.replace('\r\n', '\n'))
+    return any(compact_quote in ''.join(paragraph.split()) for paragraph in paragraphs)
+
+
+def _external_ref_supported(ref, sources):
+    source_id = ref.get("external_source_ref")
+    source = sources.get(source_id) if isinstance(source_id, str) else None
+    if not isinstance(source, dict):
+        return False
+    quote = ref.get("text") or ref.get("quote")
+    page = ref.get("page")
+    if (not isinstance(quote, str) or not quote.strip() or not _external_quote_matches(quote, source["excerpt"])
+            or "page" not in ref or type(page) is not type(source["page"]) or page != source["page"]
+            or ref.get("doc_code") is not None or ref.get("bbox") is not None
+            or ("is_full_text" in ref and ref["is_full_text"] is not False)
+            or ref.get("content_scope") not in (None, "excerpt")):
+        return False
+    for key in ("document_id", "document", "source_url", "reader_url"):
+        if key in ref and ref[key] != source.get(key):
+            return False
+    for key in ("url", "link"):
+        if key in ref and (not ref[key] or ref[key] not in (source.get("source_url"), source.get("reader_url"))):
+            return False
+    return True
+
+
+def _evidence_refs_supported(refs, documents, external_sources=None):
     if not isinstance(refs, list) or not refs:
         return False
     by_code = {doc.get("doc_code"): doc for doc in documents if isinstance(doc, dict)}
     for ref in refs:
         if not isinstance(ref, dict):
             return False
+        if "external_source_ref" in ref:
+            if not _external_ref_supported(ref, external_sources or {}):
+                return False
+            continue
         doc_code = ref.get("doc_code")
         document = by_code.get(doc_code)
         quote = ref.get("text") or ref.get("quote")
@@ -217,68 +224,67 @@ def _evidence_refs_supported(refs, documents):
         if field_key is not None and field_key not in (document.get("fields") or {}):
             return False
         quote = _normalise_quote(quote)
+        if not quote.replace('\0', '').strip():
+            return False
         if not any(quote in source and (page is None or source_page == page)
-                   for source, source_page in _source_spans(document)):
+                   for source, source_page, _, _ in _source_spans(document)):
             return False
     return True
 
 
-def _consistent_group_result(item, rule_result, documents):
+def _group_result_issue(item, rule_result, documents, external_sources=None):
+    """Separate incomplete output, contradictory status and unmatched citations."""
     definition = rule_result.get("source_definition") if isinstance(rule_result, dict) else None
     subrules = definition.get("sub_rules") if isinstance(definition, dict) else None
     if not isinstance(subrules, list) or not subrules:
-        return True
+        return None
     results = item.get("subrule_results")
+    # A versioned numbered item already is this one subrule. Its validated
+    # top-level answer need not repeat itself in an otherwise empty array.
+    # An actual nested answer, a different identity or any multi-subrule group
+    # still follows the complete coverage/consistency/evidence checks below.
+    rule_id = rule_result.get('rule_id')
+    numbered = re.fullmatch(r'R\d+S(\d+)', rule_id) if isinstance(rule_id, str) else None
+    if (results == [] and len(subrules) == 1 and numbered
+            and definition.get('id') == rule_id and item.get('id') == rule_id
+            and isinstance(subrules[0], dict) and type(subrules[0].get('seq')) is int
+            and subrules[0]['seq'] == int(numbered.group(1))):
+        return None
     if not isinstance(results, list) or len(results) != len(subrules):
-        return False
+        return "incomplete_group_result"
     expected = {sub.get("seq") for sub in subrules if isinstance(sub, dict)}
     actual = set()
     statuses = []
+    unsupported_evidence = False
     for result in results:
         if not isinstance(result, dict) or type(result.get("seq")) is not int or result["seq"] in actual:
-            return False
+            return "incomplete_group_result"
         if result["seq"] not in expected or result.get("status") not in {"pass", "fail", "needs_review", "not_applicable"}:
-            return False
+            return "incomplete_group_result"
         if not isinstance(result.get("reason"), str) or not result["reason"].strip():
-            return False
-        if result["status"] != "needs_review" and not _evidence_refs_supported(result.get("evidence_refs"), documents):
-            return False
+            return "incomplete_group_result"
+        if result.get('evidence_refs') and not _evidence_refs_supported(
+                result.get("evidence_refs"), documents, external_sources):
+            unsupported_evidence = True
         actual.add(result["seq"])
         statuses.append(result["status"])
     if actual != expected:
-        return False
+        return "incomplete_group_result"
     group_status = item.get("status")
     if group_status == "pass" and any(status in {"fail", "needs_review"} for status in statuses):
-        return False
+        return "inconsistent_group_result"
     if group_status == "fail" and "fail" not in statuses:
-        return False
+        return "inconsistent_group_result"
     if group_status == "not_applicable" and any(status != "not_applicable" for status in statuses):
-        return False
-    return True
+        return "inconsistent_group_result"
+    return "unsupported_subrule_evidence" if unsupported_evidence else None
 
 
-def _jev_input_evidence(documents):
-    """Link the actual input sources, not an invented Jev explanation."""
-    refs = []
-    for document in documents:
-        if not isinstance(document, dict):
-            continue
-        sources = document.get("sources")
-        if sources is None:
-            sources = {field: item.get("source") for field, item in (document.get("fields") or {}).items()
-                       if isinstance(item, dict)}
-        source_document = {**document, "sources": sources}
-        for field, source in (sources or {}).items():
-            if field not in (document.get("fields") or {}) or not isinstance(source, dict):
-                continue
-            ref = {**source, "doc_code": document.get("doc_code"), "field_key": field}
-            if _evidence_refs_supported([ref], [source_document]):
-                refs.append(ref)
-    return refs
+def _consistent_group_result(item, rule_result, documents, external_sources=None):
+    return _group_result_issue(item, rule_result, documents, external_sources) is None
 
 
-def decide(state: str, questions: list[Question], client: C1Client, *, jev_state: str | None = None,
-           sdk_state: str | None = None) -> dict:
+def decide(state: str, questions: list[Question], client: C1Client) -> dict:
     if not state.strip() or not questions or len({q.id for q in questions}) != len(questions):
         raise ValueError("C1 requires nonempty state and unique questions")
     digest = hashlib.sha256(json.dumps([state, [(q.id, q.proposition) for q in questions]],
@@ -288,56 +294,38 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
         context = context if isinstance(context, dict) else {"context": context}
     except (ValueError, TypeError):
         context = {"context": state}
-    try:
-        jev_context = json.loads(jev_state) if jev_state is not None else context
-    except (ValueError, TypeError):
-        jev_context = {}
-    jev_refs = _jev_input_evidence(jev_context.get("documents") or []) if isinstance(jev_context, dict) else []
-    try:
-        probabilities, jtrace = client.jev(jev_state if jev_state is not None else state, questions)
-    except Exception as exc:
-        probabilities, jtrace = {}, {"error": type(exc).__name__, "model_requested": "jev-latest"}
-    rows, pending = {}, []
-    for q in questions:
-        p = probabilities.get(q.id)
-        valid = type(p) in (int, float) and math.isfinite(p) and 0 <= p <= 1
-        row = {"value": None, "status": "needs_review", "stage": "sdk", "p_jev": p if valid else None,
-               "confidence": None, "reason": "", "reminder": [], "evidence_refs": [], "trace": [jtrace]}
-        rows[q.id] = row
-        if valid and (p <= .1 or p >= .9) and not jtrace.get("error") and jev_refs:
-            row.update(value=p >= .9, status="pass" if p >= .9 else "fail", stage="jev",
-                       route="jev", confidence=p if p >= .9 else 1-p,
-                       reason="Jev依据本轮材料输入给出初判，概率达到既有路由边界；非最终审批",
-                       evidence_refs=jev_refs,
-                       reminder=["引用为本轮输入原文，Jev未返回逐条文字解释；不代表人工已核实"])
+    rows = {q.id: {"value": None, "status": "needs_review", "stage": "sdk",
+        "route": "deepseek", "model": "deepseek-v4.1-flash", "confidence": None,
+        "reason": "", "reminder": [], "evidence_refs": [], "trace": [],
+        "risk_level": None, "risk_reason": None, "related_fields": []} for q in questions}
+    definitions = {r.get("rule_id"): r for r in context.get("rules", [])}
+
+    def execute(review_questions, payload, model):
+        start = time.perf_counter()
+        authorized_documents = client.authorized_documents
+        if authorized_documents is None:
+            # Direct/legacy callers retain their existing inline document contract.
+            sdk_context = payload
         else:
-            middle = valid and .1 < p < .9 and not jtrace.get("error")
-            row["route"] = "llm_middle" if middle else "llm_fallback"
-            row["route_reason"] = ("middle_probability" if middle else jtrace.get("error") or
-                                   ("jev_missing_source_evidence" if valid else "invalid_or_missing_probability"))
-            pending.append(q)
-    if pending:
-        sdk_context = context
-        if sdk_state is not None:
-            try:
-                candidate = json.loads(sdk_state)
-                if isinstance(candidate, dict):
-                    sdk_context = candidate
-            except (ValueError, TypeError):
-                pass
-        definitions = {r.get("rule_id"): r for r in sdk_context.get("rules", [])}
-        payload = {**sdk_context, "items": [{"id": q.id, "definition": q.proposition,
-                    "rule_result": definitions.get(q.id), "route": rows[q.id]["route"]} for q in pending]}
+            # The full case crosses the HTTP boundary exactly once. The runtime
+            # reconstructs only the listed first-prompt documents from that grant.
+            sdk_context = {key: value for key, value in payload.items()
+                           if key not in {"documents", "visible_document_codes"}}
+            sdk_context["visible_document_codes"] = payload.get("visible_document_codes", [
+                doc["doc_code"] for doc in payload.get("documents", [])])
+            sdk_context["authorized_evidence"] = {"documents": authorized_documents}
+        evidence_documents = authorized_documents if authorized_documents is not None else payload.get("documents", [])
         try:
-            result = run_business_analysis("rule_review", payload)
+            result = run_business_analysis("rule_review", sdk_context, model=model)
         except Exception as exc:
             result = {"items": [], "model_trace": [], "error": "sdk_" + type(exc).__name__}
         if not isinstance(result, dict):
             result = {"items": [], "error": "invalid_sdk_response"}
-        if any(name in result and result[name] != payload.get(name) for name in ("task_id", "task_version")):
+        if any(name in result and result[name] != sdk_context.get(name) for name in ("task_id", "task_version")):
             raise ReviewInputMismatch('SDK_IDENTITY_OR_VERSION_MISMATCH')
-        sdk_trace = {"model_requested": "opencode_sdk", "operation": "rule_review",
-            "request_chars": len(json.dumps(payload, ensure_ascii=False, default=str)),
+        sdk_trace = {"model_requested": model, "operation": "rule_review",
+            "seconds": round(time.perf_counter() - start, 6),
+            "request_chars": len(json.dumps(sdk_context, ensure_ascii=False, default=str)),
             "error": result.get("error"), "model_trace": result.get("model_trace") or []}
         client.calls.append(sdk_trace)
         returned = {}
@@ -349,12 +337,12 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             if key in returned:
                 duplicates.add(key)
             returned[key] = item
-        for q in pending:
+        for q in review_questions:
             row, item = rows[q.id], returned.get(q.id, {})
             status = item.get("status")
             trace = result.get("model_trace") or []
             row["trace"].extend(trace if isinstance(trace, list) else [trace])
-            if q.id in duplicates or status not in {"pass", "fail", "needs_review", "not_applicable"}:
+            if item.get("error") or q.id in duplicates or status not in {"pass", "fail", "needs_review", "not_applicable"}:
                 row.update(reason=result.get("error") or "SDK未返回该ID的有效四态初判", service_error="invalid_sdk_item")
                 continue
             confidence = item.get("confidence")
@@ -363,6 +351,12 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
                 continue
             if item.get("reason") is not None and not isinstance(item["reason"], str):
                 row.update(reason="SDK reason类型无效", service_error="invalid_sdk_item")
+                continue
+            risk_level = item.get("risk_level")
+            risk_reason = item.get("risk_reason")
+            if (risk_level not in (None, "high", "medium", "low") or
+                    (risk_reason is not None and not isinstance(risk_reason, str))):
+                row.update(reason="SDK风险字段类型或枚举无效", service_error="invalid_sdk_item")
                 continue
             reason = item.get("reason")
             refs = item.get("evidence_refs")
@@ -376,28 +370,94 @@ def decide(state: str, questions: list[Question], client: C1Client, *, jev_state
             if not isinstance(reminder, list) or any(not isinstance(value, str) for value in reminder):
                 row.update(reason="SDK reminder类型无效", service_error="invalid_sdk_item")
                 continue
+            docs_by_id = {doc.get("doc_id"): doc for doc in evidence_documents
+                          if type(doc.get("doc_id")) is int}
+            related, seen = [], set()
+            for ref in item.get("related_fields") or []:
+                if not isinstance(ref, dict) or type(ref.get("doc_id")) is not int or not isinstance(ref.get("field_key"), str):
+                    continue
+                doc = docs_by_id.get(ref["doc_id"])
+                key = ref["field_key"]
+                if doc and key in (doc.get("fields") or {}) and (ref["doc_id"], key) not in seen:
+                    related.append({"doc_id": ref["doc_id"], "field_key": key})
+                    seen.add((ref["doc_id"], key))
+            # These are the model's reported risk and actual field references,
+            # not a verified verdict. A citation/coverage doubt must not erase
+            # them or replace them with the rule's preset risk.
+            row.update(risk_level=risk_level, risk_reason=risk_reason, related_fields=related)
             # Keep the actual per-subrule analysis even when its overall verdict
             # needs review; evidence doubts must not erase the returned detail.
             if isinstance(item.get("subrule_results"), list):
                 row["subrule_results"] = item["subrule_results"]
             issue, gap = None, None
-            if status in {"pass", "fail", "not_applicable"} and not _evidence_refs_supported(
-                    refs, sdk_context.get("documents", [])):
-                issue, gap = "unsupported_evidence", "SDK结论未能引用并匹配原件证据"
-            elif not _consistent_group_result(item, rule_result, sdk_context.get("documents", [])):
-                issue, gap = "inconsistent_group_result", "SDK分组结论与子规则结果不完整或矛盾"
+            top_supported = _evidence_refs_supported(refs, evidence_documents, result.get("external_sources"))
+            group_issue = _group_result_issue(item, rule_result, evidence_documents, result.get("external_sources"))
+            citation_required = bool(refs) or status in {"pass", "fail", "not_applicable"}
+            top_issue = 'unsupported_evidence' if citation_required and not top_supported else None
+            structural_issue = group_issue in {'incomplete_group_result', 'inconsistent_group_result'}
+            issue = group_issue if structural_issue else (top_issue or group_issue)
+            gap = ANALYSIS_ISSUE_MESSAGES.get(issue)
+            annotated_refs = _annotate_evidence_refs(refs, evidence_documents, result.get('external_sources'))
+            annotated_subrules = deepcopy(item.get('subrule_results') or [])
+            for subrule in annotated_subrules:
+                if isinstance(subrule, dict):
+                    if subrule.get('evidence_refs') and not _evidence_refs_supported(
+                            subrule.get('evidence_refs'), evidence_documents, result.get('external_sources')):
+                        issue = issue or 'unsupported_subrule_evidence'
+                        gap = ANALYSIS_ISSUE_MESSAGES[issue]
+                    subrule['evidence_refs'] = _annotate_evidence_refs(
+                        subrule.get('evidence_refs'), evidence_documents, result.get('external_sources'))
             if issue:
-                # A usable analysis with an evidence/consistency doubt is not a
-                # failed service call. Keep its original answer for audit, but
-                # do not expose unmatched quotations as verified citations.
-                row.update(confidence=confidence, reason=reason + "；待核实：" + gap,
-                           reminder=[*reminder, gap],
-                           evidence_refs=refs if issue == 'inconsistent_group_result' else [])
+                # Only citation provenance is independent from the model's
+                # four-state result. Structural group failures keep the prior
+                # technical handling and remain needs_review.
+                preserved_status = issue in {'unsupported_evidence', 'unsupported_subrule_evidence'}
+                row.update(confidence=confidence, reason=reason, reminder=reminder,
+                           evidence_refs=annotated_refs, subrule_results=annotated_subrules,
+                           analysis_diagnostics=[{"code": issue, "message": gap}])
+                if preserved_status:
+                    row.update(status=status, value={"pass": True, "fail": False}.get(status))
                 row['trace'].append({'operation': 'rule_review', 'analysis_issue': issue,
                                      'original_result': deepcopy(item)})
                 continue
             row.update(status=status, value={"pass": True, "fail": False}.get(status),
                 confidence=confidence, reason=reason, reminder=reminder,
-                evidence_refs=refs or [])
-    return {"version": VERSION, "input_sha256": digest, "thresholds": {"low": .1, "high": .9},
-            "items": rows, "sdk_request_chars": sdk_trace["request_chars"] if pending else 0}
+                review_issue=item.get("review_issue"), evidence_refs=annotated_refs,
+                subrule_results=annotated_subrules)
+        return sdk_trace["request_chars"]
+
+    primary = [(q, definitions.get(q.id)) for q in questions]
+    request_chars = execute(questions, review_payload(context, primary, "deepseek"), "deepseek-v4.1-flash")
+    # No probability threshold, retry loop or missing-material escalation.
+    complex_items = [(q, definitions.get(q.id)) for q in questions
+        if rows[q.id].get("status") == "needs_review"
+        and rows[q.id].get("review_issue") == "complex_reasoning"
+        and not rows[q.id].get("service_error")]
+    for batch, payload in review_batches(context, complex_items, "glm_escalation"):
+        previous = {q.id: deepcopy(rows[q.id]) for q, _ in batch}
+        payload["first_review"] = [{"id": q.id, "status": previous[q.id]["status"],
+            "reason": previous[q.id]["reason"], "evidence_refs": previous[q.id]["evidence_refs"]}
+            for q, _ in batch]
+        payload["review_instruction"] = (
+            "只复核这些明确的复杂疑点。first_review是参考，不是事实来源；核对授权原件后独立初判。"
+            "不重复审核其余规则，不请求另一轮升级。仍无法结论则needs_review，简短说明剩余疑点。")
+        for q, _ in batch:
+            rows[q.id] = {**previous[q.id], "route": "glm_escalation", "model": "glm-5.3",
+                "review_issue": None, "trace": [*previous[q.id]["trace"],
+                    {"operation": "model_escalation", "first_review": deepcopy(previous[q.id])}]}
+        try:
+            request_chars += execute([q for q, _ in batch], payload, "glm-5.3")
+        except ReviewInputMismatch:
+            # A mismatched escalation receipt must not erase independent
+            # DeepSeek conclusions already accepted from this batch.
+            for q, _ in batch:
+                rows[q.id].update(service_error="glm_input_mismatch",
+                                  reason="复杂疑点复核回执与本轮输入不匹配")
+        for q, _ in batch:
+            row = rows[q.id]
+            if row.get("service_error"):
+                rows[q.id] = {**previous[q.id], "trace": row["trace"],
+                    "service_error": "glm_review_failed", "escalation_error": row["reason"],
+                    "reminder": [*previous[q.id]["reminder"], "复杂疑点复核执行失败，已保留初审结果"]}
+    return {"version": VERSION, "input_sha256": digest, "items": rows,
+            "sdk_request_chars": request_chars}

@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .config import UPLOAD_DIR as _UPLOAD_DIR
 from .database import Base, engine, verify_business_schema
-from .routers import assistant, assistant_rag, auth, customers, files, materials, parsing, tasks
+from .routers import assistant, assistant_rag, auth, customers, files, glossary, materials, parsing, rule_management, tasks
 
 
 @asynccontextmanager
@@ -41,6 +41,8 @@ app.include_router(files.router)
 app.include_router(materials.router)
 app.include_router(assistant.router)
 app.include_router(assistant_rag.router)
+app.include_router(glossary.router)
+app.include_router(rule_management.router)
 
 # 上传原件由 files 路由鉴权读取，不静态托管。
 _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

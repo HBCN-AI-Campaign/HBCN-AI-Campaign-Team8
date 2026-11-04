@@ -18,7 +18,6 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.business_review.c1 import C1Client, Question, decide
-from app.config import settings
 
 RULES = {"R36", "R44", "R46", "R48", "R50", "R61", "R75", "R76", "R77", "R78", "R78b", "R41", "EXIST", "R43"}
 ROOT = Path(__file__).resolve().parents[3]
@@ -79,18 +78,13 @@ def mechanical(rule, state, proposition):
 
 
 def make_client():
-    return C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(),
-        settings.BUSINESS_REVIEW_LLM_BASE_URL,settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value(),
-        timeout=settings.BUSINESS_REVIEW_C1_TIMEOUT)
+    return C1Client()
 
 
 def run_group(state, questions):
     client = make_client()
-    try:
-        result = decide(state, questions, client)
-        return result, client.calls
-    finally:
-        client.close()
+    result = decide(state, questions, client)
+    return result, client.calls
 
 
 def summarize(report):

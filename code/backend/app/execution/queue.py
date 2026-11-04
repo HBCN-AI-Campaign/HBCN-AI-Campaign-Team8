@@ -45,7 +45,8 @@ def get_worker_app(engine):
     connector = procrastinate.PsycopgConnector(
         conninfo=engine.url.set(drivername='postgresql').render_as_string(hide_password=False),
         kwargs={'options': f'-csearch_path={settings.BUSINESS_DATABASE_SCHEMA},pg_catalog'},
-        min_size=1, max_size=settings.BUSINESS_WORKER_CONCURRENCY + 2)
+        # Procrastinate keeps LISTEN/NOTIFY on a separate connection outside this pool.
+        min_size=1, max_size=settings.BUSINESS_WORKER_CONCURRENCY + 1)
     return _register_tasks(procrastinate.App(connector=connector), engine)
 
 

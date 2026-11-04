@@ -11,9 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from .assistant_contract import ASSISTANT_RAG_QUERY_MAX_CHARS
 from .assistant_readiness import rag_contract_version_status
 from .config import settings
+from .assistant_rag_scope import personal_request
 
 RAG_QUERY_LIMIT_WARNING = (
-    '问题超过知识库检索的 4,000 字符上限，本轮未截断检索；回答仅可基于已加载的授权任务材料，并需人工复核。'
+    '问题超过知识库检索的 4,000 字符上限，本轮未执行知识库检索；回答不包含本轮知识库检索证据。'
 )
 
 
@@ -30,7 +31,7 @@ class _KnowledgeEvidence(BaseModel):
 
 class _RetrievalResponse(BaseModel):
     model_config = ConfigDict(extra='allow')
-    scope: Literal['business_rules']
+    scope: Literal['business_rules', 'all']
     sources: list[_KnowledgeEvidence]
     evidence_status: Literal['sufficient', 'insufficient', 'clarification']
     warnings: list[str] = Field(default_factory=list)
@@ -43,49 +44,57 @@ class _RetrievalResponse(BaseModel):
     legal_applicability: dict[str, Any] = Field(default_factory=dict)
 
 
-def query_business_knowledge(query: str, *, top_k: int = 6) -> dict:
-    """Use RAG's enhanced evidence retrieval for business rules only.
+def query_business_knowledge(query: str, *, top_k: int = 6, user_id: int | None = None) -> dict:
+    """Retrieve shared business rules, or an explicitly authorized personal KB.
 
-    No task_code/user JWT is sent to a shared knowledge endpoint. The API has
-    already resolved task fields separately; no project-design/law fallback.
+    No task_code/user JWT is sent to a shared knowledge endpoint. Task-bound
+    calls use shared business rules only. A server-authorized personal call
+    searches all classifications in that user's isolated library.
     Insufficiency/clarification is carried back as an explicit user-visible
     warning; retrieval candidates never become a final approval conclusion.
     """
     normalized_query = query.strip()
     if not normalized_query:
         return {
-            'scope': 'business_rules',
+            'scope': 'all' if user_id is not None else 'business_rules',
             'evidence': [],
             'warnings': ['问题内容为空，未执行知识库检索。'],
         }
     if len(normalized_query) > ASSISTANT_RAG_QUERY_MAX_CHARS:
         return {
-            'scope': 'business_rules',
+            'scope': 'all' if user_id is not None else 'business_rules',
             'evidence': [],
             'warnings': [RAG_QUERY_LIMIT_WARNING],
         }
-    if not settings.RAG_BASE_URL or not settings.RAG_SERVICE_TOKEN:
+    if user_id is None and (not settings.RAG_BASE_URL or not settings.RAG_SERVICE_TOKEN):
         raise RuntimeError('Assistant knowledge service is not configured')
-    response = httpx.post(
-        settings.RAG_BASE_URL.rstrip('/') + '/api/v1/retrievals',
-        json={
+    request_body = {
             'query': normalized_query,
-            'scope': 'business_rules',
+            'scope': 'all' if user_id is not None else 'business_rules',
             'top_k': min(max(int(top_k), 1), 8),
             'sources': ['knowledge_base'],
             'purpose': 'reference',
-        },
-        headers={'Authorization': f'Bearer {settings.RAG_SERVICE_TOKEN}', 'Accept': 'application/json'},
-        timeout=settings.ASSISTANT_RAG_REQUEST_TIMEOUT,
-    )
+        }
+    if user_id is not None:
+        response = personal_request('POST', '/api/v1/retrievals', user_id=user_id, json=request_body)
+    else:
+        response = httpx.post(
+            settings.RAG_BASE_URL.rstrip('/') + '/api/v1/retrievals', json=request_body,
+            headers={'Authorization': f'Bearer {settings.RAG_SERVICE_TOKEN}', 'Accept': 'application/json'},
+            timeout=settings.ASSISTANT_RAG_REQUEST_TIMEOUT,
+        )
     response.raise_for_status()
     _, version_problem = rag_contract_version_status(response.headers)
     if version_problem:
         raise ValueError('Knowledge service contract version is missing or unsupported')
     payload = _RetrievalResponse.model_validate(response.json())
+    expected_scope = 'all' if user_id is not None else 'business_rules'
+    if payload.scope != expected_scope:
+        raise ValueError('Knowledge response scope does not match the requested scope')
     for item in payload.sources:
         source_scope = item.metadata.get('scope')
-        if source_scope is not None and source_scope != 'business_rules':
+        allowed_scopes = {'business_rules', 'law', 'project_design'} if user_id is not None else {'business_rules'}
+        if source_scope is not None and source_scope not in allowed_scopes:
             raise ValueError('Knowledge evidence scope does not match business rules')
     # Keep the assistant's stable internal shape while preserving RAG citation
     # locators and exposing retrieval gaps instead of implying complete coverage.
@@ -123,7 +132,9 @@ def query_business_knowledge(query: str, *, top_k: int = 6) -> dict:
     evidence = []
     for item in payload.sources[:limit]:
         metadata = dict(item.metadata)
-        metadata['scope'] = 'business_rules'
+        if user_id is None:
+            metadata['scope'] = 'business_rules'
+        citation_root = '/api/assistant/v1/rag/' + ('' if user_id is not None else 'library/') + f'documents/{item.document_id}'
         evidence.append({
             'content': item.content,
             'document_id': item.document_id,
@@ -131,6 +142,8 @@ def query_business_knowledge(query: str, *, top_k: int = 6) -> dict:
             'page': item.page,
             'score': item.score,
             'chunk_id': item.chunk_id,
+            'source_url': citation_root + '/source',
+            'reader_url': citation_root + '/content' + (f'?chunk_id={item.chunk_id}' if item.chunk_id else ''),
             'metadata': metadata,
         })
     if len(payload.sources) > limit:

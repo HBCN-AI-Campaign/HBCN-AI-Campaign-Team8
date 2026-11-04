@@ -109,7 +109,9 @@ class TaskMoneyTests(unittest.TestCase):
         dd = models.Document(doc_code='DD', type_code=models.DocumentType.DRAWDOWN_INSTRUCTION,
             fields={'amount': '90071992547409.95', 'currency': 'USD'})
         fol = models.Document(doc_code='FOL', type_code=models.DocumentType.FACILITY_LETTER,
-            fields={'facility_amount': '90071992547409.94', 'facility_currency': 'USD'})
+            fields={'facility_amount': '90071992547409.94', 'facility_currency': 'USD',
+                    '_facility_context': {'status': 'ready', 'nominal_limit': {
+                        'amount': '90071992547409.94', 'currency': 'USD'}}})
         result = R_DrawdownAmountWithinFacility().evaluate(DocBundle({
             'DRAWDOWN_INSTRUCTION': [dd.fields], 'FACILITY_LETTER': [fol.fields],
         }))

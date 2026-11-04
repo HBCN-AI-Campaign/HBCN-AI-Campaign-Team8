@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import axios from 'axios'
 import { api } from '@/api'
 import type { BusinessReviewRun } from '@/types'
 
 /** One task-page snapshot for the summary, review panel and supplement version. */
-export function useBusinessReview(code: string) {
+export function useBusinessReview(code: string, autoLoad = true) {
   const [state, setState] = useState<{
     code: string; review: BusinessReviewRun | null; loading: boolean; error: boolean
   }>({ code, review: null, loading: true, error: false })
   const currentCode = useRef(code)
   currentCode.current = code
   const version = useRef(0)
+  const pollingCode = useRef<string | null>(null)
   const pending = useRef<{ code: string; promise: Promise<BusinessReviewRun> } | null>(null)
 
   const applyReview = useCallback((review: BusinessReviewRun) => {
@@ -17,26 +19,32 @@ export function useBusinessReview(code: string) {
     version.current += 1
     // A mutation response supersedes reads started before that mutation.
     pending.current = null
+    pollingCode.current = ['queued', 'running'].includes(review.execution?.status ?? '') ? code : null
     setState({ code, review, loading: false, error: false })
   }, [code])
 
   const load = useCallback(async (silent = false, afterChange = false): Promise<BusinessReviewRun | null> => {
     if (currentCode.current !== code) return null
     const requestVersion = ++version.current
-    if (afterChange) pending.current = null
+    if (afterChange) { pending.current = null; pollingCode.current = null }
     if (!silent) setState(previous => ({ code,
       review: previous.code === code && !afterChange ? previous.review : null,
       loading: true, error: false }))
     const request = pending.current?.code === code ? pending.current
-      : { code, promise: api.businessReview(code) }
+      : { code, promise: api.businessReview(code, { silent }) }
     pending.current = request
     try {
       const review = await request.promise
       if (requestVersion !== version.current || currentCode.current !== code) return null
+      pollingCode.current = ['queued', 'running'].includes(review.execution?.status ?? '') ? code : null
       setState({ code, review, loading: false, error: false })
       return review
-    } catch {
+    } catch (error) {
       if (requestVersion === version.current && currentCode.current === code) {
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined
+        if (status != null && status >= 400 && status < 500 && ![408, 429].includes(status)) {
+          pollingCode.current = null
+        }
         setState({ code, review: null, loading: false, error: true })
       }
       return null
@@ -46,18 +54,20 @@ export function useBusinessReview(code: string) {
   }, [code])
 
   useEffect(() => {
-    void load()
+    if (autoLoad) void load()
     return () => { version.current += 1 }
-  }, [load])
+  }, [load, autoLoad])
 
   const review = state.code === code ? state.review : null
   const loading = state.code !== code || state.loading
   const error = state.code === code && state.error
   useEffect(() => {
-    if (loading || error || !['queued', 'running'].includes(review?.execution?.status ?? '')) return
+    // Remember only whether a real execution was active, never a valid conclusion.
+    // Every settled read updates state so another failed poll also schedules once.
+    if (state.code !== code || state.loading || pollingCode.current !== code) return
     const timer = window.setTimeout(() => void load(true), 1500)
     return () => window.clearTimeout(timer)
-  }, [review, loading, error, load])
+  }, [state, code, load])
 
   return { review, loading, error, load, applyReview }
 }

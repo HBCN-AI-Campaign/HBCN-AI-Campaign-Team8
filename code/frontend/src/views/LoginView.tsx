@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Card, Form, Input, Button, Space, App } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { appBase, appPath } from '@/deployment'
+import { accountDisplayName, expertAccounts, expertAccountForLogin, loginUsername } from '@/accountLabels'
 
 interface LocationState {
   redirect?: string
@@ -17,8 +18,8 @@ interface PresetAccount {
 }
 
 const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
-  { u: 'reviewer', p: 'reviewer123', label: '审核人员 reviewer' },
-  { u: 'operator', p: 'operator123', label: '业务经办人 operator' },
+  { u: 'operator', p: 'operator123', label: '经办人' },
+  { u: 'reviewer', p: 'reviewer123', label: '审核人' },
 ] : []
 
 /** 接受单账号 {username,password} 或多账号 {accounts:[{label,username,password}]}。 */
@@ -28,7 +29,7 @@ function readPresets(data: unknown): PresetAccount[] {
     if (!raw || typeof raw !== 'object') return null
     const { username, password } = raw as Record<string, unknown>
     if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) return null
-    return { u: username, p: password, label: typeof (raw as Record<string, unknown>).label === 'string' ? (raw as Record<string, string>).label : label }
+    return { u: username, p: password, label: expertAccountForLogin(username)?.name || (typeof (raw as Record<string, unknown>).label === 'string' ? accountDisplayName((raw as Record<string, string>).label) : label) }
   }
   const { accounts } = data as { accounts?: unknown }
   if (Array.isArray(accounts)) {
@@ -48,6 +49,14 @@ export default function LoginView() {
   const [loading, setLoading] = useState(false)
   const [publicTrialLogin, setPublicTrialLogin] = useState(false)
   const [publicPresets, setPublicPresets] = useState<PresetAccount[]>([])
+  const lifecycle = useRef<AbortController | null>(null)
+  const submitting = useRef<AbortSignal | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    lifecycle.current = controller
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     if (appBase !== '/trial/' && import.meta.env.VITE_PUBLIC_TRIAL_LOGIN !== 'true') return
@@ -69,31 +78,35 @@ export default function LoginView() {
   }, [form])
 
   const fill = (a: { u: string; p: string }) => {
-    if (loading) return
+    if (loading || submitting.current === lifecycle.current?.signal) return
     form.setFieldsValue({ username: a.u, password: a.p })
     form.submit()
   }
 
   const accounts: PresetAccount[] = publicPresets.length ? publicPresets : devAccounts
 
-  const onSubmit = async () => {
-    const values = await form.validateFields().catch(() => null)
-    if (!values) return
-    if (!values.username || !values.password) {
-      message.warning('请输入用户名和密码')
-      return
-    }
+  const onSubmit = async (values: { username: string; password: string }) => {
+    const signal = lifecycle.current?.signal
+    if (!signal || signal.aborted || submitting.current === signal) return
+    submitting.current = signal
     setLoading(true)
     try {
-      const resp = await api.login(values.username, values.password)
+      if (!values.username || !values.password) {
+        message.warning('请输入用户名和密码')
+        return
+      }
+      const expert = expertAccountForLogin(values.username)
+      const resp = await api.login(loginUsername(values.username), values.password, signal)
+      if (signal.aborted) return
       setAuth(resp.access_token, resp.role, resp.display_name)
-      message.success(`欢迎，${resp.display_name}`)
-      const redirect = (location.state as LocationState)?.redirect || '/dashboard'
+      message.success(`欢迎，${accountDisplayName(resp.display_name)}`)
+      const redirect = (location.state as LocationState)?.redirect || (expert ? '/assistant' : '/dashboard')
       navigate(redirect, { replace: true })
     } catch {
       /* 错误已在拦截器统一提示 */
     } finally {
-      setLoading(false)
+      if (submitting.current === signal) submitting.current = null
+      if (!signal.aborted) setLoading(false)
     }
   }
 
@@ -133,9 +146,9 @@ export default function LoginView() {
           </div>
         </div>
 
-        <Form form={form} onFinish={onSubmit}>
+        <Form form={form} onFinish={onSubmit} disabled={loading}>
           <Form.Item name="username">
-            <Input size="large" placeholder="用户名" autoComplete="username" prefix={<UserOutlined />} />
+            <Input size="large" placeholder="用户名 / 经办人 / 审核人 / 审核专家甲、乙" autoComplete="username" prefix={<UserOutlined />} />
           </Form.Item>
           <Form.Item name="password">
             <Input.Password size="large" placeholder="密码" autoComplete="current-password" prefix={<LockOutlined />} />
@@ -157,6 +170,14 @@ export default function LoginView() {
             ))}
           </Space>
         </div>
+        {import.meta.env.DEV && <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #e8edf4', fontSize: 12, color: 'var(--muted)' }}>
+          <p style={{ margin: '0 0 8px' }}>专家协作登录</p>
+          <Space wrap>{expertAccounts.map(account => <Button key={account.username} disabled={loading} onClick={() => {
+            form.setFieldsValue({ username: account.name, password: '' })
+            form.getFieldInstance('password')?.focus()
+          }}>{account.name}</Button>)}</Space>
+          <p style={{ margin: '8px 0 0', lineHeight: 1.7 }}>已开通审核专家甲、乙。选择身份并输入账号密码后，可在慧眼助手中打开受邀会话。其他专家为介绍展示。</p>
+        </div>}
       </Card>
     </div>
   )

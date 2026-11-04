@@ -1,0 +1,68 @@
+import { http } from '@/api'
+
+export type RuleImportance = 'high' | 'medium' | 'low'
+export interface RuleDependency { document_type: string; field_key: string }
+export interface RuleField extends RuleDependency { document_label: string; field_label: string }
+export interface RuleRevision {
+  rule_id: string
+  rule_no: number
+  sub_no: number
+  title: string
+  category: string
+  description: string
+  ai_prompt: string
+  dependencies: RuleDependency[]
+  dependency_note: string
+  unresolved_references: RuleDependency[]
+  importance: RuleImportance
+  enabled: boolean
+  execution_kind: 'existing_code_then_sdk'
+  deterministic_notice: string
+  source_mapping: Record<string, unknown>
+  implementation: { file: string; class_name: string; sha256: string; code: string }
+  version: number
+  content_hash: string
+  audit: {
+    actor_id: number | null
+    actor_name: string
+    action: string
+    previous_version: number | null
+    reason: string
+    created_at: string | null
+  }
+}
+export interface RuleEdit {
+  expected_version: number
+  description: string
+  ai_prompt: string
+  dependencies: RuleDependency[]
+  importance: RuleImportance
+  enabled: boolean
+  reason: string
+}
+export interface RuleList {
+  items: RuleRevision[]
+  count: number
+  group_count: number
+  can_edit: boolean
+  save_reexecutes_tasks: false
+}
+
+const base = '/api/settings/rules'
+const path = (id: string) => `${base}/${encodeURIComponent(id)}`
+export const ruleSettingsApi = {
+  async list(): Promise<RuleList> { return (await http.get<RuleList>(base)).data },
+  async fields(): Promise<RuleField[]> {
+    return (await http.get<{ items: RuleField[] }>(`${base}/fields`)).data.items
+  },
+  async get(id: string): Promise<RuleRevision> { return (await http.get<RuleRevision>(path(id))).data },
+  async history(id: string): Promise<RuleRevision[]> {
+    return (await http.get<{ items: RuleRevision[] }>(`${path(id)}/versions`)).data.items
+  },
+  async version(id: string, version: number): Promise<RuleRevision> {
+    return (await http.get<RuleRevision>(`${path(id)}/versions/${version}`)).data
+  },
+  async save(id: string, payload: RuleEdit): Promise<RuleRevision> {
+    return (await http.post<RuleRevision>(`${path(id)}/versions`, payload)).data
+  },
+}

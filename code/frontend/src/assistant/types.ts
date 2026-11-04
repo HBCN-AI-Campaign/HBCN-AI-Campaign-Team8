@@ -1,5 +1,10 @@
 export type AssistantRole = 'user' | 'assistant'
 
+export interface AssistantTurnOptions {
+  source_policy: 'auto' | 'knowledge_only'
+  knowledge_scope?: 'all' | 'law' | 'business_rules' | 'project_design'
+}
+
 export interface AssistantSession {
   id: number
   title: string
@@ -16,6 +21,10 @@ export interface AssistantStep {
   label: string
   detail?: string
   status: 'running' | 'completed' | 'error'
+  skill_id?: string
+  version?: string
+  content_hash?: string
+  source?: 'project' | 'personal'
 }
 
 export interface AssistantCitation {
@@ -28,6 +37,10 @@ export interface AssistantCitation {
   reference_id?: string
   source_id?: string
   doc_code?: string
+  document_id?: string
+  chunk_id?: string
+  source_url?: string
+  reader_url?: string
   pdf_file?: string
 }
 
@@ -49,6 +62,17 @@ export interface AssistantSessionDetail extends AssistantSession {
   messages: AssistantMessage[]
   event_cursor?: number
   active_run?: import('./collaboration').Run | null
+  membership_events?: MembershipEvent[]
+}
+
+export interface MembershipEvent {
+  id: number
+  event: 'members_changed'
+  action: 'joined' | 'removed'
+  subject_id: number
+  subject_name: string
+  actor_id: number
+  created_at: string
 }
 
 export interface AssistantTaskOption {
@@ -63,6 +87,8 @@ export interface AssistantCapabilities {
   configured: boolean
   model?: string | null
   rag_available: boolean
+  personal_rag_available?: boolean
+  shared_rag_available?: boolean
   supports_stream: boolean
   message: string
 }

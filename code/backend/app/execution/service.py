@@ -8,17 +8,27 @@ import re
 import traceback
 import uuid
 
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, select, text
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import ExecutionRequest, ParsingTaskSubmission
+from ..models import ExecutionRequest, ParsingTaskSubmission, ReviewTask
 from .queue import QUEUE, TASK, get_queue_app
 from .registry import current_job, get_handler
 
 STATUS = {'todo': 'queued', 'doing': 'running', 'succeeded': 'completed', 'failed': 'failed',
           'cancelled': 'interrupted', 'aborted': 'interrupted', 'aborting': 'running'}
 _LOG = logging.getLogger(__name__)
+_SUMMARY_COLUMNS = (ExecutionRequest.id, ExecutionRequest.owner_id, ExecutionRequest.stage,
+    ExecutionRequest.batch_id, ExecutionRequest.input_version, ExecutionRequest.job_id,
+    ExecutionRequest.task_id, ExecutionRequest.payload, ExecutionRequest.error,
+    ExecutionRequest.created_at)
+_QUEUE_JOB_SELECT = '''SELECT j.id, j.status::text, j.attempts, j.worker_id, j.scheduled_at,
+    j.abort_requested, w.last_heartbeat,
+    (j.status IN ('doing', 'aborting') AND (w.last_heartbeat IS NULL OR
+      w.last_heartbeat < now() - make_interval(secs => :heartbeat_seconds))) AS recovery_pending
+    FROM procrastinate_jobs j LEFT JOIN procrastinate_workers w ON w.id=j.worker_id'''
 
 
 class ExecutionFailure(RuntimeError):
@@ -63,22 +73,37 @@ def _diagnostic(exc, data, job):
 
 def _job(db, job_id, *, lock=False):
     if db.bind.dialect.name == 'sqlite':
-        connector = get_queue_app(db.bind).connector
-        job = dict(connector.jobs[job_id])
-        heartbeat = connector.workers.get(job['worker_id'])
-        job['last_heartbeat'] = heartbeat
-        job['recovery_pending'] = job['status'] in {'doing', 'aborting'} and (
-            heartbeat is None or heartbeat < datetime.now(timezone.utc) - timedelta(
-                seconds=settings.BUSINESS_STALLED_HEARTBEAT_SECONDS))
-        return job
-    query = '''SELECT j.id, j.status::text, j.attempts, j.worker_id, j.scheduled_at,
-        j.abort_requested, w.last_heartbeat,
-        (j.status IN ('doing', 'aborting') AND (w.last_heartbeat IS NULL OR
-          w.last_heartbeat < now() - make_interval(secs => :heartbeat_seconds))) AS recovery_pending
-        FROM procrastinate_jobs j LEFT JOIN procrastinate_workers w ON w.id=j.worker_id
-        WHERE j.id=:id'''
-    return db.execute(text(query + (' FOR UPDATE OF j' if lock else '')),
+        return _memory_job(get_queue_app(db.bind).connector, job_id)
+    query = _QUEUE_JOB_SELECT + ' WHERE j.id=:id' + (' FOR UPDATE OF j' if lock else '')
+    return db.execute(text(query),
         {'id': job_id, 'heartbeat_seconds': settings.BUSINESS_STALLED_HEARTBEAT_SECONDS}).mappings().one()
+
+
+def _memory_job(connector, job_id):
+    job = dict(connector.jobs[job_id])
+    heartbeat = connector.workers.get(job['worker_id'])
+    job['last_heartbeat'] = heartbeat
+    job['recovery_pending'] = job['status'] in {'doing', 'aborting'} and (
+        heartbeat is None or heartbeat < datetime.now(timezone.utc) - timedelta(
+            seconds=settings.BUSINESS_STALLED_HEARTBEAT_SECONDS))
+    return job
+
+
+def _jobs(db, job_ids):
+    """One native-queue read for a list; missing jobs remain visible as errors."""
+    ids = sorted(set(job_ids))
+    if not ids:
+        return {}
+    if db.bind.dialect.name == 'sqlite':
+        connector = get_queue_app(db.bind).connector
+        return {job_id: _memory_job(connector, job_id) for job_id in ids}
+    query = text(_QUEUE_JOB_SELECT + ' WHERE j.id IN :ids').bindparams(
+        bindparam('ids', expanding=True))
+    found = {job['id']: job for job in db.execute(query, {'ids': ids,
+        'heartbeat_seconds': settings.BUSINESS_STALLED_HEARTBEAT_SECONDS}).mappings()}
+    if len(found) != len(ids):
+        raise NoResultFound('Accepted execution is missing its native queue job')
+    return found
 
 
 def accept_execution(db: Session, *, owner_id: int, stage: str, batch_id: str, input_version: str,
@@ -116,20 +141,24 @@ def _owned(db, execution_id, owner_id):
 
 def _project(db, row):
     job = _job(db, row.job_id)
-    native = job['status']
-    recovery_pending = bool(job.get('recovery_pending'))
-    state = 'interrupted' if recovery_pending else STATUS[native]
     parse_id = row.id if row.stage == 'parse' else row.payload.get('parse_run_id')
     mapped = db.get(ParsingTaskSubmission, parse_id) if parse_id else None
     task_code = mapped.task.task_code if mapped else None
     if row.task_id and not task_code:
-        from ..models import ReviewTask
         task = db.get(ReviewTask, row.task_id)
         task_code = task.task_code if task else None
-    return dict(id=row.id, run_id=row.batch_id, owner_id=row.owner_id, state=state,
+    return _project_facts(row, job, task_code, full=True)
+
+
+def _project_facts(row, job, task_code, *, full=False):
+    """Use the same queue-state and error presentation for list and detail."""
+    native = job['status']
+    recovery_pending = bool(job.get('recovery_pending'))
+    state = 'interrupted' if recovery_pending else STATUS[native]
+    result = dict(id=row.id, run_id=row.batch_id, owner_id=row.owner_id, state=state,
         created_at=row.created_at.isoformat(), updated_at=row.created_at.isoformat(),
         filenames=deepcopy(row.payload.get('filenames') or []), create_task=bool(row.payload.get('create_task')),
-        result=deepcopy(row.result), task_code=task_code,
+        task_code=task_code,
         error=(row.error or {}).get('code'), error_detail=deepcopy(row.error),
         detail=('后台执行进程已失活，任务和材料保留，等待后台恢复；无需重复上传。'
                 if recovery_pending else (row.error or {}).get('message')),
@@ -139,6 +168,9 @@ def _project(db, row):
             detail=('后台执行进程已失活，等待后台恢复。' if recovery_pending else (row.error or {}).get('message')),
             attempts=job['attempts'], retryable=native == 'failed',
             scheduled_at=job.get('scheduled_at')))
+    if full:
+        result['result'] = deepcopy(row.result)
+    return result
 
 
 def get_execution(db: Session, execution_id: str, owner_id: int):
@@ -165,11 +197,71 @@ def get_execution(db: Session, execution_id: str, owner_id: int):
     return result
 
 
-def list_executions(db: Session, owner_id: int | None = None):
-    query = select(ExecutionRequest).order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id)
+def list_executions(db: Session, owner_id: int | None = None, *, stage: str | None = None):
+    """Project summaries in fixed-size query groups without loading result JSON."""
+    query = select(*_SUMMARY_COLUMNS).order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id)
     if owner_id is not None:
         query = query.where(ExecutionRequest.owner_id == owner_id)
-    return [get_execution(db, row.id, row.owner_id) for row in db.scalars(query).all()]
+    if stage is not None:
+        query = query.where(ExecutionRequest.stage == stage)
+    rows = db.execute(query).all()
+    if not rows:
+        return []
+
+    parse_rows = [row for row in rows if row.stage == 'parse']
+    parse_ids = {row.id if row.stage == 'parse' else row.payload.get('parse_run_id')
+                 for row in rows}
+    parse_ids.discard(None)
+    mappings = dict(db.execute(select(ParsingTaskSubmission.run_id, ParsingTaskSubmission.task_id)
+        .where(ParsingTaskSubmission.run_id.in_(parse_ids))).all()) if parse_ids else {}
+    task_ids = {row.task_id for row in rows if row.task_id}
+    task_ids.update(mappings.values())
+    task_codes = dict(db.execute(select(ReviewTask.id, ReviewTask.task_code)
+        .where(ReviewTask.id.in_(task_ids))).all()) if task_ids else {}
+
+    children = {}
+    if parse_rows:
+        keys = {(row.owner_id, row.batch_id, row.input_version) for row in parse_rows}
+        child_rows = db.execute(select(*_SUMMARY_COLUMNS).where(ExecutionRequest.stage == 'submit',
+            ExecutionRequest.batch_id.in_({row.batch_id for row in parse_rows}),
+            ExecutionRequest.owner_id.in_({row.owner_id for row in parse_rows}))
+            .order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id.desc())).all()
+        for child in child_rows:
+            key = (child.owner_id, child.batch_id, child.input_version)
+            if key in keys:
+                children.setdefault(key, child)
+
+    review_ids = {mappings.get(row.id) or row.task_id for row in parse_rows
+                  if task_codes.get(mappings.get(row.id) or row.task_id)}
+    reviews = {}
+    if review_ids:
+        review_rows = db.execute(select(*_SUMMARY_COLUMNS).where(
+            ExecutionRequest.task_id.in_(review_ids),
+            ExecutionRequest.stage.in_(['review', 'refresh']))
+            .order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id.desc())).all()
+        for review in review_rows:
+            reviews.setdefault(review.task_id, review)
+
+    jobs = _jobs(db, [row.job_id for row in rows] +
+        [row.job_id for row in children.values()] + [row.job_id for row in reviews.values()])
+    summaries = []
+    for row in rows:
+        parse_id = row.id if row.stage == 'parse' else row.payload.get('parse_run_id')
+        task_id = mappings.get(parse_id) or row.task_id
+        shown = _project_facts(row, jobs[row.job_id], task_codes.get(task_id))
+        if row.stage == 'parse':
+            child = children.get((row.owner_id, row.batch_id, row.input_version))
+            if child:
+                projected = _project_facts(child, jobs[child.job_id], task_codes.get(child.task_id))
+                shown.update(task_state=projected['state'], task_execution=projected['execution'],
+                    task_error=projected.get('detail'), task_error_code=projected.get('error'))
+            review = reviews.get(task_id) if shown.get('task_code') else None
+            if review:
+                projected = _project_facts(review, jobs[review.job_id], task_codes.get(task_id))
+                shown.update(task_state=projected['state'], task_execution=projected['execution'],
+                    task_error=projected.get('detail'), task_error_code=projected.get('error'))
+        summaries.append(shown)
+    return summaries
 
 
 def retry_execution(db: Session, execution_id: str, owner_id: int):

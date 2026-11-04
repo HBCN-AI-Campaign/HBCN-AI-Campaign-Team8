@@ -120,12 +120,19 @@ def _pdf_content_fingerprint(pdf_file: str | None) -> str | None:
 
 
 def input_fingerprint(task: models.ReviewTask) -> str:
+    from .verifications import effective_statuses
+    from ..rule_engine.runner import preload_verifications
+    preload_verifications(task)
     documents = []
     for doc in sorted(task.documents, key=lambda item: (str(item.type_code), item.doc_code)):
         documents.append({
             "doc_code": doc.doc_code,
             "type_code": _json_safe(doc.type_code),
-            "fields": _json_safe(doc.fields or {}),
+            "fields": _json_safe({k: v for k, v in (doc.fields or {}).items()
+                                  if k not in {'_field_edits', '_field_verification_bindings'}}),
+            "edited_keys": sorted({e['field_key'] for e in (doc.fields or {}).get('_field_edits') or []
+                                    if e.get('field_key')}),
+            "verification_statuses": effective_statuses(doc),
             "field_sources": _json_safe(doc.field_sources or {}),
             "pdf_file": doc.pdf_file,
             "pdf_content_sha256": _pdf_content_fingerprint(doc.pdf_file),
@@ -156,7 +163,7 @@ def _finding(result: RuleResult) -> dict:
         state, requires_resolution = "pass", False
 
     finding = {
-        "finding_id": result.rule_id,
+        "finding_id": getattr(result, 'finding_id', result.rule_id),
         "tier": "strong_rule",
         "rule_id": result.rule_id,
         "rule_name": result.rule_name,
@@ -173,20 +180,26 @@ def _finding(result: RuleResult) -> dict:
         "suggestion": result.suggestion,
         "evidence": _json_safe(result.detail or []),
         "resolution": None,
+        "dependency_document_types": getattr(result, 'dependency_document_types', []),
     }
     if result.rule_id == "SUPPORTING__BUYER":
         finding["business_conflict"] = "BUYER_BORROWER_RULE_CONFLICT"
     if finding["node_type"] == "semantic" and raw_status == "warn" and not result.automation_blocked:
         finding["tier"] = "semantic_rule"
+    if getattr(result, 'document_ids', None) is not None:
+        finding['document_ids'] = list(result.document_ids)
     return finding
 
 
 def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
-    from .verifications import effective_statuses
+    from .verifications import effective_statuses, field_decisions
+    from ..parsing.current import current_parsing
     findings = []
     for doc in task.documents:
         sources = doc.field_sources or {}
         verified = effective_statuses(doc)
+        decisions = field_decisions(doc)
+        audits = current_parsing(doc.fields or {}).get('fields') or {}
         for field_key, value in (doc.fields or {}).items():
             # `_parsing` 等下划线开头的是解析元数据容器（run_id/source_sha256/schema_version…），
             # 不是抽取字段，构造上不可能有页码/坐标证据。若当成字段进来，每份单据都会
@@ -209,7 +222,17 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             is_missing_location = not _has_complete_source_location(source)
             if verified.get(field_key) == "confirmed" and not is_missing_location:
                 is_vision_candidate = False
-            if not is_missing_location and not is_vision_candidate:
+            decision = decisions.get(field_key) or {}
+            machine = (audits.get(field_key) or {}).get('machine') or {}
+            # An explicit current verification state survives a valid location.
+            # Do not turn field_decisions' default status for legacy plain values
+            # into a new warning, or revive a superseded machine doubt after a
+            # bound human confirmation. Adoption is independent of verification.
+            is_field_pending = bool(machine.get('verification_status')) and (
+                decision.get('verification_status') not in {
+                    'verified', 'confirmed', 'absent_in_source', 'masked_in_source'}
+                and decision.get('working_value') not in (None, '', [], {}))
+            if not is_missing_location and not is_vision_candidate and not is_field_pending:
                 continue
             finding_id = f"OCR_QUALITY__{doc.doc_code}__{field_key}"[:96]
             reasons = []
@@ -217,7 +240,16 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                 reasons.append("缺少可核验的页码或有效坐标框")
             elif is_vision_candidate:
                 reasons.append("来自多模态 OCR 候选识别，需要人工核验")
+            if is_field_pending:
+                reasons.append("已有工作值，当前核实状态仍为" + str(decision['verification_status']))
+                if decision.get('reason'):
+                    reasons.append(str(decision['reason']))
             why = f"{doc.doc_code} 的“{field_key}”" + "；".join(reasons) + "。"
+            reminder = decision.get('reminder') if is_field_pending else []
+            reminder = [reminder] if isinstance(reminder, str) else list(reminder or [])
+            if is_field_pending:
+                reminder.append("对照原件及跨页同字段写法核实差异；保留工作值，核实前不标为已核实。")
+            field_only = is_field_pending and not is_missing_location and not is_vision_candidate
             findings.append({
                 "finding_id": finding_id,
                 "tier": "parse_quality",
@@ -226,9 +258,21 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                 "dimension": "E",
                 "status": "needs_review",
                 "raw_status": "warn",
-                "requires_resolution": True,
+                # A semantic field reminder must not create a new non-waivable
+                # approval boundary. Existing location/vision handling is kept.
+                "requires_resolution": not field_only,
+                "field_verification_only": field_only,
                 "why": why,
-                "suggestion": "请对照原始 PDF 核实字段；完成核实前不得作为自动通过依据。",
+                "reason": why,
+                "reminder": reminder,
+                "related_fields": ([{"doc_id": doc.id, "field_key": field_key}]
+                                   if type(getattr(doc, 'id', None)) is int else []),
+                "field_verification": ({name: deepcopy(decision.get(name)) for name in (
+                    'working_value', 'verification_status', 'value_origin', 'reason',
+                    'reminder', 'issues', 'scope', 'evidence_refs')} if is_field_pending else None),
+                "evidence_refs": deepcopy(decision.get('evidence_refs') or []) if is_field_pending else [],
+                "suggestion": ("；".join(reminder) if is_field_pending else
+                               "请对照原始 PDF 核实字段；完成核实前不得作为自动通过依据。"),
                 "evidence": [
                     ["单据", doc.doc_code, ""],
                     ["字段", field_key, ""],
@@ -317,28 +361,65 @@ def persist_working_values(task, actor_id=None):
             doc.fields, doc.field_sources = fields, sources
 
 
-def evaluate_review(task, results, *, run_models=True, previous_run=None):
+def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_snapshot=None):
     """Compute on a loaded snapshot; no database work or transaction required."""
     from .c1 import VERSION
     from .c1_workflow import run_c1
     findings = [_finding(item) for item in results]
     findings.extend(_parse_quality_findings(task))
-    reusable = (previous_run is not None and previous_run.input_hash == input_fingerprint(task)
-                and (previous_run.decision_model or {}).get('version') == VERSION)
-    previous_findings = previous_run.findings if reusable else None
-    options = {'previous_findings': previous_findings} if reusable else {}
+    from .rule_settings import bind_rule_settings, snapshot_receipt
+    bind_rule_settings(task, findings, rule_snapshot)
+    from .incremental import basis, batch_rule_dependencies, code_version
+    version = code_version()
+    document_cache = {}
+    batch_dependencies = batch_rule_dependencies(findings, rule_snapshot)
+    for finding in findings:
+        finding['reuse_basis'] = basis(task, finding, version, document_cache,
+            rule_snapshot=rule_snapshot, batch_dependencies=batch_dependencies.get(finding['finding_id']))
+    old = {f['finding_id']: f for f in (previous_run.findings or [])} if previous_run else {}
+    previous_findings = [f for f in old.values() if any(
+        n['finding_id'] == f['finding_id'] and n['reuse_basis'] == f.get('reuse_basis')
+        for n in findings)] if (previous_run and
+        (previous_run.decision_model or {}).get('version') == VERSION) else []
+    options = {'previous_findings': previous_findings, 'rule_snapshot': rule_snapshot}
     decision = (run_c1(task, findings, _has_complete_source_location, review_all=True, **options) if run_models else
                 {"status": "pending", "runs": [], "calls": [], "skipped": [],
                  "reason": "当前字段已刷新；待通过现有重新审核入口执行本轮C1，未沿用旧AI结论。"})
     reused = set(decision.get('reused_rule_ids') or [])
     if reused:
-        old = {f['rule_id']: f for f in previous_findings}
         decision['reused_run_id'] = previous_run.id
         for finding in findings:
-            if finding['rule_id'] in reused:
+            if finding['finding_id'] in reused:
                 finding['reused_from_run_id'] = previous_run.id
-                if old[finding['rule_id']].get('resolution'):
-                    finding['resolution'] = deepcopy(old[finding['rule_id']]['resolution'])
+                finding['reused_from_input_hash'] = previous_run.input_hash
+                finding['reused_from_task_version'] = (old[finding['finding_id']].get('initial_review_basis') or {}).get('task_version')
+                finding['risk_level'] = old[finding['finding_id']].get('risk_level')
+                finding['risk_reason'] = old[finding['finding_id']].get('risk_reason')
+                finding['related_fields'] = deepcopy(old[finding['finding_id']].get('related_fields') or [])
+                if old[finding['finding_id']].get('resolution'):
+                    finding['resolution'] = deepcopy(old[finding['finding_id']]['resolution'])
+    # Diagnostics have no paid C1 row, but unchanged dispositions still survive.
+    for finding in findings:
+        prior = old.get(finding['finding_id'])
+        if not prior:
+            continue
+        if prior.get('previous_resolution'):
+            finding['previous_resolution'] = deepcopy(prior['previous_resolution'])
+            finding['previous_resolution_run_id'] = prior.get('previous_resolution_run_id')
+            if prior.get('resolution_review_required') and not finding.get('resolution'):
+                finding['resolution_review_required'] = True
+                finding['requires_resolution'] = True
+        if (finding['tier'] == 'parse_quality' and
+                finding['reuse_basis'] == prior.get('reuse_basis')):
+            finding['resolution'] = deepcopy(prior.get('resolution'))
+            finding['reused_from_run_id'] = previous_run.id
+        elif prior.get('resolution') and not finding.get('resolution'):
+            finding['previous_resolution'] = deepcopy(prior['resolution'])
+            finding['previous_resolution_run_id'] = previous_run.id
+            finding['resolution_review_required'] = True
+            finding['requires_resolution'] = True
+    decision['reuse_scope'] = {f['finding_id']: f['reuse_basis'] for f in findings}
+    decision['rule_settings_snapshot'] = snapshot_receipt(rule_snapshot)
     return findings, decision
 
 
@@ -438,18 +519,37 @@ def unresolved_findings(run: models.BusinessReviewRun) -> list[dict]:
 
 
 def refresh_run_status(run: models.BusinessReviewRun) -> None:
-    run.status = "needs_review" if unresolved_findings(run) else "ready_for_approval"
+    run.status = "needs_review" if unresolved_findings(run) or initial_review_incomplete(run) else "ready_for_approval"
 
 
-def run_response(run: models.BusinessReviewRun | None, task: models.ReviewTask) -> dict:
+def _execution_error(run) -> bool:
+    model = run.decision_model or {}
+    return bool(model.get('retryable') or
+                ((model.get('field_resolution') or {}).get('errors')) or
+                any((finding.get('c1_review') or {}).get('service_error') for finding in (run.findings or [])))
+
+
+def initial_review_incomplete(run) -> bool:
+    return ((run.decision_model or {}).get('status') in {'pending', 'not_run', 'not_configured'}
+            or _execution_error(run))
+
+
+def run_response(
+    run: models.BusinessReviewRun | None, task: models.ReviewTask, *,
+    current_input_digest: str | None = None,
+) -> dict:
     from .completion_gate import blocking_reason, resolution_blocking_reason
-    current_input_digest = input_fingerprint(task)
+    from .read_projection import display_reference_provenance
+    from .rule_settings import review_version_binding
+    if current_input_digest is None:
+        current_input_digest = input_fingerprint(task)
     if run is None:
         return {
             "status": "not_run",
             "is_current": False,
             "retryable": False,
             "current_input_digest": current_input_digest,
+            "review_version": review_version_binding(None, task.task_code),
             "findings": [],
             "decision_model": {"status": "not_configured", "threshold": 0.9},
             "advisories": {},
@@ -457,17 +557,20 @@ def run_response(run: models.BusinessReviewRun | None, task: models.ReviewTask) 
     return {
         "run_id": run.id,
         "task_code": task.task_code,
-        "status": "needs_review" if unresolved_findings(run) else "ready_for_approval",
+        "status": "needs_review" if unresolved_findings(run) or initial_review_incomplete(run) else "ready_for_approval",
         "is_current": run.input_hash == current_input_digest,
         "retryable": (run.input_hash == current_input_digest and task.status != models.TaskStatus.COMPLETED
-                      and bool(any((f.get('c1_review') or {}).get('service_error') for f in (run.findings or []))
-                               or ((run.decision_model or {}).get('field_resolution') or {}).get('errors'))),
+                      and _execution_error(run)),
         "current_input_digest": current_input_digest,
         "input_hash": run.input_hash,
+        "review_version": review_version_binding(run, task.task_code),
         "created_at": run.created_at,
-        "findings": [{**item, "completion_blocked_reason": blocking_reason(item),
-                      "resolution_blocked_reason": resolution_blocking_reason(item)}
-                     for item in (run.findings or [])],
+        "findings": [
+            {**display_reference_provenance(item),
+             'rule_version_status': 'recorded' if item.get('rule_revision') else 'not_recorded',
+             "completion_blocked_reason": blocking_reason(item),
+             "resolution_blocked_reason": resolution_blocking_reason(item)}
+            for item in (run.findings or [])],
         "decision_model": run.decision_model or {"status": "not_configured", "threshold": 0.9},
         "advisories": run.advisories or {},
     }
@@ -494,8 +597,7 @@ def record_resolution(
     from .completion_gate import blocking_reason
     if not finding.get("requires_resolution") and not finding.get("hard_rule_difference"):
         raise ValueError("该审核项无需处置")
-    if finding.get("resolution"):
-        raise ValueError("该审核项已处置，请重新运行审核后再操作")
+    previous_resolution = deepcopy(finding.get("resolution"))
     if finding.get("status") == "fail" and action != "approve_exception":
         raise ValueError("明确不一致项只能更正/补件，或由审核人记录人工例外")
     if finding.get("status") != "fail" and action == "approve_exception":
@@ -509,7 +611,10 @@ def record_resolution(
         "actor_name": actor.display_name,
         "recorded_at": now,
         "reason_provided": bool(reason_text),
+        "run_id": run.id,
+        "input_hash": run.input_hash,
     }
+    finding['resolution_review_required'] = False
     # Check the proposed disposition before persisting it. The missing
     # disposition must not reject itself; independent hard blockers remain.
     blocked = blocking_reason(finding)
@@ -524,7 +629,10 @@ def record_resolution(
         actor_id=actor.id,
         action=action,
         reason=reason_text,
-        detail={"reason_provided": bool(reason_text), "input_hash": run.input_hash},
+        detail={"reason_provided": bool(reason_text), "input_hash": run.input_hash,
+                "operation": "correct_resolution" if previous_resolution else "record_resolution",
+                "previous_resolution": previous_resolution,
+                "resolution": deepcopy(finding['resolution'])},
     ))
     return finding
 
@@ -578,6 +686,8 @@ def archive_review_task(
     run = _lock_current_run(db, task, run)
     if task.status != models.TaskStatus.TO_RECHECK:
         raise ValueError("任务尚未进入审核人复核环节")
+    if initial_review_incomplete(run):
+        raise ValueError('本版本AI初审尚未完整执行或存在技术失败，不能归档；请重试后再复核')
     unresolved = unresolved_findings(run)
     if unresolved:
         ids = "、".join(item["finding_id"] for item in unresolved[:8])

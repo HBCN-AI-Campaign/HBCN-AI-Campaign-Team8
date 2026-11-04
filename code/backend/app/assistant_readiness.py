@@ -59,7 +59,8 @@ async def runtime_readiness(client: httpx.AsyncClient, base_url: str, token: str
         if ready and (type(info.get('assistant_protocol')) is not int or info['assistant_protocol'] != ASSISTANT_PROTOCOL):
             return {"ready": False, "code": "protocol_mismatch", "model": None}
         return {"ready": ready, "code": "ready" if ready else "not_ready",
-                "workspace_protocol": info.get("workspace_protocol"),
+                "source_policies": info.get('source_policies', []),
+                "workspace_protocol": info.get('workspace_protocol'),
                 "model": info.get("model") if ready and isinstance(info.get("model"), str) else None,
                 # The runtime owns the model budget; the caller derives its own
                 # transport budget from this so the two cannot drift apart.

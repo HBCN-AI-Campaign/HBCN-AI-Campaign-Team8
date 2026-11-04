@@ -12,7 +12,11 @@ from tests import test_execution_state_contract as state_fixtures
 
 
 class ExecutionAdapterTests(unittest.TestCase):
-    setUp = state_fixtures.ExecutionStateContractTests.setUp
+    def setUp(self):
+        state_fixtures.ExecutionStateContractTests.setUp(self)
+        from app.rule_management.migrate import migrate
+        migrate(self.engine, isolated_test=True)
+
     accept = state_fixtures.ExecutionStateContractTests.accept
 
     def active(self):
@@ -111,9 +115,12 @@ class ExecutionAdapterTests(unittest.TestCase):
         from app import models
         from app.business_review.task_creation import create_task
         from app.schemas import TaskCreate
-        payload = TaskCreate(borrower='Synthetic isolated borrower', drawdown_currency='USD')
+        payload = TaskCreate(borrower='Synthetic isolated borrower', drawdown_currency='USD', documents=[
+            {'doc_code': 'SYNTHETIC-DD', 'type_code': 'DRAWDOWN_INSTRUCTION'}])
         with self.sessions() as db, \
              patch('app.config.settings.BUSINESS_EXECUTION_MODE', 'postgres'), \
+             patch('app.parsing.jobs.verified_document', return_value=({'purpose': 'Synthetic goods'}, {})), \
+             patch('app.parsing.facility.attach_facility_context'), \
              patch('app.business_review.orchestration.evaluate_snapshot') as ai:
             task = create_task(db, payload, db.get(models.User, 101))
             self.assertTrue(db.in_transaction())
@@ -225,8 +232,11 @@ class ExecutionAdapterTests(unittest.TestCase):
         from app.execution.service import get_execution
         from app.rule_engine.base import RuleResult, Status
         from app.schemas import TaskCreate
-        with self.sessions() as db, patch('app.config.settings.BUSINESS_EXECUTION_MODE', 'postgres'):
-            task = create_task(db, TaskCreate(borrower='Synthetic borrower', drawdown_currency='CNY'),
+        with self.sessions() as db, patch('app.config.settings.BUSINESS_EXECUTION_MODE', 'postgres'), \
+                patch('app.parsing.jobs.verified_document', return_value=({'purpose': 'Synthetic goods'}, {})), \
+                patch('app.parsing.facility.attach_facility_context'):
+            task = create_task(db, TaskCreate(borrower='Synthetic borrower', drawdown_currency='CNY', documents=[
+                {'doc_code': 'SYNTHETIC-DD', 'type_code': 'DRAWDOWN_INSTRUCTION'}]),
                                db.get(models.User, 101))
             row = db.query(models.ExecutionRequest).filter_by(stage='review').one()
             request = {key: getattr(row, key) for key in
@@ -254,7 +264,7 @@ class ExecutionAdapterTests(unittest.TestCase):
             self.assertEqual(review.status, 'needs_review')
             self.assertEqual(review.findings, [finding])
             self.assertEqual(review.decision_model['retryable'], retryable)
-            self.assertEqual(db.get(models.ReviewTask, request['task_id']).status, models.TaskStatus.PENDING)
+            self.assertEqual(db.get(models.ReviewTask, request['task_id']).status, models.TaskStatus.TO_RECHECK)
 
     def test_worker_completes_analysis_with_business_doubt_and_keeps_review_unapproved(self):
         self._review_worker_with_doubt(retryable=False)

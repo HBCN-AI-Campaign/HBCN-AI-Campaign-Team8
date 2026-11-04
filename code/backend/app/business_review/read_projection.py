@@ -1,4 +1,5 @@
 """Read DTOs only: keep current evidence, load full stored audits on demand."""
+from copy import deepcopy
 from types import SimpleNamespace
 
 from sqlalchemy import select, text
@@ -71,16 +72,125 @@ def documents_for_display(db, task_id, *, include_audit=False):
                             field_verifications=by_document.get(row['id'], [])) for row in rows]
 
 
+def _trace_issue_summaries(trace):
+    if not isinstance(trace, list):
+        return []
+    summaries = []
+    for entry in trace:
+        if not isinstance(entry, dict) or not isinstance(entry.get('analysis_issue'), str):
+            continue
+        summary = {'analysis_issue': entry['analysis_issue']}
+        original = entry.get('original_result')
+        if isinstance(original, dict):
+            summary['original_result'] = {key: original[key] for key in ('status', 'reason', 'reminder') if key in original}
+        summaries.append(summary)
+    return summaries
+
+
+def _legacy_reference_status(refs):
+    """Label pre-provenance citations without rewriting persisted audit rows."""
+    if not isinstance(refs, list):
+        return []
+    result = []
+    for ref in refs:
+        if isinstance(ref, dict):
+            item = dict(ref)
+            if item.get('verification_status') not in {'verified', 'unverified', 'unknown'}:
+                item['verification_status'] = 'unknown'
+                item['source_kind'] = 'unknown'
+                item['verification_note'] = (
+                    '来源状态未知：历史记录没有原件引文核验信息；保留原文供初审参考，不据此定位')
+            if item.get('verification_status') in {'unverified', 'unknown'}:
+                item.pop('page', None)
+                item.pop('bbox', None)
+                if isinstance(item.get('source'), dict):
+                    item['source'] = {key: value for key, value in item['source'].items()
+                                      if key not in {'page', 'bbox'}}
+            result.append(item)
+        else:
+            result.append({'text': str(ref), 'verification_status': 'unknown',
+                'source_kind': 'unknown', 'verification_note':
+                    '来源状态未知：历史记录没有原件引文核验信息；保留原文供初审参考，不据此定位'})
+    return result
+
+
+def _annotate_review_references(finding):
+    finding['evidence_refs'] = _legacy_reference_status(finding.get('evidence_refs'))
+    review = finding.get('c1_review')
+    if isinstance(review, dict):
+        review['evidence_refs'] = _legacy_reference_status(review.get('evidence_refs'))
+        for subrule in review.get('subrule_results') or []:
+            if isinstance(subrule, dict):
+                subrule['evidence_refs'] = _legacy_reference_status(subrule.get('evidence_refs'))
+    return finding
+
+
+def display_reference_provenance(finding):
+    """Return an isolated finding DTO with conservative legacy citation labels."""
+    return _annotate_review_references(deepcopy(finding))
+
+
+def _separate_analysis_diagnostics(item, issues):
+    """Undo only the exact historical C1 append, with its stored original proof.
+
+    This detached display object never changes verdicts, persisted results or
+    the full audit. Model-written doubts and actionable reminders stay intact.
+    """
+    from .c1 import ANALYSIS_ISSUE_MESSAGES
+    review = item['c1_review']
+    diagnostics = list(review.get('analysis_diagnostics') or [])
+    for entry in issues:
+        code = entry['analysis_issue']
+        message = ANALYSIS_ISSUE_MESSAGES.get(code)
+        if not message:
+            continue
+        diagnostic = {'code': code, 'message': message}
+        if diagnostic not in diagnostics:
+            diagnostics.append(diagnostic)
+        original = entry.get('original_result') or {}
+        reason = original.get('reason')
+        if not isinstance(reason, str):
+            continue
+        appended = reason + '；待核实：' + message
+        # Never remove similar words written by the model or a reviewer.
+        if review.get('reason') != appended:
+            continue
+        review['reason'] = reason
+        for key in ('why', 'reason'):
+            if item.get(key) == appended:
+                item[key] = reason
+        if 'reminder' in original:
+            reminder = original['reminder'] or []
+            if isinstance(reminder, str):
+                reminder = [reminder]
+            if isinstance(reminder, list):
+                old_reminder = [*reminder, message]
+                if review.get('reminder') == old_reminder:
+                    review['reminder'] = list(reminder)
+                if item.get('reminder') == old_reminder:
+                    item['reminder'] = list(reminder)
+    if diagnostics:
+        review['analysis_diagnostics'] = diagnostics
+
+
 def display_review(findings, decision_model):
     """Drop execution copies, not conclusions, rule originals or source evidence."""
     displayed = []
     for finding in findings or []:
-        item = {key: value for key, value in finding.items() if key not in {'c1', 'model_trace'}}
+        item = deepcopy({key: value for key, value in finding.items()
+                         if key not in {'c1', 'model_trace', 'reuse_basis'}})
+        _annotate_review_references(item)
         if isinstance(item.get('c1_review'), dict):
-            item['c1_review'] = {key: value for key, value in item['c1_review'].items()
+            review = item['c1_review']
+            item['c1_review'] = {key: value for key, value in review.items()
                                  if key not in {'trace', 'model_trace'}}
+            issues = _trace_issue_summaries(review.get('trace'))
+            if issues:
+                item['c1_review']['trace'] = issues
+                _separate_analysis_diagnostics(item, issues)
         displayed.append(item)
-    model = {key: value for key, value in (decision_model or {}).items() if key not in {'runs', 'calls'}}
+    model = {key: value for key, value in (decision_model or {}).items()
+             if key not in {'runs', 'calls', 'reuse_scope'}}
     if isinstance(model.get('field_resolution'), dict):
         model['field_resolution'] = {key: value for key, value in model['field_resolution'].items()
                                      if key != 'model_trace'}
@@ -90,12 +200,26 @@ def display_review(findings, decision_model):
 _REVIEW_FIELDS_SQL = """
 SELECT r.id, r.task_id, r.input_hash, r.status, r.created_at, r.advisories,
        (SELECT COALESCE(jsonb_agg(
-           (f.value - ARRAY['c1', 'model_trace']) ||
+           (f.value - ARRAY['c1', 'model_trace', 'reuse_basis']) ||
            CASE WHEN jsonb_typeof(f.value -> 'c1_review') = 'object'
-             THEN jsonb_build_object('c1_review', (f.value -> 'c1_review') - ARRAY['trace', 'model_trace'])
+             THEN jsonb_build_object('c1_review',
+               ((f.value -> 'c1_review') - ARRAY['trace', 'model_trace']) ||
+               jsonb_strip_nulls(jsonb_build_object('trace',
+                 (SELECT jsonb_agg(
+                   jsonb_build_object('analysis_issue', t.value -> 'analysis_issue') ||
+                   CASE WHEN jsonb_typeof(t.value -> 'original_result') = 'object'
+                     THEN jsonb_build_object('original_result', jsonb_strip_nulls(jsonb_build_object(
+                       'status', t.value -> 'original_result' -> 'status',
+                       'reason', t.value -> 'original_result' -> 'reason',
+                       'reminder', t.value -> 'original_result' -> 'reminder')))
+                     ELSE '{}'::jsonb END)
+                  FROM jsonb_array_elements(CASE
+                    WHEN jsonb_typeof(f.value -> 'c1_review' -> 'trace') = 'array'
+                    THEN f.value -> 'c1_review' -> 'trace' ELSE '[]'::jsonb END) t
+                  WHERE jsonb_typeof(t.value -> 'analysis_issue') = 'string'))))
              ELSE '{}'::jsonb END ORDER BY f.ordinality), '[]'::jsonb)
         FROM jsonb_array_elements(COALESCE(NULLIF(r.findings::jsonb, 'null'::jsonb), '[]'::jsonb)) WITH ORDINALITY f) AS findings,
-       (COALESCE(NULLIF(r.decision_model::jsonb, 'null'::jsonb), '{}'::jsonb) - ARRAY['runs', 'calls']) ||
+       (COALESCE(NULLIF(r.decision_model::jsonb, 'null'::jsonb), '{}'::jsonb) - ARRAY['runs', 'calls', 'reuse_scope']) ||
            CASE WHEN jsonb_typeof(r.decision_model::jsonb -> 'field_resolution') = 'object'
              THEN jsonb_build_object('field_resolution', (r.decision_model::jsonb -> 'field_resolution') - 'model_trace')
              ELSE '{}'::jsonb END AS decision_model

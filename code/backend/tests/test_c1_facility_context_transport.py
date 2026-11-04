@@ -37,23 +37,23 @@ class FacilityContextTransportTests(unittest.TestCase):
         task = SimpleNamespace(id=1, task_code='ASSOCIATION-OFFLINE', borrower='task metadata',
             drawdown_currency='CNY', drawdown_amount='1', documents=documents)
         rid = 'DRAWDOWN_VS_FACILITY_LETTER__AMOUNT'
-        findings = [{'rule_id': rid, 'raw_status': 'warn', 'status': 'needs_review',
+        findings = [{'finding_id': rid, 'rule_id': rid, 'raw_status': 'warn', 'status': 'needs_review',
                      'why': 'amount comparison', 'automation_blocked': False}]
         captured = []
 
-        def sdk(operation, payload):
+        def sdk(operation, payload, *, model):
             captured.append(copy.deepcopy(payload))
             return {'items': [{'id': rid, 'status': 'needs_review',
                               'reason': 'synthetic result; no field values inferred'}],
                     'model_trace': [], 'error': None}
 
-        client = C1Client('https://jev.test/v1', 'synthetic', '', '',
-                          transport=httpx.MockTransport(lambda _: httpx.Response(400)))
-        self.addCleanup(client.close)
+        client = C1Client()
+
         with patch('app.business_review.c1.run_business_analysis', side_effect=sdk):
             review_rules(task, findings, client)
         self.assertEqual(len(captured), 1)
-        received = {d['type_code']: d for d in captured[0]['documents']}
+        received = {d['type_code']: d for d in captured[0]['authorized_evidence']['documents']}
+        self.assertNotIn('documents', captured[0])
         self.assertEqual(set(received), {d.type_code for d in documents})
         for source in documents:
             actual = received[source.type_code]

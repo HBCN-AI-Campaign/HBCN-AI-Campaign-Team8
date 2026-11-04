@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import httpx
 
-from app.business_review.c1 import C1Client
-from app.business_review.c1_rule_review import _sdk_state, review_rules
+from app.business_review.c1 import C1Client, Question, review_payload
+from app.business_review.c1_rule_review import review_rules
 
 RID = 'DRAWDOWN__COMMITMENT_TEXT'
 
@@ -36,24 +36,25 @@ class CommitmentSourceContextTests(unittest.TestCase):
         case = SimpleNamespace(id=1, task_code='COMMITMENT-OFFLINE', borrower='synthetic',
             drawdown_currency='CNY', drawdown_amount='100', documents=[document])
         original = copy.deepcopy(document.fields)
-        findings = [{'rule_id': RID, 'raw_status': 'warn', 'status': 'needs_review',
+        findings = [{'finding_id': RID, 'rule_id': RID, 'raw_status': 'warn', 'status': 'needs_review',
                      'why': '标准全文未提供', 'automation_blocked': False}]
         captured = []
 
-        def sdk(operation, payload):
+        def sdk(operation, payload, *, model):
             captured.append(copy.deepcopy(payload))
             # Transport fixture, not evidence of a real model decision.
             return {'items': [{'id': RID, 'status': 'needs_review',
                 'reason': 'synthetic fixture: standard text is not supplied',
                 'reminder': ['standard missing']}], 'model_trace': [], 'error': None}
 
-        client = C1Client('https://jev.test/v1', 'synthetic', '', '',
-                          transport=httpx.MockTransport(lambda _: httpx.Response(400)))
-        self.addCleanup(client.close)
+        client = C1Client()
+
         with patch('app.business_review.c1.run_business_analysis', side_effect=sdk):
             review_rules(case, findings, client)
         self.assertEqual(len(captured), 1)
-        received = captured[0]['documents'][0]
+        received = captured[0]['authorized_evidence']['documents'][0]
+        self.assertEqual(captured[0]['visible_document_codes'], ['DD-01'])
+        self.assertNotIn('documents', captured[0])
         self.assertEqual(received['source_context'], source)
         self.assertIsNone(received['fields']['commitment'])
         self.assertEqual(document.fields, original)
@@ -69,7 +70,7 @@ class CommitmentSourceContextTests(unittest.TestCase):
             {'doc_code': 'OTHER', 'type_code': 'COMMERCIAL_CONTRACT', 'fields': {'amount': '1'}},
             {'doc_code': 'DD-01', 'type_code': 'DRAWDOWN_INSTRUCTION', 'fields': {},
              'source_context': source}]}
-        state = json.loads(_sdk_state(base, [], [{'rule_id': RID, 'amount': '1'}]))
+        state = review_payload(base, [(Question(RID, 'fixture'), {'finding_id': RID, 'rule_id': RID, 'amount': '1'})], 'deepseek')
         received = next(d for d in state['documents'] if d['doc_code'] == 'DD-01')
         self.assertEqual(received['source_context'], source)
         self.assertEqual(received['fields'], {})
@@ -77,7 +78,7 @@ class CommitmentSourceContextTests(unittest.TestCase):
     def test_missing_source_context_does_not_generate_original_text(self):
         base = {'documents': [{'doc_code': 'DD-01', 'type_code': 'DRAWDOWN_INSTRUCTION',
                               'fields': {'commitment': None}}]}
-        state = json.loads(_sdk_state(base, [], [{'rule_id': RID}]))
+        state = review_payload(base, [(Question(RID, 'fixture'), {'finding_id': RID, 'rule_id': RID})], 'deepseek')
         self.assertNotIn('source_context', state['documents'][0])
         self.assertIsNone(state['documents'][0]['fields']['commitment'])
 

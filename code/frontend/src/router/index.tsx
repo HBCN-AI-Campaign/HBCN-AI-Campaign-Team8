@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useLocation } from 'react-router-dom'
 import { appBase } from '@/deployment'
 import { lazy, Suspense } from 'react'
 import { Spin } from 'antd'
@@ -8,8 +8,18 @@ import LoginView from '@/views/LoginView'
 import DashboardView from '@/views/DashboardView'
 import CreateTaskView from '@/views/CreateTaskView'
 import TaskObjectView from '@/views/TaskObjectView'
+import SettingsLayout from '@/views/settings/SettingsLayout'
 
 const AssistantView = lazy(() => import('@/views/AssistantView'))
+const RuleSettings = lazy(() => import('@/views/settings/RuleSettings'))
+const GlossarySettings = lazy(() => import('@/views/settings/GlossarySettings'))
+
+function CreateTaskRoute() {
+  const { search } = useLocation()
+  const runId = new URLSearchParams(search).get('run') ?? ''
+  // A different recovery record starts a new page lifecycle, cancelling old reads.
+  return <ProtectedRoute operatorOnly><CreateTaskView key={runId} /></ProtectedRoute>
+}
 
 // 页面导航元数据
 export interface NavItem {
@@ -42,14 +52,19 @@ export const router = createBrowserRouter([
       { path: 'dashboard', element: <DashboardView /> },
       {
         path: 'create',
-        element: (
-          <ProtectedRoute operatorOnly>
-            <CreateTaskView />
-          </ProtectedRoute>
-        ),
+        element: <CreateTaskRoute />,
       },
       { path: 'tasks/:code', element: <TaskObjectView /> },
       { path: 'assistant', element: <ProtectedRoute reviewerOnly><Suspense fallback={<Spin tip="加载慧眼助手"><div style={{ minHeight: 200 }} /></Spin>}><AssistantView /></Suspense></ProtectedRoute> },
+      {
+        path: 'settings',
+        element: <SettingsLayout />,
+        children: [
+          { index: true, element: <Navigate to="rules" replace /> },
+          { path: 'rules', element: <Suspense fallback={<Spin tip="加载规则维护"><div style={{ minHeight: 200 }} /></Spin>}><RuleSettings /></Suspense> },
+          { path: 'glossary', element: <Suspense fallback={<Spin tip="加载术语管理"><div style={{ minHeight: 200 }} /></Spin>}><GlossarySettings /></Suspense> },
+        ],
+      },
     ],
   },
   { path: '*', element: <Navigate to="/dashboard" replace /> },

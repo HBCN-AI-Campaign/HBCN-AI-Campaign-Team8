@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { reviewVersionKey, summarizeReview } from '../src/views/task-object/reviewSnapshot'
+import { findingNeedsAction, reviewVersionKey, summarizeReview } from '../src/views/task-object/reviewSnapshot'
 import { createFeedbackMail } from '../src/views/task-object/feedbackMail'
 import { oldRuleResults, syntheticFinding, syntheticRun } from './fixtures/synthetic-review'
 
 describe('current persisted review projection (isolated synthetic fixture)', () => {
+  it('单轮减法：处置要求来自后端标记，不从四态结果额外推断', () => {
+    const findings = ['fail', 'needs_review'].map(status => ({
+      ...syntheticFinding(status as 'fail' | 'needs_review'), requires_resolution: false,
+    }))
+    expect(findings.some(findingNeedsAction)).toBe(false)
+    const summary = summarizeReview(findings, true, true)
+    expect(summary.pending).toBe(0)
+    expect(summary.counts.fail).toBe(1)
+    expect(summary.counts.needs_review).toBe(1)
+    expect(findingNeedsAction({ ...findings[0], completion_blocked_reason: '隔离硬边界原因' })).toBe(true)
+    expect(findingNeedsAction({ ...findings[1], requires_resolution: true })).toBe(true)
+  })
   it('counts all four statuses and uses current fail=3 rather than raw fail=7', () => {
     const summary = summarizeReview(syntheticRun.findings, true, true)
     expect(summary.counts).toEqual({ pass: 4, fail: 3, not_applicable: 2, needs_review: 31 })

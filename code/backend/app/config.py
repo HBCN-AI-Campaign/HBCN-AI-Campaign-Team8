@@ -90,10 +90,6 @@ class Settings(BaseSettings):
     BUSINESS_REVIEW_DECISION_API_KEY: SecretStr = SecretStr("")
     BUSINESS_REVIEW_C1_ENABLED: bool = False
     BUSINESS_REVIEW_AUTO_ADOPT_CONFIDENCE: float = 0.9
-    BUSINESS_REVIEW_JEV_BASE_URL: str = "https://ergouzi.life/v1"
-    BUSINESS_REVIEW_JEV_API_KEY: SecretStr = SecretStr("")
-    BUSINESS_REVIEW_LLM_BASE_URL: str = ""
-    BUSINESS_REVIEW_LLM_API_KEY: SecretStr = SecretStr("")
 
     # --- 规则核对服务（对方同事）---
     # 对方 API 根地址；留空表示未配置 → 直接走本地内置 rule_engine。

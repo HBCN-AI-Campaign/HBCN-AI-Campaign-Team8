@@ -4,9 +4,10 @@ import { runInNewContext } from "node:vm"
 import { APPROVED_MODELS, providerModels } from "./model-config"
 
 test("approved model uses catalog context and keeps the project's output cap", () => {
-  expect(APPROVED_MODELS).toEqual(["deepseek-v4.1-flash"])
+  expect(APPROVED_MODELS).toEqual(["deepseek-v4.1-flash", "glm-5.3"])
   expect(providerModels("deepseek-v4.1-flash")).toEqual({
     "deepseek-v4.1-flash": { name: "deepseek-v4.1-flash", limit: { context: 1_000_000, output: 32_000 } },
+    "glm-5.3": { name: "glm-5.3", limit: { context: 1_000_000, output: 32_000 } },
   })
   for (const id of ["", "qwen3.8-flash", "deepseek-v4-flash", "deepseek-v4.1-flash-typo"]) {
     expect(() => providerModels(id)).toThrow("Unapproved runtime model")
@@ -24,7 +25,8 @@ test("actual getHost passes model limits to SDK creation and caches the host", a
   const host = Promise.resolve({ marker: "offline-host", mcp: { add: async (input: Record<string, any>) => { registrations.push(input) } } })
   const context = { configured: () => true, hostPromise: undefined, providerID: "hsbc-bailian",
     modelID: "deepseek-v4.1-flash", baseURL: "offline-placeholder", providerModels,
-    permissions: [], EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search", runtimePlugin: () => ({}), workspace: "offline-workspace",
+    permissions: [], businessPermissions: [], BUSINESS_RESULT_TOOL: 'submit_business_review_result',
+    EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search", runtimePlugin: () => ({}), workspace: "offline-workspace",
     PKULAW_SERVER: "pkulaw-law-search", PKULAW_URL: "https://example.invalid/mcp-law-search-service",
     pkulawToken: "offline-placeholder", ragBaseURL: "http://127.0.0.1:8011", ragServiceToken: "offline-placeholder",
     OpenCode: { create: (options: { config: { content: string } }) => { calls.push(options); return host } } }

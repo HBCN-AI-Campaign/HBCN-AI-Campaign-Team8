@@ -1,7 +1,7 @@
 /** Business adapter for the existing JWT API; UI comes from Ant Design / X. */
 import { useAuthStore } from '@/stores/auth'
 import { appPath } from '@/deployment'
-import type { AssistantMessage, AssistantSessionDetail, AssistantSkill, AssistantStreamEvent } from './types'
+import type { AssistantMessage, AssistantSessionDetail, AssistantSkill, AssistantStreamEvent, AssistantStep, AssistantToolActivity, AssistantTurnOptions } from './types'
 
 export interface Expert {
   user_id: number; name: string; specialty: string; bio: string; tags: string[]
@@ -27,6 +27,12 @@ export class CollaborationApiError extends Error {
 
 // Aborting a reader (navigation/unmount) must not cancel a durable model run.
 export const STOP_ASSISTANT_RUN = 'stop-assistant-run'
+
+export function toolStep(tool:AssistantToolActivity):AssistantStep {
+  const labels:Record<string,string>={file_workspace:'处理会话文件',rag_search:'检索知识库',knowledge_base:'检索知识库',retrieve_knowledge:'检索知识库',pkulaw:'检索北大法宝',task_evidence:'读取任务材料'}
+  return {key:`tool:${tool.name}`,label:labels[tool.name]||tool.name,status:tool.status,
+    detail:tool.status==='completed'?(typeof tool.result_count==='number'?`返回 ${tool.result_count} 条结果`:'工具执行完成'):tool.status==='running'?'工具正在执行':'工具执行失败'}
+}
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const token = useAuthStore.getState().token
@@ -64,8 +70,8 @@ export const collaborationApi = {
   updateCustomSkill: (skillId: string, skill: CustomSkillInput, expectedRevision: number) => request<AssistantSkill>(
     `/skill-library/custom/${encodeURIComponent(skillId)}`, 'PUT', { ...skill, expected_revision: expectedRevision },
   ),
-  deleteCustomSkill: (skillId: string) => request<{ deleted: boolean }>(`/skill-library/custom/${encodeURIComponent(skillId)}`, 'DELETE'),
-  experts: (id: number, q = '') => request<Expert[]>(`/experts?session_id=${id}&q=${encodeURIComponent(q)}`),
+  deleteCustomSkill: (skillId: string, expectedRevision: number) => request<{ deleted: boolean }>(`/skill-library/custom/${encodeURIComponent(skillId)}?expected_revision=${expectedRevision}`, 'DELETE'),
+  experts: (id: number|undefined, q = '') => request<Expert[]>(`/experts?${id?`session_id=${id}&`:''}q=${encodeURIComponent(q)}`),
   members: (id: number) => request<Member[]>(`/sessions/${id}/members`),
   invite: (id: number, userId: number) => request(`/sessions/${id}/members`, 'POST', { user_id: userId }),
   revoke: (id: number, userId: number) => request(`/sessions/${id}/members/${userId}`, 'DELETE'),
@@ -74,7 +80,7 @@ export const collaborationApi = {
   discuss: (id: number, content: string) => request<AssistantMessage>(`/sessions/${id}/messages`, 'POST', { content }),
   events: (id: number, cursor: number, runId?: string) => request<EventPage>(`/sessions/${id}/events?after_id=${cursor}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`),
   cancel: (id: number, runId: string) => request(`/sessions/${id}/runs/${runId}/cancel`, 'POST'),
-  async *streamMessage(id: number, content: string, taskCode?: string, skillId?: string, signal?: AbortSignal): AsyncGenerator<AssistantStreamEvent> {
+  async *streamMessage(id: number, content: string, taskCode?: string, skillId?: string, signal?: AbortSignal, options?: AssistantTurnOptions): AsyncGenerator<AssistantStreamEvent> {
     if (signal?.aborted) return
     // Snapshot cursor precedes admission: a fast model cannot finish in the gap.
     const room = await request<AssistantSessionDetail>(`/sessions/${id}`)
@@ -82,6 +88,7 @@ export const collaborationApi = {
     let cursor = room.event_cursor || 0
     const run = await request<Run>(`/sessions/${id}/runs`, 'POST', {
       content, task_code: taskCode || null, skill_id: skillId || null, client_message_id: crypto.randomUUID(),
+      source_policy: options?.source_policy || 'auto', knowledge_scope: options?.knowledge_scope || 'all',
     })
     let ended = false
     // RAG's documented enhanced-retrieval budget is 240s, then the model has
@@ -117,14 +124,14 @@ export const collaborationApi = {
 export function restoreActiveReply(messages: AssistantMessage[], events: RoomEvent[], active: Run | null): AssistantMessage[] {
   if (!active || messages.some((message) => message.role === 'assistant' && message.run_id === active.id && message.status === 'completed')) return messages
   const reply: AssistantMessage = { id: `run:${active.id}`, run_id: active.id, role: 'assistant', author_name: '慧眼助手', content: '',
-    status: 'running', streaming: true, steps: [], citations: [] }
+    created_at:messages.at(-1)?.created_at, status: 'running', streaming: true, steps: [], citations: [] }
   for (const event of events) {
     if (event.run_id !== active.id) continue
     if (event.event === 'step' && event.step) {
       const index = reply.steps.findIndex((step) => step.key === event.step!.key)
       if (index < 0) reply.steps.push(event.step); else reply.steps[index] = event.step
     } else if (event.event === 'tool' && event.tool) {
-      const step = { key: `tool:${event.tool.name}`, label: '读取授权证据', status: event.tool.status }
+      const step = toolStep(event.tool)
       reply.steps = [...reply.steps.filter((item) => item.key !== step.key), step]
     } else if (event.event === 'delta') reply.content += event.delta || ''
     else if (event.event === 'citations' && event.citations) reply.citations = event.citations

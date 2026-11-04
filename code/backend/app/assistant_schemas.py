@@ -83,14 +83,26 @@ class AssistantEventPage(BaseModel):
     active_run: AssistantRunOut | None = None
 
 
+class AssistantMembershipEvent(AssistantRoomEvent):
+    event: Literal["members_changed"] = "members_changed"
+    action: Literal["joined", "removed"]
+    subject_id: int
+    subject_name: str
+    actor_id: int
+    created_at: dt.datetime
+
+
 class AssistantSessionDetail(AssistantSessionOut):
     messages: list[AssistantMessageOut] = Field(default_factory=list)
     event_cursor: int = 0
     active_run: AssistantRunOut | None = None
+    membership_events: list[AssistantMembershipEvent] = Field(default_factory=list)
 
 
 class AssistantChatIn(BaseModel):
     content: str = Field(min_length=1, max_length=8000)
+    source_policy: Literal['auto', 'knowledge_only'] = 'auto'
+    knowledge_scope: Literal['all', 'law', 'business_rules', 'project_design'] = 'all'
     task_code: str | None = Field(default=None, max_length=64)
     skill_id: str | None = Field(default=None, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     client_message_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
@@ -109,6 +121,8 @@ class AssistantCapabilities(BaseModel):
     configured: bool
     model: str | None = None
     rag_available: bool
+    shared_rag_available: bool = False
+    personal_rag_available: bool = False
     supports_stream: bool = True
     message: str
 

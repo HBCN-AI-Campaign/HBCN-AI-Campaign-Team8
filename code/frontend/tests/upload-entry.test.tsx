@@ -8,7 +8,7 @@ import { readParseRun } from '@/parsing/runStorage'
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 vi.mock('react-router-dom', async original => ({ ...await original<object>(), useNavigate: () => navigate }))
-vi.mock('@/api', () => ({ api: {
+vi.mock('@/api', async original => ({ ...await original<object>(), api: {
   parseFiles: vi.fn(), submitTaskFiles: vi.fn(), resumeParseRun: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(),
   materialSets: vi.fn().mockResolvedValue({ configured: true, sets: [{
     case_code: 'set_8', title: '第8套材料', focus: '跨境贸易融资', expected_documents: 7, available: true,
@@ -20,9 +20,22 @@ vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 beforeEach(() => {
   vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
 })
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
 describe('上传入口减法回归', () => {
+  it('从待办处理记录打开自动进入已有任务，无需输入编号或重新OCR', async () => {
+    const runId = 'f'.repeat(32)
+    window.history.replaceState(null, '', `/create?run=${runId}`)
+    vi.mocked(api.resumeParseRun).mockResolvedValue({ task_code: '2031-EXISTING', documents: [] } as Awaited<ReturnType<typeof api.resumeParseRun>>)
+    render(<App><CreateTaskView /></App>)
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/tasks/2031-EXISTING'))
+    expect(api.resumeParseRun).toHaveBeenCalledWith(runId, expect.any(Function), expect.any(AbortSignal))
+    expect(api.parseFiles).not.toHaveBeenCalled()
+    expect(api.submitTaskFiles).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText('解析任务编号')).toBeNull()
+    expect(screen.queryByRole('button', { name: '恢复解析结果' })).toBeNull()
+  })
+
   it('上传受理即打开真实任务，不等待解析或再次调用建单', async () => {
     vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: 'd'.repeat(32), state: 'queued', task_code: '2031-0007' })
     const { container } = render(<App><CreateTaskView /></App>)
@@ -117,7 +130,8 @@ describe('上传入口减法回归', () => {
     expect(api.createTask).not.toHaveBeenCalled()
   })
 
-  it('只显示 Upload 自带的一份文件清单，加入和移除文件不改原始 File.name', async () => {
+  it('文件清单移除后只上传剩余原件，加入和移除文件不改原始 File.name', async () => {
+    vi.mocked(api.submitTaskFiles).mockResolvedValue({ run_id: 'a'.repeat(32), state: 'queued' })
     const { container } = render(<App><CreateTaskView /></App>)
     const first = new File(['first'], '贷款合同-原件.pdf', { type: 'application/pdf' })
     const second = new File(['second'], '提款指令-原件.pdf', { type: 'application/pdf' })
@@ -132,9 +146,11 @@ describe('上传入口减法回归', () => {
     await waitFor(() => expect(screen.queryByText('贷款合同-原件.pdf')).toBeNull())
     expect(screen.getByText('提款指令-原件.pdf')).toBeTruthy()
     expect(first.name).toBe('贷款合同-原件.pdf')
+    fireEvent.click(screen.getByRole('button', { name: /上传并自动初审/ }))
+    await waitFor(() => expect(api.submitTaskFiles).toHaveBeenCalledExactlyOnceWith([second], expect.stringMatching(/^[a-f0-9]{32}$/)))
   })
 
-  it('正式上传页不查询测试材料目录、不展示配置警告，恢复入口默认收起', async () => {
+  it('正式上传页不查询测试材料目录、不展示配置警告或解析编号恢复入口', async () => {
     vi.mocked(api.materialSets).mockResolvedValue({ configured: false, reason: '未配置材料根目录（BUSINESS_MATERIALS_ROOT）', sets: [] })
     const { container } = render(<App><CreateTaskView /></App>)
     expect(api.materialSets).not.toHaveBeenCalled()
@@ -144,10 +160,10 @@ describe('上传入口减法回归', () => {
     expect(screen.queryByText('本机未配置真实材料目录')).toBeNull()
     expect(screen.queryByText('材料清单读取失败')).toBeNull()
     expect(screen.getByRole('button', { name: /上传并自动初审/ })).toBeTruthy()
-    expect(screen.getByText('恢复已有解析（次级入口）')).toBeTruthy()
+    expect(screen.queryByText('恢复已有解析（次级入口）')).toBeNull()
     expect(screen.queryByLabelText('解析任务编号')).toBeNull()
-    fireEvent.click(screen.getByText('恢复已有解析（次级入口）'))
-    expect(screen.getByLabelText('解析任务编号')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '恢复解析结果' })).toBeNull()
+    expect(api.resumeParseRun).not.toHaveBeenCalled()
     expect(container.querySelectorAll('.ant-steps').length).toBe(0)
     expect(api.parseFiles).not.toHaveBeenCalled()
   })

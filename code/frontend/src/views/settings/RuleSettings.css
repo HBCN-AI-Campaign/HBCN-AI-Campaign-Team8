@@ -1,0 +1,26 @@
+.rule-settings { display: grid; gap: 16px; padding: 20px; }
+.rule-settings-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.rule-settings-heading h4.ant-typography { margin: 0 0 6px; }
+.rule-settings-filters .ant-input-affix-wrapper { width: min(320px, 80vw); }
+.rule-settings-filters .ant-select { min-width: 140px; }
+.rule-settings-summary.ant-typography { color: #64748b; margin: 3px 0 0; max-width: 520px; }
+.rule-importance { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.rule-importance::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.rule-importance-high { color: #cf2f24; }
+.rule-importance-medium { color: #b45309; }
+.rule-importance-low { color: #1c7a43; }
+.rule-settings-version { display: grid; gap: 10px; margin-bottom: 16px; }
+.rule-settings-options { display: flex; gap: 28px; align-items: flex-start; margin-top: 16px; }
+.rule-settings-options .ant-form-item { min-width: 150px; margin-bottom: 8px; }
+.rule-settings-note.ant-typography { font-size: 12px; line-height: 1.7; margin-top: -6px; }
+.rule-settings-description { margin-bottom: 18px; }
+.rule-settings-field { max-width: 100%; white-space: normal; display: inline-flex; align-items: center; }
+.rule-settings-field button { border: 0; background: transparent; color: #64748b; cursor: pointer; font-size: 16px; padding: 0 0 0 6px; }
+.rule-settings-field button:focus-visible { outline: 2px solid #1677ff; }
+.rule-settings-hash.ant-typography { font-size: 11px; overflow-wrap: anywhere; margin-top: 14px; }
+.rule-settings-drawer pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f8fa; padding: 12px; font-size: 11px; }
+@media (max-width: 640px) {
+  .rule-settings { padding: 12px; }
+  .rule-settings-heading { flex-wrap: wrap; }
+  .rule-settings-options { gap: 16px; flex-wrap: wrap; }
+}

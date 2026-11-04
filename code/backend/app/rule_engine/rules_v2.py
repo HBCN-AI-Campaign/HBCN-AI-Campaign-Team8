@@ -628,28 +628,11 @@ class R08S02_AmountWithinFacility(Rule):
     dimension = "A"
 
     def evaluate(self, docs: DocBundle) -> RuleResult:
-        dd = docs.first("DRAWDOWN_INSTRUCTION")
-        fol = docs.first("FACILITY_LETTER")
-        if not dd or not fol:
-            return _skip(self.id, self.name, self.dimension, "缺少提款指令或授信函，无法校验。")
-        amt = _dec(dd.get("amount"))
-        fac = _dec(fol.get("facility_amount"))
-        if not _norm(dd.get("amount")):
-            return _skip(self.id, self.name, self.dimension, "提款金额为空，跳过。")
-        if not _norm(fol.get("facility_amount")):
-            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why="FOL 授信金额未识别，无法比较金额大小。",
-                              suggestion="补全 FOL 授信金额。")
-        if amt <= fac:
-            return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"提款金额 {amt:,.2f} ≤ FOL 授信金额 {fac:,.2f}。",
-                              detail=[["提款金额", f"{amt:,.2f}", "", docs.locate("DRAWDOWN_INSTRUCTION", "amount")],
-                                      ["FOL 授信金额", f"{fac:,.2f}", "", docs.locate("FACILITY_LETTER", "facility_amount")]])
-        return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"提款金额 {amt:,.2f} 超过 FOL 授信金额 {fac:,.2f}。",
-                          suggestion="要求客户下调提款金额或申请提额。",
-                          detail=[["提款金额", f"{amt:,.2f}", "bad", docs.locate("DRAWDOWN_INSTRUCTION", "amount")],
-                                  ["FOL 授信金额", f"{fac:,.2f}", "bad", docs.locate("FACILITY_LETTER", "facility_amount")]])
+        from .rules import R_DrawdownAmountWithinFacility
+
+        # Reuse the currency/nominal-limit calculation with this registered
+        # rule's identity and the original DocBundle source mappings.
+        return R_DrawdownAmountWithinFacility.evaluate(self, docs)
 
 
 # ================================================================
@@ -695,11 +678,17 @@ class R09S03_InterestPeriodInFOLOptions(Rule):
         fol_ip = _norm(fol.get("interest_period"))
         if not fol_ip:
             return _skip(self.id, self.name, self.dimension, "FOL 未识别利息期可选值，无法判定。")
-        # 从 FOL 利息期文本中抽取「N 个月」形式的可选值
-        opts = re.findall(r"(\d+)\s*个月", fol_ip) or re.findall(r"(\d+)\s*months?", fol_ip, re.I)
-        ip_num = re.search(r"(\d+)\s*个月", ip)
-        if not opts:
-            return _skip(self.id, self.name, self.dimension, "FOL 利息期未提供明确的月份可选值。")
+        # Only an entire explicit-month list establishes an exhaustive set.
+        # Shared units, exceptions and free text remain C1's original-clause job.
+        month = r"\d+\s*(?:个?月|months?\b)"
+        explicit_list = re.fullmatch(month + r"(?:\s*(?:or\b|and\b|/|、|,|，|或|及)\s*" + month + r")*", fol_ip, re.I)
+        opts = re.findall(r"(\d+)\s*(?:个?月|months?\b)", fol_ip, re.I)
+        ip_num = re.fullmatch(r"(\d+)\s*(?:个?月|months?)", ip, re.I)
+        if not explicit_list or not ip_num:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                why=f"提款利息期“{ip}”与FOL条款“{fol_ip}”未形成可直接比较的完整月份列表，交C1结合原文、共享单位及贷款人同意条件分析。",
+                detail=[["提款利息期", ip, "", docs.locate("DRAWDOWN_INSTRUCTION", "interest_period")],
+                        ["FOL 利息期条款", fol_ip, "", docs.locate("FACILITY_LETTER", "interest_period")]])
         if ip_num and ip_num.group(1) in opts:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                               why=f"利息期“{ip}”符合 FOL 可选值之一（{'/'.join(o+'个月' for o in opts)}）。",
@@ -782,13 +771,19 @@ class R10S02_InterestRateMatchesFOL(Rule):
                               suggestion="补全 FOL 利率条款。")
         a = re.sub(r"\s+", "", rate.lower())
         b = re.sub(r"\s+", "", fol_rate.lower())
-        if a == b or a in b or b in a:
+        simple_a = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)%", a)
+        simple_b = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)%", b)
+        equal_fixed = (simple_a and simple_b
+                       and Decimal(simple_a.group(1)) == Decimal(simple_b.group(1)))
+        if a == b or equal_fixed:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                               why=f"提款利率“{rate}”与 FOL 利率“{fol_rate}”一致。",
                               detail=[["提款利率", rate, "", docs.locate("DRAWDOWN_INSTRUCTION", "interest_rate")],
                                       ["FOL 利率", fol_rate, "", docs.locate("FACILITY_LETTER", "interest_rate")]])
-        return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"提款利率“{rate}”与 FOL 利率“{fol_rate}”不一致。",
+        fixed_difference = bool(simple_a and simple_b)
+        return RuleResult(self.id, self.name, self.dimension, Status.FAIL if fixed_difference else Status.WARN,
+                          why=(f"提款利率“{rate}”与 FOL 利率“{fol_rate}”不一致。" if fixed_difference else
+                               f"提款利率“{rate}”与 FOL 条款“{fol_rate}”表述不同，需结合适用期限、利率组合及议定条件分析，不能仅凭字面差异认定不一致。"),
                           suggestion="核实利率组合，应与 FOL 对应利率一致。",
                           detail=[["提款利率", rate, "bad", docs.locate("DRAWDOWN_INSTRUCTION", "interest_rate")],
                                   ["FOL 利率", fol_rate, "bad", docs.locate("FACILITY_LETTER", "interest_rate")]])
@@ -905,7 +900,11 @@ class R11S04_MaturityFromBenchmarkDate(Rule):
         if not fol:
             return _skip(self.id, self.name, self.dimension, "缺少授信函，无法校验。")
         term = _norm(fol.get("term"))
-        if any(k in term for k in ("首个授信使用日", "签署本授信函之日起", "first utilisation")):
+        if not term:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                why="FOL期限及起算条款未识别，不能据空值认定无需基准日期；交C1结合已有原文分析。",
+                detail=[["FOL 期限", "未识别", "warn", docs.locate("FACILITY_LETTER", "term")]])
+        if any(k in term.casefold() for k in ("首个授信使用日", "签署本授信函之日起", "first utilisation", "first utilization")):
             return _handoff(self.id, self.name, self.dimension,
                             f"FOL 期限以“{term}”为基准起算，交 C1 结合已有原文查找对应基准日期并分析。",
                             suggestion="先从已有材料识别基准日期，确实缺失时说明具体缺口。")

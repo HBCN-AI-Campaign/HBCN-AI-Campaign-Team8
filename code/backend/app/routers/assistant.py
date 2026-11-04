@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import func
+from starlette.concurrency import run_in_threadpool
 
 from .. import models
 from ..assistant_schemas import (
@@ -25,12 +26,14 @@ from ..assistant_schemas import (
 )
 from ..assistant_service import _safe_final_answer, sdk_configured, stream_assistant, task_for_user
 from ..assistant_readiness import rag_connection, runtime_readiness, runtime_problem
+from ..assistant_rag_scope import personal_connection
 from ..assistant_skills import get_skill_for_user, list_available_skills
 from ..config import settings
 from ..database import get_db
 from ..security import get_current_user, require_role
 from ..assistant_collaboration import (admit_run, author_out, expire_runs, is_shared, public_event,
-    session_for_user, visible_sessions, run_out, commit_run_event)
+    session_for_user, visible_sessions, run_out, commit_run_event,
+    _load_run, _save_run_event, _finish_run)
 from ..assistant_models import AssistantAudit, AssistantEvent, AssistantMember, AssistantMessageAuthor, AssistantRun
 from ..assistant_contract import (ASSISTANT_RUN_TIMEOUT_SECONDS, CONTRACT_VERSION,
     AssistantContractOut, AssistantHTTPError, contract_info)
@@ -101,7 +104,6 @@ def get_run(session_id: int, run_id: str, db: Session = Depends(get_db), user: m
 
 @router.get("/capabilities", response_model=AssistantCapabilities)
 async def capabilities(user: models.User = Depends(get_current_user)):
-    del user
     runtime_available = False
     runtime_model = None
     rag_available = False
@@ -111,6 +113,7 @@ async def capabilities(user: models.User = Depends(get_current_user)):
         runtime_model = runtime_info["model"]
         rag_info = await rag_connection(client, settings.RAG_BASE_URL, settings.RAG_SERVICE_TOKEN)
         rag_available = rag_info['ready']
+        personal_rag_available = await personal_connection(client, user.id)
 
     assistant_available = sdk_configured() and runtime_available
     if not sdk_configured():
@@ -133,6 +136,8 @@ async def capabilities(user: models.User = Depends(get_current_user)):
         configured=assistant_available,
         model=runtime_model,
         rag_available=rag_available,
+        shared_rag_available=rag_available,
+        personal_rag_available=personal_rag_available,
         message=message,
     )
 
@@ -145,7 +150,7 @@ def list_sessions(db: Session = Depends(get_db), user: models.User = Depends(get
 @router.get("/skills", response_model=list[AssistantSkillOut])
 def skills(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     fields = ("id", "name", "desc", "version", "owner", "license", "permissions",
-              "is_custom", "editable", "revision")
+              "is_custom", "editable", "revision", "category", "order", "reference_url")
     return [{key: skill.get(key, False if key in {"is_custom", "editable"} else None)
              for key in fields} for skill in list_available_skills(db, user.id)]
 
@@ -181,10 +186,17 @@ def get_session(
     # replayed and deduplicated by message id, never silently skipped.
     cursor = db.query(func.max(AssistantEvent.id)).filter_by(session_id=session_id).scalar() or 0
     active = db.query(AssistantRun).filter_by(active_session_id=session_id).first()
+    membership_events = db.query(AssistantEvent).filter(
+        AssistantEvent.session_id == session_id,
+        AssistantEvent.id <= cursor,
+        AssistantEvent.payload["event"].as_string() == "members_changed",
+    ).order_by(AssistantEvent.id).all()
     return AssistantSessionDetail(
         **_session_out(session, db, user).model_dump(),
         messages=[_message_out(item, db) for item in session.messages],
         event_cursor=cursor, active_run=run_out(active) if active else None,
+        membership_events=[{"id": row.id, "run_id": row.run_id, **row.payload}
+                           for row in membership_events if row.payload.get("action") in {"joined", "removed"}],
     )
 
 
@@ -209,17 +221,11 @@ def delete_session(
     return {"deleted": True}
 
 
-@router.post("/sessions/{session_id}/messages/stream")
-async def stream_message(
-    session_id: int,
-    payload: AssistantChatIn,
-    db: Session = Depends(get_db),
-    user: models.User = Depends(get_current_user),
-):
+def _admit_stream_message(session_id, payload, db, user):
     session = _session_for_user(db, session_id, user)
     if is_shared(db, session_id):
         raise HTTPException(409, detail="共享会话请使用 runs 和 events 接口，避免断线重复调用")
-    if session.task_code and payload.task_code and payload.task_code != session.task_code:
+    if payload.task_code and payload.task_code != session.task_code:
         raise HTTPException(409, detail="会话任务固定，请新建会话切换任务")
     task_code = payload.task_code or session.task_code
     if task_code and not task_for_user(db, user, task_code):
@@ -232,28 +238,37 @@ async def stream_message(
     # FastAPI may close its dependency before StreamingResponse consumes the
     # generator. Capture scalar identities only, and own a DB session for the
     # entire stream, matching the collaboration worker lifecycle.
-    actor_id, run_id = user.id, run.id
-    factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    run_id, bind = run.id, db.get_bind()
+    db.rollback()
+    return run_id, task_code, bind
+
+
+@router.post("/sessions/{session_id}/messages/stream")
+async def stream_message(
+    session_id: int,
+    payload: AssistantChatIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    run_id, task_code, bind = await run_in_threadpool(_admit_stream_message, session_id, payload, db, user)
+    factory = sessionmaker(bind=bind, expire_on_commit=False)
 
     async def event_stream():
         with factory() as stream_db:
-            active = stream_db.get(AssistantRun, run_id)
-            if active is None:
-                return
+            failed = False
             try:
-                actor = stream_db.get(models.User, actor_id)
-                room = session_for_user(stream_db, session_id, actor)
-                if active.status != "running":
-                    raise HTTPException(409, "运行已经结束")
+                loaded = await run_in_threadpool(_load_run, stream_db, run_id)
+                if loaded is None:
+                    return
+                active, actor, room = loaded
                 async with asyncio.timeout(ASSISTANT_RUN_TIMEOUT_SECONDS):
                     async for item in stream_assistant(
-                        stream_db, actor, room, payload.content, task_code, payload.skill_id, run_id=run_id
+                        stream_db, actor, room, payload.content, task_code, payload.skill_id, run_id=run_id,
+                        source_policy=payload.source_policy, knowledge_scope=payload.knowledge_scope
                     ):
-                        stream_db.refresh(active)
-                        if active.status != "running":
+                        run_status = await run_in_threadpool(_save_run_event, stream_db, active, actor, room, item)
+                        if run_status != "running" and not (run_status == "completed" and item.get('event') == 'message_end'):
                             break
-                        session_for_user(stream_db, session_id, actor)
-                        commit_run_event(stream_db, active, item)
                         event = item.get("event", "message")
                         yield f"event: {event}\ndata: {json.dumps(item, ensure_ascii=False)}\n\n"
                         if event == "message_end":
@@ -261,18 +276,12 @@ async def stream_message(
                             yield f"event: run_end\ndata: {json.dumps(terminal, ensure_ascii=False)}\n\n"
                             break
             except Exception:
-                stream_db.rollback()
+                failed = True
                 logger.exception("Assistant stream failed")
                 error = {"event": "error", "message": "助手请求失败，请稍后重试"}
-                public_event(stream_db, session_id, error, run_id)
-                stream_db.commit()
                 yield f"event: error\ndata: {json.dumps(error, ensure_ascii=False)}\n\n"
             finally:
-                if active.active_session_id is not None:
-                    active.status = "error" if active.status == "running" else active.status
-                    active.active_session_id = None
-                    public_event(stream_db, session_id, {"event": "run_end", "status": active.status}, run_id)
-                    stream_db.commit()
+                await run_in_threadpool(_finish_run, stream_db, run_id, 'error', failed)
 
     return StreamingResponse(
         event_stream(),
@@ -287,7 +296,7 @@ router = APIRouter(prefix="/api/assistant")
 router.include_router(_implementation)
 router.include_router(_implementation, prefix="/v1")
 from .assistant_workspace import router as workspace_router
-router.include_router(workspace_router, prefix="/v1")
+router.include_router(workspace_router, prefix='/v1')
 
 
 def public_openapi() -> dict:

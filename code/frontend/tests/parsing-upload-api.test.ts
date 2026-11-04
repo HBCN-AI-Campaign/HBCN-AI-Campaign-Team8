@@ -60,7 +60,7 @@ describe('解析上传类别元数据', () => {
     transport.post.mockClear(); transport.get.mockClear()
     await api.listParseRuns()
     await api.continueParseTask('a'.repeat(32))
-    expect(transport.get).toHaveBeenCalledWith('/api/parsing/runs')
+    expect(transport.get).toHaveBeenCalledWith('/api/parsing/runs', { silentError: undefined })
     expect(transport.post).toHaveBeenCalledExactlyOnceWith(`/api/parsing/runs/${'a'.repeat(32)}/task`, {}, { timeout: 20000 })
   })
 

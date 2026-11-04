@@ -2788,6 +2788,16 @@
             "type": "boolean",
             "title": "Rag Available"
           },
+          "shared_rag_available": {
+            "type": "boolean",
+            "title": "Shared Rag Available",
+            "default": false
+          },
+          "personal_rag_available": {
+            "type": "boolean",
+            "title": "Personal Rag Available",
+            "default": false
+          },
           "supports_stream": {
             "type": "boolean",
             "title": "Supports Stream",
@@ -2814,6 +2824,26 @@
             "maxLength": 8000,
             "minLength": 1,
             "title": "Content"
+          },
+          "source_policy": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "knowledge_only"
+            ],
+            "title": "Source Policy",
+            "default": "auto"
+          },
+          "knowledge_scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "law",
+              "business_rules",
+              "project_design"
+            ],
+            "title": "Knowledge Scope",
+            "default": "all"
           },
           "task_code": {
             "anyOf": [
@@ -3424,6 +3454,67 @@
         ],
         "title": "AssistantMemberOut"
       },
+      "AssistantMembershipEvent": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "event": {
+            "type": "string",
+            "const": "members_changed",
+            "title": "Event",
+            "default": "members_changed"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "joined",
+              "removed"
+            ],
+            "title": "Action"
+          },
+          "subject_id": {
+            "type": "integer",
+            "title": "Subject Id"
+          },
+          "subject_name": {
+            "type": "string",
+            "title": "Subject Name"
+          },
+          "actor_id": {
+            "type": "integer",
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "subject_id",
+          "subject_name",
+          "actor_id",
+          "created_at"
+        ],
+        "title": "AssistantMembershipEvent"
+      },
       "AssistantMessageOut": {
         "properties": {
           "id": {
@@ -3707,6 +3798,13 @@
                 "type": "null"
               }
             ]
+          },
+          "membership_events": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantMembershipEvent"
+            },
+            "type": "array",
+            "title": "Membership Events"
           }
         },
         "type": "object",

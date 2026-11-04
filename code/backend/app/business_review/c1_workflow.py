@@ -139,25 +139,23 @@ def semantic_inputs(task, keys, valid_location, findings, verification, scopes=(
     return evidence, gaps
 
 
-def run_c1(task, findings, valid_location, *, review_all=True, previous_findings=None):
+def run_c1(task, findings, valid_location, *, review_all=True, previous_findings=None, rule_snapshot=None):
     """All business findings share C1; diagnostics stay visible outside it."""
     if not settings.BUSINESS_REVIEW_C1_ENABLED:
         return {'status': 'not_configured', 'version': VERSION, 'runs': [], 'calls': [], 'skipped': [
             {'rule_id': f['rule_id'], 'code': 'disabled', 'reason': 'C1未启用'} for f in findings]}
     from .c1_rule_review import review_rules
-    client = C1Client(settings.BUSINESS_REVIEW_JEV_BASE_URL,
-        settings.BUSINESS_REVIEW_JEV_API_KEY.get_secret_value(), settings.BUSINESS_REVIEW_LLM_BASE_URL,
-        settings.BUSINESS_REVIEW_LLM_API_KEY.get_secret_value())
-    try:
-        output = review_rules(task, findings, client, previous_findings=previous_findings)
-        rows = (output or {}).get('items', {})
-        decided = sum(r.get('status') in {'pass', 'fail', 'not_applicable'} for r in rows.values())
-        return {'status': 'completed' if decided == len(rows) else 'partial', 'version': VERSION,
-            'executed_nodes': len(rows), 'decided_nodes': decided, 'unknown_nodes': len(rows)-decided,
-            'provisional_nodes': 0, 'runs': [output] if output else [], 'calls': client.calls,
-            'retryable': any(r.get('service_error') for r in rows.values()),
-            'reused_rule_ids': (output or {}).get('reused_rule_ids', []),
-            'skipped': [{'rule_id': f['rule_id'], 'code': 'diagnostic', 'reason': '系统解析质量提示，非业务规则'}
-                        for f in findings if f['rule_id'] not in rows]}
-    finally:
-        client.close()
+    client = C1Client()
+    output = review_rules(task, findings, client, previous_findings=previous_findings, rule_snapshot=rule_snapshot)
+    rows = (output or {}).get('items', {})
+    executed = [r for r in rows.values() if r.get('stage') != 'skipped']
+    decided = sum(r.get('status') in {'pass', 'fail', 'not_applicable'} for r in executed)
+    return {'status': 'completed' if decided == len(rows) else 'partial', 'version': VERSION,
+        'executed_nodes': len(executed), 'decided_nodes': decided, 'unknown_nodes': len(rows)-decided,
+        'provisional_nodes': 0, 'runs': [output] if output else [], 'calls': client.calls,
+        'retryable': any(r.get('service_error') for r in rows.values()),
+        'reused_rule_ids': (output or {}).get('reused_rule_ids', []),
+        'skipped': [{'rule_id': f['rule_id'], 'finding_id': f['finding_id'],
+                     'code': 'rule_settings_disabled' if f['finding_id'] in rows else 'diagnostic',
+                     'reason': rows[f['finding_id']]['reason'] if f['finding_id'] in rows else '系统解析质量提示，非业务规则'}
+                    for f in findings if f['finding_id'] not in rows or rows[f['finding_id']].get('stage') == 'skipped']}

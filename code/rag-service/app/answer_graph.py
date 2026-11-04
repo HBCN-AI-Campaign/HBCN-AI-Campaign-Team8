@@ -17,7 +17,7 @@ from .query_plan import SearchQuery, currency_facts, numeric_facts, plan_questio
 from .retrieval_fusion import evidence_key, fuse_query_results, fuse_sources
 from .pkulaw import PkulawSource, PkulawError
 from .rerank import HTTPReranker, RerankError
-from .evidence_assessment import assess_context
+from .evidence_assessment import assess_context, record_assessment_failure
 from .answer_verification import verify_answer
 from .answer_draft import INSTRUCTIONS as DRAFT_INSTRUCTIONS, parse_draft
 from .legal_applicability import check_legal_applicability
@@ -295,6 +295,7 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
         step("assess", "核对证据覆盖与业务适用性", "running")
         if time.monotonic() >= state["deadline"]:
             return {"sufficient": False, "stop_reason": "time_budget"}
+        evaluated = None
         try:
             evaluated = assess_context(
                 complete=lambda **kwargs: complete(state, **kwargs), query=state["query"], candidates=state["evidence"],
@@ -352,10 +353,15 @@ def build_answer_graph(engine, runtime=None, *, generate_answer=True, law_source
                 updates["evidence"] = selected
             step("assess", "证据覆盖检查通过" if sufficient else "证据仍有缺口", "done")
             return updates
-        except (ValueError, TypeError, ValidationError):
+        except (ValueError, TypeError, ValidationError) as exc:
             step("assess", "证据判断格式异常，未据此确认结论", "done")
+            coverage = {**(evaluated.coverage if evaluated is not None else {}),
+                        "candidate_count": len(state["evidence"]),
+                        "input_complete": False, "selection_checked": False}
+            record_assessment_failure(coverage, exc,
+                                      phase="graph_processing" if evaluated is not None else "context_preparation")
             return {"sufficient": False, "rewrite": "", "stop_reason": "invalid_assessment", "supported_evidence": [],
-                    "context_coverage": {"input_complete": False, "selection_checked": False},
+                    "context_coverage": coverage,
                     "warnings": [*state.get("warnings", []), "证据判断格式异常，本次未确认依据充分"]}
 
     def route(state):

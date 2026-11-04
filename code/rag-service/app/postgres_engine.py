@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import math
 import hashlib
+import json
+import logging
+import traceback
+import os
+from pathlib import Path
 import re
 import threading
 import uuid
@@ -19,8 +24,9 @@ from pgvector.sqlalchemy import Vector
 from .config import settings
 from .chunking import chunk_text
 from .database import ResourceError, database_url
-from .document_store import DocumentConflict, DocumentStore, DocumentWithdrawn, utc_now
-from .embedding import EmbeddingClient, EmbeddingError
+from .document_store import DocumentConflict, DocumentStore, DocumentWithdrawn, data_root, utc_now
+from .personal_namespace import current_namespace, namespace_schema
+from .embedding import EmbeddingClient, EmbeddingError, EMBEDDING_BATCH_SIZE
 from .parsing import ParseError, extract_pages
 from .lexical_index import TOKENIZER_VERSION, index_chunk, lexical_table, pending_chunks, query_expression
 from .document_quality import POLICY_VERSION, approval_matches, assess_pages
@@ -31,14 +37,66 @@ SUPPORTED_EXTENSIONS = {
     ".pdf", ".docx", ".xlsx", ".txt", ".md", ".csv", ".json", ".mmd", ".html", ".htm",
     ".png", ".jpg", ".jpeg", ".webp", ".bmp",
 }
+logger = logging.getLogger(__name__)
 
 
 class BailianEmbeddings(Embeddings):
+    def __init__(self, cache_dir=None):
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
+        if self.cache_dir is not None and os.name == "nt":
+            absolute = str(self.cache_dir.absolute())
+            if not absolute.startswith("\\\\?\\"):
+                absolute = ("\\\\?\\UNC\\" + absolute[2:] if absolute.startswith("\\\\")
+                            else "\\\\?\\" + absolute)
+            self.cache_dir = Path(absolute)
+
     def embed_documents(self, texts):
+        if self.cache_dir is not None:
+            return self._cached_vectors(texts)
         vectors = EmbeddingClient().embed(texts)
-        if any(len(vector) != settings.EMBEDDING_DIMENSIONS or not all(math.isfinite(value) for value in vector) for vector in vectors):
+        if len(vectors) != len(texts) or any(not self._valid(vector) for vector in vectors):
             raise EmbeddingError("Embedding 维度或数值无效，请检查模型配置")
         return vectors
+
+    @staticmethod
+    def _valid(vector):
+        return (isinstance(vector, list) and len(vector) == settings.EMBEDDING_DIMENSIONS
+                and all(type(value) in {int, float} and math.isfinite(value) for value in vector))
+
+    def _cached_vectors(self, texts):
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        unique = {}
+        for text_value in texts:
+            key = hashlib.sha256(json.dumps([settings.BAILIAN_BASE_URL, settings.EMBEDDING_MODEL,
+                settings.EMBEDDING_DIMENSIONS, text_value], ensure_ascii=False).encode()).hexdigest()
+            unique.setdefault(key, text_value)
+        values, missing = {}, []
+        for key, text_value in unique.items():
+            try:
+                vector = json.loads((self.cache_dir / (key + ".json")).read_text(encoding="utf-8"))
+                if self._valid(vector):
+                    values[key] = vector
+                    continue
+            except (OSError, ValueError):
+                pass
+            missing.append((key, text_value))
+        for offset in range(0, len(missing), EMBEDDING_BATCH_SIZE):
+            batch = missing[offset:offset + EMBEDDING_BATCH_SIZE]
+            vectors = EmbeddingClient().embed([value for _, value in batch])
+            if len(vectors) != len(batch) or any(not self._valid(vector) for vector in vectors):
+                raise EmbeddingError("Embedding 维度或数值无效，请检查模型配置")
+            for (key, _), vector in zip(batch, vectors):
+                target = self.cache_dir / (key + ".json")
+                temporary = target.with_suffix("." + uuid.uuid4().hex + ".tmp")
+                try:
+                    temporary.write_text(json.dumps(vector), encoding="utf-8")
+                    temporary.replace(target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+                values[key] = vector
+        # Rebuild the caller's order, including duplicate text chunks.
+        keys = {value: key for key, value in unique.items()}
+        return [values[keys[value]] for value in texts]
 
     def embed_query(self, text):
         return self.embed_documents([text])[0]
@@ -50,45 +108,61 @@ def quality_predicate(documents):
         report["status"].astext.in_(["mechanically_checked", "quality_review"]))
 
 
+@lru_cache(maxsize=1)
+def vector_connection_pool():
+    url = database_url()
+    query = dict(url.query)
+    sslmode = query.pop("sslmode", "require")
+    timeout = int(query.pop("connect_timeout", "12"))
+    if sslmode == "verify-full":
+        import ssl
+        ssl_context = ssl.create_default_context()
+    else:
+        ssl_context = False if sslmode == "disable" else "require"
+    connect_args = {"ssl": ssl_context, "timeout": timeout, "command_timeout": 60}
+    if settings.RAG_PERSONAL_NAMESPACES_ENABLED:
+        # The personal DB role defaults to the business schema, excluding public.
+        # pgvector lives in public; langchain emits unqualified vector types and
+        # operators. Keep this override on this pool, with tables schema-qualified.
+        connect_args["server_settings"] = {"search_path": "pg_catalog, public"}
+    return PGEngine.from_connection_string(
+        url.set(drivername="postgresql+asyncpg", query=query),
+        connect_args=connect_args,
+        pool_size=1 if settings.RAG_PERSONAL_NAMESPACES_ENABLED else 3,
+        max_overflow=0 if settings.RAG_PERSONAL_NAMESPACES_ENABLED else 2,
+        pool_pre_ping=True, hide_parameters=True,
+    )
+
+
 class PostgresEngine:
     synchronous_upload_ready = True
 
-    def __init__(self):
+    def __init__(self, namespace=None):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,48}", settings.RAG_VECTOR_TABLE):
             raise ResourceError("向量表配置无效")
-        self.documents = DocumentStore()
-        url = database_url()
-        query = dict(url.query)
-        sslmode = query.pop("sslmode", "require")
-        timeout = int(query.pop("connect_timeout", "12"))
-        if sslmode == "verify-full":
-            import ssl
-
-            ssl_context = ssl.create_default_context()
-        else:
-            ssl_context = False if sslmode == "disable" else "require"
-        self.pg_engine = PGEngine.from_connection_string(
-            url.set(drivername="postgresql+asyncpg", query=query),
-            connect_args={"ssl": ssl_context, "timeout": timeout, "command_timeout": 60},
-            pool_size=3, max_overflow=2, pool_pre_ping=True, hide_parameters=True,
-        )
+        self.schema = namespace_schema(namespace) if namespace else settings.RAG_DATABASE_SCHEMA
+        self.documents = DocumentStore(schema=self.schema,
+            root=data_root() / "namespaces" / self.schema if namespace else None)
+        # Namespaces share bounded connections, not their tables or originals.
+        self.pg_engine = vector_connection_pool()
         columns = [Column("document_id", "TEXT", False), Column("scope", "TEXT", False),
                    Column("embedding_model", "TEXT", False), Column("searchable", "BOOLEAN", False)]
-        if not inspect(self.documents.engine).has_table(settings.RAG_VECTOR_TABLE, schema=settings.RAG_DATABASE_SCHEMA):
+        if not inspect(self.documents.engine).has_table(settings.RAG_VECTOR_TABLE, schema=self.schema):
             self.pg_engine.init_vectorstore_table(
                 settings.RAG_VECTOR_TABLE, settings.EMBEDDING_DIMENSIONS,
-                schema_name=settings.RAG_DATABASE_SCHEMA, metadata_columns=columns,
+                schema_name=self.schema, metadata_columns=columns,
             )
         self.vectors = PGVectorStore.create_sync(
-            engine=self.pg_engine, embedding_service=BailianEmbeddings(),
-            table_name=settings.RAG_VECTOR_TABLE, schema_name=settings.RAG_DATABASE_SCHEMA,
+            engine=self.pg_engine, embedding_service=BailianEmbeddings(
+                self.documents.root / "embedding-cache" if namespace else None),
+            table_name=settings.RAG_VECTOR_TABLE, schema_name=self.schema,
             metadata_columns=[column.name for column in columns],
         )
         index_name = f"{settings.RAG_VECTOR_TABLE}_hnsw"
-        if index_name not in {item["name"] for item in inspect(self.documents.engine).get_indexes(settings.RAG_VECTOR_TABLE, schema=settings.RAG_DATABASE_SCHEMA)}:
+        if index_name not in {item["name"] for item in inspect(self.documents.engine).get_indexes(settings.RAG_VECTOR_TABLE, schema=self.schema)}:
             self.vectors.apply_vector_index(HNSWIndex(name=index_name))
         ischema_names.setdefault("vector", Vector)
-        self.chunks = Table(settings.RAG_VECTOR_TABLE, MetaData(), schema=settings.RAG_DATABASE_SCHEMA, autoload_with=self.documents.engine)
+        self.chunks = Table(settings.RAG_VECTOR_TABLE, MetaData(), schema=self.schema, autoload_with=self.documents.engine)
         self.lexical = lexical_table(self.chunks)
         if settings.RAG_SEARCH_MODE == "hybrid":
             self._require_lexical_ready()
@@ -115,8 +189,10 @@ class PostgresEngine:
         try:
             with self.documents.engine.begin() as connection:
                 row = connection.execute(select(self.documents.table).where(self.documents.table.c.id == document_id).with_for_update()).mappings().first()
-                if not row or row["state"] != "failed":
-                    raise ResourceError("只能重试处理失败的文档")
+                if not row:
+                    raise LookupError("文档不存在")
+                if row["state"] != "failed":
+                    raise DocumentConflict("只能重试处理失败的文档")
                 connection.execute(update(self.documents.table).where(self.documents.table.c.id == document_id).values(
                     state="queued", stage="received", error=None, updated_at=utc_now(),
                 ))
@@ -190,7 +266,7 @@ class PostgresEngine:
             self.vectors.add_documents(chunks, ids=chunk_ids)
             self.documents.set_stage(document_id, "indexing", "正在提交检索索引")
             with self.documents.engine.begin() as connection:
-                source = connection.execute(select(self.documents.table.c.events, self.documents.table.c.state).where(
+                source = connection.execute(select(self.documents.table.c.events, self.documents.table.c.state, self.documents.table.c.provenance).where(
                     self.documents.table.c.id == document_id).with_for_update()).one()
                 if source.state == "withdrawn":
                     raise DocumentWithdrawn("文档已撤回，不能发布索引")
@@ -198,7 +274,8 @@ class PostgresEngine:
                 if settings.RAG_SEARCH_MODE == "hybrid":
                     for chunk_id, chunk in zip(chunk_ids, chunks):
                         index_chunk(connection, self.lexical, uuid.UUID(chunk_id), chunk.page_content)
-                connection.execute(update(self.chunks).where(self.chunks.c.document_id == document_id).values(searchable=True))
+                connection.execute(update(self.chunks).where(self.chunks.c.document_id == document_id).values(
+                    searchable=source.provenance.get("retrieval_enabled", True) is not False))
                 connection.execute(update(self.documents.table).where(self.documents.table.c.id == document_id).values(
                     state="ready", stage="ready_with_warnings" if report["status"] == "quality_review" and not approved else "ready",
                     chunk_count=len(chunks), updated_at=utc_now(),
@@ -210,6 +287,12 @@ class PostgresEngine:
         except DocumentWithdrawn:
             return
         except Exception as exc:
+            # Keep locations/types for operators; never log exception text, SQL,
+            # parameters, provider response bodies, credentials or source text.
+            frames = ">".join(f"{frame.name}:{frame.lineno}"
+                              for frame in traceback.extract_tb(exc.__traceback__))
+            logger.error("ingestion_failed document_id=%s error_type=%s frames=%s",
+                         document_id, type(exc).__name__, frames)
             message = str(exc) if isinstance(exc, ParseError) else "处理失败，请检查解析、向量服务或数据库连接后重试"
             try:
                 self.documents.set_stage(document_id, "failed", "处理失败", state="failed", error=message)
@@ -269,7 +352,8 @@ class PostgresEngine:
                 valid = {(row.document_id, str(row.langchain_id)) for row in connection.execute(
                     select(self.chunks.c.document_id, self.chunks.c.langchain_id).join(d, d.c.id == self.chunks.c.document_id).where(
                         self.chunks.c.langchain_id.in_(keys), self.chunks.c.searchable.is_(True),
-                        self.chunks.c.embedding_model == settings.EMBEDDING_MODEL, d.c.state == "ready", quality_predicate(d)))}
+                        self.chunks.c.embedding_model == settings.EMBEDDING_MODEL, d.c.state == "ready", quality_predicate(d),
+                        func.coalesce(d.c.provenance["retrieval_enabled"].astext, "true") != "false"))}
         kept, hidden, unverifiable = [], 0, 0
         for index, item in enumerate(items):
             if index in external:
@@ -419,7 +503,7 @@ class PostgresEngine:
         with self.documents.engine.connect() as connection:
             connection.execute(text("SELECT 1"))
             version = connection.execute(text("SELECT extversion FROM pg_extension WHERE extname='vector'")).scalar_one()
-            dimension = connection.execute(text("SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = CAST(:table_name AS regclass) AND attname='embedding'"), {"table_name": f"{settings.RAG_DATABASE_SCHEMA}.{settings.RAG_VECTOR_TABLE}"}).scalar_one()
+            dimension = connection.execute(text("SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = CAST(:table_name AS regclass) AND attname='embedding'"), {"table_name": f"{self.chunks.schema}.{settings.RAG_VECTOR_TABLE}"}).scalar_one()
             d = self.documents.table
             unverified = connection.execute(select(func.count()).select_from(d).where(d.c.state == "ready",
                 d.c.embedding_model == settings.EMBEDDING_MODEL, func.coalesce(quality_predicate(d), False).is_(False))).scalar_one()
@@ -433,6 +517,20 @@ class PostgresEngine:
                 "lexical_tokenizer": TOKENIZER_VERSION if settings.RAG_SEARCH_MODE == "hybrid" else None}
 
 
-@lru_cache(maxsize=1)
+_engine_lock = threading.RLock()
+
+
+@lru_cache(maxsize=None)
+def _scoped_engine(namespace):
+    engine = PostgresEngine(namespace)
+    if namespace:
+        engine.documents.recover_interrupted()
+    return engine
+
+
 def get_postgres_engine():
-    return PostgresEngine()
+    namespace = current_namespace.get()
+    if settings.RAG_PERSONAL_NAMESPACES_ENABLED and not namespace:
+        raise ResourceError("个人知识库实例必须携带用户隔离标识")
+    with _engine_lock:
+        return _scoped_engine(namespace)

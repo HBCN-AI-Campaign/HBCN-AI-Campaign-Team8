@@ -76,18 +76,25 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
         raise HTTPException(403, "仅有效经办人可建单")
     task = None
     existing = None
+    if not payload.documents:
+        raise HTTPException(400, '请先添加材料；上传受理中的任务由上传入口建立')
+    codes = [document.doc_code for document in payload.documents]
+    if any(not code.strip() for code in codes) or len(codes) != len(set(codes)):
+        raise HTTPException(400, '单据编号不能为空或重复，请核对材料列表')
     if payload.submission_run_id:
         _lock_submission(db, payload.submission_run_id)
         if not payload.documents or any(d.parse_run_id != payload.submission_run_id for d in payload.documents):
             raise HTTPException(400, "上传编号必须对应本批解析单据")
         from ..parsing.jobs import read_run
         try:
-            read_run(payload.submission_run_id, user.id)
+            read_run(payload.submission_run_id, user.id, db=db)
         except (FileNotFoundError, ValueError):
             raise HTTPException(400, "解析凭据不存在") from None
         existing = db.get(models.ParsingTaskSubmission, payload.submission_run_id)
         if existing:
             task = existing.task
+            if task.submitted_by != user.id:
+                raise HTTPException(403, '上传编号不属于当前经办人')
             if task.documents:
                 return task  # Already bound atomically with its review acceptance.
 
@@ -108,12 +115,18 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
     task.borrower = payload.borrower
     task.drawdown_currency = payload.drawdown_currency
     task.drawdown_amount = payload.drawdown_amount
+    seen_originals = set()
     for d in payload.documents:
         from ..parsing.jobs import verified_document
         try:
-            fields,sources=verified_document(d,user.id)
+            fields,sources=verified_document(d,user.id,db=db)
         except (ValueError,FileNotFoundError) as exc:
             raise HTTPException(400,str(exc)) from None
+        original = (fields.get('_parsing') or {}).get('source_sha256') or d.pdf_file
+        if original and original in seen_originals:
+            raise HTTPException(400, '同一原件不能重复建入任务，请删除重复材料，避免金额重复累计')
+        if original:
+            seen_originals.add(original)
         task.documents.append(
             models.Document(
                 doc_code=d.doc_code, type_code=d.type_code, fields=fields,
@@ -159,11 +172,11 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
 
     if settings.BUSINESS_EXECUTION_MODE == 'postgres':
         from .execution import enqueue_review
-        enqueue_review(db, task, user.id)
+        enqueue_review(db, task, user.id, advance_stage=True)
     else:
         # Keep synchronous evaluation only in the explicit isolated-test adapter.
         from .orchestration import run_and_persist
         run_and_persist(db, task, actor_id=user.id)
         task.needs_recheck = False
-    task.status = models.TaskStatus.PENDING
+        task.status = models.TaskStatus.TO_RECHECK
     return task

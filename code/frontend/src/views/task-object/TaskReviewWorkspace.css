@@ -1,0 +1,101 @@
+.task-review-page {
+  --blue: #1677ff;
+  color: #1f2733;
+  font-size: 13px;
+}
+.task-review-page .page-head { padding: 4px 0 2px; }
+.task-review-page .page-head > div { min-width: 0; width: 100%; }
+.task-review-page .title-row { gap: 8px; }
+.task-review-page .title-row h2 { font-size: 21px; }
+.task-heading-label { font-size: 14px; color: #68758a; }
+.task-heading-pending { margin-left: auto; }
+.task-review-page .hdr-facts { font-size: 12px; margin-top: 6px; padding-left: 10px; }
+.task-reference-workspace {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-items: start;
+  gap: 0;
+  border: 1px solid #e8ecf2;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #fff;
+}
+.task-reference-workspace > * { min-width: 0; }
+.task-reference-materials { align-self: stretch; border-right: 1px solid #e8ecf2; }
+.task-reference-materials > .ant-card { border: 0; border-radius: 0; }
+.task-reference-materials .ant-card-head { min-height: 39px; padding: 0 13px; font-size: 12px; }
+.task-reference-materials .ant-card-body { padding: 8px; }
+.task-reference-materials h3 { font-size: 12px; font-weight: 600; margin: 2px 6px; overflow-wrap: anywhere; }
+.task-reference-materials p { font-size: 11px; margin: 2px 6px 8px; }
+.task-reference-overview .tbo { border: 0; border-radius: 0; }
+.task-reference-overview .tbo-heading { min-height: 39px; padding: 8px 16px; }
+.task-reference-overview .tbo-fields { gap: 0; border: 1px solid #e9edf3; border-radius: 6px; overflow: hidden; }
+.task-reference-overview .tbo-field { border: 0; border-bottom: 1px solid #edf0f5; border-left: 3px solid #dce2eb; border-radius: 0; background: #fff; padding: 6px 10px; min-height: 35px; }
+.task-reference-overview .tbo-risk-high { border-left-color: #cf2f24; }
+.task-reference-overview .tbo-risk-medium { border-left-color: #b45309; }
+.task-reference-overview .tbo-risk-low { border-left-color: #1c7a43; }
+.task-reference-overview .tbo-field:hover { box-shadow: inset 0 0 0 1px #b7d1f6; }
+.task-reference-overview .tbo-field.is-selected { outline: 2px solid #1677ff; outline-offset: -2px; background: #eef5ff; }
+.task-reference-overview .tbo-long-field { grid-column: 1 / -1; min-width: 0; }
+.task-reference-overview .tbo-long-field details { padding: 5px 12px; border-bottom: 1px solid #edf0f5; font-size: 11px; }
+.task-reference-overview .tbo-long-field summary { color: #607188; cursor: pointer; }
+.task-reference-overview .tbo-long-field details p { padding: 8px 0; margin: 0; color: #4c596b; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-rule-counts { display: flex; gap: 8px 16px; flex-wrap: wrap; margin: 8px 0 12px; color: #8290a3; font-size: 11px; }
+.task-rule-counts b { color: #4c596b; font-weight: 600; }
+.task-reference-overview .tbo td .tbo-field { padding: 2px 4px; min-height: 24px; }
+.task-reference-review { margin-top: 14px; scroll-margin-top: 16px; }
+.task-reference-review > .ant-card { border: 1px solid #e8ecf2; border-radius: 9px; }
+.task-reference-review > .ant-card > .ant-card-body { padding: 0 17px 16px; }
+.task-review-runbar { display: flex; flex-wrap: wrap; gap: 7px 16px; align-items: center; padding: 10px 0; color: #7e8a9b; font-size: 11px; border-bottom: 1px solid #edf0f5; }
+.task-review-current-status { color: #4c596b; }
+.task-review-runbar .review-resolution-progress { margin: 0 0 0 auto; min-width: 170px; }
+.task-reference-review .ant-tabs-nav { margin-bottom: 12px; }
+.task-reference-review .ant-tabs-tab { padding-block: 11px; font-size: 13px; }
+.task-reference-review .ant-tabs-extra-content .ant-btn { padding-inline: 4px; font-size: 12px; }
+.task-reference-review .tab-head { margin: 10px 0; }
+.task-reference-review .ant-statistic-title { font-size: 11px; margin-bottom: 0; }
+.task-reference-review .ant-statistic-content { font-size: 21px; }
+.task-reference-review .rule-risk-summary { border-left-width: 2px; padding: 7px 10px; }
+.task-reference-review .comparison-group h3 { font-size: 13px; margin: 13px 0 7px; }
+.task-numbered-rules { background: #fafbfd; border-color: #e6eaf0; border-radius: 6px; }
+.task-numbered-rules > .ant-collapse-item > .ant-collapse-header { padding: 9px 12px; font-size: 12px; align-items: center; }
+.task-numbered-rules .ant-collapse-header-text > span { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.task-reference-review .ant-collapse-content-box { padding: 12px 15px; }
+.task-reference-review .ant-table-wrapper { overflow-x: auto; }
+.task-reference-review .ant-table-cell { overflow-wrap: anywhere; font-size: 12px; }
+.task-reference-review .why, .task-reference-review .sug { font-size: 12px; overflow-wrap: anywhere; }
+.task-reference-review .sub-rule { padding: 3px 0 12px; }
+.task-reference-review .sub-rule + .sub-rule { border-top: 1px solid #dce3ec; margin-top: 5px; padding-top: 16px; }
+.task-reference-review .sub-rule-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 8px; }
+.task-reference-review .sub-rule-number { color: #31577f; font-weight: 700; flex-shrink: 0; }
+.task-reference-review .sub-rule-head .rname { font-weight: 600; }
+.task-reference-review .sub-rule-head .ant-tag { margin-inline-end: 0; }
+.task-numbered-rules .rule-dimension { color: #7d8898; font-size: 11px; margin-left: 5px; }
+.rule-review-actions { margin-top: 10px; padding-top: 9px; border-top: 1px solid #edf0f5; }
+.review-current-risk { display: inline-block; flex-shrink: 0; width: 9px; height: 9px; margin-inline: 5px; border-radius: 50%; background: #8692a3; }
+.review-current-risk.risk-high { background: #cf2f24; }
+.review-current-risk.risk-medium { background: #b45309; }
+.review-current-risk.risk-low { background: #1c7a43; }
+.task-review-page .rule-risk-tag.risk-high { color: #cf2f24; background: #fdeeec; border-color: #f3c4bf; }
+.task-review-page .rule-risk-tag.risk-medium { color: #b45309; background: #fdf5e6; border-color: #f2ddb4; }
+.task-review-page .rule-risk-tag.risk-low { color: #1c7a43; background: #eaf6ee; border-color: #c3e3cd; }
+.review-risk-tools .review-rule-count { margin-left: auto; white-space: nowrap; }
+#task-review-actions, [id^="business-finding-"] { scroll-margin-top: 16px; }
+.task-pending-navigation { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.task-pending-item { display: flex; align-items: flex-start; gap: 7px; padding: 11px 0; border-bottom: 1px solid #edf0f5; }
+.task-pending-item > span:not(.ant-tag) { min-width: 0; flex: 1; }
+.task-pending-item b { display: block; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.task-pending-item small { display: block; margin-top: 3px; color: #8290a3; overflow-wrap: anywhere; }
+.task-pending-item .ant-btn { flex-shrink: 0; }
+@media (max-width: 1080px) {
+  .task-reference-workspace { grid-template-columns: 210px minmax(0, 1fr); }
+}
+@media (max-width: 780px) {
+  .task-reference-workspace { grid-template-columns: minmax(0, 1fr); }
+  .task-reference-materials { border-right: 0; border-bottom: 1px solid #e8ecf2; }
+  .task-review-runbar .review-resolution-progress { margin-left: 0; flex: 1; }
+  .task-heading-pending { margin-left: 0; }
+  .task-reference-review > .ant-card > .ant-card-body { padding: 0 10px 12px; }
+  .task-reference-review .ant-tabs-nav-wrap { min-width: 0; }
+  .task-reference-review .ant-tabs-extra-content .ant-btn { font-size: 11px; }
+}

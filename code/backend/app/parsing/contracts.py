@@ -43,7 +43,14 @@ def validate_field_resolution(item: dict, spec: dict, doc_code: str) -> dict:
             elif isinstance(reminder,str):
                 item['reminder']=(reminder+'\n'+note).strip()
     elif data_type in {'money','decimal','list','rows'}:
-        value=normalize(item.get('value'),data_type)
+        raw=item.get('value')
+        # Accept the SDK's single-key rows envelope as the same DTO shape.
+        # Keep row contents and the existing normalizer/validation unchanged.
+        if (data_type=='rows' and isinstance(raw,dict) and set(raw)=={'rows'}
+                and isinstance(raw['rows'],list)
+                and all(isinstance(row,dict) for row in raw['rows'])):
+            raw=raw['rows']
+        value=normalize(raw,data_type)
     else:
         value=item.get('value')
         if value is not None and not isinstance(value,str):

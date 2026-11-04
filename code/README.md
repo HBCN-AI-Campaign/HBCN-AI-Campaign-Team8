@@ -3,12 +3,11 @@
 全组协作入口：[架构接线总览](../docs/integration/README.md) · [详细接口与时序](../docs/integration/接口与时序.md) · [实名分工与验收](../docs/integration/分工与验收.md)。包含现状/目标区别，不能把规划接口当已上线能力。
 
 > HBCN AI Campaign · Team 8
-> 前后端一体 POC：**数据库 → 解析 Agent → 规则引擎 → 专项审核 Agent → API → 前端**
+> 当前链路：**上传受理与持久执行 → 解析与字段工作值 → 全量规则进入 C1/Jev/SDK → 初判与提醒落表 → 前端查改及人工终审**
 
-一套面向境外贷款单据的智能审核系统。业务经办人上传单据、系统自动解析识别字段，
-审核人员触发核对：**规则引擎**完成可硬核对的确定性检查，**专项审核 Agent**
-承接需外部能力的检查（节假日、汇率、提单验真、制裁名单、法规检索等），
-最终给出通过 / 不通过 / 需人工处置的结论。
+一套面向境外贷款单据的智能审核系统。业务经办人上传单据后，解析链提取字段、来源与核实状态；规则引擎整理事实和计算，全量结果进入现有 C1/Jev/SDK 链产生初判及提醒，人工最后查改和终审。外部检索是否执行以授权工具的实际回执为准，不能按已删除的旧专项审核桩理解当前实现。
+
+当前网站版本及可见限制见[2026-11-02 只读核对](../docs/integration/网站现状核对与流程文档整理-20261102.md)。下方安装命令是独立开发示例，不是当前运行站点的启停或发布手册；现有站点使用配置化数据库、持久队列与 worker，不能用新建 SQLite 或仅启动 API 代替。
 
 自有前端已统一为 React；慧眼助手从顶栏或 `/assistant` 进入，直接使用 Ant Design X 聊天组件，通过 OpenCode runtime 调用汇丰模型 API。任务接入、SSE 契约、环境配置及联调结果见 [助手接入文档](../docs/ai-assistant/README.md) 和 [React 前端说明](frontend/README.md)。审核最终结论须由有权限人员确认。
 
@@ -84,7 +83,7 @@ GET /api/parsing/runs/{run_id}            → 返回实际状态、诊断和解�
 
 ---
 
-## �🔍 定位原文（字段级 PDF 高亮）
+## 定位原文（字段级 PDF 高亮）
 
 具备有效页码和真实坐标的字段/规则证据可定位并高亮原件；缺少坐标时显示“无法定位”，不能画示例框或据此声称已经核验。
 
@@ -149,7 +148,7 @@ npm install        # 首次安装依赖
 npm run dev        # 启动开发服务器（http://localhost:5173）
 ```
 
-前端 `/api` 已配置代理到 `http://127.0.0.1:8000`，无需额外跨域配置。
+前端 `/api`、原件路由的代理目标由 `vite.config.ts` 中 `apiTarget` 决定；启动前核对 `HBCN_API_TARGET` 与实际后端端口。独立开发示例可使用 8000，当前本机站点使用 8001，不要因旧示例重启或占用现有服务。
 
 ### 3️⃣ 打开浏览器
 
@@ -181,7 +180,7 @@ npm run dev        # 启动开发服务器（http://localhost:5173）
 
 ## 技术栈
 
-**后端**：FastAPI · SQLAlchemy 2.0 · Pydantic 2 · python-jose (JWT) · bcrypt · SQLite（默认）/ PostgreSQL（可选）
+**后端**：FastAPI · SQLAlchemy 2.0 · Pydantic 2 · python-jose (JWT) · bcrypt；数据库和执行后端按运行配置区分。独立 SQLite 开发方式与 PostgreSQL/Procrastinate 持久队列不能视为等价部署。
 
 **前端**：Vite 6 · React 18 · TypeScript · zustand · React Router 6 · Ant Design 5 · axios · pdfjs-dist
 
@@ -206,7 +205,7 @@ cp .env.example .env
 
 ## 常见问题
 
-- **端口被占用**：后端 `pkill -f "uvicorn app.main:app"`；前端改 `vite.config.ts` 的 `server.port`。
-- **改了后端代码没生效**：启动命令未加 `--reload`，需重启 uvicorn。
+- **端口被占用**：先识别该端口所属站点与进程，独立开发选择空闲端口；不按进程名批量终止既有服务。
+- **改了后端代码没生效**：先核对实际启动目录、固定发布版本、重载配置和 worker；重启由该站点负责会话协调，刷新页面不能替代 API/worker 加载新版本。
 - **登录接口**：使用 OAuth2 表单编码（`username=...&password=...`），非 JSON。
 - **数据库结构变化**：先核对实际连接目标和备份，再使用迁移；账号初始化不替代迁移，也不应删除已有业务库。

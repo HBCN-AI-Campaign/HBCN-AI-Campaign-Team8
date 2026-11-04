@@ -25,6 +25,8 @@ def prepare_evidence(retrieved: list[dict], experts: list[dict]) -> list[dict]:
             'text': str(item.get('text') or '')[:4000],
             'source': str(item.get('source') or '')[:500],
             'page': item.get('page'),
+            **{key: item[key] for key in ('document_id', 'chunk_id', 'source_url', 'reader_url')
+               if item.get(key) is not None},
         })
     return prepared
 
@@ -41,4 +43,6 @@ def cited_sources(answer: str, evidence: list[dict], *, tool_used: bool) -> tupl
         'evidence_type': available[ref]['type'],
         'label': available[ref]['source'], 'source': available[ref]['source'],
         'detail': available[ref]['text'][:180], 'page': available[ref].get('page'),
+        **{key: available[ref][key] for key in ('document_id', 'chunk_id', 'source_url', 'reader_url')
+           if available[ref].get(key) is not None},
     } for ref in refs], True

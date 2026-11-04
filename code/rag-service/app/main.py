@@ -30,6 +30,7 @@ from .runtime_client import RuntimeErrorResponse, SDKRuntime
 from .version import API_CONTRACT_VERSION, SERVICE_VERSION
 from .rerank import reranker_configured
 from .evidence_validation import EvidenceValidationBoundary
+from .personal_namespace import PersonalNamespaceBoundary
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi.responses import JSONResponse
 
@@ -48,7 +49,7 @@ _BELOW_MIN_SCORE_WARNING = (
 
 @asynccontextmanager
 async def lifespan(application):
-    if engine_kind() == "postgres":
+    if engine_kind() == "postgres" and not settings.RAG_PERSONAL_NAMESPACES_ENABLED:
         try:
             engine = await run_in_threadpool(get_engine)
             await run_in_threadpool(engine.documents.recover_interrupted)
@@ -180,6 +181,7 @@ class ContractIdentityMiddleware:
 
 app.add_middleware(EvidenceValidationBoundary)
 app.add_middleware(ContractIdentityMiddleware)
+app.add_middleware(PersonalNamespaceBoundary)
 
 
 @app.get("/api/v1/capabilities", response_model=Capabilities, dependencies=[Depends(require_service_token)])

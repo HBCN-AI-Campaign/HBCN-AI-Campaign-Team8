@@ -61,7 +61,25 @@ class BusinessAdapterTests(unittest.TestCase):
 
 
 class BusinessTransportTests(unittest.TestCase):
-    def execute(self, operation, payload, frames):
+    def test_rule_receipt_preserves_evidence_without_parsing_final_chat_text(self):
+        evidence = [{"doc_code": "SYNTHETIC-DRAW", "page": 1,
+                     "text": "Full original quotation dated October 24, 2023.", "bbox": None}]
+        result, requests = self.execute("rule_review", {"items": [{"id": "R1"}]}, [
+            {"event": "assistant_result", "answer": '{"items":[', "structured": {"items": [
+                {"id": "R1", "status": "needs_review", "reason": "缺少授信函，暂无法核对。",
+                 "reminder": "补充对应授信函后复核。", "evidence_refs": evidence}]}}
+        ])
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["items"][0]["evidence_refs"], evidence)
+        self.assertEqual(result["items"][0]["reason"], "缺少授信函，暂无法核对。")
+        instructions = json.loads(requests[-1].content)["instructions"]
+        self.assertIn("submit_business_review_result tool", instructions)
+        self.assertIn("one or two short sentences", instructions)
+        self.assertIn("one short actionable next step", instructions)
+        self.assertIn("not truncation limits", instructions)
+        self.assertIn("full source quotations", instructions)
+
+    def execute(self, operation, payload, frames, *, model=None):
         requests = []
         async def handler(request):
             requests.append(request)
@@ -70,8 +88,21 @@ class BusinessTransportTests(unittest.TestCase):
             return httpx.Response(200, text="".join("data: " + json.dumps(frame) + "\n\n" for frame in frames))
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         with patch("app.assistant_business.httpx.AsyncClient", return_value=client), patch("app.assistant_business.settings.ASSISTANT_RUNTIME_URL", "http://runtime"), patch("app.assistant_business.settings.ASSISTANT_RUNTIME_TOKEN", "secret"):
-            result = run_business_analysis(operation, payload)
+            result = run_business_analysis(operation, payload, model=model)
         return result, requests
+
+    def test_rule_model_override_and_complexity_survive_structured_handoff(self):
+        item = {"id": "R1", "status": "needs_review", "reason": "Terms need semantic review",
+                "review_issue": "complex_reasoning", "risk_level": "medium",
+                "risk_reason": "Unresolved scope", "related_fields": [{"doc_id": 1, "field_key": "purpose"}]}
+        for model in ("deepseek-v4.1-flash", "glm-5.3"):
+            with self.subTest(model=model):
+                result, requests = self.execute("rule_review", {"items": [{"id": "R1"}]},
+                    [{"event": "assistant_result", "structured": {"items": [item]}}], model=model)
+                self.assertIsNone(result["error"])
+                self.assertEqual(json.loads(requests[-1].content)["model"], model)
+                for key in ("review_issue", "risk_level", "risk_reason", "related_fields"):
+                    self.assertEqual(result["items"][0][key], item[key])
 
     def test_full_payload_bypasses_chat_truncation_and_preserves_amount(self):
         documents = [{"source_scope": str(i), "text": "x" * 20000} for i in range(25)]
@@ -119,7 +150,8 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertIn("the original rule result is a reference, not a required conclusion", instructions)
         self.assertIn("hypothetical exceptions without evidence cannot negate an established violation", instructions)
         self.assertIn("When no violation is established and missing evidence or required external verification prevents a conclusion", instructions)
-        self.assertIn("evaluate every subrule in rule_result.source_definition.sub_rules", instructions)
+        self.assertIn("For every rule with rule_result.source_definition.sub_rules", instructions)
+        self.assertIn("evaluate every listed subrule", instructions)
         self.assertIn("source_definition_original and mapping rows are audit history", instructions)
         self.assertIn("transferred subrules belong to their designated independent items", instructions)
         self.assertEqual(result["items"][0]["subrule_results"], assessments)

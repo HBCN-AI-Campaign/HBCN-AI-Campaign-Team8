@@ -48,6 +48,25 @@ class CollaborationTests(unittest.TestCase):
         audit = self.client.get(self.base + '/audit', headers=self.reviewer_headers).json()
         self.assertEqual([row['action'] for row in reversed(audit)], ['member_invited', 'member_revoked'])
 
+    def test_membership_events_survive_refresh_without_fabricating_legacy_events(self):
+        with self.session_factory() as db:
+            db.add(AssistantEvent(session_id=self.room, payload={'event': 'members_changed'}))
+            db.commit()
+        self.invite()
+        joined_room = self.client.get(self.base, headers=self.expert_headers).json()
+        joined = joined_room['membership_events']
+        self.assertEqual(len(joined), 1)
+        self.assertEqual(joined[0]['subject_name'], '单证同事')
+        self.assertEqual(joined[0]['subject_id'], self.expert_id)
+        self.assertEqual(joined[0]['actor_id'], self.reviewer_id)
+        self.assertEqual(joined[0]['action'], 'joined')
+        self.assertTrue(joined[0]['created_at'].endswith('Z'))
+        self.client.delete(self.base + f'/members/{self.expert_id}', headers=self.reviewer_headers)
+        refreshed = self.client.get(self.base, headers=self.reviewer_headers).json()
+        self.assertEqual([item['action'] for item in refreshed['membership_events']], ['joined', 'removed'])
+        self.assertTrue(all(item['id'] <= refreshed['event_cursor'] for item in refreshed['membership_events']))
+        self.assertEqual(self.client.get(self.base, headers=self.expert_headers).status_code, 404)
+
     def test_experts_use_real_profiles_and_reviewer_permissions(self):
         self.assertEqual(self.client.get('/api/assistant/experts', headers=self.operator_headers).status_code, 403)
         self.client.put('/api/assistant/experts/me', headers=self.expert_headers,
@@ -275,6 +294,38 @@ class CollaborationTests(unittest.TestCase):
                                 and event['status'] == 'cancelled' for event in page['events']))
             self.assertEqual(self.client.get(self.base + '/events', headers=self.expert_headers).status_code, 404)
 
+    def test_event_page_cannot_hide_terminal_event_when_worker_finishes_between_reads(self):
+        from sqlalchemy.orm import Query
+        from app.assistant_collaboration import _finish_run
+
+        with patch('app.routers.assistant_collaboration.launch_run'):
+            response = self.client.post(self.base + '/runs', headers=self.reviewer_headers,
+                                        json={'content': '核验事件快照'})
+        self.assertEqual(response.status_code, 202)
+        run_id = response.json()['id']
+        original_all = Query.all
+        interleaved = []
+
+        def finish_after_events_read(query):
+            rows = original_all(query)
+            if not interleaved and query.column_descriptions[0]['entity'] is AssistantEvent:
+                interleaved.append(True)
+                with self.session_factory() as worker_db:
+                    _finish_run(worker_db, run_id, 'cancelled')
+            return rows
+
+        with patch.object(Query, 'all', finish_after_events_read):
+            page = self.client.get(self.base + '/events', headers=self.reviewer_headers).json()
+        self.assertEqual(interleaved, [True])
+        terminal_events = [row for row in page['events']
+                           if row['event'] == 'run_end' and row['run_id'] == run_id]
+        self.assertTrue(page['active_run'] is not None or terminal_events, page)
+        replay = self.client.get(self.base + '/events', params={'after_id': page['cursor']},
+                                 headers=self.reviewer_headers).json()
+        self.assertIsNone(replay['active_run'])
+        self.assertEqual([row['status'] for row in replay['events']
+                          if row['event'] == 'run_end' and row['run_id'] == run_id], ['cancelled'])
+
     def test_downgraded_owner_cannot_list_or_read_shared_history(self):
         self.invite()
         with self.session_factory() as db:
@@ -360,8 +411,8 @@ class CollaborationTests(unittest.TestCase):
             'name': '覆盖旧版本', 'desc': '不应覆盖', 'instructions': '旧表单内容。', 'expected_revision': 1,
         })
         self.assertEqual(stale.status_code, 409)
-        self.assertEqual(self.client.delete(endpoint + '/' + skill['id'], headers=self.expert_headers).status_code, 404)
-        self.assertEqual(self.client.delete(endpoint + '/' + skill['id'], headers=self.reviewer_headers).json(), {'deleted': True})
+        self.assertEqual(self.client.delete(endpoint + '/' + skill['id'] + '?expected_revision=2', headers=self.expert_headers).status_code, 404)
+        self.assertEqual(self.client.delete(endpoint + '/' + skill['id'] + '?expected_revision=2', headers=self.reviewer_headers).json(), {'deleted': True})
         self.assertNotIn(skill['id'], [item['id'] for item in self.client.get('/api/assistant/v1/skills', headers=self.reviewer_headers).json()])
 
     def test_workflow_client_uses_delegated_business_auth_and_resumes_same_run(self):

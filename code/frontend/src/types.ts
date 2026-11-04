@@ -181,12 +181,20 @@ export interface BusinessReviewFinding {
   route?: string | null
   model_trace?: unknown
   rule_result_before_c1?: unknown
-  c1_review?: { status: BusinessFindingStatus; reason?: string | null; why?: string | null; [key: string]: unknown } | null
+  c1_review?: {
+    status: BusinessFindingStatus; reason?: string | null; why?: string | null
+    analysis_diagnostics?: { code: string; message: string }[]
+    trace?: { analysis_issue?: string; [key: string]: unknown }[]
+    [key: string]: unknown
+  } | null
   hard_rule_difference?: unknown
   evidence: unknown[]
   resolution?: BusinessReviewResolution | null
   business_conflict?: string
   candidate_reference?: { status: 'unverified'; why: string; notice: string; evidence: unknown[] }
+  risk_level?: 'high' | 'medium' | 'low' | null
+  risk_reason?: string | null
+  related_fields?: { doc_id: number; field_key: string }[]
 }
 
 export interface BusinessReviewAdvisory {
@@ -198,6 +206,17 @@ export interface BusinessReviewAdvisory {
   created_at?: string
 }
 
+export interface BusinessReviewVersion {
+  schema: 'business-review-version/1'
+  status: 'recorded' | 'not_run'
+  task_code: string
+  run_id: number | null
+  input_hash: string | null
+  rule_snapshot_status: 'recorded' | 'not_recorded' | 'invalid'
+  rule_snapshot_hash: string | null
+  binding_hash: string | null
+}
+
 export interface BusinessReviewRun {
   run_id?: number
   task_code?: string
@@ -206,6 +225,7 @@ export interface BusinessReviewRun {
   status: 'not_run' | 'needs_review' | 'ready_for_approval'
   is_current: boolean
   input_hash?: string
+  review_version?: BusinessReviewVersion | null
   /** Current task snapshot, distinct from the stored review's input_hash. */
   current_input_digest?: string
   current_supplement_digest?: string
@@ -225,6 +245,7 @@ export interface BusinessReviewRun {
     unknown_node_ids?: string[]
     runs?: unknown[]
     calls?: unknown[]
+    rule_settings_snapshot?: { status: 'recorded' | 'not_recorded'; snapshot_hash: string | null } | null
     field_resolution?: { errors?: Record<string, unknown>[]; [key: string]: unknown } | null
     skipped?: { rule_id?: string; code?: string; reason: string }[]
   }
@@ -244,6 +265,7 @@ export interface RunSummary {
   task_code: string
   counts: Record<string, number>
   results: CheckResult[]
+  execution?: ExecutionInfo | null
 }
 
 export interface DashboardStats {

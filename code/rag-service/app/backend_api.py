@@ -25,10 +25,20 @@ from .document_store import DocumentConflict
 from .document_quality import QualityReview
 from .reference_security import ReferenceForbidden, resolve_principal
 from .web_context import WebSnapshot, WebContextSource
+from .personal_namespace import current_namespace, NAMESPACE_CONTRACT
 
 
 router = APIRouter(prefix="/api/v1")
 answer_slots = threading.BoundedSemaphore(4)
+
+
+@router.get("/namespace")
+def personal_namespace_contract():
+    # No DB initialization or model/provider calls. Must be checked before upload.
+    if not current_namespace.get() or not settings.RAG_PERSONAL_NAMESPACES_ENABLED:
+        raise HTTPException(503, "此实例未开启个人知识库隔离")
+    return {"contract": NAMESPACE_CONTRACT, "isolation": "personal_schema",
+            "document_retry": True, "document_retrieval_toggle": True}
 
 
 class ConversationMessage(BaseModel):
@@ -183,7 +193,33 @@ def document_status(document_id: str):
 def retry_document(document_id: str):
     if engine_kind() == "local":
         raise HTTPException(409, "本地引擎同步完成入库，不支持异步重试；请核对失败原因后重新上传")
-    return {"document": postgres_engine().retry(valid_uuid(document_id))}
+    try:
+        return {"document": postgres_engine().retry(valid_uuid(document_id))}
+    except LookupError:
+        raise HTTPException(404, "文档不存在") from None
+    except DocumentConflict:
+        raise HTTPException(409, "只能重试处理失败的文档") from None
+
+
+class DocumentRetrievalToggle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+    expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.put("/documents/{document_id}/retrieval")
+def toggle_document_retrieval(document_id: str, payload: DocumentRetrievalToggle):
+    if not current_namespace.get():
+        raise HTTPException(403, "此入口仅供个人知识库使用")
+    engine = postgres_engine()
+    try:
+        row = engine.documents.set_retrieval(valid_uuid(document_id), engine.chunks,
+            **payload.model_dump(), actor=current_namespace.get())
+    except LookupError:
+        raise HTTPException(404, "文档不存在") from None
+    except DocumentConflict:
+        raise HTTPException(409, "文档尚未完成处理或内容版本已变化") from None
+    return {"document": engine.documents.public(row)}
 
 
 class DocumentWithdrawal(BaseModel):

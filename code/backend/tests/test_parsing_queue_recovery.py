@@ -242,7 +242,7 @@ class QueueRecoveryTests(unittest.TestCase):
         with patch.object(service,'list_executions',return_value=[run]) as listing:
             with self.sessions() as db:
                 rows=task_submission.list_runs(SimpleNamespace(id=37,role=Role.OPERATOR),db)
-        self.assertEqual(listing.call_args.kwargs,{'owner_id':37})
+        self.assertEqual(listing.call_args.kwargs,{'owner_id':37,'stage':'parse'})
         self.assertEqual(rows[0]['task_state'],'failed')
         self.assertEqual(rows[0]['task_error'],run['task_error'])
         self.assertEqual(rows[0]['task_error_code'],run['task_error_code'])

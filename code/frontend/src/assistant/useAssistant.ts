@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import { AssistantApiError, assistantApi } from './api'
-import { CollaborationApiError, collaborationApi, restoreActiveReply, STOP_ASSISTANT_RUN } from './collaboration'
+import { CollaborationApiError, collaborationApi, restoreActiveReply, STOP_ASSISTANT_RUN, toolStep } from './collaboration'
 import type { Run } from './collaboration'
-import type { AssistantCapabilities, AssistantMessage, AssistantSession, AssistantSkill, AssistantStep, AssistantTaskOption } from './types'
+import type { MembershipEvent, AssistantCapabilities, AssistantMessage, AssistantSession, AssistantSkill, AssistantStep, AssistantTaskOption, AssistantTurnOptions } from './types'
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : '助手请求失败，请稍后重试'
 const accessWasRevoked = (error: unknown) =>
@@ -25,6 +25,7 @@ export function useAssistant(initialTask = '') {
   const role = useAuthStore((state) => state.role)
   const [sessions, setSessions] = useState<AssistantSession[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
+  const [membershipEvents,setMembershipEvents]=useState<MembershipEvent[]>([])
   const [messages, setMessages] = useState<AssistantMessage[]>([])
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null)
   const [capabilitiesLoading, setCapabilitiesLoading] = useState(true)
@@ -44,11 +45,22 @@ export function useAssistant(initialTask = '') {
   const replay = useRef<{ runId: string; cursor: number; events: import('./collaboration').RoomEvent[] } | null>(null)
   const shared = sessions.some((item) => item.id === activeId && item.shared)
 
+  useEffect(() => {
+    if (activeId === null && !stream.current) setTaskCode(initialTask)
+  }, [initialTask, activeId])
+
   const refreshSession = useCallback(async () => {
-    if (activeId === null || stream.current) return
+    if (activeId === null) return
     const request = generation.current
     try {
       const detail = await assistantApi.session(activeId)
+      if(request!==generation.current)return
+      // A membership refresh must remain visible while a model stream is in flight.
+      if(stream.current){
+        setMembershipEvents(detail.membership_events||[])
+        setSessions(items=>items.map(item=>item.id===detail.id?detail:item))
+        return
+      }
       let restored = detail.messages.map(restoredMessage)
       if (detail.active_run) {
         const cache = replay.current?.runId === detail.active_run.id ? replay.current : { runId: detail.active_run.id, cursor: 0, events: [] }
@@ -64,6 +76,7 @@ export function useAssistant(initialTask = '') {
       } else replay.current = null
       if (request !== generation.current || stream.current) return
       setMessages(restored)
+      setMembershipEvents(detail.membership_events || [])
       setActiveRun(detail.active_run || null)
       setSessions((items) => items.map((item) => item.id === detail.id ? detail : item))
       setError('')
@@ -72,6 +85,7 @@ export function useAssistant(initialTask = '') {
         if (accessWasRevoked(cause)) {
           setSessions((items) => items.filter((item) => item.id !== activeId))
           setMessages([])
+          setMembershipEvents([])
           setActiveRun(null)
           setActiveId(null)
           setTaskCode('')
@@ -111,6 +125,7 @@ export function useAssistant(initialTask = '') {
         if (activeId !== null && !items.some((item) => item.id === activeId)) {
           generation.current += 1
           setMessages([])
+          setMembershipEvents([])
           setActiveRun(null)
           replay.current = null
           setActiveId(null)
@@ -174,6 +189,7 @@ export function useAssistant(initialTask = '') {
     setSwitching(false)
     setActiveId(null)
     setMessages([])
+          setMembershipEvents([])
     setActiveRun(null)
     replay.current = null
     setTaskCode(nextTask)
@@ -193,6 +209,7 @@ export function useAssistant(initialTask = '') {
         ? items.map((item) => item.id === id ? session : item) : [session, ...items])
       setActiveId(id)
       setMessages(session.messages.map(restoredMessage))
+      setMembershipEvents(session.membership_events || [])
       setActiveRun(session.active_run || null)
       setTaskCode(session.task_code || '')
       setSkillId(undefined)
@@ -225,6 +242,8 @@ export function useAssistant(initialTask = '') {
       if(request===generation.current)setSwitching(false)
     }
   },[activeId,taskCode,loading,switching])
+  const prepareCollaboration = useCallback(async()=>Boolean(taskCode&&await prepareWorkspace()),[taskCode,prepareWorkspace])
+
   const deleteSession = useCallback(async (id: number) => {
     if (stream.current) return false
     try {
@@ -236,7 +255,7 @@ export function useAssistant(initialTask = '') {
     return false
   }, [activeId, newConversation])
 
-  const send = useCallback(async (text: string, accepted?: () => void) => {
+  const send = useCallback(async (text: string, accepted?: () => void, options?: AssistantTurnOptions) => {
     const content = text.trim()
     if (!content || loading || switching || stream.current) return
     if (activeRun) {
@@ -267,10 +286,11 @@ export function useAssistant(initialTask = '') {
       }
       if (controller.signal.aborted) return
       localId = `reply:${crypto.randomUUID()}`
-      const user: AssistantMessage = { id: `user:${localId}`, role: 'user', content, status: 'completed', steps: [], citations: [] }
-      const reply: AssistantMessage = { id: localId, role: 'assistant', content: '', status: 'running', streaming: true, steps: [], citations: [] }
+      const user: AssistantMessage = { id: `user:${localId}`, role: 'user', created_at:new Date().toISOString(), author_name:useAuthStore.getState().displayName, content, status: 'completed', steps: [], citations: [] }
+      const reply: AssistantMessage = { id: localId, created_at:new Date().toISOString(), role: 'assistant', content: '', status: 'running', streaming: true, steps: [], citations: [] }
       setMessages((items) => [...items, user, reply])
-      for await (const event of collaborationApi.streamMessage(id, content, taskCode, skillId, controller.signal)) {
+      for await (const event of collaborationApi.streamMessage(id, content, taskCode,
+        options?.source_policy === 'knowledge_only' ? undefined : skillId, controller.signal, options)) {
         if (controller.signal.aborted) break
         if (!acceptedDraft) { accepted?.(); acceptedDraft = true }
         if (event.event === 'run_started' && event.run) {
@@ -278,11 +298,7 @@ export function useAssistant(initialTask = '') {
         } else if (event.event === 'step' && event.step) {
           update((message) => ({ ...message, steps: upsertStep(message.steps, event.step!) }))
         } else if (event.event === 'tool' && event.tool) {
-          const tool = event.tool
-          const step: AssistantStep = {
-            key: `tool:${tool.name}`, label: '读取授权证据', status: tool.status,
-            detail: tool.status === 'completed' ? `已检索 ${tool.result_count ?? 0} 条证据` : tool.status === 'running' ? '正在读取本轮授权证据' : '证据读取失败',
-          }
+          const step = toolStep(event.tool)
           update((message) => ({ ...message, steps: upsertStep(message.steps, step) }))
         } else if (event.event === 'delta') {
           update((message) => ({ ...message, content: message.content + (event.delta || '') }))
@@ -337,10 +353,10 @@ export function useAssistant(initialTask = '') {
   }, [activeId, refreshSession])
 
   return {
-    sessions, activeId, messages, capabilities, tasks, skills, taskCode, skillId,
+    sessions, activeId, messages, membershipEvents, capabilities, tasks, skills, taskCode, skillId,
     loading, capabilitiesLoading, switching, sending, error, notice, setSkillId, setError,
     refreshCapabilities, refreshSkills, newConversation, selectSession, deleteSession, send,
-    shared, activeRun, refreshSession, discuss, prepareWorkspace,
+    shared, activeRun, refreshSession, discuss, prepareCollaboration, prepareWorkspace,
     stop: () => stream.current?.abort(STOP_ASSISTANT_RUN),
   }
 }

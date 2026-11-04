@@ -41,7 +41,7 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
         if incoming.replaces_doc_code:replaced.add(incoming.replaces_doc_code)
         if incoming.pdf_file in seen_files:raise HTTPException(422,"同一原件不能重复添加")
         seen_files.add(incoming.pdf_file)
-        try:fields,sources=verified_document(incoming,user.id)
+        try:fields,sources=verified_document(incoming,user.id,db=db)
         except (ValueError,FileNotFoundError,KeyError):
             raise HTTPException(422,"原件与解析回执校验失败，请核对文件及识别结果后重新提交") from None
         for item in incoming.field_verifications:

@@ -1,0 +1,53 @@
+/* Feedback layout only: long server reasons must remain readable in the viewport. */
+.ant-message .ant-message-notice-content {
+  max-width: min(560px, calc(100vw - 32px));
+  max-height: min(40vh, 320px);
+  overflow: auto;
+  text-align: start;
+}
+
+.ant-message .ant-message-custom-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ant-message .ant-message-custom-content > .anticon {
+  flex: none;
+  margin-inline-end: 0;
+  margin-top: 3px;
+}
+
+.ant-message .ant-message-custom-content > span:last-child {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ant-app .ant-alert,
+.ant-app .ant-alert-content {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ant-app .ant-alert-message,
+.ant-app .ant-alert-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .ant-app .ant-alert-with-description {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .ant-app .ant-alert-with-description .ant-alert-content {
+    flex-basis: calc(100% - 56px);
+  }
+
+  .ant-app .ant-alert-with-description .ant-alert-action {
+    margin: 8px 0 0 32px;
+    max-width: calc(100% - 32px);
+  }
+}

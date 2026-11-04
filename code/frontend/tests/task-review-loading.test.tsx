@@ -9,13 +9,12 @@ import type { BusinessReviewRun } from '@/types'
 const { api, auth } = vi.hoisted(() => ({
   api: { taskDetail: vi.fn(), getResults: vi.fn(), businessReview: vi.fn(), refreshParsing: vi.fn(),
     runBusinessReview: vi.fn(), resolveBusinessReview: vi.fn(), businessReviewAdvice: vi.fn(),
-    downloadBusinessReviewProcessReport: vi.fn() },
+    downloadBusinessReviewProcessReport: vi.fn(), parseFiles: vi.fn(), supplementTask: vi.fn() },
   auth: { role: 'operator', displayName: 'isolated synthetic operator' },
 }))
 vi.mock('@/api', () => ({ api }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (state: typeof auth) => unknown) => selector(auth) }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
-vi.mock('@/business-review/SupplementDocuments', () => ({ default: () => null }))
 vi.mock('@/views/task-object/MaterialSidebar', () => ({ default: () => null }))
 vi.mock('@/views/task-object/ParsingEvidencePanel', () => ({ default: () => null }))
 vi.mock('@/views/task-object/hooks/useObjectGraph', () => ({
@@ -49,6 +48,35 @@ beforeEach(() => {
 })
 
 describe('mounted task page and review panel share reads (isolated synthetic)', () => {
+  it('补件页自动识别但等用户确认才提交；提交后显示排队并切回材料页', async () => {
+    api.parseFiles.mockResolvedValue({ parse_run_id: 'receipt', documents: [{ doc_code: 'PI-1',
+      type_code: 'PAYMENT_INSTRUCTION', type_label: '支付指令', source_filename: '补件.pdf',
+      pdf_file: 'uploads/synthetic.pdf', fields: [] }] })
+    api.supplementTask.mockImplementation(async () => {
+      api.taskDetail.mockResolvedValue({ ...detail, status: 'pending' })
+      api.businessReview.mockResolvedValue({ ...review, execution: { id: 'e'.repeat(32), job_id: 3,
+        stage: 'review', status: 'queued', attempts: 0, retryable: false } })
+      return { ...detail, status: 'pending' }
+    })
+    mount('/?tab=final')
+    const submit = await screen.findByRole('button', { name: /确认提交并开始审核/ })
+    await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: {
+      files: [new File(['isolated synthetic'], '补件.pdf', { type: 'application/pdf' })] } })
+    await screen.findByText('识别完成，共 1 份补件单据，尚未提交审核', {}, { timeout: 10000 })
+    expect(api.supplementTask).not.toHaveBeenCalled()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.supplementTask).toHaveBeenCalledTimes(1))
+    expect(api.supplementTask).toHaveBeenCalledWith('SYNTHETIC', expect.objectContaining({
+      input_digest: 'synthetic-material-version', documents: [expect.objectContaining({ parse_run_id: 'receipt' })] }))
+    await screen.findByText('服务端执行状态：排队中')
+    expect(document.querySelector('[data-node-key="parsing-evidence"] [role="tab"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(api.parseFiles).toHaveBeenCalledTimes(1)
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
   it('解析切换为审核后更新同一任务详情，不依赖执行ID保持不变', async () => {
     const parse = { id: 'c'.repeat(32), job_id: 2, stage: 'parse' as const,
       status: 'running' as const, attempts: 1, retryable: false }
@@ -84,7 +112,7 @@ describe('mounted task page and review panel share reads (isolated synthetic)', 
     if (role === 'operator') expect(screen.queryByRole('button', { name: /开始初审|重试审核/ })).toBeNull()
   })
 
-  it('one failed read stays visible; refresh recovers and the unresolved process report stays accessible', async () => {
+  it('one failed read leaves report availability unconfirmed; refresh restores the existing process report', async () => {
     let reject!: (reason: Error) => void
     api.businessReview.mockReturnValueOnce(new Promise((_resolve, no) => { reject = no })).mockResolvedValue(review)
     mount()
@@ -94,7 +122,7 @@ describe('mounted task page and review panel share reads (isolated synthetic)', 
     expect(await screen.findByText('当前审核状态读取失败，暂时无法确认结论')).toBeTruthy()
     expect(screen.getByText('业务审核结果暂不可用')).toBeTruthy()
     await switchTab('final')
-    expect((screen.getByRole('button', { name: /查看审核过程报告/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: /查看审核过程报告（待确认）/ }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '刷新当前审核' }))
     await waitFor(() => expect(screen.queryByText('当前审核状态读取失败，暂时无法确认结论')).toBeNull())
     expect((screen.getByRole('button', { name: /查看审核过程报告/ }) as HTMLButtonElement).disabled).toBe(false)

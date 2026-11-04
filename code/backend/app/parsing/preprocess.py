@@ -3,9 +3,42 @@ from io import BytesIO
 from pathlib import Path
 from contextlib import ExitStack
 import math
+from threading import RLock
 
 from .config import ParserSettings
 from .contracts import Block, Page, ParseError
+
+# PDFium calls in this module share a mutex: its native library is not thread-safe.
+PDFIUM_LOCK = RLock()
+
+
+def render_selected_pages(path, numbers, cfg):
+    """Render only requested original pages; return per-page technical gaps, no OCR."""
+    import pypdfium2 as pdfium
+    pages, issues = [], []
+    with PDFIUM_LOCK, pdfium.PdfDocument(path) as pdf:
+        for number in sorted(set(numbers)):
+            if type(number) is not int or not 1 <= number <= len(pdf):
+                issues.append(dict(page=number,code='VISUAL_SOURCE_PAGE_OUT_OF_RANGE'))
+                continue
+            try:
+                handle = pdf[number-1]
+                try:
+                    width,height = handle.get_size()
+                    if not all(math.isfinite(v) and v > 0 for v in (width,height)):
+                        raise ParseError('INVALID_PAGE_SIZE')
+                    if width*height*cfg.render_scale**2 > cfg.max_pixels:
+                        raise ParseError('IMAGE_TOO_LARGE')
+                    bitmap = handle.render(scale=cfg.render_scale)
+                    try:
+                        image=bitmap.to_pil(); buffer=BytesIO()
+                        image.save(buffer,format='PNG')
+                        pages.append(Page(number,image.width,image.height,buffer.getvalue(),needs_ocr=False))
+                    finally:bitmap.close()
+                finally:handle.close()
+            except Exception as exc:
+                issues.append(dict(page=number,code='VISUAL_SOURCE_PAGE_FAILED',exception_type=type(exc).__name__))
+    return pages,issues
 
 
 def prepare(path: Path, cfg: ParserSettings) -> list[Page]:
@@ -30,6 +63,7 @@ def prepare(path: Path, cfg: ParserSettings) -> list[Page]:
     try:
         result = []
         with ExitStack() as resources:
+            resources.enter_context(PDFIUM_LOCK)
             render = resources.enter_context(pdfium.PdfDocument(path))
             if not 0 < len(render) <= cfg.max_pages:
                 raise ParseError("PAGE_LIMIT")

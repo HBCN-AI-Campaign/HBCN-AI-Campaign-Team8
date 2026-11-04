@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Layout, Tag, Avatar, Button, Dropdown, Tooltip, type MenuProps } from 'antd'
+import { Layout, Tag, Avatar, Button, Dropdown, Tooltip, Drawer, type MenuProps } from 'antd'
+import AssistantView from '@/views/AssistantView'
+import '@/assistant/assistant-panels.css'
 import { RobotOutlined } from '@ant-design/icons'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
@@ -32,15 +34,20 @@ function VersionTag() {
 
 function roleTag(role: string): { label: string; color: string } {
   const map: Record<string, { label: string; color: string }> = {
-    reviewer: { label: '审核人员', color: 'success' },
-    operator: { label: '业务经办人', color: 'warning' },
+    reviewer: { label: '审核人', color: 'success' },
+    operator: { label: '经办人', color: 'warning' },
   }
   return map[role] || { label: '未知', color: 'default' }
 }
 
 export default function MainLayout() {
   const navigate = useNavigate()
-  const isAssistant = useLocation().pathname === '/assistant'
+  const location = useLocation()
+  const isAssistant = location.pathname === '/assistant'
+  const isSettings = location.pathname === '/settings' || location.pathname.startsWith('/settings/')
+  const taskMatch = location.pathname.match(/^\/tasks\/([^/]+)$/)
+  const taskCode = taskMatch ? decodeURIComponent(taskMatch[1]) : ''
+  const [assistantOpen,setAssistantOpen]=useState(false)
   const displayName = useAuthStore((s) => s.displayName)
   const role = useAuthStore((s) => s.role)
   const logout = useAuthStore((s) => s.logout)
@@ -95,7 +102,9 @@ export default function MainLayout() {
 
         <div className="main-header-user" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <VersionTag />
-          {role === 'reviewer' && <Button type={isAssistant ? 'primary' : 'text'} icon={<RobotOutlined />} onClick={() => navigate('/assistant')}>慧眼助手</Button>}
+          <Button className="main-header-settings" aria-label="设置" type={isSettings ? 'primary' : 'text'}
+            aria-current={isSettings ? 'page' : undefined} onClick={() => navigate('/settings/rules')}>设置</Button>
+          {role === 'reviewer' && <Button type={isAssistant || assistantOpen ? 'primary' : 'text'} icon={<RobotOutlined />} aria-label="慧眼助手" aria-expanded={assistantOpen} onClick={() => setAssistantOpen(value=>!value)}>慧眼助手</Button>}
           <Tag color={tag.color}>{tag.label}</Tag>
           <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>
           <Dropdown menu={{ items: menuItems, onClick: onMenuClick }} placement="bottomRight">
@@ -109,6 +118,12 @@ export default function MainLayout() {
       <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : 20, overflow: isAssistant ? 'hidden' : 'auto', minHeight: 0 }}>
         <Outlet />
       </Content>
+      {!isAssistant && role === 'reviewer' && <Drawer rootClassName="assistant-float-drawer" className="assistant-float-shell"
+        placement="right" open={assistantOpen} onClose={()=>setAssistantOpen(false)} mask={false} push={false}
+        closable={false} destroyOnHidden={false} autoFocus={false} width="min(66.6667vw, 980px)" zIndex={900}
+        rootStyle={{top:64}} styles={{body:{padding:0,overflow:'hidden'}}}>
+        <AssistantView floating taskCode={taskCode} onCollapse={()=>setAssistantOpen(false)}/>
+      </Drawer>}
     </Layout>
   )
 }

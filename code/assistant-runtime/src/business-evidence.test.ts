@@ -1,8 +1,48 @@
 import { describe, expect, test } from "bun:test"
-import { prepareBusinessEvidence, queryBusinessEvidence } from "./business-evidence"
+import { businessEvidenceCatalog, prepareBusinessEvidence, queryBusinessEvidence } from "./business-evidence"
 import { businessInputInfo, businessPrompt, readBusinessEvidence } from "./business-mode"
 
 describe("authorized business evidence model view", () => {
+  test("batch prompt is scoped while authorized queries and zero-hit receipts remain complete", () => {
+    const local = { page: 1, text: "Drawdown instruction synthetic date" }
+    const other = { page: 2, text: "Payment instruction private synthetic marker" }
+    const payload = { task_id: 1, task_version: "version-one",
+      documents: [{ doc_code: "DD", sources: [local] }],
+      authorized_evidence: { documents: [
+        { doc_code: "DD", sources: [local] }, { doc_code: "PAY", sources: [other] },
+      ] } }
+    const prepared = prepareBusinessEvidence(payload)
+    const prompt = businessPrompt("rule_review", payload, "schema", prepared)
+    const changed = { ...payload, task_version: "version-two",
+      authorized_evidence: { documents: [
+        { doc_code: "DD", sources: [local] },
+        { doc_code: "PAY", sources: [{ ...other, text: "Unrelated replacement evidence" }] },
+      ] } }
+    expect(businessPrompt("rule_review", changed, "schema")).toBe(prompt)
+    expect(businessInputInfo(changed).input_sha256).not.toBe(businessInputInfo(payload).input_sha256)
+    const longSource = { page: 1, text: "Synthetic local source " + "X".repeat(130_000) }
+    const catalog = { ...payload, documents: [{ doc_code: "DD", sources: [longSource] }],
+      authorized_evidence: { documents: [{ doc_code: "DD", sources: [longSource] },
+        { doc_code: "PAY", sources: [other] }] } }
+    const catalogChanged = { ...catalog, task_version: "version-two",
+      authorized_evidence: { documents: [{ doc_code: "DD", sources: [longSource] },
+        { doc_code: "PAY", sources: [{ ...other, text: "Unrelated replacement evidence" }] }] } }
+    expect(businessInputInfo(catalog).model_input_delivery).toBe("catalog")
+    expect(businessPrompt("rule_review", catalogChanged, "schema"))
+      .toBe(businessPrompt("rule_review", catalog, "schema"))
+    expect(prompt).toContain("Drawdown instruction synthetic date")
+    expect(prompt).not.toContain("Payment instruction private synthetic marker")
+    expect(JSON.stringify(businessEvidenceCatalog(payload, prepared))).not.toContain("PAY")
+    const missed = queryBusinessEvidence(prepared, { doc_code: "PAY", query: "missing marker" })
+    expect(missed.match_count).toBe(0)
+    const found = queryBusinessEvidence(prepared, { doc_code: "PAY", query: "private synthetic" })
+    expect(found.evidence[0].source).toEqual(other)
+    expect(prepared.query_receipts.map(item => item.match_count)).toEqual([0, 1])
+    expect(prepared.query_receipts[0].input).toEqual({ doc_code: "PAY", query: "missing marker" })
+    expect(prepared.query_receipts[0].result_sha256).not.toBe(prepared.query_receipts[1].result_sha256)
+    expect(businessInputInfo(payload, prepared).evidence_query_receipts).toHaveLength(2)
+  })
+
   test("repeated source tables round-trip without losing cells, identifiers or provenance", () => {
     const source = { block_id: "p2b1", page: 2, bbox: [0.1, 0.2, 0.8, 0.4],
       text: '<table><tr><td>synthetic account 000012345</td><td>USD 123.40</td></tr></table>'.repeat(120) }

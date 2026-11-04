@@ -7,11 +7,10 @@ import {
   Button,
   Card,
   Collapse,
-  Descriptions,
+  ConfigProvider,
   Form,
   Input,
   InputNumber,
-  Result,
   Select,
   Space,
   Table,
@@ -25,19 +24,17 @@ import {
 import {
   ArrowLeftOutlined,
   CheckOutlined,
-  CheckCircleOutlined,
   InboxOutlined,
   SendOutlined,
   ThunderboltOutlined,
   WarningFilled,
   EyeOutlined,
 } from '@ant-design/icons'
-import { api } from '@/api'
+import { api, apiErrorMessage } from '@/api'
 import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
-import { fmt } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import { useAuthStore } from '@/stores/auth'
-import { isParseRunId, readParseRun, rememberParseRun } from '@/parsing/runStorage'
+import { isParseRunId, rememberParseRun } from '@/parsing/runStorage'
 import { rowsText } from '@/parsing/fieldRowsText'
 import { ValueText } from '@/parsing/ValueText'
 import { createUploadId } from '@/parsing/uploadId'
@@ -102,7 +99,7 @@ function summarizeParse(result: ParseResult) {
 
 function ensureParsedDocuments(result: ParseResult) {
   if (!result.documents.length) {
-    throw new Error('未返回解析单据，尚未创建审核任务。请通过解析编号恢复或重新提交。')
+    throw new Error('未返回解析单据，尚未创建审核任务。请核对处理提示后重试；如已提交，请先到我的待办核对状态，避免重复上传。')
   }
 }
 
@@ -151,10 +148,7 @@ function candidateDisplay(candidate: NonNullable<ParsedField['candidates']>[numb
 }
 
 function parseErrorMessage(error: unknown): string {
-  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  if (typeof detail === 'string') return detail
-  if (error instanceof Error && error.message) return error.message
-  return '解析未完成，请检查材料后重试。'
+  return apiErrorMessage(error, '解析未完成，请查看处理状态和材料提示。')
 }
 
 function fieldStatusLabel(status?: string): string {
@@ -211,17 +205,15 @@ export default function CreateTaskView() {
   const token = useAuthStore(state => state.token)
   const mounted = useRef(false)
   const waiting = useRef(new AbortController())
+  // React's loading state updates after the handler; block a second request immediately.
+  const activeRequest = useRef<AbortSignal | null>(null)
   const sessionIsCurrent = (startedToken: string) => mounted.current && useAuthStore.getState().token === startedToken
 
-  const [step, setStep] = useState(0)
-  const [files, setFiles] = useState<File[]>([])
+  const [step, setStep] = useState<0 | 1>(0)
   const [fileList, setFileList] = useState<UploadFile[]>([])
+  const files = fileList.flatMap(file => file.originFileObj ? [file.originFileObj] : [])
   const [parsing, setParsing] = useState(false)
   const [parseProgress, setParseProgress] = useState('')
-  const [parseRunId, setParseRunId] = useState(() => {
-    const supplied = new URLSearchParams(window.location.search).get('run') ?? ''
-    return isParseRunId(supplied) ? supplied : readParseRun(token)
-  })
   const [parseError, setParseError] = useState('')
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
@@ -238,6 +230,7 @@ export default function CreateTaskView() {
   // 客户搜索下拉（识别后自动选中建议客户，可搜索改选）
   const [custOptions, setCustOptions] = useState<Customer[]>([])
   const [custSearching, setCustSearching] = useState(false)
+  const customerSearch = useRef(0)
 
   // 定位原文（PDF 预览 + 高亮）
   const [pdfVisible, setPdfVisible] = useState(false)
@@ -252,30 +245,31 @@ export default function CreateTaskView() {
   }, [token])
 
   useEffect(() => {
-    const supplied = new URLSearchParams(window.location.search).get('run') ?? ''
-    setParseRunId(isParseRunId(supplied) ? supplied : readParseRun(token))
     setParsed(null)
     setStep(0)
-    setFiles([])
     setFileList([])
     setParsing(false)
     setCreating(false)
     setParseError('')
+    customerSearch.current += 1
+    setCustOptions([])
+    setCustSearching(false)
   }, [token])
 
   const keepParseRun = (runId: string) => {
     if (!sessionIsCurrent(token)) return
-    setParseRunId(runId)
     rememberParseRun(token, runId)
   }
 
   // 上传列表变化（阻止自动上传，手动收集 File）
   const onUploadChange = (info: { fileList: UploadFile[] }) => {
+    if (parsing || creating || activeRequest.current === waiting.current.signal) return
     setFileList(info.fileList)
-    setFiles(info.fileList.map((f) => f.originFileObj as File).filter(Boolean))
   }
 
   const openFieldReview = (result: ParseResult) => {
+    customerSearch.current += 1
+    setCustSearching(false)
     const res = withMachineValues(result)
     setParsed(res)
     setTaskForm({
@@ -298,14 +292,16 @@ export default function CreateTaskView() {
 
   // 开始智能识别
   const doParse = async () => {
-    if (!sessionIsCurrent(token)) return
+    if (!sessionIsCurrent(token) || !files.length || parsing || creating
+      || activeRequest.current === waiting.current.signal) return
+    const signal = waiting.current.signal
+    activeRequest.current = signal
     setParseError('')
     setParseProgress('')
-    setParseRunId('')
     setParsing(true)
     try {
-      const res = await api.parseFiles(files, setParseProgress, keepParseRun, undefined, waiting.current.signal)
-      if (!sessionIsCurrent(token)) return
+      const res = await api.parseFiles(files, setParseProgress, keepParseRun, undefined, signal)
+      if (signal.aborted || !sessionIsCurrent(token)) return
       ensureParsedDocuments(res)
       openFieldReview(res)
       const quality = summarizeParse(res)
@@ -317,64 +313,67 @@ export default function CreateTaskView() {
         : ''
       message.success(`解析完成：共 ${res.documents.length} 份单据${custHint}${qualityHint}`)
     } catch (error) {
-      if (!sessionIsCurrent(token)) return
+      if (signal.aborted || !sessionIsCurrent(token)) return
       const detail = parseErrorMessage(error)
       setParseError(detail)
-      message.error(detail)
     } finally {
-      if (sessionIsCurrent(token)) setParsing(false)
+      if (activeRequest.current === signal) activeRequest.current = null
+      if (!signal.aborted && sessionIsCurrent(token)) setParsing(false)
     }
   }
 
-  const restoreParseRun = async () => {
-    if (!sessionIsCurrent(token)) return
-    const runId = parseRunId.trim()
-    if (!/^[a-f0-9]{32}$/.test(runId)) {
-      message.warning('解析编号格式不正确')
-      return
-    }
-    setParseError('')
-    setParseProgress('正在读取服务端处理状态')
+  // 从待办的处理记录打开时自动读取结果，无需用户填写技术编号。
+  useEffect(() => {
+    const runId = new URLSearchParams(window.location.search).get('run') ?? ''
+    if (!isParseRunId(runId)) return
+    let cancelled = false
+    const signal = waiting.current.signal
+    activeRequest.current = signal
     setParsing(true)
-    try {
-      const result = await api.resumeParseRun(runId, setParseProgress, waiting.current.signal)
-      if (!sessionIsCurrent(token)) return
-      keepParseRun(runId)
-      if (result.task_code) {
-        navigate(`/tasks/${encodeURIComponent(result.task_code)}`)
-        return
+    setParseProgress('正在读取材料处理状态')
+    void (async () => {
+      try {
+        const result = await api.resumeParseRun(runId, progress => {
+          if (!cancelled && sessionIsCurrent(token)) setParseProgress(progress)
+        }, signal)
+        if (cancelled || !sessionIsCurrent(token)) return
+        if (result.task_code) {
+          navigate(`/tasks/${encodeURIComponent(result.task_code)}`)
+        } else if (result.create_task) {
+          navigate('/dashboard')
+        } else {
+          const restored = { ...result, parse_run_id: result.parse_run_id ?? runId }
+          ensureParsedDocuments(restored)
+          openFieldReview(restored)
+        }
+      } catch (error) {
+        if (!cancelled && sessionIsCurrent(token) && (error as { code?: string }).code !== 'ERR_CANCELED') {
+          setParseError(parseErrorMessage(error))
+        }
+      } finally {
+        if (activeRequest.current === signal) activeRequest.current = null
+        if (!cancelled && sessionIsCurrent(token)) setParsing(false)
       }
-      if (result.create_task) {
-        message.info('解析结果已恢复，请到我的待办查看任务状态')
-        navigate('/dashboard')
-        return
-      }
-      const restored = { ...result, parse_run_id: result.parse_run_id ?? runId }
-      setParseRunId(runId)
-      ensureParsedDocuments(restored)
-      openFieldReview(restored)
-      const quality = summarizeParse(restored)
-      message.success(`已恢复解析结果：${restored.documents.length} 份单据，${quality.unresolved} 项待核实`)
-    } catch (error) {
-      if (!sessionIsCurrent(token) || (error as { code?: string }).code === 'ERR_CANCELED') return
-      const detail = parseErrorMessage(error)
-      setParseError(detail)
-      message.error(detail)
-    } finally {
-      if (sessionIsCurrent(token)) setParsing(false)
-    }
-  }
+    })()
+    return () => { cancelled = true }
+    // Read the selected record once per account, not when form values change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token])
 
-  // 客户搜索（防抖交给 antd Select 的 filterOption=false + 手动触发）
+  // Only the latest search may replace the visible customer options.
   const searchCustomers = async (keyword: string) => {
+    if (!sessionIsCurrent(token)) return
+    const request = ++customerSearch.current
+    const signal = waiting.current.signal
+    const isCurrent = () => !signal.aborted && sessionIsCurrent(token) && customerSearch.current === request
     setCustSearching(true)
     try {
       const rows = await api.searchCustomers(keyword, 20)
-      setCustOptions(rows)
-    } catch (error) {
-      message.error(parseErrorMessage(error))
+      if (isCurrent()) setCustOptions(rows)
+    } catch {
+      // The API interceptor reports search failures once.
     } finally {
-      setCustSearching(false)
+      if (isCurrent()) setCustSearching(false)
     }
   }
 
@@ -432,7 +431,10 @@ export default function CreateTaskView() {
   const uploadSubmission = useRef<{ files: File[]; id: string } | null>(null)
   // Reuse the same acceptance identity if a response is lost, without a second task.
   const uploadAndCreate = async () => {
-    if (!sessionIsCurrent(token) || !files.length || creating || parsing) return
+    if (!sessionIsCurrent(token) || !files.length || creating || parsing
+      || activeRequest.current === waiting.current.signal) return
+    const signal = waiting.current.signal
+    activeRequest.current = signal
     setParseError('')
     setParseProgress('正在上传材料，接收后将由后台继续解析和初审')
     setCreating(true)
@@ -443,30 +445,33 @@ export default function CreateTaskView() {
         uploadSubmission.current = { files: [...files], id: createUploadId() }
       }
       const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id)
-      if (!sessionIsCurrent(token)) return
+      if (signal.aborted || !sessionIsCurrent(token)) return
       if (!isParseRunId(accepted.run_id)) throw new Error('未取得服务端处理编号，请先刷新我的待办核对提交结果')
       keepParseRun(accepted.run_id)
       message.success(accepted.task_code ? `任务 ${accepted.task_code} 已保存，后台继续解析和初审`
         : '材料已接收，后台将继续解析和初审；退出后可在我的待办查看进度')
       navigate(accepted.task_code ? `/tasks/${encodeURIComponent(accepted.task_code)}` : '/dashboard')
     } catch (error) {
-      if (!sessionIsCurrent(token)) return
+      if (signal.aborted || !sessionIsCurrent(token)) return
       const detail = `${parseErrorMessage(error)} 请先查看我的待办，核对是否已接收，避免重复上传。`
       setParseError(detail)
-      message.error(detail)
     } finally {
-      if (sessionIsCurrent(token)) { setParsing(false); setCreating(false) }
+      if (activeRequest.current === signal) activeRequest.current = null
+      if (!signal.aborted && sessionIsCurrent(token)) { setParsing(false); setCreating(false) }
     }
   }
 
-  // 确认创建（旧的分步流程保留，当前 UI 未使用）
+  // 可选的分步解析流程：确认保存当前工作值。
   const confirmCreate = async () => {
-    if (!sessionIsCurrent(token) || !parsed) return
+    if (!sessionIsCurrent(token) || !parsed || creating || parsing
+      || activeRequest.current === waiting.current.signal) return
     if (!parsed.parse_run_id) {
       message.error('解析结果缺少服务端凭据，请重新上传并解析')
       setStep(0)
       return
     }
+    const signal = waiting.current.signal
+    activeRequest.current = signal
     setCreating(true)
     try {
       const documents = toDocumentInputs(parsed)
@@ -478,20 +483,16 @@ export default function CreateTaskView() {
         drawdown_amount: taskForm.drawdown_amount,
         documents,
       })
-      if (!sessionIsCurrent(token)) return
-      message.success(
-        created.customer_no
-          ? `任务 ${created.task_code} 已保存为待处理，可交审核人员核对`
-          : `任务 ${created.task_code} 已保存为待处理，客户待关联`,
-      )
+      if (signal.aborted || !sessionIsCurrent(token)) return
+      message.success(`任务 ${created.task_code} 已保存${created.customer_no ? '' : '，客户待关联'}`)
       navigate(`/tasks/${encodeURIComponent(created.task_code)}`)
     } catch (error) {
-      if (!sessionIsCurrent(token)) return
+      if (signal.aborted || !sessionIsCurrent(token)) return
       const detail = taskCreationError(error)
       setParseError(detail)
-      message.error(detail)
     } finally {
-      if (sessionIsCurrent(token)) setCreating(false)
+      if (activeRequest.current === signal) activeRequest.current = null
+      if (!signal.aborted && sessionIsCurrent(token)) setCreating(false)
     }
   }
 
@@ -680,11 +681,7 @@ export default function CreateTaskView() {
           style={{ marginBottom: 16 }}
           message="材料处理状态待确认"
           description={parseError}
-          action={files.length > 0 && (
-            <Button size="small" danger onClick={() => void doParse()} loading={parsing}>
-              重新解析
-            </Button>
-          )}
+          action={<Button size="small" onClick={goBack}>查看我的待办</Button>}
         />
       )}
 
@@ -694,7 +691,6 @@ export default function CreateTaskView() {
           showIcon
           style={{ marginBottom: 16 }}
           message={parseProgress || '正在提交或读取材料处理状态'}
-          description={parseRunId ? `解析任务编号：${parseRunId}` : undefined}
         />
       )}
 
@@ -703,36 +699,9 @@ export default function CreateTaskView() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="正在提交任务，请查看服务端返回状态；解析编号已保留"
-          description={`解析任务编号：${parseRunId || parsed?.parse_run_id || ''}`}
+          message="正在提交任务，请稍候；可在我的待办查看处理进度"
         />
       )}
-
-      <Collapse
-        style={{ marginBottom: 14 }}
-        items={[{
-          key: 'resume',
-          label: '恢复已有解析（次级入口）',
-          children: (
-            <Space.Compact style={{ display: 'flex', maxWidth: 560 }}>
-              <Input
-                aria-label="解析任务编号"
-                placeholder="输入已有解析编号"
-                value={parseRunId}
-                onChange={event => setParseRunId(event.target.value)}
-                disabled={parsing || creating}
-              />
-              <Button
-                disabled={!/^[a-f0-9]{32}$/.test(parseRunId.trim()) || parsing || creating}
-                loading={parsing}
-                onClick={() => void restoreParseRun()}
-              >
-                恢复解析结果
-              </Button>
-            </Space.Compact>
-          ),
-        }]}
-      />
 
       {/* 步骤 1：上传 */}
       {step === 0 && (
@@ -742,6 +711,7 @@ export default function CreateTaskView() {
         >
           <Upload.Dragger
             multiple
+            disabled={parsing || creating}
             fileList={fileList}
             accept=".pdf,.png,.jpg,.jpeg,.webp"
             beforeUpload={() => false}
@@ -785,7 +755,7 @@ export default function CreateTaskView() {
 
       {/* 步骤 2：复核编辑 */}
       {step === 1 && parsed && (
-        <>
+        <ConfigProvider componentDisabled={creating}>
           {parsed.parse_run_id && (
             <Alert
               type="info"
@@ -823,7 +793,7 @@ export default function CreateTaskView() {
                 label="客户"
                 required
                 validateStatus={taskForm.customer_no ? 'success' : 'warning'}
-                help={taskForm.customer_no ? undefined : '待关联客户：可先保存待处理任务，之后再补充关联'}
+                help={taskForm.customer_no ? undefined : '客户尚未关联，保存时将保留待关联状态'}
               >
                 <Select
                   showSearch
@@ -926,78 +896,13 @@ export default function CreateTaskView() {
 
           <div style={{ marginTop: 18, textAlign: 'right' }}>
             <Space>
-              <Button
-                icon={<ThunderboltOutlined />}
-                loading={parsing}
-                disabled={!files.length || creating}
-                onClick={() => {
-                  setParsed(null)
-                  setStep(0)
-                  void doParse()
-                }}
-              >
-                重新解析本批材料
-              </Button>
-              <Button onClick={() => setStep(0)}>上一步</Button>
-              <Button type="primary" icon={<CheckOutlined />} onClick={() => setStep(2)}>
-                继续保存待处理任务
+              <Button onClick={() => setStep(0)}>返回材料列表</Button>
+              <Button type="primary" icon={<CheckOutlined />} loading={creating} onClick={confirmCreate}>
+                保存任务
               </Button>
             </Space>
           </div>
-        </>
-      )}
-
-      {/* 步骤 3：确认创建 */}
-      {step === 2 && parsed && (
-        <Card title="确认并创建任务">
-          {(() => {
-            const quality = summarizeParse(parsed)
-            return (
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 16 }}
-                message="任务将以待处理状态保存"
-                description={`${quality.unresolved} 项字段待核实，${quality.noLocator} 项无法定位。系统将依据当前工作值开展初判，核实状态与提醒一并保留。${taskForm.customer_no ? '' : '客户尚未匹配，任务会标记为待关联客户。'}`}
-              />
-            )
-          })()}
-          <Descriptions column={2} bordered style={{ marginBottom: 16 }}>
-            <Descriptions.Item label="任务编号">
-              <Tag color="default">创建时自动生成</Tag>
-            </Descriptions.Item>
-            <Descriptions.Item label="客户">
-              {taskForm.customer_no
-                ? `${taskForm.customer_no} · ${taskForm.customer_name ?? ''}`
-                : '待关联客户'}
-            </Descriptions.Item>
-            <Descriptions.Item label="借款人">{taskForm.borrower || '待核实'}</Descriptions.Item>
-            <Descriptions.Item label="提款">
-              {taskForm.drawdown_currency ? `${taskForm.drawdown_currency} ` : ''}{fmt(taskForm.drawdown_amount)}
-            </Descriptions.Item>
-            <Descriptions.Item label="单据数">{parsed.documents.length} 份</Descriptions.Item>
-          </Descriptions>
-
-          <Result
-            status="info"
-            title="保存为待处理任务？"
-            subTitle="字段及其核验状态会一并保存。未识别、冲突、低置信度或没有有效坐标的内容不会视作通过，可在任务中补充核实。"
-            extra={
-              <Space>
-                <Button onClick={() => setStep(1)}>返回修改</Button>
-                <Button
-                  type="primary"
-                  size="large"
-                  icon={<CheckCircleOutlined />}
-                  loading={creating}
-                  onClick={confirmCreate}
-                >
-                  创建待处理任务
-                </Button>
-              </Space>
-            }
-          />
-        </Card>
+        </ConfigProvider>
       )}
 
       {/* 定位原文：PDF 预览 + 高亮 */}

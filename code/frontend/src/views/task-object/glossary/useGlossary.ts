@@ -1,33 +1,25 @@
 import { useEffect, useState } from 'react'
-import { buildGlossaryIndex, fetchGlossaryTerms, STATIC_GLOSSARY, type GlossaryIndex } from './glossaryData'
+import { buildGlossaryIndex, fetchGlossaryTerms, type GlossaryIndex } from './glossaryData'
+import { GLOSSARY_CHANGED } from '../../settings/glossaryApi'
 
-/**
- * 加载术语表并构建命中索引。
- *
- * 当前数据来自前端内置静态表（fetchGlossaryTerms 内部返回 STATIC_GLOSSARY）；
- * 待「慧眼助手术语 API」接入后，只需改 fetchGlossaryTerms，本 hook 与所有消费组件无需改动。
- *
- * 为避免首帧闪烁，初始值即用静态表构建的索引，异步结果到达后再替换。
- */
-let cachedIndex: GlossaryIndex | null = null
-
+/** Shared persisted data; refresh after saves, no static/cross-user fallback. */
 export function useGlossary(): GlossaryIndex {
-  const [index, setIndex] = useState<GlossaryIndex>(() => cachedIndex ?? buildGlossaryIndex(STATIC_GLOSSARY))
-
+  const [index, setIndex] = useState<GlossaryIndex>(() => buildGlossaryIndex([]))
   useEffect(() => {
-    if (cachedIndex) return
     let alive = true
-    void fetchGlossaryTerms()
-      .then((terms) => {
-        const built = buildGlossaryIndex(terms)
-        cachedIndex = built
-        if (alive) setIndex(built)
+    let generation = 0
+    const load = () => {
+      const request = ++generation
+      void fetchGlossaryTerms().then(terms => {
+        if (alive && request === generation) setIndex(buildGlossaryIndex(terms))
+      }).catch(() => {
+        if (alive && request === generation) setIndex({ ...buildGlossaryIndex([]), error: '术语暂不可用' })
       })
-      .catch(() => {
-        // 拉取失败时静默回退到静态表（已作为初始值），不影响审核主流程。
-      })
-    return () => { alive = false }
+    }
+    load()
+    window.addEventListener(GLOSSARY_CHANGED, load)
+    window.addEventListener('focus', load)
+    return () => { alive = false; window.removeEventListener(GLOSSARY_CHANGED, load); window.removeEventListener('focus', load) }
   }, [])
-
   return index
 }

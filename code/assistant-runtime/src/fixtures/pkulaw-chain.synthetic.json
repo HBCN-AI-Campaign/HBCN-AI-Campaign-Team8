@@ -1,0 +1,161 @@
+{
+  "synthetic": true,
+  "fixture_basis": "existing reviewed PKULaw JSON contract; invented content, no live calls",
+  "request_id": "1234567890abcdef1234567890abcdef",
+  "query": "Synthetic public-policy query; no client data",
+  "payload": {
+    "task_id": 42,
+    "task_version": "synthetic-version",
+    "items": [
+      {
+        "id": "R1"
+      }
+    ]
+  },
+  "tool_input": {
+    "text": "Synthetic public-policy query; no client data"
+  },
+  "tool_event": {
+    "tool": "pkulaw-law-search_search_article",
+    "sessionID": "synthetic-session",
+    "id": "synthetic-call",
+    "status": "completed",
+    "input": {
+      "text": "Synthetic public-policy query; no client data"
+    }
+  },
+  "provider_result": {
+    "result": [
+      {
+        "gid": "synthetic-gid",
+        "title": "Synthetic statute, not real law",
+        "article": "Synthetic article: verify the signed agreement.\n  😀 Preserve whitespace.\r\n",
+        "doc_no": "SYNTHETIC-NO",
+        "timeliness": "synthetic/unverified",
+        "effectiveness": "synthetic/unverified",
+        "issue_department": "synthetic department",
+        "issue_date": "synthetic date",
+        "implementation_date": "synthetic date",
+        "lib": "synthetic",
+        "url": "https://pkulaw.com/synthetic-not-a-real-statute"
+      }
+    ]
+  },
+  "tool_result": {
+    "output": {
+      "result": [
+        {
+          "gid": "synthetic-gid",
+          "title": "Synthetic statute, not real law",
+          "article": "Synthetic article: verify the signed agreement.\n  😀 Preserve whitespace.\r\n",
+          "doc_no": "SYNTHETIC-NO",
+          "timeliness": "synthetic/unverified",
+          "effectiveness": "synthetic/unverified",
+          "issue_department": "synthetic department",
+          "issue_date": "synthetic date",
+          "implementation_date": "synthetic date",
+          "lib": "synthetic",
+          "url": "https://pkulaw.com/synthetic-not-a-real-statute"
+        }
+      ]
+    },
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"result\":[{\"gid\":\"synthetic-gid\",\"title\":\"Synthetic statute, not real law\",\"article\":\"Synthetic article: verify the signed agreement.\\n  😀 Preserve whitespace.\\r\\n\",\"doc_no\":\"SYNTHETIC-NO\",\"timeliness\":\"synthetic/unverified\",\"effectiveness\":\"synthetic/unverified\",\"issue_department\":\"synthetic department\",\"issue_date\":\"synthetic date\",\"implementation_date\":\"synthetic date\",\"lib\":\"synthetic\",\"url\":\"https://pkulaw.com/synthetic-not-a-real-statute\"}]}"
+      },
+      {
+        "type": "text",
+        "text": "{\"external_source_receipts\":{\"lookup\":{\"tool_name\":\"pkulaw-law-search_search_article\",\"tool_call_id\":\"synthetic-call\",\"status\":\"completed\",\"record_count\":1,\"registered_count\":1},\"sources\":[{\"source_ref\":\"EXT-293429b00c29408ca5b11a19efb3c8fc-1\",\"tool_name\":\"pkulaw-law-search_search_article\",\"tool_call_id\":\"synthetic-call\",\"status\":\"completed\",\"scope\":\"law\",\"source_type\":\"pkulaw\",\"document_id\":\"pkulaw:synthetic-gid\",\"document\":\"Synthetic statute, not real law\",\"page\":null,\"excerpt\":\"Synthetic article: verify the signed agreement.\\n  😀 Preserve whitespace.\\r\\n\",\"content_scope\":\"excerpt\",\"is_full_text\":false,\"excerpt_start\":0,\"excerpt_end\":74,\"range_unit\":\"unicode_codepoints\",\"truncated\":false,\"text_sha256\":\"ed14bc27ea7863d258e8c6654d1d73314f4f2fb758d42ab70cf3f032ddc8fd58\",\"source_url\":\"https://pkulaw.com/synthetic-not-a-real-statute\",\"reader_url\":\"https://pkulaw.com/synthetic-not-a-real-statute\",\"provider_metadata\":{\"gid\":\"synthetic-gid\",\"title\":\"Synthetic statute, not real law\",\"doc_no\":\"SYNTHETIC-NO\",\"timeliness\":\"synthetic/unverified\",\"effectiveness\":\"synthetic/unverified\",\"issue_department\":\"synthetic department\",\"issue_date\":\"synthetic date\",\"implementation_date\":\"synthetic date\",\"lib\":\"synthetic\"},\"external_source_ref\":\"EXT-293429b00c29408ca5b11a19efb3c8fc-1\"}],\"citation_note\":\"引用仅使用本次服务器external_source_ref、page=null及逐字excerpt。按条或片段不是整部法规全文；provider_metadata仅为提供方报告，效力与适用性未独立核验。未登记来源时明确记录缺口，不凭标题推断要求，并继续独立项。\"}}"
+      }
+    ],
+    "metadata": {
+      "synthetic": true
+    }
+  },
+  "events": [
+    {
+      "event": "model_trace",
+      "trace": {
+        "operation": "rule_review",
+        "model": "synthetic-model",
+        "route": "opencode-sdk",
+        "evidence_reads": []
+      }
+    },
+    {
+      "event": "model_trace",
+      "trace": {
+        "runtime_event": "external_source_receipts",
+        "schema_version": 1,
+        "request_id": "1234567890abcdef1234567890abcdef",
+        "run_id": "293429b00c29408ca5b11a19efb3c8fc",
+        "task_id": 42,
+        "task_version": "synthetic-version",
+        "sources": [
+          {
+            "source_ref": "EXT-293429b00c29408ca5b11a19efb3c8fc-1",
+            "tool_name": "pkulaw-law-search_search_article",
+            "tool_call_id": "synthetic-call",
+            "status": "completed",
+            "scope": "law",
+            "source_type": "pkulaw",
+            "document_id": "pkulaw:synthetic-gid",
+            "document": "Synthetic statute, not real law",
+            "page": null,
+            "excerpt": "Synthetic article: verify the signed agreement.\n  😀 Preserve whitespace.\r\n",
+            "content_scope": "excerpt",
+            "is_full_text": false,
+            "excerpt_start": 0,
+            "excerpt_end": 74,
+            "range_unit": "unicode_codepoints",
+            "truncated": false,
+            "text_sha256": "ed14bc27ea7863d258e8c6654d1d73314f4f2fb758d42ab70cf3f032ddc8fd58",
+            "source_url": "https://pkulaw.com/synthetic-not-a-real-statute",
+            "reader_url": "https://pkulaw.com/synthetic-not-a-real-statute",
+            "provider_metadata": {
+              "gid": "synthetic-gid",
+              "title": "Synthetic statute, not real law",
+              "doc_no": "SYNTHETIC-NO",
+              "timeliness": "synthetic/unverified",
+              "effectiveness": "synthetic/unverified",
+              "issue_department": "synthetic department",
+              "issue_date": "synthetic date",
+              "implementation_date": "synthetic date",
+              "lib": "synthetic"
+            }
+          }
+        ],
+        "lookups": [
+          {
+            "tool_name": "pkulaw-law-search_search_article",
+            "tool_call_id": "synthetic-call",
+            "status": "completed",
+            "record_count": 1,
+            "registered_count": 1
+          },
+          {
+            "tool_name": "pkulaw-law-search_get_article",
+            "tool_call_id": "synthetic-failure",
+            "status": "failed",
+            "record_count": 0,
+            "registered_count": 0,
+            "reason": "pkulaw_tool_error"
+          }
+        ]
+      }
+    }
+  ],
+  "item": {
+    "id": "R1",
+    "status": "needs_review",
+    "reason": "Synthetic citation does not establish applicability.",
+    "evidence_refs": [
+      {
+        "external_source_ref": "EXT-293429b00c29408ca5b11a19efb3c8fc-1",
+        "page": null,
+        "text": "Synthetic article: verify the signed agreement.\n  😀 Preserve whitespace.\r\n"
+      }
+    ]
+  }
+}

@@ -16,6 +16,8 @@
 .hy-task-select { width: 245px; }
 .hy-mobile-button { display: none; }
 .hy-chat-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.hy-knowledge-answer { margin-top: 24px; overflow-wrap: anywhere; }
+.hy-knowledge-question { font-weight: 600; margin-bottom: 16px; }
 .hy-chat-content { width: min(100%, 920px); margin: 0 auto; padding: 30px 28px; }
 .hy-welcome { padding: clamp(20px, 6vh, 80px) 0 28px; }
 .hy-welcome-logo { width: 54px; height: 54px; font-size: 30px; box-shadow: 0 8px 22px #315fc41c; }
@@ -94,7 +96,7 @@
 }
 .hy-library-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 12px 0; }
 .hy-error { color: #b73c3c; font-size: 12px; }
-.hy-sender-options { display: flex; align-items: center; gap: 12px; padding: 8px 12px 0; }
+.hy-sender-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px 0; }
 .hy-selected-skill { color: #75849b; font-size: 12px; }
 .hy-tools-drawer .ant-drawer-body { overflow: auto; }
 .hy-rag-drop { margin: 4px 0 18px; border-color: #b9c9e4; background: #fafcff; }

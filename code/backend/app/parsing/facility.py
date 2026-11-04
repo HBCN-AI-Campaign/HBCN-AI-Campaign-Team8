@@ -42,6 +42,25 @@ def _rows(doc, key):
         rows = [dict(value=v, status='confirmed', issues=[], cells=next(
             (r.get('cells', {}) for r in rows if r.get('value') == v), {}))
             for v in field.get('value') or []]
+    elif field.get('value_origin') == 'ai' and field.get('ai_resolution_applied'):
+        # SDK adoption replaces the working collection, not its original OCR
+        # receipt. Never resurrect removed rows or attach old cells by position.
+        decision = field.get('ai_resolution') or {}
+        values = field.get('value')
+        current = ('value' in decision and decision['value'] == values and
+                   field.get('effective_value', values) == values)
+        original_rows = rows
+        rows = []
+        if current and isinstance(values, list) and all(isinstance(v, dict) for v in values):
+            for value in values:
+                original = next((r for r in original_rows if r.get('value') == value), {})
+                rows.append(dict(value=value, status=field.get('status', 'needs_review'),
+                    cells=original.get('cells', {}),
+                    issues=list(dict.fromkeys([*field.get('issues', []), *original.get('issues', [])])),
+                    value_origin='ai', verification_status=field.get('verification_status', decision.get('verification_status')),
+                    source=field.get('source'), evidence_refs=field.get('evidence_refs', decision.get('evidence_refs', [])),
+                    reason=field.get('reason', decision.get('reason')),
+                    reminder=field.get('reminder', decision.get('reminder'))))
     result = []
     for index, row in enumerate(rows):
         raw = dict(doc_code=doc['doc_code'], source_sha256=doc.get('source_sha256'),
@@ -50,6 +69,8 @@ def _rows(doc, key):
         result.append(dict(id=record_id, doc_code=doc['doc_code'], field_key=key,
             row_index=index, value=deepcopy(row.get('value')), status=row.get('status', 'needs_review'),
             cells=deepcopy(row.get('cells', {})), issues=deepcopy(row.get('issues', []))))
+        for name in ('value_origin', 'verification_status', 'source', 'evidence_refs', 'reason', 'reminder'):
+            if name in row:result[-1][name] = deepcopy(row[name])
     return result
 
 
@@ -81,6 +102,9 @@ def analyze_facility(documents, selection=None, task_request=None):
         request=request, borrowers=borrowers, allocations=allocations, selected_borrower_id=None,
         selected_allocation_id=None, association_method=None, selection=None, nominal_limit=None,
         comparison=None, available_balance=None,term_application=None)
+    if any(r.get('value_origin') == 'ai' and r.get('verification_status') != 'verified'
+           for r in borrowers + allocations + limits):
+        issue('FACILITY_WORKING_VALUES_UNVERIFIED', '授信关联采用当前AI工作值；来源、候选及待核提醒保留，不代表已人工确认或完成核实。')
     if not fols:issue('FOL_MISSING', '缺少授信函，无法确定授信依据。')
     elif len(fols)!=1:issue('MULTIPLE_FACILITY_LETTERS', '存在多份授信函，须明确修订、优先顺序及适用文件，不能默认采用第一份。')
     if not dds:issue('DRAWDOWN_MISSING', '缺少提款指令，无法确定本次借款主体和授信。')

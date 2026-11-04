@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+from pydantic import SecretStr
 
 from app.assistant_knowledge import query_business_knowledge
 from app.assistant_readiness import ASSISTANT_PROTOCOL
@@ -123,6 +124,46 @@ class AssistantKnowledgeTests(unittest.TestCase):
                 query_business_knowledge('test')
             network.assert_not_called()
 
+    def test_unconfigured_personal_knowledge_reports_not_executed_without_task_claim(self):
+        notices = []
+        with (patch('app.assistant_rag_scope.personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL', ''), patch(
+            'app.assistant_rag_scope.personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN', SecretStr('')),
+            patch('app.assistant_service.query_business_knowledge') as retrieval):
+            self.assertEqual(_rag_search({'rag_user_id': 1}, '解释术语', notices), [])
+        retrieval.assert_not_called()
+        self.assertEqual(notices, ['个人知识库尚未配置，本轮未执行知识库检索。'])
+
+    def test_failed_personal_retrieval_does_not_invent_loaded_task_evidence(self):
+        notices = []
+        with (patch('app.assistant_rag_scope.personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL', 'http://private'), patch(
+            'app.assistant_rag_scope.personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN', SecretStr('test-token')),
+            patch('app.assistant_service.query_business_knowledge', side_effect=httpx.ConnectError('private error')) as retrieval):
+            self.assertEqual(_rag_search({'rag_user_id': 1}, '解释术语', notices), [])
+        retrieval.assert_called_once_with('解释术语', top_k=6, user_id=1)
+        self.assertEqual(notices, ['本轮未取得可用的知识库依据；回答不包含已核实的知识库证据。'])
+
+    def test_not_executed_retrieval_is_reported_as_status_without_error(self):
+        async def collect():
+            def handler(request):
+                if request.url.path == '/readyz':
+                    return httpx.Response(200, json={'status': 'ready', 'configured': True,
+                                                    'assistant_protocol': ASSISTANT_PROTOCOL})
+                return httpx.Response(200, text='data: ' + json.dumps(
+                    {'event': 'assistant_result', 'answer': '术语释义。'}) + '\n\n')
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            with patch('app.assistant_service.httpx.AsyncClient', return_value=client), patch(
+                'app.assistant_service.sdk_configured', return_value=True), patch(
+                'app.assistant_service.settings.ASSISTANT_RUNTIME_URL', 'http://runtime'), patch(
+                'app.assistant_service.settings.ASSISTANT_RUNTIME_TOKEN', 'test-runtime-token'), patch(
+                'app.assistant_rag_scope.personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL', ''):
+                return [item async for item in run_agent_events('解释术语', {'rag_user_id': 1})]
+        events = asyncio.run(collect())
+        notice = next(item['step'] for item in events if item.get('step', {}).get('key') == 'retrieval-warning-0')
+        self.assertEqual(notice['status'], 'completed')
+        self.assertEqual(notice['label'], '知识库状态')
+        self.assertIn('未执行知识库检索', notice['detail'])
+        self.assertNotIn('任务', notice['detail'])
+
     def test_budget_retains_chunk_ids_and_discloses_truncation(self):
         row = self.payload()['sources'][0]
         result = self.invoke(self.payload(sources=[{**row, 'chunk_id': f'chunk-{i}'} for i in range(9)]))
@@ -146,7 +187,7 @@ class AssistantKnowledgeTests(unittest.TestCase):
                 ):
                     hits = _rag_search(context, '核对业务', notices)
                 self.assertEqual([hit['type'] for hit in hits], ['task'])
-                self.assertEqual(notices, ['知识库暂不可用；本次回复仅基于当前任务已加载的本地证据。'])
+                self.assertEqual(notices, ['本轮未取得可用的知识库依据；回答不包含已核实的知识库证据。'])
                 self.assertNotIn('PRIVATE_UPSTREAM_INFORMATION', str(notices))
                 self.assertNotIn('<unknown_field>', str(notices))
 

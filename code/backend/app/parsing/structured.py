@@ -13,10 +13,13 @@ from .records import row_schema,validate_record,merge_records,valid_bbox
 STRUCTURED_FIELDS=[
     dict(key='borrowers',label='法定借款人清单',note='Borrower标题下的完整中英文法定名称及原文简称，非本次提款适用主体。'
          '有多家时从第一家依次写到最末一家（保留原件序号），每家填name/short_name/name_local；'
-         '原文行会被 OCR 折成两三块、简称的括号会跨行（"(QPS"/"S)"），要把简称接回一个词再落表，不要原样抄折行。'),
+         '按原图与上下文连接折行，不凭固定后缀补公司名；区分OCR漏字、真实印断与正常简称，并保留具体疑点。'
+         'short_name仅取原件标示的简称括号范围；法定名跨行续字与简称按原图列位置及括号归属分开，'
+         '不按OCR串行读序或位置接近把法定名续字搬入简称。边界不清保留候选及来源并具体提醒，不依公司后缀补字。'),
     dict(key='facility_limits',label='授信品种及组额度',note='Facility/Amount正文及表格的总额度、品种及共享组额度，不含借款人分配金额；保留正文与表格不一致的各行。总额度可用原文aggregate Facility amount作为名称。'
-         '正文"(1)~(4)"对应四个品种各一行，(a)(b)是(2)的子品种；正文写各品种USD60,000,000而分配表给的是USD40,000,000这种不一致，两处都要留着。'),
-    dict(key='borrower_allocations',label='借款人授信分配',note='仅Allocation among Borrowers表格：facility_name/borrower_name/amount/currency。组名可含多个品种，不拆成可独立加总的额度。'),
+         '主段和子段按当前原件编号及层级识别，不固定品种数、金额或子段归属；保留不同来源的额度差异及证据。'),
+    dict(key='borrower_allocations',label='借款人授信分配',note='仅借款人授信分配表格：facility_name/borrower_name/amount/currency。组名可含多个品种，不拆成可独立加总的额度。'
+         '按原图表头、合并单元格及跨页上下文判断金额归属，不固定列数、行距或最低行数；区分品种额度与借款人分配额。'),
 ]
 
 
@@ -40,11 +43,20 @@ def section_pages(pages,key):
     return sorted({p.number for p,_ in selected}),gap
 
 
-def extract_structures(pages,semantic,cfg,progress):
+def structure_spec(definition,gap):
+    spec=dict(definition,row_schema=row_schema(definition['key']))
+    if gap:
+        spec['visual_fallback']=True
+        spec['note']+=' OCR章节定位不完整，请直接检查原图识别本字段所属主体/表格。仅返回焦点页开始的行，邻页仅作续文上下文；不把贷款人、担保人或其他章节内容混入。没有可引用OCR时，每列cell_sources使用实际page、raw_value和空block_ids；不编造块或坐标。不清楚、跨页未完整时complete=false。'
+    return spec
+
+
+def extract_structures(pages,semantic,cfg,progress,*,field_keys=None,focus_pages=None):
     fields=[];attempts=[]
     extract=getattr(semantic,'extract_records',None)
     plans=[]
     for definition in STRUCTURED_FIELDS:
+        if field_keys is not None and definition['key'] not in field_keys:continue
         key=definition['key'];selected,gap=section_scope(pages,key)
         allowed={b.id for _,b in selected}
         if selected and not gap:
@@ -59,10 +71,7 @@ def extract_structures(pages,semantic,cfg,progress):
         else:scoped=list(pages)
         numbers=[p.number for p in scoped]
         records=[];issues=[gap] if gap else []
-        spec=dict(definition,row_schema=row_schema(key))
-        if gap:
-            spec['visual_fallback']=True
-            spec['note']+=' OCR章节定位不完整，请直接检查原图识别本字段所属主体/表格。仅返回焦点页开始的行，邻页仅作续文上下文；不把贷款人、担保人或其他章节内容混入。没有可引用OCR时，每列cell_sources使用实际page、raw_value和空block_ids；不编造块或坐标。不清楚、跨页未完整时complete=false。'
+        spec=structure_spec(definition,gap)
         if not callable(extract):issues.append('STRUCTURE_PROVIDER_NOT_AVAILABLE')
         plans.append(dict(definition=definition,key=key,numbers=numbers,scoped=scoped,
                           gap=gap,spec=spec,records=records,issues=issues,visited=[]))
@@ -73,17 +82,11 @@ def extract_structures(pages,semantic,cfg,progress):
         for plan in plans if callable(extract) else []:
             if index>=len(plan['numbers']):continue
             key=plan['key'];number=plan['numbers'][index];numbers=plan['numbers'];scoped=plan['scoped']
+            if focus_pages is not None and number not in focus_pages:continue
             records=plan['records'];issues=plan['issues'];spec=plan['spec']
-            # Two pages retain carry-over group names and split legal names without
-            # treating every chunk as a complete, competing value of the collection.
-            if key=='borrowers':
-                context=[p for p in scoped if p.number in {number,number+1}]
-                # A continuation whose beginning was in the previous page needs it too.
-                if number!=numbers[0]:context=[p for p in scoped if p.number in {number-1,number}]
-            else:
-                context=[p for p in scoped if p.number in ({number,number+1} if number==numbers[0] else {number-1,number})]
-            if plan['gap']:
-                context=scoped[max(0,index-1):index+2]
+            # Both neighbours matter: the previous page can carry the group
+            # header while the next page completes the focus page's last row.
+            context=scoped[max(0,index-1):index+2]
             if len(context)>cfg.max_vision_pages_per_call:
                 if cfg.max_vision_pages_per_call==2:
                     context=scoped[index:index+2] if index+1<len(scoped) else scoped[max(0,index-1):index+1]
@@ -134,5 +137,6 @@ def extract_structures(pages,semantic,cfg,progress):
             value=[r['value'] for r in rows] if accepted else None,status='accepted' if accepted else 'needs_review',
             confidence=.9 if accepted else 0.0,source=source,raw_value=None,
             method='vision_records',row_results=rows,issues=list(dict.fromkeys(issues)),
-            candidates=[],choices=[],unvisited_pages=[n for n in plan['numbers'] if n not in plan['visited']]))
+            candidates=[],choices=[],unvisited_pages=[n for n in plan['numbers'] if n not in plan['visited']
+                and (focus_pages is None or n in focus_pages)]))
     return fields,attempts

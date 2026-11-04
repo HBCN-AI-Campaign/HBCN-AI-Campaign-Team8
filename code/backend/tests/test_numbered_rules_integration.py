@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from app.rule_engine import run_all
+from app.rule_engine.runner import build_bundle
 from app.rule_engine.base import RULES, DocBundle, Status
 from app.rule_engine.rules_v2 import (
     R17S01_PaymentTotalGteDrawdownSameCurrency,
@@ -18,6 +19,17 @@ from app.business_review.service import _finding
 
 
 class NumberedRulesTests(unittest.TestCase):
+    def test_explicit_null_projection_masks_a_stale_flat_value(self):
+        doc = SimpleNamespace(type_code='FACILITY_LETTER', doc_code='FOL-1', id=1,
+            fields={'facility_terms': [{'facility_name': 'stale value'}]},
+            field_sources={}, pdf_file=None)
+        projection = {'facility_terms': {'source_field_keys': ['facility_terms'],
+            'value': None, 'status': 'conflict'}}
+        with patch('app.business_review.verifications.effective_rule_projection', return_value=projection):
+            bundle = build_bundle([doc])
+        self.assertIn('facility_terms', bundle.by_type['FACILITY_LETTER'][0])
+        self.assertIsNone(bundle.by_type['FACILITY_LETTER'][0]['facility_terms'])
+
     def test_all_86_details_cover_source_once_and_route_to_existing_c1(self):
         expected = {(group['id'], sub['seq']) for group in _checklist_rules().values()
                     for sub in group['sub_rules']}
@@ -53,11 +65,8 @@ class NumberedRulesTests(unittest.TestCase):
             run_all([])
 
     def test_invalid_sdk_reply_for_new_rule_is_technical_gap_not_fail(self):
-        import httpx
         from app.business_review.c1 import C1Client
-        client = C1Client('https://offline.test/v1', 'synthetic', '', '',
-                          transport=httpx.MockTransport(lambda request: httpx.Response(400)))
-        self.addCleanup(client.close)
+        client = C1Client()
         rule = next(rule for rule in RULES if rule.id == 'R19S01')
         result = rule.evaluate(DocBundle({'FACILITY_LETTER': [{'borrower': 'Source entity'}],
                                          'PAYMENT_INSTRUCTION': [{'remitter_name': 'Translated entity'}]}))

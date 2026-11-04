@@ -99,8 +99,8 @@ RAG 入库时应在切片元数据中保留：
 
 ## 6. 图纸索引
 
-- [当前系统架构图](diagrams/current-system-architecture.mmd)
-- [当前审核时序图](diagrams/current-loan-review-sequence.mmd)
+- 【历史】[早期 POC 系统架构图](history/20261102-旧流程图/legacy-system-architecture.mmd)
+- 【历史】[早期 POC 审核时序图](history/20261102-旧流程图/legacy-loan-review-sequence.mmd)
 - [证据定位数据流图](diagrams/document-evidence-flow.mmd)
 - [受控 RAG 接入时序图](diagrams/rag-integration-sequence.mmd)
 - [RAG 服务隔离图](diagrams/rag-service-boundary.mmd)

@@ -11,6 +11,25 @@ from app.business_review.c1_rule_review import _checklist_rules, review_rules
 
 
 class C1SourceDefinitionTests(unittest.TestCase):
+    def test_numbered_rule_baseline_enters_existing_review_without_setting_final_risk(self):
+        finding = {'finding_id': 'R13S01', 'rule_id': 'R13S01', 'rule_name': '支付账号',
+                   'status': 'needs_review', 'raw_status': 'warn'}
+        task = SimpleNamespace(id=7, task_code='SYNTHETIC', borrower='fixture',
+                               drawdown_currency='CNY', drawdown_amount='1', documents=[])
+        captured = []
+
+        def decide(state, questions, client):
+            captured.append((json.loads(state), questions))
+            return {'items': {'R13S01': {'status': 'needs_review', 'route': 'deepseek', 'trace': []}}}
+
+        with patch('app.business_review.c1_rule_review.decide', side_effect=decide):
+            result = review_rules(task, [finding], None)
+        self.assertEqual(len(captured), 1)
+        state, questions = captured[0]
+        self.assertEqual(state['rules'][0]['risk_baseline']['level'], 'medium')
+        self.assertIn('可升为高风险', questions[0].proposition)
+        self.assertIsNone(result['items']['R13S01'].get('risk_level'))
+
     def test_source_catalog_contains_all_groups_and_subrules(self):
         source = Path(__file__).resolve().parents[3] / "database" / "material" / "checklist_rules.json"
         catalog = _checklist_rules()
@@ -20,11 +39,11 @@ class C1SourceDefinitionTests(unittest.TestCase):
 
     def test_business_states_receive_full_source_rule_or_explicit_unmapped_reason(self):
         findings = [
-            {"rule_id": "DRAWDOWN__DATE", "rule_name": "日期", "status": "pass", "raw_status": "pass"},
-            {"rule_id": "SUPPORTING__PURPOSE_COVERAGE", "rule_name": "用途覆盖", "status": "fail", "raw_status": "fail"},
-            {"rule_id": "PARSING_READY", "rule_name": "旧解析门禁", "status": "needs_review", "raw_status": "warn"},
-            {"rule_id": "COMPLIANCE__REGULATION", "rule_name": "法规", "status": "not_applicable", "raw_status": "skip"},
-            {"rule_id": "OCR_PARSE_QUALITY_REVIEW", "tier": "parse_quality", "rule_name": "OCR质量",
+            {'finding_id': "DRAWDOWN__DATE", "rule_id": "DRAWDOWN__DATE", "rule_name": "日期", "status": "pass", "raw_status": "pass"},
+            {'finding_id': "SUPPORTING__PURPOSE_COVERAGE", "rule_id": "SUPPORTING__PURPOSE_COVERAGE", "rule_name": "用途覆盖", "status": "fail", "raw_status": "fail"},
+            {'finding_id': "PARSING_READY", "rule_id": "PARSING_READY", "rule_name": "旧解析门禁", "status": "needs_review", "raw_status": "warn"},
+            {'finding_id': "COMPLIANCE__REGULATION", "rule_id": "COMPLIANCE__REGULATION", "rule_name": "法规", "status": "not_applicable", "raw_status": "skip"},
+            {'finding_id': "OCR_PARSE_QUALITY_REVIEW", "rule_id": "OCR_PARSE_QUALITY_REVIEW", "tier": "parse_quality", "rule_name": "OCR质量",
              "status": "needs_review", "raw_status": "warn"},
         ]
         task = SimpleNamespace(id=7, task_code="SYNTHETIC", borrower="fixture", drawdown_currency="CNY",
@@ -34,7 +53,7 @@ class C1SourceDefinitionTests(unittest.TestCase):
         def decide(state, questions, client, **kwargs):
             payload = json.loads(state)
             captured.append({"rules": payload["rules"], "questions": questions})
-            return {"items": {rule["rule_id"]: {"status": "needs_review", "route": "llm_middle", "trace": []}
+            return {"items": {rule["rule_id"]: {"status": "needs_review", "route": "deepseek", "trace": []}
                               for rule in payload["rules"]}}
 
         with patch("app.business_review.c1_rule_review.decide", side_effect=decide):
@@ -125,10 +144,10 @@ class C1SourceDefinitionTests(unittest.TestCase):
 
     def test_c1_payload_contains_each_alias_source_and_condition(self):
         findings = [
-            {"rule_id": "SUPPORTING__PURPOSE_COVERAGE", "rule_name": "用途覆盖",
+            {'finding_id': "SUPPORTING__PURPOSE_COVERAGE", "rule_id": "SUPPORTING__PURPOSE_COVERAGE", "rule_name": "用途覆盖",
              "status": "warn", "raw_status": "warn", "why": "用途与商品需独立核对",
              "suggestion": "按第57行判断"},
-            {"rule_id": "SUPPORTING__GOODS_FOL_PURPOSE", "rule_name": "FOL商品用途",
+            {'finding_id': "SUPPORTING__GOODS_FOL_PURPOSE", "rule_id": "SUPPORTING__GOODS_FOL_PURPOSE", "rule_name": "FOL商品用途",
              "status": "warn", "raw_status": "warn", "why": "商品与适用FOL用途需核对",
              "suggestion": "按第60行判断"},
         ]
@@ -137,10 +156,11 @@ class C1SourceDefinitionTests(unittest.TestCase):
         captured = {}
 
         def decide(state, questions, client, **kwargs):
-            captured["payload"] = json.loads(state)
-            captured["questions"] = {question.id: question.proposition for question in questions}
+            payload = json.loads(state)
+            captured.setdefault("payload", {"rules": []})["rules"].extend(payload["rules"])
+            captured.setdefault("questions", {}).update({question.id: question.proposition for question in questions})
             return {"items": {rule["rule_id"]: {"status": "needs_review", "trace": []}
-                               for rule in captured["payload"]["rules"]}}
+                               for rule in payload["rules"]}}
 
         with patch("app.business_review.c1_rule_review.decide", side_effect=decide):
             result = __import__("app.business_review.c1_rule_review", fromlist=["review_rules"]).review_rules(
@@ -166,12 +186,12 @@ class C1SourceDefinitionTests(unittest.TestCase):
                                drawdown_currency="CNY", drawdown_amount="1", documents=[])
         for present in ([], list(aliases)[:1], list(aliases)[1:], list(aliases)):
             with self.subTest(aliases=present):
-                findings = [{"rule_id": rid, "status": "needs_review"}
+                findings = [{'finding_id': rid, "rule_id": rid, "status": "needs_review"}
                             for rid in [goods_id, *present]]
                 captured, propositions = {}, {}
                 def decide(state, questions, client, **kwargs):
                     # Inspect the actual SDK context, across every transport batch.
-                    payload = json.loads(kwargs["sdk_state"])
+                    payload = json.loads(state)
                     captured.update({r["rule_id"]: r for r in payload["rules"]})
                     propositions.update({q.id: q.proposition for q in questions})
                     return {"items": {q.id: {"status": "needs_review"} for q in questions}}
@@ -204,11 +224,11 @@ class C1SourceDefinitionTests(unittest.TestCase):
                "SUPPORTING__GOODS_FOL_PURPOSE"]
         task = SimpleNamespace(id=11, task_code="SUBRULES", borrower="fixture",
                                drawdown_currency="CNY", drawdown_amount="1", documents=[])
-        findings = [{"rule_id": rid, "status": "pass", "raw_status": "pass",
+        findings = [{'finding_id': rid, "rule_id": rid, "status": "pass", "raw_status": "pass",
                      "why": "synthetic original calculation"} for rid in ids]
         captured = {}
 
-        def sdk(operation, payload):
+        def sdk(operation, payload, *, model):
             items = []
             for item in payload["items"]:
                 rule = item["rule_result"]
@@ -222,9 +242,8 @@ class C1SourceDefinitionTests(unittest.TestCase):
                     "reason": "AI group judgment", "subrule_results": assessments})
             return _normalize(operation, payload, {"items": items}, [])
 
-        client = C1Client("https://jev.test/v1", "synthetic", "", "",
-                         transport=httpx.MockTransport(lambda request: httpx.Response(400)))
-        self.addCleanup(client.close)
+        client = C1Client()
+
         with patch("app.business_review.c1.run_business_analysis", side_effect=sdk):
             result = review_rules(task, findings, client)
 
@@ -285,9 +304,8 @@ class C1SourceDefinitionTests(unittest.TestCase):
         task = SimpleNamespace(id=10, task_code="PAYMENT", borrower="fixture",
             drawdown_currency="CNY", drawdown_amount="1", documents=[document])
         rid = "SUPPORTING__PAYMENT_METHOD"
-        findings = [{"rule_id": rid, "status": "not_applicable", "raw_status": "skip"}]
-        client = C1Client("https://jev.test/v1", "synthetic", "", "",
-            transport=httpx.MockTransport(lambda request: httpx.Response(400)))
+        findings = [{'finding_id': rid, "rule_id": rid, "status": "not_applicable", "raw_status": "skip"}]
+        client = C1Client()
         answer = {"items": [{"id": rid, "status": "needs_review", "reason": "fixture"}],
                   "model_trace": [], "error": None}
         with patch("app.business_review.c1.run_business_analysis", return_value=answer) as sdk:

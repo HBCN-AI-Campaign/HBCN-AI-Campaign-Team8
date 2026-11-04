@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import type { DocumentOut, FieldSource, TaskDetail } from '@/types'
 import type { ViewerDocument } from '@/components/PdfSourceViewer'
@@ -18,6 +18,11 @@ export function usePdfLocator(
   const [pdfVisible, setPdfVisible] = useState(false)
   const [pdfSource, setPdfSource] = useState<FieldSource | null>(null)
   const [pdfMode, setPdfMode] = useState<PdfMode>('locate')
+  useEffect(() => {
+    setPdfVisible(false)
+    setPdfSource(null)
+    setPdfMode('locate')
+  }, [detail?.task_code])
 
   const openWith = useCallback((src: FieldSource, mode: PdfMode) => {
     setPdfSource(src)

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 import asyncio
+import logging
 
 import httpx
 
@@ -13,6 +14,7 @@ from .config import settings
 from .request_control import check_cancelled, run_async
 
 EMBEDDING_BATCH_SIZE = 20
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingError(RuntimeError):
@@ -50,13 +52,23 @@ class EmbeddingClient:
             try:
                 response = run_async(lambda: self._post(batch))
             except (httpx.HTTPError, TimeoutError):
+                logger.error("embedding_transport_failed model=%s inputs=%s", self.model, len(batch))
                 raise EmbeddingError("Embedding 连接失败或超时") from None
+            logger.info("embedding_http model=%s inputs=%s status=%s", self.model, len(batch), response.status_code)
             if response.status_code >= 400:
+                logger.error("embedding_http_failed model=%s inputs=%s status=%s", self.model, len(batch), response.status_code)
                 raise EmbeddingError(f"Embedding 返回 HTTP {response.status_code}")
             try:
                 data = response.json()
             except ValueError as exc:
                 raise EmbeddingError("Embedding 返回了无效 JSON") from exc
+
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if isinstance(usage, dict):
+                counts = {key: value for key, value in usage.items()
+                          if key in {"prompt_tokens", "total_tokens"} and type(value) is int and value >= 0}
+                if counts:
+                    logger.warning("embedding_usage model=%s inputs=%s tokens=%s", self.model, len(batch), counts)
 
             try:
                 items = sorted(data.get("data") or [], key=lambda entry: entry["index"])

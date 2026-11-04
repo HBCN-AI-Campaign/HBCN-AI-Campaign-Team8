@@ -10,6 +10,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
+from uuid import uuid4
+from urllib.parse import urlsplit
 from typing import Any, Literal
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
@@ -32,12 +35,16 @@ class _ResultItem(BaseModel):
 
 class _FieldItem(_ResultItem):
     evidence_refs: list[dict[str, Any]] = Field(default_factory=list)
-    value: Any = None
+    value: Any
     verification_status: Literal["verified", "needs_review", "missing", "conflict", "unreadable"]
 
 
 class _RuleItem(_ResultItem):
     status: Literal["pass", "fail", "needs_review", "not_applicable"]
+    review_issue: Literal["missing_evidence", "complex_reasoning"] | None = None
+    risk_level: Literal["high", "medium", "low"] | None = None
+    risk_reason: str | None = None
+    related_fields: list[dict[str, Any]] = Field(default_factory=list)
     subrule_results: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -108,13 +115,53 @@ def _business_instructions(operation: str) -> str:
             "OCR and vision transcriptions are fallible readings of the same source, not independent confirmation; "
             "for accounts inspect the complete quoted value and report unresolved digit ambiguity instead of claiming verified. "
             "Evidence with $source_ref is a lossless reference to evidence_sources; use the resolved original source "
-            "for citations, never treat a source_ref alone as the source text."
+            "for citations, never treat a source_ref alone as the source text. "
+            "Distinguish the literal transcription (raw_value and evidence text), the reported visual observations "
+            "(reason and visual_state), and the interpreted working value (value). Printed alternatives in a quotation "
+            "do not alone contradict a reported selected combination. Consider their actual association together; "
+            "do not discard a supported selection solely because the literal quote lists multiple alternatives or "
+            "contains an omission. An omission remains a stated evidence gap, never permission to fill missing text. "
+            "When visual observations support a usable working value but are not independently confirmed, it may "
+            "be returned with needs_review and a specific reminder. If marks or associations are genuinely unresolved, "
+            "retain the uncertainty rather than force a selection. A candidate's reason or visual_state is a fallible "
+            "model report, not independent verification or source text; never copy invented mark annotations or "
+            "explanations into a literal evidence quote. "
+            "Normalize a numeric date to ISO only when the actual source or its documented context resolves "
+            "day/month order; language, today's date or a plausible transaction sequence alone is not that evidence. "
+            "Otherwise preserve the literal date as a needs_review working value and state the unresolved order. "
+            "For SWIFT/BIC, account numbers and legal names, common bank codes, naming conventions and external "
+            "knowledge do not repair unreadable source characters; keep supported readings and specific uncertainty. "
+            "Preserve source numbering, duplicates and hierarchy separately from array order; do not renumber "
+            "the source or silently omit rows. For rows follow the provided row_schema and column definitions, "
+            "keeping each source clause, condition and its references in its own row rather than replacing "
+            "the collection with a few thematic summaries. Never expand a summary into invented verbatim clauses."
         )
     return (
-        "Return JSON only, with object {items:[...]}. "
+        "Submit object {items:[...]} through the submit_business_review_result tool; "
+        "do not return the rule results as ordinary assistant text. "
         "For every input rule preserve id exactly and return status in "
         "pass/fail/needs_review/not_applicable, confidence as a number or null, "
-        "reason, reminder, evidence_refs. Independently assess applicability and the rule using authorized source evidence; "
+        "reason, reminder, evidence_refs. "
+        "Batch the independent field comparisons: use already supplied facts directly, do not re-read them "
+        "or call tools once per rule. Share any necessary source lookup across related items. "
+        "For needs_review return review_issue='missing_evidence' when material, facts, standards or required "
+        "external verification are missing; a stronger model cannot supply those. "
+        "Use review_issue='complex_reasoning' only when the necessary facts are available but a specific "
+        "difficult semantic or multi-clause reasoning issue remains unresolved; explain that issue in reason. "
+        "Otherwise review_issue=null. Technical or output-format failures are not complex reasoning. "
+        "Write user-facing reason in concise Chinese: start with a clear conclusion, then the key difference or gap; one or two short sentences stating the key fact "
+        "and conclusion, normally within 80 Chinese characters. "
+        "Write reminder as one short actionable next step, normally within 50 Chinese characters, or empty when none is needed. "
+        "These are writing targets, not truncation limits: retain necessary amounts, dates and material contradictions. "
+        "Put full source quotations, document codes and page references in evidence_refs instead of repeating them in reason. "
+        "Quote source text verbatim: do not translate, paraphrase, join separated passages, or insert ellipsis/truncation markers. "
+        "Each subrule must cite its own supporting source; reuse the same exact source sentence when it also supports the group, "
+        "rather than rewriting or shortening that quotation. A source_ref or model-written URL alone is not a source receipt. "
+        "For an external RAG or Pkulaw source use {external_source_ref: the server-returned ID, page: the returned page or null, "
+        "text: a verbatim excerpt}; do not use a local doc_code for it. A retrieved passage or law article is not the full document. "
+        "Provider metadata about legal validity does not itself verify current applicability. "
+        "Do not narrate how the original judgment was corrected or repeat the same explanation in reminder; "
+        "keep unrelated concerns in their own rule. Independently assess applicability and the rule using authorized source evidence; "
         "the original rule result is a reference, not a required conclusion. "
         "Apply calculated results to the initial judgment according to the source rule; "
         "hypothetical exceptions without evidence cannot negate an established violation. "
@@ -124,8 +171,10 @@ def _business_instructions(operation: str) -> str:
         "makes the rule fail; other pending checks belong in reminder and cannot erase that violation. "
         "When no violation is established and missing evidence or required external verification prevents a conclusion, "
         "use needs_review, not not_applicable, and identify the specific unresolved condition. "
-        "For a grouped rule, evaluate every subrule in rule_result.source_definition.sub_rules "
+        "For every rule with rule_result.source_definition.sub_rules, including a numbered rule with exactly one subrule, "
+        "evaluate every listed subrule "
         "and return subrule_results:[{seq,status,reason,evidence_refs}], using the original seq. "
+        "A top-level reason is not a substitute for that array; return the single subrule explicitly too. "
         "Explain each subrule's applicability and evidence or specific gap, including conditional requirements. "
         "Use the current execution definition; source_definition_original and mapping rows are audit history, "
         "and transferred subrules belong to their designated independent items. "
@@ -165,7 +214,101 @@ def _safe_json_failure(answer: str, exc: json.JSONDecodeError) -> dict[str, Any]
     }
 
 
-def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], trace: list[dict[str, Any]]) -> dict[str, Any]:
+_LAW_RECEIPT_TOOLS = frozenset({"pkulaw-law-search_search_article", "pkulaw-law-search_get_article"})
+_LAW_METADATA_FIELDS = ("gid", "title", "doc_no", "timeliness", "effectiveness",
+                        "issue_department", "issue_date", "implementation_date", "lib")
+
+
+def _law_source_url_valid(value: Any) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = urlsplit(value)
+        host = parsed.hostname or ""
+        return (parsed.scheme == "https" and (host == "pkulaw.com" or host.endswith(".pkulaw.com"))
+                and parsed.username is None and parsed.password is None and parsed.port in (None, 443))
+    except ValueError:
+        return False
+
+
+def _external_source_scope_valid(source: dict[str, Any]) -> bool:
+    tool = source.get("tool_name")
+    if tool == "rag_search":
+        return source.get("scope") == "business_rules"
+    if not isinstance(tool, str) or tool not in _LAW_RECEIPT_TOOLS:
+        return False
+    metadata = source.get("provider_metadata")
+    return (source.get("scope") == "law" and source.get("source_type") == "pkulaw"
+            and source.get("page") is None and isinstance(metadata, dict)
+            and all(isinstance(metadata.get(key), str) for key in _LAW_METADATA_FIELDS)
+            and bool(metadata["gid"].strip()) and bool(metadata["title"].strip())
+            and source.get("document_id") == "pkulaw:" + metadata["gid"]
+            and source.get("document") == metadata["title"]
+            and all(_law_source_url_valid(source.get(key)) for key in ("source_url", "reader_url")))
+
+
+def _external_sources(payload: dict[str, Any], trace: list[dict[str, Any]], request_id: str | None) -> dict[str, Any]:
+    """Read only authenticated runtime traces, bound to this adapter request.
+
+    The nonce correlates replies; the existing runtime token authenticates them.
+    Model-written result fields never enter this receipt path.
+    """
+    if not request_id:
+        return {}
+    envelopes = [row for row in trace if row.get("runtime_event") == "external_source_receipts"]
+    if len(envelopes) != 1:
+        return {}
+    receipt = envelopes[0]
+    if (type(receipt.get("schema_version")) is not int or receipt["schema_version"] != 1
+            or receipt.get("request_id") != request_id
+            or any(type(receipt.get(key)) is not type(payload.get(key)) or receipt.get(key) != payload.get(key)
+                   for key in ("task_id", "task_version"))):
+        return {}
+    run_id = receipt.get("run_id")
+    if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
+        return {}
+    sources, lookups = receipt.get("sources"), receipt.get("lookups")
+    if not isinstance(sources, list) or not isinstance(lookups, list):
+        return {}
+    calls = {(row["tool_name"], row["tool_call_id"]) for row in lookups if isinstance(row, dict)
+             and isinstance(row.get("tool_name"), str)
+             and row["tool_name"] in {"rag_search", *_LAW_RECEIPT_TOOLS}
+             and row.get("status") == "completed" and isinstance(row.get("tool_call_id"), str)
+             and row["tool_call_id"].strip()}
+    accepted, seen, duplicates = {}, set(), set()
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        ref, text, page = source.get("source_ref"), source.get("excerpt"), source.get("page")
+        if not isinstance(ref, str):
+            continue
+        if ref in seen:
+            duplicates.add(ref)
+        seen.add(ref)
+        if (not re.fullmatch(r"EXT-" + run_id + r"-[1-9][0-9]*", ref)
+                or not _external_source_scope_valid(source) or source.get("status") != "completed"
+                or not isinstance(source.get("tool_call_id"), str)
+                or (source["tool_name"], source["tool_call_id"]) not in calls
+                or not isinstance(source.get("document_id"), str) or not source["document_id"].strip()
+                or not isinstance(source.get("document"), str)
+                or not isinstance(text, str) or not text.strip()
+                or "page" not in source or (page is not None and (type(page) is not int or page < 1))
+                or source.get("text_sha256") != hashlib.sha256(text.encode("utf-8")).hexdigest()
+                or source.get("content_scope") != "excerpt" or source.get("is_full_text") is not False
+                or type(source.get("excerpt_start")) is not int or source["excerpt_start"] != 0
+                or type(source.get("excerpt_end")) is not int or source["excerpt_end"] != len(text)
+                or source.get("range_unit") != "unicode_codepoints"
+                or type(source.get("truncated")) is not bool
+                or any(source.get(key) is not None and not isinstance(source[key], str)
+                       for key in ("source_url", "reader_url"))):
+            continue
+        accepted[ref] = source
+    return {key: source for key, source in accepted.items() if key not in duplicates}
+
+
+def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], trace: list[dict[str, Any]], *, request_id: str | None = None) -> dict[str, Any]:
     if not isinstance(result.get("items"), list):
         raise ValueError("business runtime returned an invalid structured envelope")
     requested = {item["id"]: item for item in payload["items"]}
@@ -175,6 +318,7 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
             returned.setdefault(item["id"], []).append(item)
     output: list[dict[str, Any]] = []
     failures = []
+    diagnostics = []
     for item_id, original in requested.items():
         matches = returned.get(item_id, [])
         try:
@@ -196,8 +340,29 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
                     if not isinstance(candidate["value"], str) or not Decimal(candidate["value"]).is_finite():
                         raise ValueError("decimal_string_required")
             output.append(candidate)
-        except (ValueError, ValidationError, TypeError, ArithmeticError):
+        except (ValueError, ValidationError, TypeError, ArithmeticError) as exc:
             failures.append(item_id)
+            diagnostic = {"runtime_event": "structured_item_invalid", "item_id": item_id}
+            if isinstance(exc, ValidationError):
+                # Pydantic messages/input/context may contain material text.
+                # Keep only our declared field names and built-in error types.
+                fields = (_FieldItem if operation == "field_resolution" else _RuleItem).model_fields
+                errors = {(error["loc"][0], error["type"]) for error in exc.errors(
+                    include_url=False, include_context=False, include_input=False)
+                    if error["loc"] and error["loc"][0] in fields}
+                diagnostic.update(type="schema_validation", fields=[
+                    {"field": field, "type": error_type} for field, error_type in sorted(errors)])
+            elif not matches:
+                diagnostic["type"] = "missing_item"
+            elif len(matches) != 1:
+                diagnostic["type"] = "duplicate_item"
+            elif matches[0].get("error"):
+                diagnostic["type"] = "upstream_item_error"
+            else:
+                diagnostic["type"] = (exc.args[0] if isinstance(exc, ValueError) and exc.args
+                    and exc.args[0] in {"wrong_document_reference", "decimal_string_required"}
+                    else type(exc).__name__)
+            diagnostics.append(diagnostic)
             fallback = dict(id=item_id, confidence=None, reason="AI structured item missing or invalid", reminder="本项技术失败，已有值与证据应由调用方保留", evidence_refs=[], error="invalid_item")
             if operation == "field_resolution":
                 fallback.update(value=original.get("value", original.get("current_value")), value_origin=original.get("value_origin", "unknown"), verification_status="needs_review")
@@ -205,11 +370,13 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
                 fallback.update(status="needs_review")
             output.append(fallback)
     # Model-written traces are untrusted; only SDK/runtime execution metadata counts.
-    return {"items": output, "model_trace": trace, "error": "invalid_items:" + ",".join(failures) if failures else None}
+    return {"items": output, "model_trace": [*trace, *diagnostics],
+            "external_sources": _external_sources(payload, trace, request_id),
+            "error": "invalid_items:" + ",".join(failures) if failures else None}
 
 
 
-async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
+async def run_business_analysis_async(operation: str, payload: dict[str, Any], *, model: str | None = None) -> dict[str, Any]:
     if operation not in OPERATIONS:
         return _error_result(f"unsupported business operation: {operation}")
     if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
@@ -220,6 +387,7 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
     if not settings.ASSISTANT_RUNTIME_URL or not settings.ASSISTANT_RUNTIME_TOKEN:
         return _error_result("OpenCode runtime is not configured")
     trace: list[dict[str, Any]] = []
+    request_id = uuid4().hex
     answer: str | None = None
     try:
         async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
@@ -232,7 +400,9 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
                 json={
                     "assistant_protocol": ASSISTANT_PROTOCOL,
                     "mode": "business",
+                    "business_request_id": request_id,
                     "operation": operation,
+                    **({"model": model} if model else {}),
                     "message": "Execute authorized business analysis",
                     "instructions": _business_instructions(operation),
                     "conversation": [],
@@ -257,11 +427,11 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
                 if event.get("event") == "assistant_result":
                     structured = event.get("structured")
                     if isinstance(structured, dict):
-                        return _normalize(operation, payload, structured, trace)
+                        return _normalize(operation, payload, structured, trace, request_id=request_id)
                     answer = event.get("answer") if isinstance(event.get("answer"), str) else None
             if not answer:
                 return dict(_error_result("OpenCode runtime returned no structured result"), model_trace=trace)
-            return _normalize(operation, payload, _parse_json_answer(answer), trace)
+            return _normalize(operation, payload, _parse_json_answer(answer), trace, request_id=request_id)
     except json.JSONDecodeError as exc:
         if answer is not None:
             trace.append(_safe_json_failure(answer, exc))
@@ -272,14 +442,14 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any]) -
         return _error_result("business AI execution failed")
 
 
-def run_business_analysis(operation: str, payload: dict) -> dict:
+def run_business_analysis(operation: str, payload: dict, *, model: str | None = None) -> dict:
     """Synchronously execute one structured business analysis through OpenCode."""
     if operation not in OPERATIONS:
         return _error_result(f"unsupported business operation: {operation}")
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(run_business_analysis_async(operation, payload))
+        return asyncio.run(run_business_analysis_async(operation, payload, model=model))
     with ThreadPoolExecutor(max_workers=1) as worker:
-        return worker.submit(lambda: asyncio.run(run_business_analysis_async(operation, payload))).result()
+        return worker.submit(lambda: asyncio.run(run_business_analysis_async(operation, payload, model=model))).result()
 

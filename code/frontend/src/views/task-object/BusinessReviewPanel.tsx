@@ -17,6 +17,8 @@ import { api } from '@/api'
 import type { BusinessReviewFinding, BusinessReviewRun, FieldSource } from '@/types'
 import { reviewEvidenceRows, validReviewLocation, type EvidenceDocument } from './reviewEvidence'
 import { findingNeedsAction } from './reviewSnapshot'
+import { aiExecutionError, findingRisk } from './reviewRisk'
+import { ruleBaseRisk } from './ruleBaseRisk'
 
 const statusLabel: Record<BusinessReviewFinding['status'], string> = {
   pass: '通过',
@@ -32,9 +34,8 @@ const statusColor: Record<BusinessReviewFinding['status'], string> = {
   not_applicable: 'default',
 }
 
-function aiExecutionError(finding: BusinessReviewFinding): string | undefined {
-  const error = finding.c1_review?.service_error
-  return typeof error === 'string' && error.length > 0 ? error : undefined
+const riskLabel: Record<NonNullable<BusinessReviewFinding['risk_level']>, string> = {
+  high: '高风险', medium: '中风险', low: '低风险',
 }
 
 function shortAdvice(value: string): string {
@@ -42,8 +43,31 @@ function shortAdvice(value: string): string {
   return sentences.slice(0, 2).join('').trim()
 }
 
+function evidenceText(value: string): string {
+  return value.replace(/(?:^|[；;]\s*)(?:doc_code|doc_id|field_key|type_code|pdf_file|page|bbox|confidence|method)\s*[:：][^；;]*/gi, '')
+    .replace(/^text\s*[:：]\s*/i, '').trim()
+}
+
+function sameEvidenceSource(source: FieldSource | null, existing: FieldSource): boolean {
+  if (!source) return false
+  const sameDocument = source.doc_id != null && existing.doc_id != null
+    ? source.doc_id === existing.doc_id
+    : source.pdf_file && existing.pdf_file
+      ? source.pdf_file === existing.pdf_file
+      : Boolean(source.doc_code && source.doc_code === existing.doc_code)
+  if (!sameDocument) return false
+  if (source.field_key && existing.field_key && source.field_key === existing.field_key) return true
+  return source.page != null && source.page === existing.page
+    && Array.isArray(source.bbox) && source.bbox.length === 4
+    && Array.isArray(existing.bbox) && source.bbox.every((value, index) => value === existing.bbox![index])
+}
+
 interface Props {
   code: string
+  findingIds?: string[]
+  inline?: boolean
+  existingSources?: FieldSource[]
+  focusFindingId?: string | null
   review: BusinessReviewRun | null
   loading: boolean
   onRefresh: (silent?: boolean, afterChange?: boolean) => Promise<BusinessReviewRun | null>
@@ -54,7 +78,7 @@ interface Props {
   onProcessingFinished?: () => Promise<void>
 }
 
-export default function BusinessReviewPanel({ code, review, loading, onRefresh, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
+export default function BusinessReviewPanel({ code, findingIds, inline = false, existingSources = [], focusFindingId, review, loading, onRefresh, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
   const { message } = App.useApp()
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
@@ -62,9 +86,17 @@ export default function BusinessReviewPanel({ code, review, loading, onRefresh, 
   const defaultQuestion = '请依据本项规则原文和材料证据，区分可确定结论与待人工核实内容。'
   const [questions, setQuestions] = useState<Record<string, string>>({})
   const [expandedAnswers, setExpandedAnswers] = useState<Record<string, boolean>>({})
+  const [expandedEvidence, setExpandedEvidence] = useState<Record<string, boolean>>({})
+  const [activeKeys, setActiveKeys] = useState<string[]>([])
+  useEffect(() => { setActiveKeys([]) }, [code, review?.run_id])
+  useEffect(() => {
+    if (focusFindingId && review?.findings.some(finding => finding.finding_id === focusFindingId)) {
+      setActiveKeys(keys => keys.includes(focusFindingId) ? keys : [...keys, focusFindingId])
+    }
+  }, [focusFindingId, code, review?.run_id])
   const generation = useRef(0)
   useEffect(() => {
-    setResolving(null); setReason(''); setQuestions({}); setExpandedAnswers({}); setActing(false)
+    setResolving(null); setReason(''); setQuestions({}); setExpandedAnswers({}); setExpandedEvidence({}); setActing(false)
     return () => { generation.current += 1 }
   }, [code])
 
@@ -197,64 +229,72 @@ export default function BusinessReviewPanel({ code, review, loading, onRefresh, 
         ? `${pending} 项待处置`
         : '审核项已处理'
   const statusColorName = review.status === 'not_run' ? 'default' : current ? (pending ? 'warning' : 'success') : 'error'
-  const items = review.findings.map((finding) => {
+  const items = review.findings.filter(finding => !findingIds || findingIds.includes(finding.finding_id)).map((finding) => {
+    const aiRisk = current ? findingRisk(finding) : null
+    const risk = aiRisk ?? ruleBaseRisk(finding.rule_id)
     const advisory = review.advisories[finding.finding_id]
     const hasReviewRefs = Boolean(finding.evidence_refs?.length)
     const evidence = reviewEvidenceRows(hasReviewRefs ? finding.evidence_refs : finding.evidence, current ? documents : [])
+      .filter(line => !existingSources.some(source => sameEvidenceSource(line.source, source)))
+    const candidateEvidence = reviewEvidenceRows(finding.candidate_reference?.evidence, current ? documents : [])
+      .filter(line => !existingSources.some(source => sameEvidenceSource(line.source, source)))
+    const explanation = finding.risk_reason?.trim() || finding.reason?.trim() || finding.why?.trim() || ''
+    const reminders = (Array.isArray(finding.reminder) ? finding.reminder : [finding.reminder])
+      .map(value => value?.trim()).filter((value): value is string => Boolean(value && value !== explanation))
+    const extraEvidence = evidence.length > 0 || candidateEvidence.length > 0
     return {
       key: finding.finding_id,
       label: <Space wrap>
-        <Tag color={statusColor[finding.status]}>{aiExecutionError(finding) ? 'AI执行失败' : statusLabel[finding.status]}</Tag>
-        {finding.rule_id === 'PARSING_READY' && <Tag>识别诊断</Tag>}
-        <Typography.Text strong>{finding.rule_name}</Typography.Text>
-        <Typography.Text code>{finding.rule_id}</Typography.Text>
-        <Typography.Text type="secondary">{finding.dimension}</Typography.Text>
-        {finding.business_conflict && <Tag color="warning">规则原文存在口径冲突</Tag>}
-        {finding.resolution && <Tag>已留痕</Tag>}
+        <Tag color={statusColor[finding.status]} className={risk
+          ? `rule-risk-tag risk-${risk}` : 'rule-risk-pending'}
+          title={aiRisk ? '本次 AI 风险等级' : risk ? '规则基准等级；本项暂无有效的本次 AI 风险等级' : '风险等级待判定'}>
+          {aiExecutionError(finding) ? 'AI执行失败' : statusLabel[finding.status]} · {risk ? riskLabel[risk] : '风险待判定'}
+        </Tag>
+        {(!inline || review.findings.length > 1) && <>
+          <Typography.Text strong>{finding.rule_name}</Typography.Text>
+          <Typography.Text code>{finding.rule_id}</Typography.Text>
+          <Typography.Text type="secondary">{finding.dimension}</Typography.Text>
+        </>}
       </Space>,
-      children: <Space direction="vertical" size={8} style={{ width: '100%' }}>
-        <Typography.Text type="secondary">规则标识：{finding.rule_id} · Finding：{finding.finding_id} · 来源层级：{finding.tier}</Typography.Text>
-        <Typography.Paragraph style={{ margin: 0 }}>{finding.reason ?? finding.why}</Typography.Paragraph>
-        {aiExecutionError(finding) && <Typography.Text type="secondary">AI执行失败：{aiExecutionError(finding)}；本项未形成有效AI初判，不代表材料已证实不通过。业务状态：{finding.status}</Typography.Text>}
-        {finding.reminder && <Alert type="warning" showIcon message="人工提醒"
-          description={Array.isArray(finding.reminder) ? finding.reminder.join('；') : finding.reminder} />}
-        {typeof finding.confidence === 'number' && <Typography.Text type="secondary">初判置信度：{(finding.confidence * 100).toFixed(0)}%</Typography.Text>}
-        {finding.route && <Typography.Text type="secondary">初判路径：{finding.route}</Typography.Text>}
-        {finding.c1_review && <Typography.Text>C1 复核：{aiExecutionError(finding) ? 'AI执行失败' : statusLabel[finding.c1_review.status]}{(finding.c1_review.reason ?? finding.c1_review.why) && ` · ${finding.c1_review.reason ?? finding.c1_review.why}`}</Typography.Text>}
-        {!!finding.hard_rule_difference && <Alert type="warning" showIcon message="硬规则与 AI 初判存在差异"
-          description="保留本次初判状态及代码规则原始结果；终态操作仍需按权限完成留痕处置。" />}
-        {finding.rule_result_before_c1 != null && <Collapse size="small" items={[{
-          key: 'original-rule', label: '代码规则原始结果',
-          children: <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(finding.rule_result_before_c1, null, 2)}</pre>,
-        }]} />}
-        {finding.suggestion && <Typography.Text type="secondary">处理建议：{finding.suggestion}</Typography.Text>}
+      children: <Space id={`business-finding-${finding.finding_id}`} direction="vertical" size={8} style={{ width: '100%' }}>
+        {explanation && <div className="rule-risk-reason">
+          <strong>AI 风险理由：</strong>{explanation}
+        </div>}
+        {reminders.length > 0 && <Alert type="warning" showIcon message="人工提醒" description={reminders.join('；')} />}
+        {finding.business_conflict && <Typography.Text type="warning">规则原文存在口径冲突</Typography.Text>}
+        {finding.suggestion?.trim() && finding.suggestion.trim() !== explanation && !reminders.includes(finding.suggestion.trim())
+          && <Typography.Text type="secondary">处理建议：{finding.suggestion}</Typography.Text>}
         {finding.completion_blocked_reason && <Alert type="warning" showIcon
           message={finding.completion_blocked_reason} />}
         {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason
           && <Typography.Text type="secondary">处置限制：{finding.resolution_blocked_reason}</Typography.Text>}
-        {evidence.length === 0 && <Typography.Text type="secondary">本项未提供材料证据，无法定位。</Typography.Text>}
-        {evidence.length > 0 && <div>
-          <Typography.Text strong>{hasReviewRefs ? "AI 引用与证据说明" : "材料证据（原规则记录，不代表 AI 已核验）"}</Typography.Text>
+        {!extraEvidence && existingSources.length === 0 && <Typography.Text type="secondary">本项未提供材料证据，无法定位。</Typography.Text>}
+        {extraEvidence && <div>
+          <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setExpandedEvidence(value => ({
+            ...value, [finding.finding_id]: !value[finding.finding_id],
+          }))}>{expandedEvidence[finding.finding_id] ? '收起证据' : '查看补充证据'}</Button>
+          {expandedEvidence[finding.finding_id] && <Space direction="vertical" size={4} style={{ width: '100%' }}>
           {evidence.map((line, index) => <Space key={index} wrap>
-            <span>{line.text}</span>
-            <Typography.Text type="secondary">{line.source?.doc_code ?? "来源未提供"} · {validReviewLocation(line.source) ? `第 ${line.source!.page} 页 · BBox ${line.source!.bbox!.join(", ")}` : "无法定位：缺少原件或有效页码/BBox"}</Typography.Text>
+            <span>{evidenceText(line.text)}</span>
+            <Typography.Text type="secondary">{validReviewLocation(line.source) ? `第 ${line.source!.page} 页` : '无法定位原文'}</Typography.Text>
             {line.source?.pdf_file && <Button
               type="link"
               size="small"
               onClick={() => onLocate?.(line.source)}
             >{validReviewLocation(line.source) ? "定位原文" : "查看原件（无法定位）"}</Button>}
           </Space>)}
-        </div>}
-        {finding.candidate_reference && <Alert type="warning"
+        {candidateEvidence.length > 0 && finding.candidate_reference && <Alert type="warning"
           message={`待核实的文字比对：${finding.candidate_reference.why}`}
           description={<Space direction="vertical">
             <Typography.Text>{finding.candidate_reference.notice}</Typography.Text>
-            {reviewEvidenceRows(finding.candidate_reference.evidence, current ? documents : []).map((line, index) => <Space key={index} wrap>
-              <span>{line.text}</span>
-              <Typography.Text type="secondary">{line.source?.doc_code ?? "来源未提供"} · {validReviewLocation(line.source) ? `第 ${line.source!.page} 页 · BBox ${line.source!.bbox!.join(", ")}` : "无法定位：缺少原件或有效页码/BBox"}</Typography.Text>
+            {candidateEvidence.map((line, index) => <Space key={index} wrap>
+              <span>{evidenceText(line.text)}</span>
+              <Typography.Text type="secondary">{validReviewLocation(line.source) ? `第 ${line.source!.page} 页` : '无法定位原文'}</Typography.Text>
             {line.source?.pdf_file && <Button type="link" size="small" onClick={() => onLocate?.(line.source)}>{validReviewLocation(line.source) ? "查看比对原文" : "查看比对原件（无法定位）"}</Button>}
             </Space>)}
           </Space>} />}
+          </Space>}
+        </div>}
         {finding.resolution && <Alert
           type="info"
           showIcon
@@ -280,34 +320,52 @@ export default function BusinessReviewPanel({ code, review, loading, onRefresh, 
             </div>)}
           </>}
         />}
-        {canReview && current && ((finding.requires_resolution && !finding.resolution) || finding.business_conflict) && <Space direction="vertical" style={{ width: '100%' }}>
+        {canReview && current && ((finding.requires_resolution && !finding.resolution) || finding.business_conflict) && <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, flexWrap: 'wrap', width: '100%' }}>
+          <div style={{ flex: '1 1 360px', minWidth: 0 }}>
           <Input.TextArea
+            size="small"
             aria-label={`向AI提问：${finding.rule_name}`}
             value={questions[finding.finding_id] ?? defaultQuestion}
-            rows={2}
+            autoSize={{ minRows: 1, maxRows: 3 }}
+            style={{ fontSize: 12, lineHeight: '20px', padding: '1px 6px' }}
             maxLength={2000}
             placeholder="针对本项规则提问；AI意见会保留引用，不改变审核结论"
             onChange={(event) => setQuestions((value) => ({ ...value, [finding.finding_id]: event.target.value }))}
           />
-          <Button icon={<QuestionCircleOutlined />} loading={acting} disabled={acting || !(questions[finding.finding_id] ?? defaultQuestion).trim()}
+          </div>
+          <Space size={6} wrap>
+          <Button size="small" style={{ height: 24, paddingInline: 8, fontSize: 12 }} icon={<QuestionCircleOutlined />} loading={acting} disabled={acting || !(questions[finding.finding_id] ?? defaultQuestion).trim()}
             onClick={() => void askAdvice(finding)}>请求 AI 参考</Button>
-          <Space wrap>
           {finding.requires_resolution && !finding.resolution && !finding.resolution_blocked_reason && <Button
+            size="small"
+            style={{ height: 24, paddingInline: 8, fontSize: 12 }}
             type={finding.status === 'fail' ? 'default' : 'primary'}
             danger={finding.status === 'fail'}
             icon={<CheckOutlined />}
             onClick={() => { setResolving(finding); setReason('') }}
-          >{finding.status === 'fail' ? '登记人工例外' : '确认已核实'}</Button>}
+          >{finding.status === 'fail' ? '登记例外审批' : '确认已核实'}</Button>}
           </Space>
-        </Space>}
+        </div>}
       </Space>,
     }
   })
 
+  const resolutionEditor = resolving && <Card size="small" title={resolving.status === 'fail' ? '登记例外审批' : '确认人工核实'} style={{ marginTop: 12 }}>
+    <Typography.Paragraph>{resolving.rule_name}：{resolving.why}</Typography.Paragraph>
+    <Input.TextArea value={reason} rows={3} maxLength={2000} placeholder="填写核实依据或例外审批理由" onChange={(event) => setReason(event.target.value)} />
+    <Space style={{ marginTop: 8 }}>
+      <Button type="primary" loading={acting} onClick={() => void submit()}>保存处置</Button>
+      <Button onClick={() => setResolving(null)}>取消</Button>
+    </Space>
+  </Card>
+
   return <div>
+    {!inline && <>
     {review.execution && <Alert style={{ marginBottom: 12 }} showIcon
       type={['failed', 'interrupted'].includes(review.execution.status) ? 'warning' : 'info'}
-      message={`${{ parse: '解析执行', submit: '保存解析结果', review: '审核执行', refresh: '更新解析' }[review.execution.stage]}：${{ queued: '排队中', running: '处理中', completed: '已结束', failed: '失败', interrupted: '已中断' }[review.execution.status]}`}
+      message={current && review.execution.status === 'failed' && review.execution.stage === 'review' && executionFailures > 0
+        ? `审核执行：${executionFailures} 项 AI 执行失败，已有结果已保存`
+        : `${{ parse: '解析执行', submit: '保存解析结果', review: '审核执行', refresh: '更新解析' }[review.execution.stage]}：${{ queued: '排队中', running: '处理中', completed: '已结束', failed: '失败', interrupted: '已中断' }[review.execution.status]}`}
       description={review.execution.detail || '执行状态来自服务器队列；执行结束不代表业务审核通过。'} />}
     {preparing && review.execution?.retryable && <Alert style={{ marginBottom: 12 }} type="warning" showIcon
       message="任务与原件已保留，请经办人在我的待办处理记录中重试当前步骤，无需重新上传。" />}
@@ -326,7 +384,6 @@ export default function BusinessReviewPanel({ code, review, loading, onRefresh, 
         : !current || retryable || ['pending', 'not_run'].includes(modelStatus) || review.status === 'not_run') && <Button icon={<ReloadOutlined />} loading={acting} disabled={acting} onClick={() => void runReview()}>
         {retryable ? '重试审核' : '开始初审'}
       </Button>}
-      <Button loading={loading} disabled={acting} onClick={() => void onRefresh()}>刷新审核状态</Button>
     </Space>
     {modelStatus === 'pending' && !review.execution && <Alert
       type="info"
@@ -379,14 +436,16 @@ export default function BusinessReviewPanel({ code, review, loading, onRefresh, 
       style={{ marginBottom: 12 }}
       message="当前展示为旧版结果，此版本尚无有效审核结论。"
     />}
-    {review.findings.length ? <Collapse items={items} /> : <Empty description="暂无业务审核项" />}
-    {resolving && <Card size="small" title={resolving.status === 'fail' ? '登记人工例外' : '确认人工核实'} style={{ marginTop: 12 }}>
-      <Typography.Paragraph>{resolving.rule_name}：{resolving.why}</Typography.Paragraph>
-      <Input.TextArea value={reason} rows={3} maxLength={2000} placeholder="填写核实依据或例外审批理由" onChange={(event) => setReason(event.target.value)} />
-      <Space style={{ marginTop: 8 }}>
-        <Button type="primary" loading={acting} onClick={() => void submit()}>保存处置</Button>
-        <Button onClick={() => setResolving(null)}>取消</Button>
+    </>}
+    {items.length ? inline
+      ? <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        {items.map(item => <section className="business-review-inline-finding" key={item.key} style={{ width: '100%' }}>
+          {item.children}
+          {resolving?.finding_id === item.key && resolutionEditor}
+        </section>)}
       </Space>
-    </Card>}
+      : <Collapse items={items} activeKey={activeKeys} onChange={keys => setActiveKeys(typeof keys === 'string' ? [keys] : keys)} />
+      : findingIds === undefined && <Empty description="暂无业务审核项" />}
+    {!inline && resolutionEditor}
   </div>
 }

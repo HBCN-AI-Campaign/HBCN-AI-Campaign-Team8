@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .config import settings
 from .evidence_context import ContextBudgetError, pack_batches, prepare_windows
 from .query_plan import json_object
 from .retrieval_fusion import evidence_key
 from .runtime_client import RuntimeErrorResponse
+
+
+logger = logging.getLogger(__name__)
 
 
 class Assessment(BaseModel):
@@ -50,21 +54,56 @@ class ContextAssessment:
     warnings: list[str] = field(default_factory=list)
 
 
+class _InvalidEvidenceSelection(ValueError):
+    pass
+
+
+def record_assessment_failure(coverage, exc, *, phase, batch_index=None):
+    """Record bounded structural diagnostics, never model text or exception messages."""
+    locations = []
+    if isinstance(exc, ValidationError):
+        category = "schema_validation"
+        fields = set(Assessment.model_fields)
+        for error in exc.errors(include_url=False, include_input=False, include_context=False)[:8]:
+            locations.append([part if type(part) is int or part in fields else "unknown_field"
+                              for part in error["loc"][:4]])
+    elif isinstance(exc, json.JSONDecodeError):
+        category = "invalid_json"
+    elif isinstance(exc, _InvalidEvidenceSelection):
+        category, locations = "invalid_selection", [["selected"]]
+    elif isinstance(exc, TypeError):
+        category = "type_error"
+    else:
+        category = "value_error"
+    failure = {"phase": phase, "error_category": category, "validation_locations": locations}
+    if batch_index is not None:
+        failure["batch_index"] = batch_index
+    coverage["failure"] = failure
+    counts = {key: coverage[key] for key in (
+        "candidate_count", "candidate_windows", "presented_windows", "planned_batch_count",
+        "batch_count", "validated_batch_count", "selected_windows",
+    ) if key in coverage}
+    logger.warning("RAG assessment failed diagnostics=%s counts=%s",
+                   json.dumps(failure, sort_keys=True), json.dumps(counts, sort_keys=True))
+
+
 def _parse(response, evidence):
     assessment = Assessment.model_validate(json_object(response))
     indexes = list(dict.fromkeys(assessment.selected))
     if any(index < 1 or index > len(evidence) for index in indexes):
-        raise ValueError("invalid evidence selection")
+        raise _InvalidEvidenceSelection("invalid evidence selection")
     return assessment, [evidence[index - 1] for index in indexes] if assessment.relevant else []
 
 
 def assess_context(*, complete, query, candidates, conversation, progress=None):
     windows, total = prepare_windows(candidates, max_windows=settings.RAG_MAX_CONTEXT_WINDOWS)
-    coverage = {"candidate_windows": total, "presented_windows": 0, "batch_count": 0,
+    coverage = {"candidate_count": len(candidates), "candidate_windows": total,
+                "presented_windows": 0, "batch_count": 0, "validated_batch_count": 0,
                 "input_complete": False, "selection_checked": False}
     selected, assessments, gaps, warnings = [], [], [], []
 
     def incomplete(reason, message):
+        coverage["selected_windows"] = len(selected)
         missing = list(dict.fromkeys([message, *gaps]))[:8]
         assessment = Assessment(relevant=bool(selected), sufficient=False, missing=missing)
         return ContextAssessment(assessment, selected, coverage, reason, [*warnings, message])
@@ -74,13 +113,19 @@ def assess_context(*, complete, query, candidates, conversation, progress=None):
             selected.clear()
             gaps.clear()
             return incomplete("source_withdrawn", exc.public_message)
-        warnings.append(str(exc))
+        warnings.append(exc.public_message)
         return incomplete("assessment_unavailable", message)
+
+    def invalid(exc, phase, batch_index=None):
+        coverage["selected_windows"] = len(selected)
+        record_assessment_failure(coverage, exc, phase=phase, batch_index=batch_index)
+        return incomplete("invalid_assessment", "证据判断格式异常，本次未确认依据充分")
 
     try:
         batches = pack_batches(windows, message=query, instructions=INSTRUCTIONS, conversation=conversation)
     except ContextBudgetError as exc:
         return incomplete("context_budget", str(exc))
+    coverage["planned_batch_count"] = len(batches)
     complete_input = total == len(windows) and len(batches) <= settings.RAG_MAX_CONTEXT_BATCHES
     for batch in batches[:settings.RAG_MAX_CONTEXT_BATCHES]:
         if progress:
@@ -91,8 +136,12 @@ def assess_context(*, complete, query, candidates, conversation, progress=None):
             return unavailable(exc, "原文分批核对未完成，不能确认全部候选依据覆盖")
         coverage["presented_windows"] += len(batch)
         coverage["batch_count"] += 1
-        assessment, support = _parse(response, batch)
+        try:
+            assessment, support = _parse(response, batch)
+        except (ValueError, TypeError, ValidationError) as exc:
+            return invalid(exc, "batch_parse", coverage["batch_count"])
         assessments.append(assessment)
+        coverage["validated_batch_count"] += 1
         gaps.extend(assessment.missing)
         seen = {evidence_key(item) for item in selected}
         for item in support:
@@ -127,6 +176,9 @@ def assess_context(*, complete, query, candidates, conversation, progress=None):
         response = complete(message=query, instructions=joint_instructions, evidence=selected, conversation=conversation, stage="assessment")
     except RuntimeErrorResponse as exc:
         return unavailable(exc, "跨批联合覆盖检查未完成")
-    assessment, support = _parse(response, selected)
+    try:
+        assessment, support = _parse(response, selected)
+    except (ValueError, TypeError, ValidationError) as exc:
+        return invalid(exc, "joint_parse")
     coverage["selection_checked"] = True
     return ContextAssessment(assessment, support, coverage)

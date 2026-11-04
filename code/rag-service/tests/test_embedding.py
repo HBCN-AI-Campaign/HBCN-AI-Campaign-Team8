@@ -4,7 +4,7 @@ import httpx
 from unittest.mock import Mock, patch
 
 from app.config import settings
-from app.embedding import EMBEDDING_BATCH_SIZE, EmbeddingClient
+from app.embedding import EMBEDDING_BATCH_SIZE, EmbeddingClient, EmbeddingError
 
 
 class EmbeddingClientTests(unittest.TestCase):
@@ -43,6 +43,26 @@ class EmbeddingClientTests(unittest.TestCase):
             vectors = EmbeddingClient().embed(texts)
         self.assertEqual(batches, [20, 1])
         self.assertEqual(vectors, [[float(index)] for index in range(len(texts))])
+
+    def test_diagnostics_keep_http_status_and_numeric_usage_without_private_body(self):
+        for status, payload in [(403, {"error": "PRIVATE-provider-body"}), (200, {
+                "data": [{"index": 0, "embedding": [1.0]}],
+                "usage": {"prompt_tokens": 9, "total_tokens": 9, "secret": "PRIVATE-usage"}})]:
+            async def reply(batch):
+                return httpx.Response(status, json=payload)
+            with patch.object(EmbeddingClient, "_post", side_effect=reply), \
+                    self.assertLogs("app.embedding", level="INFO") as logs:
+                if status == 403:
+                    with self.assertRaises(EmbeddingError):
+                        EmbeddingClient().embed(["PRIVATE-input"])
+                else:
+                    self.assertEqual(EmbeddingClient().embed(["PRIVATE-input"]), [[1.0]])
+            output = "\n".join(logs.output)
+            self.assertIn("status=" + str(status), output)
+            self.assertNotIn("PRIVATE", output)
+            self.assertNotIn("test-key", output)
+            if status == 200:
+                self.assertIn("prompt_tokens", output)
 
 
 if __name__ == "__main__":

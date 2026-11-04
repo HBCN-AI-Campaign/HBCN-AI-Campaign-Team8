@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, create_mock_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 from app.database import Base
@@ -30,6 +31,10 @@ class SupplementMigrationTests(unittest.TestCase):
             connection.execute(text('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)'))
             connection.execute(text('CREATE TABLE review_tasks (id INTEGER PRIMARY KEY, task_code TEXT, drawdown_amount NUMERIC(18,2))'))
             connection.execute(text('CREATE TABLE documents (id INTEGER PRIMARY KEY, task_id INTEGER, pdf_file TEXT, fields JSON, field_sources JSON)'))
+            # The complete migration chain also upgrades the pre-numbering
+            # check table. Keep its historical values in the copied fixture.
+            connection.execute(text('CREATE TABLE check_results (id INTEGER PRIMARY KEY, task_id INTEGER, rule_id TEXT, status TEXT)'))
+            connection.execute(text("INSERT INTO check_results VALUES (21,7,'SYNTHETIC-RULE','PASS')"))
             for table in ('assistant_sessions', 'business_review_runs', 'field_verifications'):
                 connection.execute(text(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY, detail JSON)'))
                 connection.execute(text(f"INSERT INTO {table} VALUES (1, :detail)"), {'detail': '{"synthetic":true,"unchanged":"audit"}'})
@@ -45,6 +50,7 @@ class SupplementMigrationTests(unittest.TestCase):
             return {table: list(connection.execute(text('SELECT '+columns+' FROM '+table))) for table, columns in (
                 ('users', '*'), ('review_tasks', '*'),
                 ('documents', 'id,task_id,pdf_file,fields,field_sources'),
+                ('check_results', 'id,task_id,rule_id,status'),
                 ('assistant_sessions', '*'), ('business_review_runs', '*'), ('field_verifications', '*'))}
 
     def test_upgrade_preserves_history_adds_nullable_reference_and_unique_sequence(self):
@@ -57,6 +63,8 @@ class SupplementMigrationTests(unittest.TestCase):
         self.assertTrue(column['nullable'])
         self.assertTrue(any(fk['referred_table'] == 't_supplement' for fk in schema.get_foreign_keys('documents')))
         self.assertIn('ix_documents_supplement_id', {i['name'] for i in schema.get_indexes('documents')})
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.execute(text('SELECT rule_no,sub_no FROM check_results WHERE id=21')).one(), (0, 0))
         with self.engine.begin() as connection:
             connection.execute(text("INSERT INTO t_supplement (task_id,seq,supplement_type,status,create_time) VALUES (7,1,'file','supplied',CURRENT_TIMESTAMP)"))
         with self.assertRaises(IntegrityError), self.engine.begin() as connection:
@@ -65,8 +73,10 @@ class SupplementMigrationTests(unittest.TestCase):
     def test_fresh_schema_is_compatible_and_uses_separate_version_table(self):
         Base.metadata.create_all(self.engine)
         self.upgrade()
+        config = Config(str(Path(__file__).resolve().parents[1] / 'business-alembic.ini'))
+        expected_head = ScriptDirectory.from_config(config).get_current_head()
         with self.engine.connect() as connection:
-            self.assertEqual(connection.execute(text('SELECT version_num FROM business_alembic_version')).scalar(), '001_supplement_batches')
+            self.assertEqual(connection.execute(text('SELECT version_num FROM business_alembic_version')).scalar(), expected_head)
         self.assertNotIn('assistant_alembic_version', inspect(self.engine).get_table_names())
 
     def test_interrupted_upgrade_preserves_originals_and_can_be_resumed(self):

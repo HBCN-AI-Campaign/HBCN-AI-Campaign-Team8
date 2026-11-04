@@ -5,6 +5,13 @@ import { join } from "node:path"
 
 const toolName = "read_authorized_evidence"
 const evidenceMarker = "AUTHORIZED_EVIDENCE_MARKER"
+const resultTool = 'submit_business_review_result'
+const receipt = { items: [{ id: 'receipt-rule', status: 'needs_review', confidence: null,
+  reason: '提款指令引用2023-10-24授信函，但未提供该函，暂无法核对。', reminder: '补充对应授信函后复核。',
+  review_issue: 'missing_evidence', risk_level: 'medium', risk_reason: 'Synthetic evidence gap',
+  related_fields: [{ doc_id: 1, field_key: 'referenced_facility_letter_date' }],
+  evidence_refs: [{ doc_code: 'SYNTHETIC-DRAW', page: 1, text: 'Full synthetic quotation dated October 24, 2023.', bbox: null }],
+  subrule_results: [{ seq: 1, status: 'needs_review', reason: '缺少授信函。', evidence_refs: [] }] }] }
 
 function chunks(payloads: unknown[]) {
   return new ReadableStream<Uint8Array>({
@@ -46,6 +53,8 @@ describe("OpenCode assistant runtime", () => {
     let modelAuthorizationSeen = false
     let exposedTools: string[] = []
     const requestMetadata: Array<{ keys: string[]; roles: string[]; tools: string[] }> = []
+    const receiptModels: string[] = []
+    const releaseAcknowledgements: Array<() => void> = []
     let evidenceReachedModel = false
     let referenceReachedModel = false
     let businessRequests = 0
@@ -57,11 +66,16 @@ describe("OpenCode assistant runtime", () => {
     let inlineContext = ""
     const ragQueries: unknown[] = []
     const retrievalCatalogs: string[][] = []
+    const knowledgeCatalogs: string[][] = []
     const rag = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
       expect(new URL(request.url).pathname).toBe("/api/v1/query")
       expect(request.headers.get("authorization")).toBe("Bearer rag-test-token")
-      const body = await request.json() as { query: string }
+      const body = await request.json() as { query: string; scope: string }
       ragQueries.push(body)
+      if (body.query === 'KNOWLEDGE_ONLY_QUERY') return Response.json({ scope: body.scope,
+        evidence: [{ document_id: 'local-policy', document_name: '本地制度', content: '仅凭本轮原文作答', page: 3,
+          metadata: { scope: body.scope, chunk_id: 'local-chunk' } }], warnings: [] },
+        { headers: { 'X-RAG-Contract-Version': '1.2.0' } })
       if (body.query.includes("failure")) return new Response(null, { status: 503 })
       return Response.json({ evidence: [{ document_id: "synthetic-policy", document_name: "隔离制度夹具", page: 7,
         content: "SYNTHETIC_POLICY_PASSAGE", metadata: { chunk_id: "policy-chunk" } }], warnings: [] })
@@ -75,16 +89,59 @@ describe("OpenCode assistant runtime", () => {
         modelRequests += 1
         modelAuthorizationSeen ||= request.headers.get("authorization") === "Bearer test-hsbc-key"
         const body = await request.json() as {
+          model?: string
           tools?: Array<{ function?: { name?: string } }>
           functions?: Array<{ name?: string }>
           messages?: Array<{ role?: string; content?: string }>
         }
         const toolNames = body.tools?.map((tool) => tool.function?.name || "") || body.functions?.map((tool) => tool.name || "") || []
         requestMetadata.push({ keys: Object.keys(body), roles: (body.messages || []).map((message) => message.role || ""), tools: toolNames })
+        if (JSON.stringify(body.messages).includes('RESULT_RECEIPT_PROBE')) {
+          receiptModels.push(body.model || '')
+          expect(toolNames).toContain(resultTool)
+          const text = JSON.stringify(body.messages)
+          const latest = (body.messages || []).filter(message => message.role === 'tool').at(-1)
+          if (text.includes('NO_SUBMISSION')) return new Response(chunks([
+            responseChunk({ content: JSON.stringify(receipt) }, 'stop'),
+          ]), { headers: { 'Content-Type': 'text/event-stream' } })
+          if (latest) {
+            if (text.includes('ACK_STALL')) await new Promise<void>(resolve => {
+              releaseAcknowledgements.push(resolve)
+              request.signal.addEventListener('abort', () => resolve(), { once: true })
+            })
+            if (text.includes('ACK_FAILURE')) return Response.json({ error: {
+              type: 'invalid_request_error', message: 'Offline acknowledgement failure',
+            } }, { status: 400 })
+            // A broken final chat answer must neither corrupt nor replace the tool receipt.
+            return new Response(chunks([responseChunk({ content: '{"items":[' }, 'stop')]),
+              { headers: { 'Content-Type': 'text/event-stream' } })
+          }
+          return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: 'call-receipt',
+            type: 'function', function: { name: resultTool, arguments: text.includes('INVALID_ARGUMENTS')
+              ? '{"items":[{"id":"receipt-rule","status":"invented","reason":"invalid"}]}'
+              : JSON.stringify(receipt) } }] }, 'tool_calls')]),
+            { headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        if (JSON.stringify(body.messages).includes('KNOWLEDGE_ONLY_MARKER')) {
+          knowledgeCatalogs.push(toolNames)
+          expect(JSON.stringify(body.messages)).not.toContain('rag-test-token')
+          const latest = (body.messages || []).filter(message => message.role === 'tool').at(-1)
+          if (!latest) return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: 'call-only-rag',
+            type: 'function', function: { name: 'rag_search', arguments: JSON.stringify({ query: 'KNOWLEDGE_ONLY_QUERY', top_k: 2 }) } }] }, 'tool_calls')]),
+            { headers: { 'Content-Type': 'text/event-stream' } })
+          expect(latest.content).toContain('仅凭本轮原文作答')
+          expect(latest.content).toContain('E1')
+          return new Response(chunks([responseChunk({ content: '本轮原文支持此答复。[E1]' }, 'stop')]),
+            { headers: { 'Content-Type': 'text/event-stream' } })
+        }
         if (JSON.stringify(body.messages).includes("rule_review")) {
           retrievalCatalogs.push(toolNames)
           const failed = JSON.stringify(body.messages).includes("RETRIEVAL_FAILURE")
           const latest = (body.messages || []).filter(message => message.role === "tool").at(-1)
+          if (latest?.content?.includes('business_result_accepted')) {
+            return new Response(chunks([responseChunk({ content: '已提交。' }, 'stop')]),
+              { headers: { 'Content-Type': 'text/event-stream' } })
+          }
           if (!latest) return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: "call-rag",
             type: "function", function: { name: "rag_search", arguments: JSON.stringify({ query: failed ? "policy failure" : "policy question", top_k: 2 }) } }] }, "tool_calls")]),
             { headers: { "Content-Type": "text/event-stream" } })
@@ -94,10 +151,11 @@ describe("OpenCode assistant runtime", () => {
             expect(latest.content).toContain("synthetic-policy")
             expect(latest.content).toContain("policy-chunk")
           }
-          return new Response(chunks([responseChunk({ content: JSON.stringify({ items: [
+          return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: 'call-business-result',
+            type: 'function', function: { name: 'submit_business_review_result', arguments: JSON.stringify({ items: [
             { id: "policy-rule", status: "needs_review", reason: failed ? "知识库503，制度依据待核实" : "隔离制度夹具第7页：SYNTHETIC_POLICY_PASSAGE", reminder: [], evidence_refs: [] },
             { id: "independent-rule", status: "pass", reason: "独立原件条件已满足", reminder: [], evidence_refs: [] },
-          ] }) }, "stop")]), { headers: { "Content-Type": "text/event-stream" } })
+          ] }) } }] }, "tool_calls")]), { headers: { "Content-Type": "text/event-stream" } })
         }
         if (JSON.stringify(body.messages || []).includes("field_resolution")) {
           if (JSON.stringify(body.messages).includes("FAILED_BUSINESS_MARKER")) {
@@ -284,6 +342,31 @@ describe("OpenCode assistant runtime", () => {
       expect(stream).not.toContain('TOOL_PREAMBLE_MUST_NOT_BE_AN_ANSWER')
       expect(stream).not.toContain("reasoning")
 
+      const onlyKnowledge = await fetch(`${baseURL}/runs`, { method: 'POST',
+        headers: { Authorization: 'Bearer runtime-test-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assistant_protocol: 2, message: 'KNOWLEDGE_ONLY_MARKER', instructions: '只查本地知识库',
+          conversation: [{ role: 'assistant', content: '历史联网结论仅作上下文' }], evidence: [], source_policy: 'knowledge_only',
+          knowledge: { base_url: `http://127.0.0.1:${rag.port}`, headers: { Authorization: 'Bearer rag-test-token' }, library: 'shared', scope: 'law' } }),
+      })
+      expect(onlyKnowledge.status).toBe(200)
+      const knowledgeStream = await onlyKnowledge.text()
+      expect(knowledgeStream, JSON.stringify({stderr})).toContain('本轮原文支持此答复。[E1]')
+      expect(knowledgeStream).toContain('"knowledge_evidence"')
+      expect(knowledgeStream).not.toContain('rag-test-token')
+      expect(knowledgeCatalogs.length).toBe(2)
+      for (const catalog of knowledgeCatalogs) expect(catalog).toEqual(['rag_search'])
+      expect(ragQueries.at(-1)).toEqual({ query: 'KNOWLEDGE_ONLY_QUERY', scope: 'law', top_k: 2 })
+      ragQueries.length = 0
+
+      // A following auto run regains the original tools; no host permission mutation.
+      const afterKnowledge = await fetch(`${baseURL}/runs`, { method: 'POST',
+        headers: { Authorization: 'Bearer runtime-test-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assistant_protocol: 2, message: 'Summarize the reviewed evidence', instructions: '',
+          conversation: [], evidence: [{ type: 'rule', reference_id: 'E1', text: evidenceMarker, source: 'approved rule' }] }),
+      })
+      expect(await afterKnowledge.text()).toContain('This is a safe mock answer.')
+      expect([...exposedTools].sort()).toEqual(['rag_search', toolName].sort())
+
       const businessPayload = {
         parse_run_id: "parse-test",
         documents: [{ source_scope: "invoice-1", text: "金额 12000.00" + "x".repeat(140_000) }],
@@ -371,7 +454,42 @@ describe("OpenCode assistant runtime", () => {
         { query: "policy question", scope: "business_rules", top_k: 2 },
         { query: "policy failure", scope: "business_rules", top_k: 2 },
       ])
-      for (const catalog of retrievalCatalogs) expect(catalog.sort()).toEqual([...exposedTools].sort())
+      for (const catalog of retrievalCatalogs) expect(catalog.sort()).toEqual([...exposedTools, resultTool].sort())
+
+      for (const scenario of ['VALID', 'GLM', 'NO_SUBMISSION', 'INVALID_ARGUMENTS', 'ACK_FAILURE', 'ACK_STALL']) {
+        const start = receiptModels.length
+        const selectedModel = scenario === 'GLM' ? 'glm-5.3' : 'deepseek-v4.1-flash'
+        const controller = new AbortController()
+        const guard = scenario === 'ACK_STALL' ? setTimeout(() => controller.abort(), 3_000) : undefined
+        let text: string
+        try {
+        const response = await fetch(`${baseURL}/runs`, {
+          method: 'POST', headers: { Authorization: 'Bearer runtime-test-token', 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ assistant_protocol: 2, mode: 'business', operation: 'rule_review',
+            model: selectedModel,
+            message: 'Offline receipt probe', instructions: `RESULT_RECEIPT_PROBE ${scenario}`,
+            conversation: [], evidence: [], business_payload: { items: [{ id: 'receipt-rule' }] } }),
+        })
+        text = await response.text()
+        } finally {
+          if (guard) clearTimeout(guard)
+          for (const release of releaseAcknowledgements.splice(0)) release()
+        }
+        const events = text.split(/\r?\n/).filter(line => line.startsWith('data:'))
+          .map(line => JSON.parse(line.slice(5)))
+        const result = events.find(event => event.event === 'assistant_result')
+        expect(result?.answer).toBeNull()
+        expect(result?.structured, scenario).toEqual(['VALID', 'GLM', 'ACK_FAILURE', 'ACK_STALL'].includes(scenario) ? receipt : null)
+        expect(receiptModels.length).toBeGreaterThan(start)
+        expect(receiptModels.slice(start).every(model => model === selectedModel)).toBe(true)
+        if (scenario === 'VALID') expect(events.some(event => event.event === 'tool'
+          && event.tool.name === resultTool && event.tool.status === 'completed')).toBe(true)
+        if (scenario === 'INVALID_ARGUMENTS') expect(events.some(event => event.event === 'tool'
+          && event.tool.name === resultTool && event.tool.status === 'error')).toBe(true)
+        // A valid receipt completes before a failing or stalled acknowledgement;
+        // the next scenario also verifies that the concurrency slot is released.
+      }
 
       // Over the budget the payload is NOT inlined: the prompt carries only the manifest and every
       // slice still has to arrive through the tool, so no evidence is dropped.
@@ -420,6 +538,7 @@ describe("OpenCode assistant runtime", () => {
       expect(failedEvents.find(event => event.event === "assistant_result")).toMatchObject({ answer: null, structured: null })
       expect(failedStream).not.toMatch(/synthetic-secret|PRIVATE_DOCUMENT/)
     } finally {
+      for (const release of releaseAcknowledgements.splice(0)) release()
       child.kill()
       model.stop(true)
       rag.stop(true)

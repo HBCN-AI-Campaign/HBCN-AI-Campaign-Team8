@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     RAG_SSH_HOST_KEY_SHA256: str = ""
     RAG_POSTGRES_SSLMODE: Literal["require", "verify-full", "disable"] = "require"
     RAG_DATABASE_SCHEMA: str = "hbcn_rag"
+    # Dedicated local/personal instance only; never enable on a shared service.
+    RAG_PERSONAL_NAMESPACES_ENABLED: bool = False
     RAG_VECTOR_TABLE: str = "chunks_v1"
     EMBEDDING_DIMENSIONS: int = Field(default=1024, ge=1, le=2000)
     RAG_DATA_DIR: str = "data"

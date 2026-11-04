@@ -70,7 +70,7 @@ test("SDK 2.0.32 prompt format and agent request.body do not reach the compatibl
     const result = await fetch(`http://127.0.0.1:${port}/runs`, { method: "POST",
       signal: AbortSignal.timeout(30_000),
       headers: { Authorization: "Bearer offline-probe-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "rule_review",
+      body: JSON.stringify({ assistant_protocol: 2, mode: "business", operation: "field_resolution",
         message: "offline probe", instructions: "Return JSON only with items array.",
         conversation: [], evidence: [], business_payload: { items: [{ id: "OFFLINE" }] } }),
     })

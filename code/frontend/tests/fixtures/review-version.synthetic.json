@@ -1,0 +1,36 @@
+{
+  "synthetic": true,
+  "producer": "app.business_review.rule_settings.review_version_binding",
+  "producer_source_sha256": "2a4c2efef2eb1ea975b7e3a11a66e0073d507aa8a3a20694f3ed322cc6f983f0",
+  "task_code": "2026-0006",
+  "recorded": {
+    "schema": "business-review-version/1",
+    "status": "recorded",
+    "task_code": "2026-0006",
+    "run_id": 6,
+    "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "rule_snapshot_status": "recorded",
+    "rule_snapshot_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "binding_hash": "dcf202ed4fdce7591bf117b9c79dfe564a65a16190a8b7c83d2a4b5afde91312"
+  },
+  "legacy": {
+    "schema": "business-review-version/1",
+    "status": "recorded",
+    "task_code": "2026-0006",
+    "run_id": 6,
+    "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "rule_snapshot_status": "not_recorded",
+    "rule_snapshot_hash": null,
+    "binding_hash": "a3dc1701a4d9bfbccf897b76c710b320e320b6491ba898eb4ce64139f5ae5efc"
+  },
+  "not_run": {
+    "schema": "business-review-version/1",
+    "status": "not_run",
+    "task_code": "2026-0006",
+    "run_id": null,
+    "input_hash": null,
+    "rule_snapshot_status": "not_recorded",
+    "rule_snapshot_hash": null,
+    "binding_hash": null
+  }
+}

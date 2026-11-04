@@ -1,0 +1,17 @@
+.mt-sidebar { min-width: 0; }
+.mt-toolbar { display:flex; align-items:center; gap:6px; padding:4px 8px 8px; border-bottom:1px solid var(--border,#e8e8e8); }
+.mt-toolbar strong { margin-right:auto; font-size:12px; }
+.mt-tree { overflow:auto; max-height:100%; }
+.mt-group { padding:6px 4px; border-bottom:1px solid var(--border,#eee); }
+.mt-caption { padding:3px 8px; color:var(--muted,#777); font-size:11px; }
+.mt-nested { margin-left:13px; padding-left:8px; border-left:1px solid #d9dee7; }
+.mt-branch { margin-left:10px; padding-left:8px; border-left:1px solid #d9dee7; }
+.mt-row { min-width:0; }
+.mt-risks { display:flex; gap:4px; padding:0 8px 4px 14px; }
+.mt-risk { border:0; border-radius:3px; padding:1px 5px; font-size:10px; cursor:pointer; background:#f1f2f4; color:#4b5563; }
+.mt-risk.high { background:#fde8e7; color:#b42318; }
+.mt-risk.medium { background:#fff1d6; color:#8a4b08; }
+.mt-risk.low { background:#e5f3ea; color:#17663a; }
+.mt-sidebar .msidebar-item { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-height:30px; height:auto; padding:5px 8px; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.mt-sidebar .msidebar-item > span { font-size:11px; }
+.mt-sidebar .msidebar-item.selected { background:#edf3ff; box-shadow:inset 3px 0 #2457a7; }

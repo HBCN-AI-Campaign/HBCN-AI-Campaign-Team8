@@ -157,4 +157,9 @@ def private_tunnel(hostname: str, port: int):
 
 @lru_cache(maxsize=1)
 def sql_engine():
-    return create_engine(database_url(), pool_pre_ping=True, pool_size=3, max_overflow=2, hide_parameters=True)
+    connect_args = ({"options": "-csearch_path=pg_catalog,public"}
+                    if settings.RAG_PERSONAL_NAMESPACES_ENABLED else {})
+    return create_engine(database_url(), pool_pre_ping=True,
+                         pool_size=1 if settings.RAG_PERSONAL_NAMESPACES_ENABLED else 3,
+                         max_overflow=0 if settings.RAG_PERSONAL_NAMESPACES_ENABLED else 2,
+                         connect_args=connect_args, hide_parameters=True)

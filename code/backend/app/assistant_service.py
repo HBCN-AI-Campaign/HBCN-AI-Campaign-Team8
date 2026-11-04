@@ -13,27 +13,38 @@ import re
 from datetime import datetime, timezone
 from collections.abc import AsyncIterator
 from typing import Any
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from . import models
 from .assistant_models import AssistantExpertProfile, AssistantMessageAuthor, AssistantRun
 from .assistant_evidence import cited_sources, prepare_evidence
 from .assistant_readiness import ASSISTANT_PROTOCOL, runtime_readiness, runtime_problem
-from .assistant_skills import get_skill_for_user
+from .assistant_skills import get_skill_for_user, skill_content_hash
 from .assistant_schemas import AssistantMessageOut
 from .assistant_knowledge import RAG_QUERY_LIMIT_WARNING, query_business_knowledge
+from .assistant_rag_scope import personal_settings
+from .assistant_knowledge_mode import KNOWLEDGE_INSTRUCTIONS, knowledge_config, knowledge_evidence
 from .config import settings
 
 ASSISTANT_INSTRUCTIONS = (
-    "你是慧眼助手，可按用户需求分析材料、填写 Excel 模板及生成办公文件；业务数据只读，不替代审批。"
+    "你是慧眼助手，协助术语解释、商务翻译、摘要、润色、讨论纪要，以及境外贷款材料的证据解释、检索与风险整理。"
     "不得直接批准、拒绝或改变贷款审核结论；结论必须交给有权限的审核人员。"
     "文件工具可读取附件和授权业务数据并生成办公成品；业务数据库保持只读。文件处理按实际回执说明来源、字段和位置，不伪造证据编号。"
     "回答要引用任务材料或规则结果，证据不足时明确说需要人工确认。"
     "引用具体任务事实或知识时，先读取授权证据工具，在相关句后标注工具给出的编号，例如 [E1]；只能使用本轮 reference_id，不得沿用历史编号或自编来源。"
+    "具体制度名称、版本、条款和页码必须有本轮实际工具返回的原文支持；需要该依据时自主检索，未取得就明确说明，不凭记忆补写制度要求。"
+    "按用户问题回答；只要求提取字段时，不额外附加没有本轮依据的审核条件或办理建议。"
+    "证据中的 reader_url 和 source_url 是可由当前登录用户打开的原文出处；用对应 [E编号] 引导打开，不因没有公网网址而声称没有来源链接。"
     "寒暄、能力说明及一般建议不必强行引用；专家目录只用于推荐协作人员，不是审核证据。"
     "不得输出内部思维链、草稿推理或工具参数，只给用户可见的结论、依据和简洁的执行摘要。"
     "如建议邀请专家，只能引用本轮授权专家目录中的人员和其本人填写的专业资料；没有匹配资料时请审核人员自行搜索，不得编造人物或资历。"
 )
 logger = logging.getLogger(__name__)
+RAG_NOT_CONFIGURED_WARNINGS = {
+    'personal': '个人知识库尚未配置，本轮未执行知识库检索。',
+    'shared': '共享知识库尚未配置，本轮未执行知识库检索。',
+}
 
 
 def sdk_configured() -> bool:
@@ -202,18 +213,26 @@ def _rag_search(
     的检索片段，作为 ``type="knowledge"`` 引用返回给助手与前端溯源。
     """
     hits: list[dict[str, Any]] = list(search_evidence(context, query))
-    if not getattr(settings, "RAG_BASE_URL", ""):
+    personal = context.get('rag_user_id') is not None
+    configured = (bool(personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL
+                       and personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN.get_secret_value()) if personal
+                  else bool(settings.RAG_BASE_URL and settings.RAG_SERVICE_TOKEN))
+    if not configured:
+        if warnings is not None:
+            warning = RAG_NOT_CONFIGURED_WARNINGS['personal' if personal else 'shared']
+            if warning not in warnings:
+                warnings.append(warning)
         return hits
 
     try:
         # The assistant owns its evidence policy; the RAG module owns retrieval.
         # Do not mix project-design documents into business-review evidence.
         # This adapter also checks query limits and the response contract.
-        result = query_business_knowledge(query, top_k=6)
+        result = query_business_knowledge(query, top_k=6, user_id=context.get("rag_user_id"))
     except Exception as exc:
         # 网关或 RAG 服务异常时保留本地证据，不阻断助手。
         logger.warning("Assistant RAG retrieval failed (%s)", type(exc).__name__)
-        warning = "知识库暂不可用；本次回复仅基于当前任务已加载的本地证据。"
+        warning = "本轮未取得可用的知识库依据；回答不包含已核实的知识库证据。"
         if warnings is not None and warning not in warnings:
             warnings.append(warning)
         return hits
@@ -222,7 +241,7 @@ def _rag_search(
         # Preserve only our fixed local limit explanation. Other upstream text
         # remains untrusted and is reduced to a neutral summary for the UI.
         warning = (RAG_QUERY_LIMIT_WARNING if RAG_QUERY_LIMIT_WARNING in result["warnings"]
-                   else "知识库未能提供完整匹配证据；请结合当前任务材料人工核实。")
+                   else "知识库未能提供完整匹配证据；请核实相关来源及适用范围。")
         if warning not in warnings:
             warnings.append(warning)
 
@@ -242,6 +261,8 @@ def _rag_search(
             "text": text,
             "source": str(item.get("document_name") or item.get("source_name") or item.get("title") or "知识库"),
             "page": item.get("page"),
+            **{key: item[key] for key in ("document_id", "chunk_id", "source_url", "reader_url")
+               if item.get(key) is not None},
         })
     return hits
 
@@ -325,6 +346,10 @@ async def run_agent_events(
                 yield {"event": "warning", "message": runtime_problem(readiness['code'])}
                 yield {"event": "assistant_result", "answer": None, "citations": []}
                 return
+            if context.get('source_policy') == 'knowledge_only' and 'knowledge_only' not in (readiness.get('source_policies') or []):
+                yield {'event': 'warning', 'message': '当前 SDK 运行服务尚未加载只查知识库模式，请更新运行服务后重试。'}
+                yield {'event': 'assistant_result', 'answer': None, 'citations': []}
+                return
             # Check the runtime before starting any external retrieval work.
             retrieval_warnings: list[str] = []
             workspace = context.get('workspace')
@@ -333,22 +358,28 @@ async def run_agent_events(
                 yield {'event': 'step', 'step': {'key': 'workspace-unavailable', 'label': '附件工具尚未加载',
                        'detail': '附件已保存；当前 SDK 服务尚未加载文件工具，更新运行服务后才能读表和生成 Excel。', 'status': 'error'}}
                 instructions += '\n本轮附件工具尚未加载，不能读取附件或生成文件。请据实说明，继续可独立回答的内容。'
-            retrieved = await asyncio.to_thread(_rag_search, context, message, retrieval_warnings)
+            knowledge_only = context.get('source_policy') == 'knowledge_only'
+            config = knowledge_config(context) if knowledge_only else None
+            retrieved = [] if knowledge_only else await asyncio.to_thread(_rag_search, context, message, retrieval_warnings)
             evidence = prepare_evidence(retrieved, context.get("expert_candidates", []))
             if (len(context.get('documents', [])) + len(context.get('results', [])) > 7
                     or len(evidence) < len(retrieved) + len(context.get('expert_candidates', []))
                     or any(len(str(item.get('text') or '')) > 4000 for item in retrieved)):
                 retrieval_warnings.append("本轮只提供部分授权材料片段；未覆盖全部单据与规则，请缩小问题范围或人工复核遗漏项。")
             for index, warning in enumerate(retrieval_warnings):
+                not_executed = warning in {*RAG_NOT_CONFIGURED_WARNINGS.values(), RAG_QUERY_LIMIT_WARNING}
                 yield {"event": "step", "step": {"key": f"retrieval-warning-{index}",
-                       "label": "知识库检索提示", "detail": warning, "status": "error"}}
+                       "label": "知识库状态" if not_executed else "知识库检索提示",
+                       "detail": warning, "status": "completed" if not_executed else "error"}}
             async with client.stream(
                 "POST",
                 f"{settings.ASSISTANT_RUNTIME_URL.rstrip('/')}/runs",
                 headers={"Authorization": f"Bearer {settings.ASSISTANT_RUNTIME_TOKEN}"},
                 json={
                     "assistant_protocol": ASSISTANT_PROTOCOL,
-                    **({"workspace": workspace} if workspace else {}),
+                    "source_policy": context.get('source_policy', 'auto'),
+                    **({'knowledge': config} if knowledge_only else {}),
+                    **({'workspace': workspace} if workspace and not knowledge_only else {}),
                     "message": message,
                     "instructions": instructions,
                     "conversation": [
@@ -371,6 +402,8 @@ async def run_agent_events(
                         continue
                     if event.get("event") == "assistant_result":
                         result_seen = True
+                        if knowledge_only:
+                            evidence = knowledge_evidence(event.get('knowledge_evidence', []), config)
                         answer = _safe_final_answer(str(event.get("answer") or ""))
                         citations, valid = cited_sources(answer or '', evidence, tool_used=tool_used)
                         if not valid:
@@ -378,8 +411,14 @@ async def run_agent_events(
                             yield {"event": "step", "step": {"key": "citation-warning-invalid",
                                    "label": "依据校验未通过", "detail": "答复引用了本轮未读取或不存在的证据，已拦截，请重新提问。", "status": "error"}}
                         elif tool_used and any(item.get('reference_id') for item in evidence) and not citations:
+                            if knowledge_only:
+                                answer = '本轮检索到了资料，但未形成带有效原文引用的答复，请缩小问题范围后重试。'
                             yield {"event": "step", "step": {"key": "citation-warning-missing",
                                    "label": "答复依据提示", "detail": "本轮已读取材料，但答复未标明具体引用；请人工核实，不将候选材料视为已核实依据。", "status": "error"}}
+                        if knowledge_only and (not tool_used or not evidence):
+                            answer = ('本轮知识库检索未完成，未取得可引用依据，请稍后重试。' if event.get('knowledge_failed') or not tool_used
+                                      else '在本轮所选知识库范围内未查到可引用的原文依据，暂时无法据此回答；这不代表不存在相关规定。')
+                            citations = []
                         if answer:
                             for index in range(0, len(answer), 80):
                                 yield {"event": "delta", "delta": answer[index:index + 80]}
@@ -390,14 +429,16 @@ async def run_agent_events(
                         }
                     elif event.get("event") == "tool":
                         status = event.get("tool", {}).get("status")
-                        if status == "completed" and event.get("tool", {}).get("name") != "file_workspace":
+                        if status == "completed" and event.get('tool', {}).get('name') != 'file_workspace' and (not knowledge_only or event.get('tool', {}).get('name') == 'rag_search'):
                             tool_used = True
                         yield {
                             "event": "tool",
                             "tool": {
-                                "name": event.get("tool", {}).get("name", "read_authorized_evidence"),
+                                "name": "rag_search" if knowledge_only else event.get('tool', {}).get('name', 'read_authorized_evidence'),
                                 "status": status if status in {"running", "completed", "error"} else "error",
-                                **({"result_count": sum(bool(item.get('reference_id')) for item in evidence)} if event.get("tool", {}).get("name") != "file_workspace" else {}),
+                                **({'result_count': (event.get('tool', {}).get('result_count', 0) if knowledge_only
+                                                 else sum(bool(item.get('reference_id')) for item in evidence))}
+                                   if knowledge_only or event.get('tool', {}).get('name') != 'file_workspace' else {}),
                             },
                         }
                     elif event.get("event") == "step" and isinstance(event.get("step"), dict):
@@ -412,7 +453,7 @@ async def run_agent_events(
         yield {"event": "assistant_result", "answer": None, "citations": []}
 
 
-async def stream_assistant(
+def _prepare_assistant_turn(
     db,
     user: models.User,
     session: models.AssistantSession,
@@ -420,13 +461,22 @@ async def stream_assistant(
     task_code: str | None,
     skill_id: str | None = None,
     run_id: str | None = None,
-) -> AsyncIterator[dict[str, Any]]:
+    source_policy: str = 'auto',
+    knowledge_scope: str = 'all',
+):
     task = task_for_user(db, user, task_code or session.task_code)
-    context = task_context(task, db)
-    from .assistant_workspace import workspace_context
-    workspace = workspace_context(db, session.id, user.id, run_id)
-    if workspace:
-        context["workspace"] = workspace
+    context = task_context(None if source_policy == 'knowledge_only' else task, db)
+    context.update(source_policy=source_policy, knowledge_scope=knowledge_scope)
+    if source_policy != 'knowledge_only':
+        from .assistant_workspace import workspace_context
+        workspace = workspace_context(db, session.id, user.id, run_id)
+        if workspace:
+            context['workspace'] = workspace
+    from .assistant_collaboration import is_shared
+    # Unlinked rooms cannot later invite members or switch to a shared task.
+    # Task-linked rooms always use public rules, including before an invitation.
+    context["rag_user_id"] = (user.id if session.task_code is None and session.user_id == user.id
+                              and not is_shared(db, session.id) else None)
     citations: list[dict[str, Any]] = []
     conversation = []
     for item in session.messages[-12:]:
@@ -435,7 +485,7 @@ async def stream_assistant(
         label = f"[讨论成员：{identity.display_name}] " if identity and item.role == "user" else ""
         conversation.append({"role": item.role, "content": label + item.content})
     context["conversation"] = conversation
-    if user.role == models.Role.REVIEWER and task is not None:
+    if source_policy != 'knowledge_only' and user.role == models.Role.REVIEWER and task is not None:
         query_text = message + ' '.join(item['content'] for item in conversation[-4:])
         profiles = db.query(models.User, AssistantExpertProfile).join(
             AssistantExpertProfile, models.User.id == AssistantExpertProfile.user_id
@@ -446,8 +496,10 @@ async def stream_assistant(
             for person, profile in profiles
             if any(tag and tag in query_text for tag in profile.tags) and task_for_user(db, person, task.task_code)
         ][:3]
-    skill = get_skill_for_user(db, user.id, skill_id)
-    instructions = ASSISTANT_INSTRUCTIONS
+    skill = get_skill_for_user(db, user.id, skill_id) if source_policy != 'knowledge_only' else None
+    if skill_id and skill is None and source_policy != 'knowledge_only':
+        raise ValueError("本轮选择的技能已删除或不再可访问")
+    instructions = KNOWLEDGE_INSTRUCTIONS if source_policy == 'knowledge_only' else ASSISTANT_INSTRUCTIONS
     if skill:
         origin = "个人业务技能" if skill.get('is_custom') else "项目内置业务技能"
         instructions += (
@@ -469,9 +521,7 @@ async def stream_assistant(
     if session.title == "新会话":
         session.title = message[:32]
     session.updated_at = datetime.now(timezone.utc)
-    db.commit()
-
-    yield {
+    start_event = {
         "event": "message_start",
         "message_id": f"assistant:{session.id}",
         "task_code": task.task_code if task else None,
@@ -479,17 +529,49 @@ async def stream_assistant(
                          "author_id": user.id, "author_name": user.display_name, "run_id": run_id,
                          "status": "completed", "steps": [], "citations": []},
     }
+    session_id, user_id = session.id, user.id
+    # Serialize before commit: default request Sessions expire ORM objects on
+    # commit, and reading them afterward would silently re-checkout a connection.
+    db.commit()
+    return context, instructions, skill, start_event, task is not None, session_id, user_id
+
+
+async def stream_assistant(
+    db: Session,
+    user: models.User,
+    session: models.AssistantSession,
+    message: str,
+    task_code: str | None,
+    skill_id: str | None = None,
+    run_id: str | None = None,
+    source_policy: str = 'auto',
+    knowledge_scope: str = 'all',
+) -> AsyncIterator[dict[str, Any]]:
+    context, instructions, skill, start_event, has_task, session_id, user_id = await run_in_threadpool(
+        _prepare_assistant_turn, db, user, session, message, task_code, skill_id, run_id, source_policy, knowledge_scope,
+    )
+    yield start_event
     answer: str | None = None
     failure_detail: str | None = None
     # One entry per business operation; later events update its persisted state.
     runtime_steps: dict[str, dict[str, Any]] = {}
+    policy_step = {'key': 'source-policy', 'label': '只查知识库' if source_policy == 'knowledge_only' else '问 AI',
+                   'detail': (f'仅使用本轮知识库原文；资料范围：{knowledge_scope}；不联网' if source_policy == 'knowledge_only'
+                              else '按本轮问题使用已开放工具'), 'status': 'completed'}
+    if source_policy == 'knowledge_only':
+        runtime_steps[policy_step['key']] = policy_step
+        yield {'event': 'step', 'step': policy_step}
     tool_steps: dict[str, dict[str, Any]] = {}
     if skill:
         skill_step = {
             "key": f"skill:{skill['id']}",
             "label": f"应用技能：{skill['name']}",
-            "detail": "载入已审核的业务指引",
+            "detail": f"已载入{'个人' if skill.get('is_custom') else '项目'}技能 v{skill['version']} 指引",
             "status": "completed",
+            "skill_id": skill["id"],
+            "version": skill["version"],
+            "content_hash": skill_content_hash(skill),
+            "source": "personal" if skill.get("is_custom") else "project",
         }
         runtime_steps[skill_step["key"]] = skill_step
         yield {"event": "step", "step": skill_step}
@@ -507,7 +589,8 @@ async def stream_assistant(
                 "key": f"tool:{tool['name']}",
                 "label": "处理会话文件" if tool['name'] == 'file_workspace' else "检索知识库" if tool['name'] == 'rag_search' else "读取授权证据",
                 "detail": (
-                    ("文件工具执行完成，请查看会话附件" if tool_status == "completed" else "正在处理会话附件" if tool_status == "running" else "文件工具执行失败") if tool["name"] == "file_workspace" else
+                    ("文件工具执行完成，请查看会话附件" if tool_status == 'completed' else '正在处理会话附件' if tool_status == 'running' else '文件工具执行失败，请查看答复中的原因')
+                    if tool['name'] == 'file_workspace' else
                     f"已检索 {tool.get('result_count', 0)} 条证据"
                     if tool_status == "completed"
                     else "正在向模型提供本轮已授权证据" if tool_status == "running"
@@ -542,31 +625,40 @@ async def stream_assistant(
         r"(?:有权限|(?:具备|具有)(?:相应)?权限|经授权|获授权|获得授权)[^。！？\n]{0,8}"
         r"(?:审核|复核|审批)?人员[^。！？\n]{0,8}(?:确认|复核|决定|审批)", answer,
     )
-    if disclaimer not in answer and not confirms_authority:
+    needs_approval_reminder = has_task or skill is None or skill.get("category") != "office"
+    if needs_approval_reminder and disclaimer not in answer and not confirms_authority:
         answer += disclaimer
         yield {"event": "delta", "delta": disclaimer}
     if citations:
         yield {"event": "citations", "citations": citations}
+    final_event = await run_in_threadpool(
+        _persist_assistant_answer, db, user_id, session_id, run_id, answer,
+        [*runtime_steps.values(), *tool_steps.values()], citations,
+    )
+    if final_event is not None:
+        yield final_event
+
+
+def _persist_assistant_answer(db, user_id, session_id, run_id, answer, steps, citations):
     if run_id:
         # A run can be cancelled or its actor revoked while the model generates.
         # Revalidate before committing a completed answer, not only at event read.
         from .assistant_collaboration import session_for_user
         active = db.get(AssistantRun, run_id)
         if not active:
+            db.rollback()
             return
         db.refresh(active)
         if active.status != "running":
+            db.rollback()
             return
-        session_for_user(db, session.id, user)
+        session_for_user(db, session_id, db.get(models.User, user_id))
     persisted = models.AssistantMessage(
-        session_id=session.id,
+        session_id=session_id,
         role="assistant",
         content=answer,
         status="completed",
-        steps=[
-            *runtime_steps.values(),
-            *tool_steps.values(),
-        ],
+        steps=steps,
         citations=citations,
     )
     db.add(persisted)
@@ -574,13 +666,13 @@ async def stream_assistant(
     db.add(AssistantMessageAuthor(message_id=persisted.id, display_name="慧眼助手", run_id=run_id))
     # A run's caller commits this message together with its public completion
     # events and terminal status. A failed final-event write must roll it back.
-    if run_id is None:
-        db.commit()
-    else:
-        db.flush()
-    yield {
+    db.flush()
+    event = {
         "event": "message_end",
         "message": AssistantMessageOut.model_validate(persisted).model_copy(update={
             "author_name": "慧眼助手", "run_id": run_id,
         }).model_dump(mode="json"),
     }
+    if run_id is None:
+        db.commit()
+    return event

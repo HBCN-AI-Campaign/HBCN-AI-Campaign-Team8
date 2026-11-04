@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, App, Button, Collapse, Select, Space, Typography, Upload, type UploadFile } from 'antd'
-import { api } from '@/api'
+import { InboxOutlined } from '@ant-design/icons'
+import { api, apiErrorMessage } from '@/api'
 import type { DocumentOut, FieldSource, ParseResult, ParsedField, SupplementDocumentInput } from '@/types'
 import { FieldEvidenceEditor } from '@/parsing/FieldEvidenceEditor'
 import { fieldReview } from '@/parsing/fieldReview'
 import { DocumentTypeChoices, typeSelectionsValid, typeSelectionPayload, type TypeSelections } from '@/parsing/DocumentTypeChoices'
 import { ClassificationAudit } from '@/parsing/DocumentClassificationHistory'
 
-export default function SupplementDocuments({ code, existing, disabled, onChange, onBusy, onSource, onSubmit }: {
+export default function SupplementDocuments({ code, existing, disabled, onChange, onBusy, onSource, autoParse = false }: {
   code: string
   existing: DocumentOut[]
   disabled: boolean
   onChange: (docs: SupplementDocumentInput[]) => void
   onBusy: (busy: boolean) => void
   onSource: (source: FieldSource) => void
-  onSubmit?: (docs: SupplementDocumentInput[]) => Promise<void>
+  autoParse?: boolean
 }) {
   const { message } = App.useApp()
   const [files, setFiles] = useState<UploadFile[]>([])
@@ -24,16 +25,17 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
   const [replacements, setReplacements] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
+  const [runId, setRunId] = useState('')
   const [error, setError] = useState('')
   const generation = useRef(0)
   const inFlight = useRef(false)
   const realFiles=useMemo(() => files.map(f => f.originFileObj).filter((f): f is NonNullable<typeof f> => !!f), [files])
   const changeTypes=useCallback((choices: TypeSelections) => {
-    generation.current++; setTypeSelections(choices); setParsed(null); setReplacements({}); setError('')
+    generation.current++; setTypeSelections(choices); setParsed(null); setReplacements({}); setProgress(''); setRunId(''); setError('')
   }, [])
   const notify = useRef(onChange); notify.current = onChange
   useEffect(() => {
-    generation.current++; inFlight.current = false; setFiles([]); setTypeSelections(new Map()); setParsed(null); setMachineParsed(null); setReplacements({}); setBusy(false); setProgress(''); setError('')
+    generation.current++; inFlight.current = false; setFiles([]); setTypeSelections(new Map()); setParsed(null); setMachineParsed(null); setReplacements({}); setBusy(false); setProgress(''); setRunId(''); setError('')
     return () => { generation.current++ }
   }, [code])
   useEffect(() => {
@@ -48,61 +50,56 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
     })) ?? [])
   }, [parsed, replacements, machineParsed])
   useEffect(() => { onBusy(busy || files.length > 0 && !parsed) }, [busy, files.length, parsed, onBusy])
-  const parse = async (submit = false) => {
+  const parse = async () => {
     if (!typeSelectionsValid(typeSelections)) return
     const current = generation.current
     if (!realFiles.length || inFlight.current) return
     inFlight.current = true
-    setBusy(true); setParsed(null); setError('')
-    let parsedResponse = false
+    setBusy(true); setParsed(null); setMachineParsed(null); setError('')
     try {
-      const result = await api.parseFiles(realFiles, text => { if (current === generation.current) setProgress(text) }, undefined, typeSelectionPayload(realFiles, typeSelections))
+      const result = await api.parseFiles(realFiles, text => { if (current === generation.current) setProgress(text) }, id => { if (current === generation.current) setRunId(id) }, typeSelectionPayload(realFiles, typeSelections))
       if (current !== generation.current) return
       if (!result.parse_run_id || !result.documents.length || result.documents.some(d => d.type_code === 'UNKNOWN')) {
         setError('存在尚未完成识别的文件，请核实文件类别并重新识别。'); return
       }
       setParsed(result); setMachineParsed(result); setReplacements({})
-      parsedResponse = true
-      if (submit && onSubmit) {
-        setProgress('材料已识别，正在保存补件并对整笔任务重新审核')
-        // Use this response directly; React state may not have rendered yet.
-        await onSubmit(result.documents.map(d => ({
-          doc_code: d.doc_code, type_code: d.type_code, pdf_file: d.pdf_file,
-          parse_run_id: result.parse_run_id, replaces_doc_code: null,
-          fields: Object.fromEntries(d.fields.map(f => [f.key, f.value])),
-          field_confirmations: {},
-        })))
-      } else {
-        message.success('已读取实际文件，可选查改、新增或替换后提交')
-      }
-    } catch { if (current === generation.current) setError(parsedResponse
-      ? '补件提交未确认，识别结果已保留；请查看最新任务，勿重复上传。'
-      : '文件识别未完成，请检查服务后重试；本次补件尚未提交。') }
+      message.success('材料识别完成，可选查改或替换；确认提交后才开始审核')
+    } catch (error) { if (current === generation.current) setError(apiErrorMessage(error, '文件识别未完成；本次补件尚未提交。')) }
     finally { if (current === generation.current) { inFlight.current = false; setBusy(false) } }
   }
+  useEffect(() => {
+    if (!autoParse || disabled || !realFiles.length || parsed || busy || error || !typeSelectionsValid(typeSelections)) return
+    const timer = window.setTimeout(() => { void parse() }, 0)
+    return () => window.clearTimeout(timer)
+    // Selection changes invalidate the receipt; field edits and replacement choices do not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoParse, disabled, realFiles, typeSelections, parsed, busy, error])
   const changeField = (doc: number, index: number, change: Partial<ParsedField>) => {
     setParsed(previous => previous && ({ ...previous, documents: previous.documents.map((d, di) => di !== doc ? d : ({
       ...d, fields: d.fields.map((f, fi) => fi === index ? { ...f, ...change } : f),
     })) }))
   }
   return <Space direction="vertical" style={{ width: '100%' }}>
-    <Upload multiple accept=".pdf,.png,.jpg,.jpeg,.webp" beforeUpload={() => false} fileList={files} disabled={disabled || busy}
-      onChange={info => { generation.current++; setFiles(info.fileList); setParsed(null); setReplacements({}); setError('')
+    <Upload.Dragger multiple accept=".pdf,.png,.jpg,.jpeg,.webp" beforeUpload={() => false} fileList={files} disabled={disabled || busy}
+      onChange={info => { generation.current++; setFiles(info.fileList); setParsed(null); setReplacements({}); setProgress(''); setRunId(''); setError('')
         const next = info.fileList.map(f => f.originFileObj)
         setTypeSelections(previous => new Map([...previous].filter(([file]) => next.includes(file as NonNullable<typeof next[number]>))))
       }}>
-      <Button disabled={disabled || busy}>选择实际补充文件</Button>
-    </Upload>
+      <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+      <p className="ant-upload-text">点击或拖拽上传补件材料</p>
+      <p className="ant-upload-hint">支持 PDF 和图片；识别后可查改，确认提交后才开始审核。</p>
+    </Upload.Dragger>
     {!!files.length && <DocumentTypeChoices files={realFiles}
       choices={typeSelections} disabled={disabled || busy} onChange={changeTypes} />}
     <Space wrap>
-      {onSubmit && <Button type="primary" onClick={() => void parse(true)} loading={busy}
-        disabled={disabled || !files.length || !typeSelectionsValid(typeSelections)}>上传并提交补件</Button>}
-      <Button onClick={() => void parse()} loading={busy} disabled={disabled || !files.length || !typeSelectionsValid(typeSelections)}>识别补充文件</Button>
+      {(!autoParse || error) && <Button onClick={() => void parse()} loading={busy}
+        disabled={disabled || !files.length || !typeSelectionsValid(typeSelections)}>识别补充文件</Button>}
     </Space>
-    {busy && <Typography.Text>{progress || '正在读取实际文件'}</Typography.Text>}
-    {error && <Alert type="error" message={error} showIcon />}
-    <Typography.Text type="secondary">可直接批量上传并自动提交；需要替换原件或查改识别值时，可先识别。替换保留旧版依据并重新审核。</Typography.Text>
+    {busy && <Alert type="info" showIcon message={progress || '正在读取实际文件'}
+      description={runId ? `解析任务编号：${runId}` : undefined} />}
+    {parsed && <Alert type="success" showIcon message={`识别完成，共 ${parsed.documents.length} 份补件单据，尚未提交审核`} />}
+    {error && <Alert type="error" message="补件文件识别未完成，本次补件尚未提交" description={error} showIcon />}
+    <Typography.Text type="secondary">默认追加材料；需要时展开下方识别结果，可查改或选择替换旧件。确认提交前不会启动业务审核。</Typography.Text>
     {parsed && <Collapse key={parsed.parse_run_id} items={parsed.documents.map((d, di) => ({
       key: d.doc_code, label: `${d.source_filename} · ${d.type_label}`,
       children: <Space direction="vertical" style={{ width: '100%' }}>

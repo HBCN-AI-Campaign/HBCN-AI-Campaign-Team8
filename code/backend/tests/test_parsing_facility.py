@@ -156,7 +156,7 @@ class FacilityTests(unittest.TestCase):
         self.assertEqual(stored['confirmed_by'],7);self.assertTrue(stored['confirmed_at'])
         self.assertEqual(stored['status'],'ready')
         results=run_all(docs)
-        amount=next(r for r in results if r.rule_id=='DRAWDOWN_VS_FACILITY_LETTER__AMOUNT')
+        amount=next(r for r in results if r.rule_id=='R08S02')
         self.assertEqual(amount.status,Status.WARN)
         self.assertIn('非可用余额',str(amount.detail))
         self.assertEqual(amount.detail[1][3]['page'],8)
@@ -179,6 +179,9 @@ class FacilityTests(unittest.TestCase):
             self.assertEqual(rule.evaluate(DocBundle({'DRAWDOWN_INSTRUCTION':[dd],'FACILITY_LETTER':[fol]})).status,Status.WARN)
         bundle=DocBundle({'DRAWDOWN_INSTRUCTION':[{'amount':'9007199254740993.02','currency':'USD'}],
             'FACILITY_LETTER':[{'facility_amount':'9007199254740993.01','facility_currency':'USD'}]})
+        self.assertEqual(rule.evaluate(bundle).status,Status.WARN)
+        bundle.by_type['FACILITY_LETTER'][0]['_facility_context']={
+            'status':'ready','nominal_limit':{'amount':'9007199254740993.01','currency':'USD'}}
         self.assertEqual(rule.evaluate(bundle).status,Status.FAIL)
 
     def test_empty_facility_and_conditional_currency_do_not_pass(self):

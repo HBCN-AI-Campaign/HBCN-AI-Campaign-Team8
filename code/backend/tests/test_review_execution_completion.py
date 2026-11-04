@@ -59,8 +59,7 @@ class ReviewExecutionCompletionTests(unittest.TestCase):
         self.refs = [{'doc_code': 'DOC', 'page': 1, 'text': 'Synthetic original seller'}]
 
     def run_review(self, findings, response):
-        client = C1Client('https://jev.test/v1', 'synthetic', '', '',
-            transport=httpx.MockTransport(lambda request: httpx.Response(400)))
+        client = C1Client()
         options = {'side_effect': response} if isinstance(response, Exception) else {'return_value': response}
         with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
              patch('app.business_review.c1_workflow.C1Client', return_value=client), \
@@ -77,20 +76,23 @@ class ReviewExecutionCompletionTests(unittest.TestCase):
         before = copy.deepcopy(response)
         model = self.run_review(findings, response)
         self.assertEqual(response, before)
-        self.assertEqual([row['status'] for row in findings], ['pass', 'needs_review'])
+        self.assertEqual([row['status'] for row in findings], ['pass', 'pass'])
         doubt = findings[1]['c1_review']
         self.assertEqual(doubt['trace'][-1]['original_result'], answer)
+        self.assertEqual(doubt['analysis_diagnostics'][0]['code'], 'unsupported_evidence')
         self.assertIn(answer['reason'], findings[1]['reason'])
         self.assertIn('Original reminder', findings[1]['reminder'])
-        self.assertEqual(findings[0]['evidence_refs'], self.refs)
-        self.assertEqual(findings[1]['evidence_refs'], [])
+        self.assertEqual(findings[0]['evidence_refs'][0]['verification_status'], 'unverified')
+        self.assertNotIn('page', findings[0]['evidence_refs'][0])
+        self.assertEqual(findings[1]['evidence_refs'][0]['verification_status'], 'unverified')
+        self.assertNotIn('page', findings[1]['evidence_refs'][0])
         self.assertFalse(model['retryable'])
-        self.assertEqual(model['status'], 'partial')
+        self.assertEqual(model['status'], 'completed')
         self.assertFalse(doubt['final_approval'])
         run = SimpleNamespace(id=1, input_hash=input_fingerprint(self.task),
             created_at=None, findings=findings, decision_model=model, advisories={})
         shown = run_response(run, self.task)
-        self.assertEqual(shown['status'], 'needs_review')
+        self.assertEqual(shown['status'], 'ready_for_approval')
         self.assertFalse(shown['retryable'])
         with patch('app.business_review.c1_rule_review.decide') as sdk:
             reused = review_rules(self.task, [finding('GOOD'), finding('DOUBT')], None,
@@ -114,7 +116,8 @@ class ReviewExecutionCompletionTests(unittest.TestCase):
         self.assertNotIn('service_error', row)
         self.assertEqual(row['trace'][-1]['analysis_issue'], 'inconsistent_group_result')
         self.assertEqual(row['trace'][-1]['original_result'], answer)
-        self.assertEqual(row['evidence_refs'], refs)
+        self.assertEqual(row['evidence_refs'][0]['verification_status'], 'unverified')
+        self.assertNotIn('page', row['evidence_refs'][0])
 
     def test_timeout_and_unreadable_response_remain_real_retryable_failures(self):
         for response in (httpx.ReadTimeout('Synthetic timeout'), 'unreadable',

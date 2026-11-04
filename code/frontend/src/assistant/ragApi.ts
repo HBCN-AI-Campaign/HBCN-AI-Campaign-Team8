@@ -1,71 +1,89 @@
 import { useAuthStore } from '@/stores/auth'
 import { appPath } from '@/deployment'
 
-export type RagDocument = {
-  id: string
-  name?: string
-  filename?: string
-  state?: string
-  status?: string
-  stage?: number
-  pages?: unknown[]
-  [key: string]: unknown
-}
 export type RagScope = 'business_rules' | 'project_design' | 'law'
+export const ragScopeOptions: Array<{value:RagScope;label:string}> = [
+  {value:'business_rules',label:'业务规则'},{value:'law',label:'法规与政策'},{value:'project_design',label:'项目方案'},
+]
+export type RagDocument = {
+  id:string; name?:string; filename?:string; scope?:RagScope; sha256?:string;
+  state?:string; stage?:string|number; ingestion_status?:string; error?:string|null;
+  created_at?:string; updated_at?:string; chunk_count?:number; page_count?:number|null;
+  section_count?:number; retrievable?:boolean; retrieval_enabled?:boolean; source_available?:boolean;
+  quality?:{status?:string;review_status?:string}|null;
+  events?:Array<{at:string;label:string;stage:string}>; [key:string]:unknown;
+}
+export type RagTextPage = {page?:number;section?:string;text?:string}
+export type RagContent = {document?:RagDocument;pages?:RagTextPage[];focus?:{text?:string;chunk_id?:string;page?:number|null}}
+export type RagSource = {citation?:number;document_id?:string;document_name?:string;chunk_id?:string;page?:number|null;content?:string;source_url?:string;reader_url?:string;[key:string]:unknown}
+export type RagRetrieval = {sources:RagSource[];evidence_status?:string;warnings?:string[]}
+export type RagAnswer = RagRetrieval & {query:string;answer:string}
 
-export type RagTextPage = { page?: number; text?: string }
-function textPages(value: unknown): RagTextPage[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  return value.filter((item): item is Record<string, unknown> =>
-    item !== null && typeof item === 'object' && !Array.isArray(item),
-  ).map((item) => ({
-    page: typeof item.page === 'number' && Number.isInteger(item.page) && item.page > 0 ? item.page : undefined,
-    text: typeof item.text === 'string' ? item.text : undefined,
-  }))
+export class RagRequestError extends Error {
+  constructor(message:string,readonly status?:number){super(message);this.name='RagRequestError'}
 }
 
-const base = '/api/assistant/v1/rag'
-function headers(json = false): HeadersInit {
-  const token = useAuthStore.getState().token
-  return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }
+const base='/api/assistant/v1/rag'
+function headers(json=false):HeadersInit {
+  const token=useAuthStore.getState().token
+  return {...(json?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})}
 }
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(appPath(url), init)
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { detail?: string }
-    throw new Error(body.detail || `知识库请求失败（${response.status}）`)
+// Only backend-authenticated locators may receive the current user's token.
+export function isRagLocator(path?:string):path is string {
+  return typeof path==='string'&&/^\/api\/assistant\/v1\/rag\/(?:library\/)?documents\/[a-zA-Z0-9_-]+\/(?:source|content)(?:\?chunk_id=[a-zA-Z0-9_-]+)?$/.test(path)
+}
+function locator(path:string):string {
+  if(!isRagLocator(path)) throw new Error('知识库来源地址无效')
+  return appPath(path)
+}
+async function response(path:string,init?:RequestInit){
+  const token=useAuthStore.getState().token
+  const result=await fetch(path,init)
+  if(!result.ok){
+    if(result.status===401&&useAuthStore.getState().token===token)useAuthStore.getState().logout()
+    const body=await result.json().catch(()=>({})) as {detail?:unknown}
+    const detail=body.detail
+    const reason=typeof detail==='string'?detail:detail&&typeof detail==='object'&&'message' in detail&&typeof detail.message==='string'?detail.message:null
+    throw new RagRequestError(reason||'知识库请求失败（'+result.status+'）',result.status)
   }
-  return response.json() as Promise<T>
+  return result
 }
-export const ragApi = {
-  async documents(): Promise<RagDocument[]> {
-    const result = await request<unknown>(`${base}/documents`, { headers: headers() })
-    if (!result || typeof result !== 'object' || !('documents' in result) || !Array.isArray(result.documents)) {
-      throw new Error('知识库返回的文档列表格式无效，无法确认是否存在文档')
-    }
-    return result.documents
+function textPages(value:unknown):RagTextPage[]|undefined {
+ if(!Array.isArray(value))return undefined
+ return value.filter((item):item is Record<string,unknown>=>item!==null&&typeof item==='object'&&!Array.isArray(item)).map(item=>({page:typeof item.page==='number'&&Number.isInteger(item.page)&&item.page>0?item.page:undefined,text:typeof item.text==='string'?item.text:undefined,...(typeof item.section==='string'?{section:item.section}:{})}))
+}
+async function contentRequest(path:string,signal?:AbortSignal):Promise<RagContent>{
+ const result=await (await response(locator(path),{headers:headers(),signal})).json() as RagContent
+ return {...result,pages:textPages(result.pages)}
+}
+async function request<T>(path:string,init?:RequestInit):Promise<T>{return (await response(appPath(path),init)).json() as Promise<T>}
+function documentValue(value:unknown):RagDocument {
+  if(!value||typeof value!=='object'||Array.isArray(value)||!('id' in value)||typeof value.id!=='string'||!value.id.trim())throw new Error('知识库返回的文件标识无效，无法确认处理状态')
+  return value as RagDocument
+}
+async function receipt(path:string,init:RequestInit):Promise<{document:RagDocument;created?:boolean;status_url?:string}>{
+  const result=await request<{document?:unknown;created?:boolean;status_url?:string}>(path,init)
+  return {...result,document:documentValue(result?.document)}
+}
+export const ragApi={
+  async documents(signal?:AbortSignal):Promise<RagDocument[]>{
+    const result=await request<{documents?:RagDocument[]}>(base+'/documents',{headers:headers(),signal})
+    if(!result||!Array.isArray(result.documents))throw new Error('知识库返回的文档列表格式无效，无法确认是否存在文档')
+    const documents=result.documents.map(documentValue)
+    if(new Set(documents.map(doc=>doc.id)).size!==documents.length)throw new Error('知识库返回了重复的文件标识，请重新同步列表')
+    return documents
   },
-  upload(file: File, scope = 'business_rules') {
-    const body = new FormData(); body.append('file', file); body.append('scope', scope)
-    return request<{ document: RagDocument; status_url?: string }>(`${base}/documents`, { method: 'POST', headers: headers(), body })
+  upload(file:File,scope:RagScope='business_rules'){
+    const body=new FormData();body.append('file',file);body.append('scope',scope)
+    return receipt(base+'/documents',{method:'POST',headers:headers(),body})
   },
-  document(id: string) { return request<RagDocument>(`${base}/documents/${encodeURIComponent(id)}`, { headers: headers() }) },
-  async quality(id: string) {
-    const result = await request<{ document: RagDocument; pages?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/quality`, { headers: headers() })
-    return { ...result, pages: textPages(result.pages) }
-  },
-  async content(id: string) {
-    const result = await request<{ pages?: unknown[]; chunks?: unknown[] }>(`${base}/documents/${encodeURIComponent(id)}/content`, { headers: headers() })
-    return { ...result, pages: textPages(result.pages) }
-  },
-  async source(id: string): Promise<Blob> {
-    const response = await fetch(appPath(`${base}/documents/${encodeURIComponent(id)}/source`), { headers: headers() })
-    if (!response.ok) throw new Error(`原件读取失败（${response.status}）`)
-    return response.blob()
-  },
-  retrieval(query: string, scope: RagScope = 'business_rules') {
-    return request<{ sources: Array<Record<string, unknown>>; evidence_status: string; warnings?: string[] }>(`${base}/retrievals`, {
-      method: 'POST', headers: headers(true), body: JSON.stringify({ query, scope, top_k: 6 }),
-    })
-  },
+  document:(id:string)=>request<RagDocument>(base+'/documents/'+encodeURIComponent(id),{headers:headers()}),
+  async quality(id:string){const result=await request<RagContent>(base+'/documents/'+encodeURIComponent(id)+'/quality',{headers:headers()});return {...result,pages:textPages(result.pages)}},
+  content:(id:string)=>contentRequest(base+'/documents/'+encodeURIComponent(id)+'/content'),
+  async source(id:string):Promise<Blob>{return (await response(appPath(base+'/documents/'+encodeURIComponent(id)+'/source'),{headers:headers()})).blob()},
+  readLocator:(path:string,signal?:AbortSignal)=>contentRequest(path,signal),
+  async sourceLocator(path:string,signal?:AbortSignal):Promise<Blob>{return (await response(locator(path),{headers:headers(),signal})).blob()},
+  retry:(id:string)=>receipt(base+'/documents/'+encodeURIComponent(id)+'/retry',{method:'POST',headers:headers()}),
+  retrievalEnabled:(doc:RagDocument,enabled:boolean)=>receipt(base+'/documents/'+encodeURIComponent(doc.id)+'/retrieval',{method:'PUT',headers:headers(true),body:JSON.stringify({enabled,expected_sha256:doc.sha256})}),
+  retrieval:(query:string,scope:RagScope='business_rules')=>request<RagRetrieval>(base+'/retrievals',{method:'POST',headers:headers(true),body:JSON.stringify({query,scope,top_k:6})}),
 }

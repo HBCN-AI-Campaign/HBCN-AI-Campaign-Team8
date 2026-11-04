@@ -24,19 +24,19 @@ const result: ParseResult = {
   }],
 }
 
-describe('解析结果恢复', () => {
+describe('可选解析后的字段核实', () => {
   it('更正已识别字段允许空说明提交并保留原始值', async () => {
     const accepted: ParseResult = { ...result, documents: [{ ...result.documents[0], fields: [
       { key: 'net_weight', label: '净重', kind: 'number', confidence: .99, value: '89.85', status: 'accepted' },
     ] }] }
-    vi.mocked(api.resumeParseRun).mockResolvedValue(accepted)
+    vi.mocked(api.parseFiles).mockResolvedValue(accepted)
     vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-CORRECTED' } as Awaited<ReturnType<typeof api.createTask>>)
-    render(<App><CreateTaskView /></App>)
-    fireEvent.click(screen.getByText('恢复已有解析（次级入口）'))
-    fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: runId } })
-    fireEvent.click(screen.getByRole('button', { name: '恢复解析结果' }))
+    const { container } = render(<App><CreateTaskView /></App>)
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['synthetic'], '运单.pdf')] } })
+    await waitFor(() => expect((screen.getByRole('button', { name: /解析后查看/ }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: /解析后查看/ }))
     const input = await screen.findByLabelText('净重')
-    const next = screen.getByRole('button', { name: /继续保存待处理任务/ }) as HTMLButtonElement
+    const next = screen.getByRole('button', { name: /保存任务/ }) as HTMLButtonElement
     fireEvent.change(input, { target: { value: '89.86' } })
     expect(next.disabled).toBe(false)
     expect(screen.getAllByText('已更正（说明可空，保存留痕）').length).toBeGreaterThan(0)
@@ -47,33 +47,28 @@ describe('解析结果恢复', () => {
     fireEvent.change(input, { target: { value: '89.86' } })
     expect(next.disabled).toBe(false)
     fireEvent.click(next)
-    fireEvent.click(await screen.findByRole('button', { name: /创建待处理任务/ }))
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({ documents: [expect.objectContaining({
       fields: { net_weight: '89.86' }, field_confirmations: { net_weight: '' },
     })] })))
     expect(accepted.documents[0].fields[0]).toMatchObject({ value: '89.85', status: 'accepted' })
   })
 
-  it('用原凭据恢复并提交人工核实，其他未决字段明确保留', async () => {
-    vi.mocked(api.resumeParseRun).mockResolvedValue({ ...result, suggested_amount: '90071992547409.93' })
+  it('解析后提交人工核实，其他未决字段明确保留', async () => {
+    vi.mocked(api.parseFiles).mockResolvedValue({ ...result, suggested_amount: '90071992547409.93' })
     vi.mocked(api.createTask).mockResolvedValue({ task_code: '2026-TEST' } as Awaited<ReturnType<typeof api.createTask>>)
-    render(<App><CreateTaskView /></App>)
-    fireEvent.click(screen.getByText('恢复已有解析（次级入口）'))
-    const resume = screen.getByRole('button', { name: '恢复解析结果' })
-    expect((resume as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('解析任务编号'), { target: { value: runId } })
-    fireEvent.click(resume)
+    const { container } = render(<App><CreateTaskView /></App>)
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [new File(['synthetic'], '运单.pdf')] } })
+    await waitFor(() => expect((screen.getByRole('button', { name: /解析后查看/ }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: /解析后查看/ }))
     await screen.findByLabelText('净重')
     expect((screen.getByLabelText('任务提款金额') as HTMLInputElement).value).toBe('90071992547409.93')
     fireEvent.change(screen.getByLabelText('任务提款金额'), { target: { value: '90071992547409.95' } })
-    expect(api.resumeParseRun).toHaveBeenCalledWith(runId, expect.any(Function), expect.any(AbortSignal))
+    expect(api.resumeParseRun).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('净重'), { target: { value: '89.860' } })
     fireEvent.change(screen.getByLabelText('净重核实说明'), { target: { value: '对照原件第1页净重，单位仍待核实' } })
-    fireEvent.click(screen.getByRole('button', { name: /继续保存待处理任务/ }))
-    await screen.findByText('任务将以待处理状态保存')
-    expect(screen.getByText('CNY 90,071,992,547,409.95', { exact: false })).toBeTruthy()
+    expect((screen.getByLabelText('任务提款金额') as HTMLInputElement).value).toBe('90071992547409.95')
     expect(screen.queryByText('确认识别结果无误？')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /创建待处理任务/ }))
+    fireEvent.click(screen.getByRole('button', { name: /保存任务/ }))
     await waitFor(() => expect(api.createTask).toHaveBeenCalledWith(expect.objectContaining({
       drawdown_amount: '90071992547409.95',
       documents: [expect.objectContaining({ parse_run_id: runId,
@@ -93,7 +88,7 @@ describe('解析结果恢复', () => {
     await waitFor(() => expect(upload.disabled).toBe(false))
     fireEvent.click(upload)
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard'))
-    expect(api.submitTaskFiles).toHaveBeenCalledWith([file])
+    expect(api.submitTaskFiles).toHaveBeenCalledWith([file], expect.stringMatching(/^[a-f0-9]{32}$/))
     expect(api.parseFiles).not.toHaveBeenCalled()
     expect(api.createTask).not.toHaveBeenCalled()
   })

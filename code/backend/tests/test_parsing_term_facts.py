@@ -144,7 +144,10 @@ class TermFactsTests(unittest.TestCase):
         bundle.by_type['DRAWDOWN_INSTRUCTION'][0]['currency']='CNY'
         self.assertEqual(rule.evaluate(bundle).status,Status.FAIL)
         application['status']='needs_review'
-        self.assertEqual(rule.evaluate(bundle).status,Status.WARN)
+        result=rule.evaluate(bundle)
+        self.assertEqual(result.status,Status.FAIL)
+        self.assertIn('尚未完整核实',result.why)
+        self.assertEqual(result.detail[2][3]['page'],28)
         bundle.by_type['FACILITY_LETTER'][0].pop('_facility_context')
         bundle.by_type['FACILITY_LETTER'][0]['facility_terms']=[]
         self.assertEqual(rule.evaluate(bundle).status,Status.WARN)

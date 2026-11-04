@@ -14,7 +14,8 @@ from app import models
 from app.database import Base
 from app.business_review.c1 import VERSION
 from app.business_review.c1_rule_review import review_rules
-from app.business_review.service import input_fingerprint, persist_working_values, run_response
+from app.business_review.service import (archive_review_task, initial_review_incomplete,
+    input_fingerprint, persist_working_values, run_response)
 from app.business_review.orchestration import run_and_persist
 from app.rule_engine.base import RuleResult, Status
 
@@ -57,6 +58,21 @@ class ReviewResponseAndReuseTests(unittest.TestCase):
         self.assertTrue(self.response([], field_resolution={'errors': [{'code': 'sdk_failed'}]})['retryable'])
         self.task.status = models.TaskStatus.COMPLETED
         self.assertFalse(self.response([row])['retryable'])
+
+    def test_technical_failure_cannot_be_archived_after_manual_disposition(self):
+        for model, row in (
+                ({'status': 'partial'}, finding('A', 'needs_review',
+                    c1_review={'service_error': 'sdk_failed'}, resolution={'actor_id': 3})),
+                ({'status': 'completed', 'field_resolution': {'errors': [{'code': 'sdk_failed'}]}},
+                    finding('A', resolution={'actor_id': 3}))):
+            with self.subTest(model=model):
+                run = SimpleNamespace(id=1, input_hash=input_fingerprint(self.task), created_at=datetime.now(),
+                    findings=[row], decision_model=model, advisories={})
+                self.assertTrue(initial_review_incomplete(run))
+                self.assertEqual(run_response(run, self.task)['status'], 'needs_review')
+                with patch('app.business_review.service._lock_current_run', return_value=run):
+                    with self.assertRaisesRegex(ValueError, '技术失败'):
+                        archive_review_task(None, self.task, run, actor=SimpleNamespace(id=3), comment='')
 
     def test_cached_success_skips_ai_but_failed_rule_retries(self):
         rows = [finding('A'), finding('B', 'needs_review')]
@@ -188,8 +204,15 @@ class SnapshotReviewTests(unittest.TestCase):
         row = finding('A', hard_rule_difference=True, c1={'version': VERSION},
             c1_review={'status': 'pass', 'reason': 'Synthetic scope correction'})
         row.update(raw_status='fail', requires_resolution=True, resolution={'actor_id': 3, 'action': 'acknowledge'})
+        from app.business_review.incremental import basis, batch_rule_dependencies, code_version
+        from app.business_review.service import _finding
+        source = _finding(self.result)
+        dependencies = batch_rule_dependencies([source], None)
+        row['reuse_basis'] = basis(self.task, source, code_version(), {},
+                                  batch_dependencies=dependencies.get(source['finding_id']))
+        row['initial_review_basis'] = {'task_version': input_fingerprint(self.task)}
         self.old.findings = [row]
-        self.old.advisories = {'external': {'status': 'pending'}}
+        self.old.advisories = {'A': {'status': 'pending'}}
         self.db.commit()
         fake_client = SimpleNamespace(calls=[], close=lambda: None)
         with patch('app.business_review.orchestration.run_all', return_value=[self.result]), \

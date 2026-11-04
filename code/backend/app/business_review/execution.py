@@ -1,10 +1,14 @@
 """Durable adapters around the existing rule/C1/SDK chain."""
+import hashlib
+from copy import deepcopy
+
 from sqlalchemy import select
 
 from .. import models
 from ..database import SessionLocal
 from ..execution.registry import register_handler
-from ..execution.service import accept_execution, get_execution, retry_execution, store_result
+from ..execution.service import (_SUMMARY_COLUMNS, _job, _project_facts, accept_execution,
+                                 get_execution, retry_execution, store_result)
 from .service import eager_load_verifications, input_fingerprint, lock_task_inputs, persist_working_values
 
 
@@ -12,27 +16,43 @@ class IncompleteExecution(RuntimeError):
     pass
 
 
-def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None):
+def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None,
+                   change_scope=None):
     db.flush()
     eager_load_verifications(db, task)
     persist_working_values(task, actor_id)
+    from ..rule_management.service import capture_snapshot, CatalogUnavailable
+    try:
+        rule_snapshot = capture_snapshot(db)
+    except CatalogUnavailable as exc:
+        from fastapi import HTTPException
+        raise HTTPException(503, detail={'code': 'RULE_SETTINGS_UNAVAILABLE',
+            'message': str(exc)}) from exc
     version = input_fingerprint(task)
     batch = f'task:{task.id}' + (f':doc:{document_id or "all"}' if stage == 'refresh' else '')
+    from .incremental import code_version
+    # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
+    # than appending a 64-character version to an already nonempty task key.
+    batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}'.encode()).hexdigest()
     row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage=stage,
         task_id=task.id, batch_id=batch, input_version=version,
-        payload={'actor_id': actor_id, 'advance_stage': advance_stage, 'document_id': document_id})
+        payload={'actor_id': actor_id, 'advance_stage': advance_stage, 'document_id': document_id,
+                 'change_scope': change_scope, 'rule_settings_snapshot': deepcopy(rule_snapshot)})
     current = get_execution(db, row.id, row.owner_id)
     if current['state'] == 'failed':
         retry_execution(db, row.id, row.owner_id)
-    task.needs_recheck = True
+    task.needs_recheck = current['state'] != 'completed'
+    if advance_stage and task.status != models.TaskStatus.NEED_SUPPLEMENT:
+        task.status = (models.TaskStatus.TO_RECHECK if current['state'] == 'completed'
+                       else models.TaskStatus.AI_REVIEWING)
     return row
 
 
 def latest_execution(db, task_id):
-    row = db.scalar(select(models.ExecutionRequest).where(models.ExecutionRequest.task_id == task_id,
+    row = db.execute(select(*_SUMMARY_COLUMNS).where(models.ExecutionRequest.task_id == task_id,
         models.ExecutionRequest.stage.in_(['parse', 'submit', 'review', 'refresh']))
-        .order_by(models.ExecutionRequest.created_at.desc(), models.ExecutionRequest.id.desc()).limit(1))
-    return get_execution(db, row.id, row.owner_id)['execution'] if row else None
+        .order_by(models.ExecutionRequest.created_at.desc(), models.ExecutionRequest.id.desc()).limit(1)).first()
+    return _project_facts(row, _job(db, row.job_id), None)['execution'] if row else None
 
 
 def _execute(request):
@@ -57,14 +77,16 @@ def _execute(request):
                 document_id=request['payload'].get('document_id'))
             field_resolution = refreshed['field_resolution']
         results, evaluation, field_resolution = evaluate_snapshot(snapshot, previous, actor_id,
-            field_resolution=field_resolution)
+            field_resolution=field_resolution, change_scope=request['payload'].get('change_scope'),
+            rule_snapshot=deepcopy(request['payload'].get('rule_settings_snapshot')))
         assert_current_execution(db)
         persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
             field_resolution=field_resolution)
         review = db.query(models.BusinessReviewRun).filter_by(task_id=task.id).order_by(
             models.BusinessReviewRun.id.desc()).first()
         task.needs_recheck = False
-        if request['payload'].get('advance_stage') or task.status == models.TaskStatus.AI_REVIEWING:
+        if task.status != models.TaskStatus.NEED_SUPPLEMENT and (
+                request['payload'].get('advance_stage') or task.status == models.TaskStatus.AI_REVIEWING):
             task.status = models.TaskStatus.TO_RECHECK
         result = dict(task_id=task.id, task_code=task.task_code, review_run_id=review.id,
                       input_hash=review.input_hash)

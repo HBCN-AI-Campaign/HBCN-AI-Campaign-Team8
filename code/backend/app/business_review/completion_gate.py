@@ -32,7 +32,10 @@ def blocking_reason(finding):
         if finding.get("status") not in {"pass", "not_applicable"}:
             return "材料解析或授信适用依据尚未满足，须重新审核"
     if finding.get("tier") == "parse_quality" and finding.get("status") != "pass":
-        return "原文定位或识别质量尚未满足，须核实后重新审核"
+        # A current field doubt is visible context, not a new hard approval gate.
+        # A missing location or vision-source diagnostic never gets this marker.
+        if finding.get('field_verification_only') is not True:
+            return "原文定位或识别质量尚未满足，须核实后重新审核"
     if finding.get("tier") == "strong_rule" and finding.get("status") == "fail":
         return "确定性硬规则失败，须更正或补证后重新审核"
     if finding.get("status") == "needs_review" and not finding.get("business_conflict"):

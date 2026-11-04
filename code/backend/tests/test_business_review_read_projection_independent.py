@@ -1,6 +1,7 @@
 """Independent API check: compact review keeps disposition and original evidence."""
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 from app import models
 from app.business_review import service
@@ -13,7 +14,8 @@ class IndependentBusinessReviewReadTests(unittest.TestCase):
     make_task = fixtures.FieldVerificationTests.make_task
 
     def test_compact_review_keeps_disposition_evidence_errors_and_full_audit(self):
-        code, doc_id = self.make_task()
+        with patch('app.business_review.orchestration.run_and_persist'):
+            code, doc_id = self.make_task()
         source = {'doc_code': 'DD-1', 'page': 2, 'bbox': [.1, .2, .3, .4],
                   'quote': 'Supplied original wording'}
         disposition = {'action': 'confirmed', 'actor_name': 'Reviewer A',
@@ -30,15 +32,22 @@ class IndependentBusinessReviewReadTests(unittest.TestCase):
                                            'evidence': [source]},
                    'c1_review': {'status': 'needs_review', 'reason': 'No proven match',
                                  'service_error': 'SYNTHETIC_SDK_ERROR',
-                                 'trace': [{'large_duplicate': 'trace ' * 1000}]},
+                                  'trace': [{'large_duplicate': 'trace ' * 1000},
+                                            {'analysis_issue': 'unsupported_evidence',
+                                             'original_result': {'status': 'fail',
+                                                                 'reason': 'CNY 100 differs from USD 90',
+                                                                 'evidence': [source] * 100}}]},
                    'c1': {'items': {'SYNTHETIC-ONE': 'trace ' * 1000}},
-                   'model_trace': [{'large_duplicate': 'trace ' * 1000}]}
+                   'model_trace': [{'large_duplicate': 'trace ' * 1000}],
+                   'reuse_basis': {'hash': 'synthetic-basis',
+                                   'documents': [{'saved_input': 'snapshot ' * 1000}]}}
         decision = {'status': 'partial', 'executed_nodes': 1, 'decided_nodes': 0,
                     'unknown_nodes': 1, 'retryable': False,
                     'field_resolution': {'errors': [{'code': 'SYNTHETIC_FIELD_ERROR'}],
                                          'model_trace': [{'large_duplicate': 'trace ' * 1000}]},
                     'runs': [{'large_duplicate': 'trace ' * 1000}],
-                    'calls': [{'large_duplicate': 'trace ' * 1000}]}
+                    'calls': [{'large_duplicate': 'trace ' * 1000}],
+                    'reuse_scope': {'documents': [{'saved_input': 'snapshot ' * 1000}]}}
         with self.sessions() as db:
             task = db.get(models.Document, doc_id).task
             run = models.BusinessReviewRun(task_id=task.id, input_hash=service.input_fingerprint(task),
@@ -60,20 +69,34 @@ class IndependentBusinessReviewReadTests(unittest.TestCase):
         self.assertEqual(small['input_hash'], complete['input_hash'])
         self.assertEqual(small['status'], complete['status'])
         row = small['findings'][0]
-        for key in ('resolution', 'evidence_refs', 'evidence', 'candidate_reference',
+        for key in ('resolution', 'evidence', 'candidate_reference',
                     'rule_result_before_c1', 'hard_rule_difference', 'reason', 'reminder'):
             self.assertEqual(row[key], finding[key], key)
+        self.assertEqual(row['evidence_refs'][0]['quote'], source['quote'])
+        self.assertEqual(row['evidence_refs'][0]['verification_status'], 'unknown')
+        self.assertNotIn('page', row['evidence_refs'][0])
+        self.assertNotIn('bbox', row['evidence_refs'][0])
+        full_reference = complete['findings'][0]['evidence_refs'][0]
+        self.assertEqual(full_reference['verification_status'], 'unknown')
+        self.assertNotIn('page', full_reference)
+        self.assertNotIn('bbox', full_reference)
         self.assertEqual(row['c1_review']['service_error'], 'SYNTHETIC_SDK_ERROR')
         self.assertEqual(row['c1_review']['reason'], 'No proven match')
         self.assertEqual(small['decision_model']['field_resolution']['errors'],
                          decision['field_resolution']['errors'])
         self.assertNotIn('c1', row)
         self.assertNotIn('model_trace', row)
-        self.assertNotIn('trace', row['c1_review'])
+        self.assertNotIn('reuse_basis', row)
+        self.assertEqual(row['c1_review']['trace'], [{'analysis_issue': 'unsupported_evidence',
+            'original_result': {'status': 'fail', 'reason': 'CNY 100 differs from USD 90'}}])
         self.assertNotIn('runs', small['decision_model'])
         self.assertNotIn('calls', small['decision_model'])
+        self.assertNotIn('reuse_scope', small['decision_model'])
         self.assertEqual(complete['findings'][0]['resolution'], disposition)
         self.assertEqual(complete['findings'][0]['model_trace'], finding['model_trace'])
+        self.assertEqual(complete['findings'][0]['reuse_basis'], finding['reuse_basis'])
+        self.assertEqual(complete['decision_model']['reuse_scope'], decision['reuse_scope'])
+        self.assertEqual(complete['findings'][0]['c1_review']['trace'], finding['c1_review']['trace'])
         self.assertLess(len(compact.content), len(full.content) // 2)
         with self.sessions() as db:
             saved = db.get(models.BusinessReviewRun, run_id)

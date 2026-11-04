@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { authStorageKey } from '@/deployment'
 import type { Role } from '@/types'
+import { accountDisplayName } from '@/accountLabels'
 
 interface AuthState {
   token: string
@@ -18,17 +19,18 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem(authStorageKey('token')) || '',
   role: (localStorage.getItem(authStorageKey('role')) as Role) || '',
-  displayName: localStorage.getItem(authStorageKey('displayName')) || '',
+  displayName: accountDisplayName(localStorage.getItem(authStorageKey('displayName')) || ''),
 
   isAuthenticated: () => !!get().token,
   canReview: () => get().role === 'reviewer',
   canCreate: () => get().role === 'operator',
 
   setAuth: (token, role, displayName) => {
+    const name = accountDisplayName(displayName)
     localStorage.setItem(authStorageKey('token'), token)
     localStorage.setItem(authStorageKey('role'), role)
-    localStorage.setItem(authStorageKey('displayName'), displayName)
-    set({ token, role, displayName })
+    localStorage.setItem(authStorageKey('displayName'), name)
+    set({ token, role, displayName: name })
   },
   logout: () => {
     localStorage.removeItem(authStorageKey('token'))

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from .. import models
 from ..assistant_collaboration import (
@@ -236,7 +237,9 @@ def invite(session_id: int, payload: MemberIn, db: Session = Depends(get_db), us
         return {"joined": True}
     db.add(AssistantMember(session_id=session_id, user_id=target.id, invited_by=user.id))
     db.add(AssistantAudit(session_id=session_id, actor_id=user.id, subject_id=target.id, action="member_invited"))
-    public_event(db, session_id, {"event": "members_changed"})
+    public_event(db, session_id, {"event": "members_changed", "action": "joined",
+                                "subject_id": target.id, "subject_name": target.display_name,
+                                "actor_id": user.id, "created_at": datetime.now(timezone.utc).isoformat()})
     session.updated_at = datetime.now(timezone.utc)
     try:
         db.commit()
@@ -248,20 +251,23 @@ def invite(session_id: int, payload: MemberIn, db: Session = Depends(get_db), us
 
 
 @router.delete("/sessions/{session_id}/members/{user_id}")
-async def revoke(session_id: int, user_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+def revoke(session_id: int, user_id: int, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     owner_session(db, user, session_id)
     member = db.get(AssistantMember, (session_id, user_id))
     if not member:
         raise HTTPException(404, "会话成员不存在")
+    target = db.get(models.User, user_id)
     db.delete(member)
     db.add(AssistantAudit(session_id=session_id, actor_id=user.id, subject_id=user_id, action="member_revoked"))
-    public_event(db, session_id, {"event": "members_changed"})
+    public_event(db, session_id, {"event": "members_changed", "action": "removed",
+                                "subject_id": user_id, "subject_name": target.display_name,
+                                "actor_id": user.id, "created_at": datetime.now(timezone.utc).isoformat()})
     # A revoked initiator cannot keep a model run alive with historical authority.
     for run in db.query(AssistantRun).filter_by(active_session_id=session_id, user_id=user_id):
         run.status = "cancelled"
         task = workers.get(run.id)
         if task:
-            task.cancel()
+            task.get_loop().call_soon_threadsafe(task.cancel)
     db.commit()
     return {"removed": True}
 
@@ -278,17 +284,25 @@ def discuss(session_id: int, payload: AssistantChatIn, db: Session = Depends(get
     return result
 
 
-@router.post("/sessions/{session_id}/runs", status_code=202, response_model=AssistantRunOut)
-async def start_run(session_id: int, payload: AssistantChatIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+def _admit_start_run(session_id, payload, db, user):
     session = session_for_user(db, session_id, user)
     if payload.task_code and payload.task_code != session.task_code:
         raise HTTPException(409, "会话任务固定，请新建会话切换任务")
     if payload.skill_id and not get_skill_for_user(db, user.id, payload.skill_id):
         raise HTTPException(404, "审核技能不存在或未发布")
     run, created = admit_run(db, user, session, payload)
+    result = run_out(run)
+    # End admission's post-commit refresh transaction before launching work.
+    db.rollback()
+    return result, created
+
+
+@router.post("/sessions/{session_id}/runs", status_code=202, response_model=AssistantRunOut)
+async def start_run(session_id: int, payload: AssistantChatIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    result, created = await run_in_threadpool(_admit_start_run, session_id, payload, db, user)
     if created:
-        launch_run(db, run, payload.content, payload.skill_id)
-    return run_out(run)
+        launch_run(db, result['id'], payload.content, payload.skill_id, payload.source_policy, payload.knowledge_scope)
+    return result
 
 
 @router.get("/sessions/{session_id}/events", response_model=AssistantEventPage)
@@ -296,18 +310,21 @@ def events(session_id: int, after_id: int = Query(default=0, ge=0), run_id: str 
            db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     session_for_user(db, session_id, user)
     expire_runs(db, session_id)
+    # Read activity before events. A worker can commit its terminal event and
+    # release the slot between SELECTs; reading events first could then report
+    # no active run while omitting the run_end that tells clients to stop.
+    active = db.query(AssistantRun).filter_by(active_session_id=session_id).first()
     query = db.query(AssistantEvent).filter(AssistantEvent.session_id == session_id, AssistantEvent.id > after_id)
     if run_id:
         query = query.filter(AssistantEvent.run_id == run_id)
     rows = query.order_by(AssistantEvent.id).limit(100).all()
-    active = db.query(AssistantRun).filter_by(active_session_id=session_id).first()
     return {"events": [{"id": row.id, "run_id": row.run_id, **row.payload} for row in rows],
             "cursor": rows[-1].id if rows else after_id, "has_more": len(rows) == 100,
             "active_run": run_out(active) if active else None}
 
 
 @router.post("/sessions/{session_id}/runs/{run_id}/cancel", response_model=AssistantRunOut)
-async def cancel_run(session_id: int, run_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+def cancel_run(session_id: int, run_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     session = session_for_user(db, session_id, user)
     run = db.get(AssistantRun, run_id)
     if not run or run.session_id != session_id:
@@ -319,7 +336,7 @@ async def cancel_run(session_id: int, run_id: str, db: Session = Depends(get_db)
         db.add(AssistantAudit(session_id=session_id, actor_id=user.id, action="run_cancelled"))
         task = workers.get(run.id)
         if task:
-            task.cancel()
+            task.get_loop().call_soon_threadsafe(task.cancel)
         else:
             run.active_session_id = None
             public_event(db, session_id, {"event": "run_end", "status": "cancelled"}, run.id)

@@ -1,0 +1,75 @@
+.tbo {
+  min-width: 0;
+  border: 1px solid #e5e8ee;
+  border-radius: 10px;
+  background: #fff;
+  color: #263244;
+  overflow: hidden;
+}
+.tbo-heading { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #e8ecf2; font-size: 13px; }
+.tbo-heading > span { font-size: 12px; color: #68758a; overflow-wrap: anywhere; }
+.tbo-original { margin-left: auto; flex-shrink: 0; border: 1px solid #dbe1e9; background: #fff; border-radius: 6px; color: #3562a0; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+.tbo-original:disabled { color: #8993a3; cursor: default; }
+.tbo-body { padding: 12px 16px 15px; }
+.tbo-document + .tbo-document { margin-top: 18px; padding-top: 12px; border-top: 1px solid #e8ecf2; }
+.tbo-document-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.tbo-document-heading h2 { font-size: 14px; margin: 0; font-weight: 650; }
+.tbo-document-heading > span { font-size: 11.5px; color: #68758a; overflow-wrap: anywhere; }
+.tbo h3 { font-size: 12px; font-weight: 600; margin: 10px 0 5px; display: flex; align-items: center; gap: 8px; }
+.tbo-group h3::after { content: ''; height: 1px; background: #edf0f5; flex: 1; }
+.tbo-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border: 1px solid #e9edf3; border-radius: 6px; overflow: hidden; }
+.tbo .tbo-field {
+  --tbo-risk: #8692a3;
+  --tbo-tint: #f6f7fa;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  text-align: left;
+  font-family: inherit;
+  font-size: 12px;
+  border: 0;
+  border-bottom: 1px solid #edf0f5;
+  border-left: 3px solid var(--tbo-risk);
+  border-radius: 0;
+  background: #fff;
+  padding: 6px 10px;
+  cursor: pointer;
+  color: #344156;
+}
+/* Keep fields consistent regardless of the surrounding workspace. */
+.tbo .tbo-fields .tbo-field { min-height: 34px; background: #fff; }
+.tbo .tbo-field.tbo-risk-high { --tbo-risk: #cf2f24; --tbo-tint: #fdeeec; border-left: 3px solid var(--tbo-risk); background: #fff; }
+.tbo .tbo-field.tbo-risk-medium { --tbo-risk: #b45309; --tbo-tint: #fdf5e6; border-left: 3px solid var(--tbo-risk); background: #fff; }
+.tbo .tbo-field.tbo-risk-low { --tbo-risk: #1c7a43; --tbo-tint: #eaf6ee; border-left: 3px solid var(--tbo-risk); background: #fff; }
+.tbo .tbo-fields .tbo-field:hover { background: var(--tbo-tint); }
+.tbo .tbo-field:hover { background: var(--tbo-tint); }
+.tbo .tbo-field.is-selected { outline: 2px solid #1677ff; outline-offset: -2px; background: #f0f6ff; }
+.tbo .tbo-fields .tbo-field.is-selected { background: #f0f6ff; }
+.tbo-label { flex: 0 0 106px; color: #7c8797; font-size: 11px; }
+.tbo-value { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tbo-risk); }
+.tbo-long-field { min-width: 0; }
+.tbo-long-field details { min-width: 0; overflow-wrap: anywhere; }
+.tbo-long-field details p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tbo-field:focus-visible, .tbo-original:focus-visible, .tbo-payment-link:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
+.tbo-payments h3 > span { font-size: 11px; font-weight: 400; color: #68758a; }
+.tbo-table-wrap { overflow-x: auto; border: 1px solid #e9edf3; border-radius: 6px; }
+.tbo table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.tbo th { text-align: left; font-weight: 500; background: #fafbfd; color: #68758a; padding: 5px 8px; white-space: nowrap; }
+.tbo td { padding: 5px 8px; border-top: 1px solid #e8ecf2; vertical-align: middle; min-width: 80px; }
+.tbo .tbo-payments td .tbo-field { display: block; padding: 0 4px; min-height: 24px; font-size: 11px; border-bottom: 0; }
+.tbo td .tbo-label { display: none; }
+.tbo td .tbo-value { font-size: 11px; }
+.tbo-payment-link { border: 0; background: none; color: #3562a0; font: inherit; padding: 3px 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tbo-money-cell { display: flex; align-items: center; gap: 4px; }
+.tbo .tbo-money-cell .tbo-field { width: auto; flex: 0 1 auto; }
+.tbo-currency { display: inline-flex; align-items: center; font-size: 11px; color: #68758a; margin: 0; }
+.tbo-note, .tbo-fallback { font-size: 12px; color: #68758a; line-height: 1.7; margin: 8px 0; }
+.tbo-fallback { background: #f7f9fc; border-radius: 7px; padding: 10px; }
+@media (max-width: 680px) {
+  .tbo-fields { grid-template-columns: 1fr; }
+  .tbo-body { padding: 10px 10px 15px; }
+  .tbo-heading { flex-wrap: wrap; padding: 10px; }
+}

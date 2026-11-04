@@ -15,14 +15,14 @@ vi.mock('@/assistant/api', () => ({ assistantApi: {
   sessions: vi.fn(), capabilities: vi.fn(), tasks: vi.fn(), skills: vi.fn(),
   createSession: vi.fn(), session: vi.fn(), deleteSession: vi.fn(), streamMessage: vi.fn(),
 } }))
-vi.mock('@/assistant/ragApi', () => ({ ragApi: {
+vi.mock('@/assistant/ragApi', async(original) => ({...(await original<typeof import('@/assistant/ragApi')>()), ragApi: {
   documents: vi.fn(), content: vi.fn(), quality: vi.fn(), upload: vi.fn(), retrieval: vi.fn(),
 } }))
 vi.mock('@/assistant/collaboration', async (original) => {
   const module = await original<typeof import('@/assistant/collaboration')>()
   return { ...module, collaborationApi: {
     ...module.collaborationApi, streamMessage: vi.fn(), discuss: vi.fn(), library: vi.fn(), installSkill: vi.fn(), uninstallSkill: vi.fn(),
-    createCustomSkill: vi.fn(), customSkill: vi.fn(), updateCustomSkill: vi.fn(), deleteCustomSkill: vi.fn(),
+    createCustomSkill: vi.fn(), customSkill: vi.fn(), updateCustomSkill: vi.fn(), deleteCustomSkill: vi.fn(), members:vi.fn().mockResolvedValue([]),experts:vi.fn(),
   } }
 })
 vi.mock('@/assistant/SkillLibraryDrawer', () => ({
@@ -61,6 +61,8 @@ beforeEach(() => {
   vi.mocked(assistantApi.tasks).mockResolvedValue([{ id: 1, task_code: 'TASK-1', borrower: '测试企业', status: 'created' }])
   vi.mocked(assistantApi.skills).mockResolvedValue([{ id: 'risk-review', name: '风险梳理', desc: '梳理风险', version: '1.0', owner: '项目组', license: 'Internal', permissions: ['task:read'] }])
   vi.mocked(collaborationApi.library).mockResolvedValue([])
+  vi.mocked(collaborationApi.members).mockResolvedValue([])
+  vi.mocked(collaborationApi.experts).mockResolvedValue([])
   vi.mocked(collaborationApi.installSkill).mockResolvedValue({ installed: true })
   vi.mocked(assistantApi.createSession).mockImplementation(async () => {
     // The real API directory includes committed creations. Keep the network
@@ -91,35 +93,88 @@ async function send(text = '你好') {
 }
 
 describe('React assistant user flows with real Ant Design X components', () => {
-  it('loads RAG review data and keeps unimplemented review saving disabled', async () => {
-    vi.mocked(ragApi.documents).mockResolvedValue([{ id: 'review-1', name: '实际接口测试资料.pdf', state: 'quality_review' }])
-    vi.mocked(ragApi.quality).mockResolvedValue({ document: { id: 'review-1' }, pages: [{ page: 2, text: '' }] })
+  it('opens task collaboration without a paid AI message and keeps the unsent draft',async()=>{
+    const created={...session,task_code:'TASK-1',can_manage:true,message_count:0}
+    vi.mocked(assistantApi.createSession).mockImplementation(async()=>{vi.mocked(assistantApi.sessions).mockResolvedValue([created]);return created})
+    vi.mocked(collaborationApi.experts).mockResolvedValue([{user_id:3,name:'协作审核员',specialty:'',bio:'实际接口介绍',tags:[],joined:false,is_self:false}])
+    mount('/assistant?task_code=TASK-1')
+    await screen.findByText('模型服务就绪')
+    const input=screen.getByPlaceholderText(/询问此任务/) as HTMLTextAreaElement
+    fireEvent.change(input,{target:{value:'保留这段未发送的讨论'}})
+    fireEvent.click(screen.getByRole('button',{name:'专家库'}))
+    await screen.findByText('实际接口介绍')
+    expect(assistantApi.createSession).toHaveBeenCalledExactlyOnceWith('新会话','TASK-1')
+    expect((screen.getByRole('button',{name:'邀请加入'}) as HTMLButtonElement).disabled).toBe(false)
+    expect(input.value).toBe('保留这段未发送的讨论')
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+    expect(collaborationApi.discuss).not.toHaveBeenCalled()
+  })
+
+  it('keeps a collaboration creation error and draft without calling the model',async()=>{
+    vi.mocked(assistantApi.createSession).mockRejectedValue(new Error('会话保存失败'))
+    mount('/assistant?task_code=TASK-1')
+    await screen.findByText('模型服务就绪')
+    const input=screen.getByPlaceholderText(/询问此任务/) as HTMLTextAreaElement
+    fireEvent.change(input,{target:{value:'未发送的备注'}})
+    fireEvent.click(screen.getByRole('button',{name:'专家库'}))
+    await screen.findByText('会话保存失败')
+    expect(input.value).toBe('未发送的备注')
+    expect(collaborationApi.experts).not.toHaveBeenCalled()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('opens document status without an upload area or fictitious review approval',async()=>{
+    vi.mocked(ragApi.documents).mockResolvedValue([{id:'review-1',name:'实际接口测试资料.pdf',state:'quality_review',events:[]}])
     mount()
     await screen.findByText('模型服务就绪')
-    fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
-    await waitFor(() => expect(ragApi.documents).toHaveBeenCalled())
-    expect((document.querySelector('input[type="file"]') as HTMLInputElement).disabled).toBe(false)
-    fireEvent.click(screen.getByRole('tab', { name: /待复核/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '打开复核' }))
-    await waitFor(() => expect(ragApi.content).toHaveBeenCalledWith('review-1'))
-    await waitFor(() => expect(ragApi.quality).toHaveBeenCalledWith('review-1'))
-    expect((screen.getByRole('button', { name: '保存复核（需质量复核接口）' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.queryByText('参考金额：100,000.00 USD')).toBeNull()
-    expect(screen.queryByText('修改已暂存')).toBeNull()
+    fireEvent.click(screen.getByRole('button',{name:'知识库'}))
+    await screen.findByText('实际接口测试资料.pdf')
+    expect(document.querySelector('input[type="file"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button',{name:/详\s*情/}))
+    await screen.findByText('入库详情')
+    expect(screen.queryByText('保存复核（需质量复核接口）')).toBeNull()
     expect(assistantApi.createSession).not.toHaveBeenCalled()
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
   })
 
-  it('uses RAG retrieval without sending a normal assistant message', async () => {
-    vi.mocked(ragApi.retrieval).mockResolvedValue({ sources: [{ document_id: 'rule-1', document_name: '测试规则', content: '需要原文依据' }], evidence_status: 'sufficient' })
+  it('keeps searchable quality warnings visible without adding a manual approval gate',async()=>{
+    vi.mocked(ragApi.documents).mockResolvedValue([{id:'warning-1',name:'文字层待核对.pdf',state:'ready',stage:'ready_with_warnings',ingestion_status:'ready_with_quality_warning',retrievable:true,retrieval_enabled:true,sha256:'source-hash',events:[]}])
     mount()
     await screen.findByText('模型服务就绪')
-    fireEvent.click(screen.getByRole('radio', { name: '查知识库' }))
-    await send('查询业务规则')
-    await waitFor(() => expect(ragApi.retrieval).toHaveBeenCalledWith('查询业务规则', 'law'))
-    await screen.findByText('知识库返回 1 条原文依据')
-    expect(assistantApi.createSession).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'知识库'}))
+    await screen.findByText('待原文核对')
+    fireEvent.click(screen.getByRole('button',{name:/详\s*情/}))
+    await screen.findByText('部分内容尚未与原件核对')
+    expect((screen.getByRole('button',{name:'查看原文'}) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText('批准入库')).toBeNull()
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('switches AI / knowledge / AI in one conversation using per-turn SDK options', async () => {
+    vi.mocked(collaborationApi.streamMessage).mockImplementation(async function* (_id,_content,_task,_skill,_signal,options) {
+      yield { event:'message_end', message:{...final,id:crypto.randomUUID(),content:options?.source_policy==='knowledge_only'?'这是本轮知识库回答。[E1]':'普通 AI 回答',
+        steps:options?.source_policy==='knowledge_only'?[{key:'source-policy',label:'只查知识库',status:'completed'}]:[],
+        citations:options?.source_policy==='knowledge_only'?[{...final.citations[0],detail:'折叠的原文内容'}]:[]} }
+    })
+    mount()
+    await screen.findByText('模型服务就绪')
+    await send('先研究问题')
+    await waitFor(()=>expect(collaborationApi.streamMessage).toHaveBeenCalledTimes(1))
+    await screen.findByText('普通 AI 回答')
+    fireEvent.click(screen.getByRole('radio',{name:'查知识库'}))
+    await send('只根据法规回答')
+    await screen.findByText('只查知识库 · 未联网搜索')
+    expect(collaborationApi.streamMessage).toHaveBeenNthCalledWith(2,7,'只根据法规回答','',undefined,expect.any(AbortSignal),{source_policy:'knowledge_only',knowledge_scope:'all'})
+    expect(document.querySelector('.hy-composer .hy-reply')).toBeNull()
+    expect(document.querySelector('.hy-chat-scroll .hy-sources')).toBeTruthy()
+    const sources=document.querySelector('.hy-sources .ant-collapse-item')
+    expect(sources?.classList.contains('ant-collapse-item-active')).toBe(false)
+    fireEvent.click(screen.getByRole('radio',{name:'问 AI'}))
+    await send('继续自由研究')
+    await waitFor(()=>expect(collaborationApi.streamMessage).toHaveBeenCalledTimes(3))
+    expect(collaborationApi.streamMessage).toHaveBeenNthCalledWith(3,7,'继续自由研究','',undefined,expect.any(AbortSignal),undefined)
+    expect(assistantApi.createSession).toHaveBeenCalledTimes(1)
+    expect(ragApi.retrieval).not.toHaveBeenCalled()
   })
 
   it('routes operators away from the reviewer assistant', async () => {
@@ -138,10 +193,21 @@ describe('React assistant user flows with real Ant Design X components', () => {
     })
     mount()
     await screen.findByText('模型服务就绪')
-    expect(await screen.findByText('问答知识库接入待确认；文档读取状态请查看工具箱。')).toBeTruthy()
-    expect(screen.getByText('问答知识库接入待确认')).toBeTruthy()
+    expect(await screen.findByText('个人知识库状态待确认')).toBeTruthy()
+    expect(screen.getByText('共享知识库状态待确认')).toBeTruthy()
     expect(screen.queryByText(diagnosis)).toBeNull()
     expect(screen.queryByText('知识库未就绪')).toBeNull()
+  })
+
+  it('keeps personal and shared knowledge availability separate',async()=>{
+    vi.mocked(assistantApi.capabilities).mockResolvedValue({
+      sdk:'opencode-sdk',configured:true,rag_available:false,personal_rag_available:true,shared_rag_available:false,
+      supports_stream:true,message:'isolated availability fixture',
+    })
+    mount()
+    expect(await screen.findByText('个人知识库已连接')).toBeTruthy()
+    expect(screen.getByText('共享知识库暂不可用')).toBeTruthy()
+    expect(screen.queryByText('问答知识库接入已启用')).toBeNull()
   })
 
   it('主站文档加载不先报0，GET成功后按原始状态计数且不沿用问答鉴权诊断', async () => {
@@ -150,17 +216,16 @@ describe('React assistant user flows with real Ant Design X components', () => {
     vi.mocked(assistantApi.capabilities).mockResolvedValue({ sdk: 'opencode-sdk', configured: true, model: 'test-model', rag_available: false, supports_stream: true, message: '知识库未鉴权' })
     mount()
     await screen.findByText('模型服务就绪')
-    fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
-    await screen.findByText('正在读取文档列表…')
-    expect(screen.getByRole('tab', { name: '可检索 …' })).toBeTruthy()
-    expect(screen.queryByRole('tab', { name: '可检索 0' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '知识库' }))
+    await screen.findByText('全部文件')
+    expect(document.querySelector('.kl-overview')?.textContent).toBe('—全部文件—可检索—处理中')
     await act(async () => finish([
-      { id: 'ready', name: '原件.pdf', state: 'ready' },
+      { id: 'ready', name: '原件.pdf', state: 'ready',retrievable:true },
       { id: 'review', name: '待核实.pdf', state: 'quality_review' },
     ]))
-    fireEvent.click(await screen.findByRole('tab', { name: '可检索 1' }))
+    await waitFor(()=>expect(document.querySelector('.kl-overview')?.textContent).toBe('2全部文件1可检索0处理中'))
     expect(await screen.findByText('原件.pdf')).toBeTruthy()
-    expect(screen.getByRole('tab', { name: '待复核 1' })).toBeTruthy()
+    expect(screen.getByText('解析需核对')).toBeTruthy()
     expect(screen.queryByText('知识库未鉴权')).toBeNull()
     expect(screen.queryByText('知识库未就绪')).toBeNull()
   })
@@ -169,7 +234,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     vi.mocked(ragApi.documents).mockRejectedValue(new Error('文档读取失败（503）'))
     mount()
     await screen.findByText('模型服务就绪')
-    fireEvent.click(screen.getByRole('button', { name: '工具箱' }))
+    fireEvent.click(screen.getByRole('button', { name: '知识库' }))
     await screen.findByText('文档读取失败（503）')
     expect(screen.queryByText('暂无资料')).toBeNull()
     expect(screen.queryByRole('tab', { name: '可检索 0' })).toBeNull()
@@ -567,7 +632,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
     expect(intervals.map((interval) => interval.delay)).toContain(5000)
     await act(async () => {
-      intervals.filter((interval) => interval.delay === 5000).at(-1)?.callback()
+      intervals.filter((interval) => interval.delay === 5000).forEach(interval=>interval.callback())
       await Promise.resolve()
     })
     try {

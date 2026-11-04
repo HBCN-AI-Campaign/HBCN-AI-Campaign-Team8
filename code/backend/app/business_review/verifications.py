@@ -114,11 +114,16 @@ def effective_rule_projection(doc) -> dict:
         type_code = getattr(doc, "type_code", "")
         projection = project_rule_fields(getattr(type_code, "value", type_code), fields)
     result = dict(projection)
+    audits = current_parsing(fields).get('fields') or {}
     for key, decision in field_decisions(doc).items():
-        if decision.get("auto_adopted"):
+        machine = (audits.get(key) or {}).get('machine') or {}
+        selected = 'value' in machine or 'effective_value' in machine
+        if (decision.get("auto_adopted") or selected or decision.get('value_origin') == 'human'
+                or decision.get('verification_status') in {'absent_in_source', 'masked_in_source'}):
             result[key] = {**(result.get(key) or {}), "value": decision["working_value"],
-                "status": "auto_adopted", "source_field_keys": [key], "source": decision["source"],
-                "mapping_method": "selected_working_value", "issues": []}
+                "status": "auto_adopted" if decision.get('auto_adopted') else decision['verification_status'],
+                "source_field_keys": [key], "source": decision["source"],
+                "mapping_method": "selected_working_value", "issues": list(decision.get('issues') or [])}
     for key, status in effective_statuses(doc).items():
         if status != "confirmed" or fields.get(key) in (None, "", [], {}):
             continue

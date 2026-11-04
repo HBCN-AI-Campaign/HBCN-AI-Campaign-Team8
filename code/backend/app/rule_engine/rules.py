@@ -170,7 +170,12 @@ class R_DrawdownAmountWithinFacility(Rule):
         except (ValueError,TypeError):
             return RuleResult(self.id,self.name,self.dimension,Status.WARN,
                 why="提款金额或适用名义限额尚未核实，未识别值不能作为零。")
-        if not nominal_currency or nominal_currency!=dd.get('currency'):
+        try:
+            nominal_currency = normalize(nominal_currency, 'currency_code')
+            drawdown_currency = normalize(dd.get('currency'), 'currency_code')
+        except (ValueError, TypeError):
+            nominal_currency, drawdown_currency = None, None
+        if not nominal_currency or nominal_currency != drawdown_currency:
             return RuleResult(self.id,self.name,self.dimension,Status.WARN,
                 why="名义限额计价币种未明确或与提款币种不同，须核实允许币种及汇率依据，暂不比较金额大小。")
         loc_amt = docs.locate("DRAWDOWN_INSTRUCTION", "amount")
@@ -178,8 +183,19 @@ class R_DrawdownAmountWithinFacility(Rule):
         if context.get('status')=='ready':
             sources=(limit.get('cells',{}).get('amount') or {}).get('sources') or []
             meta=(docs.meta_by_type.get('FACILITY_LETTER') or [{}])[0]
+            proof = sources[0] if sources and isinstance(sources[0], dict) else None
             loc_fac={**meta,'type_code':'FACILITY_LETTER','field_key':'borrower_allocations',
-                'page':sources[0]['page'],'bbox':sources[0]['bbox']} if sources else None
+                'page':proof.get('page'),'bbox':proof.get('bbox')} if proof else None
+        if context.get('status') != 'ready':
+            comparison = "未超过" if amt <= facility else "超过"
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                why=f"提款金额 {amt:,.2f} {drawdown_currency}，静态名义限额参考 {facility:,.2f} {nominal_currency}；"
+                    f"仅数值比较为{comparison}静态参考。"
+                    "尚未明确本次借款主体及授信品种的适用范围，不能据此认定超限或剩余可用余额。",
+                suggestion="结合原件分析本次主体、授信范围及额度占用；已有静态金额仅供参考。",
+                detail=[["提款金额", f"{amt:,.2f}", "", loc_amt],
+                        ["未关联的静态名义限额参考", f"{facility:,.2f}", "warn", loc_fac],
+                        ["额度口径", "适用范围未核实；静态参考非可用余额", "warn"]])
         if amt <= facility:
             return RuleResult(
                 self.id, self.name, self.dimension, Status.WARN,

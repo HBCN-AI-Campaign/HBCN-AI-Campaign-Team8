@@ -5,8 +5,9 @@ from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
-from .c1 import VERSION, Question, ReviewInputMismatch, decide
-from .verifications import field_decisions
+from .c1 import VERSION, Question, ReviewInputMismatch, decide, review_batch_key, review_batches
+from .verifications import effective_rule_projection, field_decisions
+from .risk_baseline import rule_risk_baseline
 from ..parsing.current import current_parsing
 from ..parsing.source_context import field_source_context
 
@@ -22,6 +23,86 @@ _SOURCE_ALIASES = {
         "source_group_id": "SUPPORTING__GOODS_OR_SERVICE", "source_rows": {60},
     },
 }
+
+
+def _has_unversioned_reads(row):
+    """External/unknown tool results have no stable version to reuse against."""
+    trace = row.get('trace') or []
+    if not isinstance(trace, list):
+        return True
+    return any(not isinstance(item, dict) or
+               (item.get('runtime_event') == 'external_source_receipts' and
+                (item.get('lookups') or item.get('sources'))) or
+               (item.get('runtime_event') == 'tool' and
+                (item.get('name') not in {'read_authorized_evidence', 'submit_business_review_result'}
+                 or item.get('status') not in {'running', 'completed'}))
+               for item in trace)
+
+
+def _scoped_reuse_receipt(row, finding, task_version):
+    """Keep only server-owned evidence reads that unchanged local docs can prove stable."""
+    if row.get('service_error') or not isinstance(finding.get('reuse_basis'), dict):
+        return None
+    trace = row.get('trace') or []
+    if not isinstance(trace, list):
+        return None
+    finals = [item for item in trace if isinstance(item, dict) and
+              item.get('route') == 'opencode-sdk' and 'evidence_reads' in item]
+    if not finals or any(not isinstance(item, dict) for item in trace):
+        return None
+    if any(item.get('runtime_event') not in (None, 'tool', 'external_source_receipts')
+           or (item.get('runtime_event') == 'tool' and
+               (item.get('name') not in {'read_authorized_evidence', 'submit_business_review_result'}
+                or item.get('status') not in {'running', 'completed'}))
+           or (item.get('runtime_event') == 'external_source_receipts' and
+               (item.get('lookups') or item.get('sources')))
+           for item in trace):
+        return None
+    allowed = set(finding['reuse_basis'].get('document_codes') or [])
+    models = []
+    for final in finals:
+        if final.get('evidence_scope') != 'batch_visible_plus_authorized_task':
+            return None
+        model_hash = final.get('model_input_sha256')
+        if not isinstance(model_hash, str) or not re.fullmatch(r'[0-9a-f]{64}', model_hash):
+            return None
+        reads = final.get('evidence_reads')
+        queries = final.get('evidence_query_receipts')
+        if not isinstance(reads, list) or not isinstance(queries, list) or len(reads) != len(queries):
+            return None
+        for read, query in zip(reads, queries):
+            if not isinstance(read, dict) or not isinstance(query, dict) or read.get('delivery') != 'query':
+                return None  # Offset reads and unknown tools observe the whole task.
+            params = query.get('input')
+            if (not isinstance(params, dict) or params.get('doc_code') not in allowed
+                    or 'source_ref' in params or not isinstance(params.get('query', ''), str)
+                    or not isinstance(query.get('match_count'), int)
+                    or query.get('match_count') != read.get('match_count')
+                    or query.get('source_refs') != read.get('source_refs')
+                    or not isinstance(query.get('result_sha256'), str)
+                    or not re.fullmatch(r'[0-9a-f]{64}', query['result_sha256'])):
+                return None
+        models.append({'model_input_sha256': model_hash, 'evidence_queries': queries})
+    return {'policy': 1, 'basis_hash': finding['reuse_basis']['hash'],
+            'source_task_version': task_version, 'models': models}
+
+
+def _can_reuse_c1(prior, finding, task_version):
+    if _has_unversioned_reads(prior.get('c1_review') or {}):
+        return False
+    current = finding.get('reuse_basis')
+    if not isinstance(current, dict):
+        return True  # Direct C1 callers predate incremental basis; service always supplies one.
+    if (prior.get('initial_review_basis') or {}).get('task_version') == task_version:
+        return True
+    receipt = prior.get('c1_reuse_receipt')
+    if not isinstance(receipt, dict) or receipt.get('policy') != 1:
+        return False
+    if receipt.get('basis_hash') != current.get('hash') or not receipt.get('models'):
+        return False
+    return all(isinstance(model, dict) and isinstance(model.get('model_input_sha256'), str)
+               and re.fullmatch(r'[0-9a-f]{64}', model['model_input_sha256'])
+               for model in receipt['models'])
 
 
 @lru_cache(maxsize=1)
@@ -136,71 +217,39 @@ def _source_rule(rid):
             "mapping_rows": [], "reason": reason}
 
 
-def _jev_state(base, batch_questions):
-    """Keep Jev's first-pass context compact; SDK fallback keeps full ``state``."""
-    documents = []
-    for document in base["documents"]:
-        fields = {}
-        for key, value in (document.get("fields") or {}).items():
-            decision = (document.get("field_decisions") or {}).get(key) or {}
-            fields[key] = {
-                "value": value,
-                "working_value": decision.get("working_value", value),
-                "verification_status": decision.get("verification_status"),
-                "issues": decision.get("issues") or [],
-                "source": (document.get("sources") or {}).get(key),
-            }
-            # Compare JSON values, including nested types (True is not 1).
-            # The current value already carries an identical working value.
-            if json.dumps(fields[key]["working_value"], sort_keys=True, default=str) == json.dumps(
-                    value, sort_keys=True, default=str):
-                del fields[key]["working_value"]
-        machine_fields = {}
-        for key, machine in (document.get("machine_fields") or {}).items():
-            if not isinstance(machine, dict):
-                continue
-            evidence = []
-            for item in machine.get("evidence") or machine.get("evidence_refs") or []:
-                if isinstance(item, dict):
-                    evidence.append({name: item.get(name) for name in ("ref", "page", "bbox")
-                                     if item.get(name) is not None})
-            candidates = []
-            for item in machine.get("candidates") or []:
-                if isinstance(item, dict):
-                    candidates.append({name: item.get(name) for name in
-                        ("raw_value", "normalized_value", "scope", "issues") if item.get(name) is not None})
-            machine_fields[key] = {name: machine.get(name) for name in
-                ("value", "effective_value", "value_origin", "verification_status", "issues")
-                if machine.get(name) is not None}
-            machine_fields[key].update(evidence=evidence, candidates=candidates)
-        documents.append({"doc_code": document.get("doc_code"),
-            "type_code": document.get("type_code"), "fields": fields,
-            "machine_fields": machine_fields,
-            "document_errors": document.get("document_errors") or []})
-    return json.dumps({"task_id": base.get("task_id"), "task_version": base.get("task_version"),
-        "rule_ids": [q.id for q in batch_questions],
-        "documents": documents}, ensure_ascii=False, default=str, separators=(",", ":"))
-
-
-def _sdk_state(base, batch_questions, batch_rules):
-    """Keep complete authorized documents; batch only the rules being executed.
-
-    Field-name tokens cannot identify cross-document dependencies such as the
-    borrower allocations and terms required by an amount comparison. The shared
-    SDK already delivers larger inputs through its lossless evidence slices.
-    """
-    return json.dumps({**base, "rules": batch_rules}, ensure_ascii=False, default=str)
-
-
-def review_rules(task, findings, client, *, previous_findings=None):
+def review_rules(task, findings, client, *, previous_findings=None, rule_snapshot=None):
     from .c1_workflow import node_type
-    selected = {f['rule_id']: f for f in findings if
+    from .rule_settings import bind_rule_settings
+    from ..rule_management.sdk_adapter import finding_metadata
+    bindings = bind_rule_settings(task, findings, rule_snapshot)
+    selected = {f['finding_id']: f for f in findings if
         f.get('tier') != 'parse_quality' and node_type(f['rule_id']) == 'business_c1'}
+    if len(selected) != sum(f.get('tier') != 'parse_quality' and
+                           node_type(f['rule_id']) == 'business_c1' for f in findings):
+        raise ValueError('Duplicate finding instance identity')
     if not selected:
         return None
-    questions, rules = [], []
+    questions, rules, disabled = [], [], {}
+    previous = {f['finding_id']: f for f in (previous_findings or [])}
+    reused_disabled = set()
     for rid, finding in selected.items():
-        source_mapping = _source_rule(rid)
+        binding = bindings.get(rid)
+        if binding and binding['skip_ai']:
+            prior = previous.get(rid) or {}
+            prior_row = prior.get('c1_review') or {}
+            if (prior.get('rule_settings_enabled') is False
+                    and prior.get('status') == 'needs_review'
+                    and prior_row.get('status') == 'needs_review'
+                    and prior_row.get('stage') == 'skipped'
+                    and prior_row.get('route') == 'rule_settings_disabled'
+                    and prior_row.get('execution_status') == 'not_run'):
+                disabled[rid] = deepcopy(prior_row)
+                reused_disabled.add(rid)
+            else:
+                disabled[rid] = deepcopy(finding['c1_review'])
+            continue
+        baseline = rule_risk_baseline(finding['rule_id'])
+        source_mapping = _source_rule(finding['rule_id'])
         source_definition = source_mapping.get("source_definition")
         original_definition, transfers = None, []
         if rid == "SUPPORTING__GOODS_OR_SERVICE" and source_definition:
@@ -222,9 +271,9 @@ def review_rules(task, findings, client, *, previous_findings=None):
             "R24S05": "SUPPORTING__PURPOSE_COVERAGE",
             "R24S08": "SUPPORTING__GOODS_FOL_PURPOSE",
         }
-        if rid in numbered_context:
+        if finding['rule_id'] in numbered_context:
             from .c1_workflow import RULE_PROPOSITIONS
-            proposition = RULE_PROPOSITIONS[numbered_context[rid]][1]
+            proposition = RULE_PROPOSITIONS[numbered_context[finding['rule_id']]][1]
         if rid in {"SUPPORTING__PURPOSE_COVERAGE", "SUPPORTING__GOODS_FOL_PURPOSE"}:
             from .c1_workflow import RULE_PROPOSITIONS
             proposition = RULE_PROPOSITIONS[rid][1]
@@ -234,7 +283,29 @@ def review_rules(task, findings, client, *, previous_findings=None):
             json.dumps({key: finding.get(key) for key in ('rule_name', 'why', 'suggestion')}, ensure_ascii=False))
         if proposition:
             question_definition += "\n现行分题条件：" + proposition
-        if rid in {'DRAWDOWN__COMMITMENT_TEXT', 'R15S01'}:
+        if binding:
+            # The editable task is current; old source text is audit history.
+            original_definition = deepcopy(source_definition)
+            source_definition = {'id': finding['rule_id'],
+                'docs': (source_definition or {}).get('docs') or [], 'sub_rules': [{
+                    'seq': finding.get('sub_no') or binding['rule_revision']['sub_no'],
+                    'docs': (source_definition or {}).get('docs') or [],
+                    'logic': binding['ai_prompt'], 'note': binding['description']}]}
+            question_definition = ('本轮固定规则修订（以下为现行AI检查条件）：' + json.dumps({
+                'rule_id': finding['rule_id'], 'version': binding['rule_version'],
+                'description': binding['description'], 'ai_prompt': binding['ai_prompt'],
+                'dependencies': binding['dependencies']}, ensure_ascii=False) +
+                '。source_definition_original、source_mapping及代码原判只供来源/计算审计，'
+                '不得把历史提示当成另一套现行检查条件。')
+            baseline = {**(baseline or {}), 'level': binding['importance']}
+        if baseline:
+            question_definition += (
+                "\n规则预设风险（实质违反时的通常影响，不是本案结论）：" +
+                json.dumps(baseline, ensure_ascii=False) +
+                "。结合本案真实问题、涉及金额、资金去向和合规后果独立给出最终risk_level及risk_reason；"
+                "预设中/低风险出现重大纰漏可升为高风险。无实质问题不因规则预设高而认定本案高风险；"
+                "证据不足据实说明，不强制评级，不从pass/fail、置信度或技术错误换算风险。")
+        if finding['rule_id'] in {'DRAWDOWN__COMMITMENT_TEXT', 'R15S01'}:
             question_definition += (
                 "\n承诺内容是固定字段表既定字段，规范键为commitment；旧来源表达式commitment_text指同一业务内容。"
                 "字段空值或RULE_FIELD_NOT_INSTANTIATED不是原件无承诺的证据。"
@@ -249,26 +320,39 @@ def review_rules(task, findings, client, *, previous_findings=None):
         questions.append(Question(rid, question_definition + f"\n规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
             "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
+            "输出risk_level（high/medium/low或null）、risk_reason（简短理由或null）及related_fields（[{doc_id,field_key}]）。"
+            "风险依据真实条款、事实、缺口和影响评价，不由结论状态、置信度、必做属性或执行状态推导；只列输入中可确认的关联字段。"
             "不得编造原件、金额或外部核验结果。"))
         rules.append({**{k: finding.get(k) for k in ('rule_id', 'rule_name', 'status', 'raw_status',
             'rule_no', 'sub_no', 'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')},
+            "rule_id": rid, "business_rule_id": finding['rule_id'],
+            "risk_baseline": baseline,
             "source_mapping": {k: v for k, v in source_mapping.items() if k not in {"source_definition", "mapping_rows"}},
             "source_mapping_rows": source_mapping.get("mapping_rows", []),
             "source_definition": source_definition,
+            **({'rule_settings': {key: binding[key] for key in ('rule_version', 'rule_content_hash',
+                'description', 'ai_prompt', 'importance', 'dependencies')},
+                'source_definition_original': original_definition} if binding else {}),
             **({"source_definition_original": original_definition,
                 "source_execution_transfers": transfers} if transfers else {})})
     documents = []
-    for doc in task.documents:
+    for doc in sorted(task.documents, key=lambda item: item.doc_code):
         parsing = current_parsing(doc.fields or {})
-        documents.append({'doc_code': doc.doc_code, 'type_code': getattr(doc.type_code, 'value', doc.type_code),
+        decisions = field_decisions(doc)
+        working_fields = {k: v for k, v in (doc.fields or {}).items() if not k.startswith('_')}
+        for key, decision in decisions.items():
+            working_fields[key] = decision['working_value']
+        documents.append({'doc_code': doc.doc_code, 'doc_id': getattr(doc, 'id', None),
+            'type_code': getattr(doc.type_code, 'value', doc.type_code),
             'field_source_context': field_source_context(getattr(doc.type_code, 'value', doc.type_code)),
-            'fields': {k: v for k, v in (doc.fields or {}).items() if not k.startswith('_')},
-            'field_decisions': {k: {name: v.get(name) for name in ('suggested_value', 'verification_status',
-                'issues', 'scope', 'value_origin')} for k, v in field_decisions(doc).items()},
+            'fields': working_fields,
+            'field_decisions': {k: {name: v.get(name) for name in ('value', 'working_value',
+                'suggested_value', 'verification_status', 'issues', 'scope', 'value_origin',
+                'reason', 'reminder', 'selected_candidate_id')} for k, v in decisions.items()},
             'sources': doc.field_sources or {},
             # Keep rule projection and parser classification separate: neither
             # is authority to overwrite the other's value/status/absence kind.
-            '_rule_fields': (doc.fields or {}).get('_rule_fields') or {},
+            '_rule_fields': effective_rule_projection(doc),
             'machine_fields': {k: {
                 **deepcopy(a.get('machine') or {}),
                 'evidence': deepcopy((a.get('machine') or {}).get('evidence',
@@ -279,41 +363,52 @@ def review_rules(task, findings, client, *, previous_findings=None):
         if isinstance(parsing.get('source_context'), dict):
             documents[-1]['source_context'] = deepcopy(parsing['source_context'])
     from .service import input_fingerprint
-    base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task), 'documents': documents,
+    base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task),
+            'document_index': [{'doc_code': doc['doc_code'], 'doc_id': doc['doc_id'],
+                                'type_code': doc['type_code']} for doc in documents],
+            'shared_facility_context': [{'doc_code': doc['doc_code'], 'context': doc['facility_context']}
+                                        for doc in documents if doc.get('facility_context')],
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
                 '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
-    outputs, all_rows = [], {}
-    previous = {f['rule_id']: f for f in (previous_findings or [])}
+    if client is not None:
+        client.authorized_documents = documents
+    outputs, all_rows = [], dict(disabled)
     for rid in selected:
+        if rid in disabled:
+            continue
         finding = previous.get(rid) or {}
         row = finding.get('c1_review') or {}
         if (finding.get('c1', {}).get('version') == VERSION and not row.get('service_error')
+                and _can_reuse_c1(finding, selected[rid], base['task_version'])
                 and (row.get('status') in {'pass', 'fail', 'not_applicable', 'needs_review'} or finding.get('resolution'))):
             all_rows[rid] = deepcopy(row)
-    reused_ids = list(all_rows)
+    reused_rows = set(all_rows)
+    reused_ids = [rid for rid in all_rows if rid not in disabled or rid in reused_disabled]
     pending = [(q, rule) for q, rule in zip(questions, rules) if q.id not in all_rows]
-    # Bounded transport batches, never a business-rule whitelist.  Keep the
-    # batch small enough for the SDK to finish a structured response before
-    # its context compactor spends the output budget; every rule still runs.
-    for offset in range(0, len(pending), 3):
-        batch = pending[offset:offset+3]
+    # The state (also used by deterministic routing) contains only associated
+    # documents. The SDK evidence tool retains every authorized document.
+    for batch, payload in review_batches(base, pending):
         batch_questions = [q for q, _ in batch]
-        batch_rules = [rule for _, rule in batch]
-        state = json.dumps({**base, 'rules': batch_rules}, ensure_ascii=False, default=str)
-        jev_state = _jev_state(base, batch_questions)
-        sdk_state = _sdk_state(base, batch_questions, batch_rules)
+        associated_types = set(review_batch_key(batch[0][1]))
+        payload['documents'] = [doc for doc in documents
+                                if not associated_types or doc['type_code'] in associated_types]
+        # No declared dependency means a directory-only first prompt, not a
+        # second full-case inline copy. The authorized evidence tool still
+        # receives every document through C1Client.authorized_documents.
+        payload['visible_document_codes'] = ([doc['doc_code'] for doc in payload['documents']]
+                                             if associated_types else [])
+        state = json.dumps(payload, ensure_ascii=False, default=str)
         try:
-            output = decide(state, batch_questions, client, jev_state=jev_state, sdk_state=sdk_state)
+            output = decide(state, batch_questions, client)
         except ReviewInputMismatch:
             raise
         except Exception as exc:
             output = {'items': {q.id: {'value': None, 'status': 'needs_review', 'stage': 'sdk',
-                'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'llm_fallback',
+                'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'deepseek',
                 'service_error': 'c1_batch_failed'} for q in batch_questions}}
         output['request_chars'] = len(state)
-        output['jev_request_chars'] = len(jev_state)
-        output['sdk_request_chars'] = output.get('sdk_request_chars', len(sdk_state))
+        output['sdk_request_chars'] = output.get('sdk_request_chars', len(state))
         outputs.append(output)
         all_rows.update(output['items'])
     current_version = input_fingerprint(task)
@@ -332,6 +427,8 @@ def review_rules(task, findings, client, *, previous_findings=None):
         finding['c1_review'] = {**row, 'final_approval': False}
         finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status != 'fail'
         finding.update(status=status, confidence=row.get('confidence'), reason=row.get('reason'),
+            risk_level=row.get('risk_level'), risk_reason=row.get('risk_reason'),
+            related_fields=row.get('related_fields') or [],
             reminder=row.get('reminder') or [], evidence_refs=row.get('evidence_refs') or [],
             route=row.get('route'), model_trace=row.get('trace') or [],
             requires_resolution=status in {'fail', 'needs_review'} or finding['hard_rule_difference'],
@@ -339,7 +436,27 @@ def review_rules(task, findings, client, *, previous_findings=None):
         finding['why'] = row.get('reason') or 'C1未决'
         finding['initial_review_basis'] = {'kind': 'c1_initial_review', 'task_version': base['task_version'],
                                           'stage': row.get('stage'), 'final_approval': False}
+        if rid in reused_rows:
+            if previous.get(rid, {}).get('c1_reuse_receipt'):
+                finding['c1_reuse_receipt'] = deepcopy(previous[rid]['c1_reuse_receipt'])
+        elif current_version == base['task_version']:
+            receipt = _scoped_reuse_receipt(row, finding, base['task_version'])
+            if receipt:
+                finding['c1_reuse_receipt'] = receipt
         finding['c1'] = {'items': {rid: row}, 'version': VERSION}
         finding['tier'] = 'c1_initial_review'
+        if rid in bindings:
+            metadata = finding_metadata(bindings[rid], row.get('related_fields') or [])
+            # C1 already checked these references against the authorized task
+            # documents; an editable dependency list is not an AI field allowlist.
+            configured = metadata['related_fields']
+            instance_docs = finding.get('document_ids')
+            discovered = [ref for ref in row.get('related_fields') or []
+                          if instance_docs is None or ref['doc_id'] in instance_docs]
+            metadata['configured_related_fields'] = configured
+            metadata['ai_related_fields'] = deepcopy(discovered)
+            metadata['related_fields'] = configured + [ref for ref in discovered if ref not in configured]
+            metadata['field_association_source'] = 'versioned_rule_dependencies_and_c1'
+            finding.update(metadata)
     return {'items': all_rows, 'batches': outputs, 'reused_rule_ids': reused_ids,
             'request_chars': sum(o['request_chars'] for o in outputs)}

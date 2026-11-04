@@ -9,7 +9,7 @@ import type { AssistantSessionDetail } from '@/assistant/types'
 vi.mock('@/assistant/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/assistant/api')>()
   return { ...actual, assistantApi: {
-    sessions: vi.fn(), capabilities: vi.fn(), tasks: vi.fn(), skills: vi.fn(), session: vi.fn(),
+    sessions: vi.fn(), capabilities: vi.fn(), tasks: vi.fn(), skills: vi.fn(), session: vi.fn(),createSession:vi.fn(),
   } }
 })
 const detail: AssistantSessionDetail = {
@@ -31,6 +31,23 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('shared room authority and directory races', () => {
+  it('does not create twice or activate a late collaboration room after a task switch',async()=>{
+    let finish!: (value: typeof detail)=>void
+    vi.mocked(assistantApi.createSession).mockReturnValue(new Promise(resolve=>{finish=resolve}))
+    const {result}=renderHook(()=>useAssistant('TASK-1'))
+    await act(async()=>{await Promise.resolve()})
+    let first!:Promise<boolean>
+    await act(async()=>{
+      first=result.current.prepareCollaboration()
+      expect(await result.current.prepareCollaboration()).toBe(false)
+    })
+    expect(assistantApi.createSession).toHaveBeenCalledTimes(1)
+    act(()=>result.current.newConversation('TASK-2'))
+    await act(async()=>{finish(detail);expect(await first).toBe(false)})
+    expect(result.current.activeId).toBeNull()
+    expect(result.current.taskCode).toBe('TASK-2')
+  })
+
   it('never carries a selected skill across a new or restored conversation', async () => {
     const { result } = renderHook(() => useAssistant())
     await act(async () => { await Promise.resolve() })

@@ -6,6 +6,7 @@ import shutil
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -110,21 +111,30 @@ def list_runs(db:Session=Depends(get_db),user:User=Depends(get_current_user)):
 
 
 @router.post('/runs/{run_id}/task',status_code=202)
-def continue_task(run_id:str,user:User=Depends(require_role(Role.OPERATOR))):
+def continue_task(run_id:str,user:User=Depends(require_role(Role.OPERATOR)),db:Session=Depends(get_db)):
     from ..parsing.task_submission import request_task
     try:
-        run=request_task(run_id,user.id)
+        run=request_task(run_id,user.id,db=db)
+        db.commit()
     except FileNotFoundError:
+        db.rollback()
         raise HTTPException(404,'解析任务不存在') from None
     except ValueError as exc:
+        db.rollback()
         raise HTTPException(409,str(exc)) from None
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise jobs._database_unavailable(exc) from None
+    except Exception:
+        db.rollback()
+        raise
     return {key:run.get(key) for key in ('run_id','state','task_code','task_state',
         'execution','task_execution','task_error','task_error_code')}
 
 
 @router.get("/runs/{run_id}")
-def get_run(run_id:str,user:User=Depends(require_role(Role.OPERATOR))):
-    try: run=jobs.read_run(run_id,user.id)
+def get_run(run_id:str,user:User=Depends(require_role(Role.OPERATOR)),db:Session=Depends(get_db)):
+    try: run=jobs.read_run(run_id,user.id,db=db)
     except (FileNotFoundError,ValueError,KeyError): raise HTTPException(404,"解析任务不存在") from None
     if run.get('result') is not None:
         from ..parsing.facility import analyze_facility

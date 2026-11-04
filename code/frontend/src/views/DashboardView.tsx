@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import {
   Alert,
@@ -19,7 +20,7 @@ import {
 } from 'antd'
 import { PlusOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
-import { api } from '@/api'
+import { api, apiErrorMessage } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import type { TaskOut, ParseRunSummary } from '@/types'
 import { fmt, statusText, statusType } from '@/utils'
@@ -88,15 +89,24 @@ export default function DashboardView() {
   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [appliedSearch, setAppliedSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [loading, setLoading] = useState(true)
+  const [runsLoading, setRunsLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [runsError, setRunsError] = useState(false)
   const [resuming, setResuming] = useState('')
+  const continueRequest = useRef<{ token: string; id: string } | null>(null)
+  const [continueError, setContinueError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
+  useEffect(() => {
+    continueRequest.current = null
+    setResuming('')
+    setContinueError('')
+  }, [token])
 
   // 列表右上角状态 tab（经办人 / 审核人 视角不同）
   const tabs = isOperator
@@ -163,45 +173,103 @@ export default function DashboardView() {
   useEffect(() => {
     let active = true
     let timer: number | undefined
+    let tasksActive = false
+    let runsActive = false
+    let taskFailure: PromiseRejectedResult | null = null
+    let runFailure: PromiseRejectedResult | null = null
     setLoading(true)
+    setRunsLoading(true)
     setSnapshot({ token, tasks: [], runs: [] })
     setLoadError(false)
     setRunsError(false)
-    setResuming('')
-    const load = async () => {
-      const [taskResult, runResult] = await Promise.allSettled([api.listTasks(isOperator), api.listParseRuns()])
+    const load = async (silent = false) => {
+      const isCurrent = () => active && useAuthStore.getState().token === token
+      const [taskResult, runResult] = await Promise.allSettled([
+        (async () => {
+          try {
+            if (taskFailure) throw taskFailure.reason
+            const rows = silent ? await api.listTasks(isOperator, undefined, { silent: true }) : await api.listTasks(isOperator)
+            if (!Array.isArray(rows)) throw new Error('任务列表响应格式不正确')
+            if (isCurrent()) {
+              setSnapshot(previous => ({ ...previous, token, tasks: rows }))
+              setLoadError(false)
+            }
+            return rows
+          } catch (error) {
+            if (isCurrent()) setLoadError(true)
+            throw error
+          } finally {
+            if (isCurrent()) setLoading(false)
+          }
+        })(),
+        (async () => {
+          try {
+            if (runFailure) throw runFailure.reason
+            const rows = silent ? await api.listParseRuns({ silent: true }) : await api.listParseRuns()
+            if (!Array.isArray(rows)) throw new Error('上传处理记录响应格式不正确')
+            if (isCurrent()) {
+              setSnapshot(previous => ({ ...previous, token, runs: rows }))
+              setRunsError(false)
+            }
+            return rows
+          } catch (error) {
+            if (isCurrent()) setRunsError(true)
+            throw error
+          } finally {
+            if (isCurrent()) setRunsLoading(false)
+          }
+        })(),
+      ])
       if (!active || useAuthStore.getState().token !== token) return
       const taskRows = taskResult.status === 'fulfilled' && Array.isArray(taskResult.value) ? taskResult.value : null
       const runRows = runResult.status === 'fulfilled' && Array.isArray(runResult.value) ? runResult.value : null
-      setSnapshot(previous => ({ token,
-        tasks: taskRows ?? previous.tasks,
-        runs: runRows ?? previous.runs,
-      }))
-      setLoadError(taskRows === null)
-      setRunsError(runRows === null)
-      setLoading(false)
-      const hasWork = taskRows?.some(task => task.execution
-        ? ['queued', 'running'].includes(task.execution.status) : task.status === 'ai_reviewing') || runRows?.some(run =>
-        ['queued', 'running'].includes(uploadExecutionState(run)))
-      if (hasWork) timer = window.setTimeout(() => void load(), 5000)
+      // A failed read does not mean the last observed background work has stopped.
+      const terminalFailure = (result: PromiseSettledResult<unknown>) => {
+        if (result.status !== 'rejected' || !axios.isAxiosError(result.reason)) return false
+        const status = result.reason.response?.status
+        return status != null && status >= 400 && status < 500 && ![408, 429].includes(status)
+      }
+      if (taskRows) tasksActive = taskRows.some(task => task.execution
+        ? task.execution.recovery_pending || ['queued', 'running'].includes(task.execution.status)
+        : task.status === 'ai_reviewing')
+      else if (taskResult.status === 'rejected' && terminalFailure(taskResult)) {
+        tasksActive = false
+        taskFailure = taskResult
+      }
+      if (runRows) runsActive = runRows.some(run => (run.task_execution ?? run.execution)?.recovery_pending
+        || ['queued', 'running'].includes(uploadExecutionState(run)))
+      else if (runResult.status === 'rejected' && terminalFailure(runResult)) {
+        runsActive = false
+        runFailure = runResult
+      }
+      if (tasksActive || runsActive) timer = window.setTimeout(() => void load(true), 5000)
     }
     void load()
     return () => { active = false; window.clearTimeout(timer) }
   }, [token, isOperator, refreshKey])
 
   const continueUpload = async (id: string) => {
-    if (resuming) return
+    if (!mounted.current || useAuthStore.getState().token !== token
+      || continueRequest.current?.token === token) return
+    const request = { token, id }
+    continueRequest.current = request
     setResuming(id)
+    setContinueError('')
     try {
       const resumed = await api.continueParseTask(id)
-      if (!mounted.current || useAuthStore.getState().token !== token) return
+      if (!mounted.current || useAuthStore.getState().token !== token || continueRequest.current !== request) return
       if (resumed.task_code) goTask(resumed.task_code)
       else message.success('已提交继续保存请求，请查看服务端处理状态')
       setRefreshKey(value => value + 1)
-    } catch {
-      if (mounted.current && useAuthStore.getState().token === token) message.error('未能继续保存，请刷新处理记录后重试')
+    } catch (error) {
+      if (mounted.current && useAuthStore.getState().token === token && continueRequest.current === request) {
+        setContinueError(`${apiErrorMessage(error)} 请先刷新处理记录核对结果，避免重复提交。`)
+      }
     } finally {
-      if (mounted.current && useAuthStore.getState().token === token) setResuming('')
+      if (continueRequest.current === request) {
+        continueRequest.current = null
+        if (mounted.current && useAuthStore.getState().token === token) setResuming('')
+      }
     }
   }
 
@@ -248,7 +316,7 @@ export default function DashboardView() {
       width: 150,
       render: (_, row) => (
         <Space size={4}>
-          {isOperator && row.status === 'need_supplement' && (
+          {row.status === 'need_supplement' && (
             <Button
               type="link"
               style={{ color: 'var(--amber)', padding: 0 }}
@@ -257,7 +325,7 @@ export default function DashboardView() {
                 navigate(`/tasks/${encodeURIComponent(row.task_code)}?tab=final`)
               }}
             >
-              去补件
+              {isOperator ? '去补件' : '查看补件'}
             </Button>
           )}
           <Button
@@ -283,7 +351,7 @@ export default function DashboardView() {
           <p className="muted">查看任务进度，继续处理审核与补件事项。</p>
         </div>
         <Space>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
+          <Button icon={<ReloadOutlined />} loading={loading || runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
           {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
         </Space>
       </div>
@@ -306,7 +374,10 @@ export default function DashboardView() {
       {loadError && <Alert type="error" showIcon message="任务列表加载失败"
         description="暂时无法取得任务数据，请重试。" style={{ marginBottom: 12 }}
         action={<Button size="small" onClick={() => setRefreshKey(value => value + 1)}>重新加载</Button>} />}
-      <UploadRunsPanel runs={runs} isOperator={isOperator} loading={loading} failed={runsError}
+      {continueError && <Alert type="warning" showIcon closable onClose={() => setContinueError('')}
+        message="继续处理请求未取得正常回执" description={continueError} style={{ marginBottom: 12 }}
+        action={<Button size="small" loading={runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新处理记录</Button>} />}
+      <UploadRunsPanel runs={runs} isOperator={isOperator} loading={runsLoading} failed={runsError}
         resuming={resuming} onRefresh={() => setRefreshKey(value => value + 1)}
         onContinue={id => void continueUpload(id)} onOpen={goTask}
         onInspect={id => navigate(`/create?run=${encodeURIComponent(id)}`)} />
@@ -415,9 +486,10 @@ export default function DashboardView() {
           })}
           locale={{ emptyText: loading ? '正在加载任务…' : loadError ? '任务数据暂不可用' : (
             <Empty description={hasFilters ? '没有符合筛选条件的任务'
-              : runs.length ? '暂无可显示的审核任务，请查看上方材料处理记录' : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
+              : runs.length ? '暂无可显示的审核任务，请查看上方材料处理记录' : runsLoading ? '正在核对上传处理记录，请稍候'
+                : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
               {hasFilters ? <Button onClick={resetSearch}>清除全部筛选</Button>
-                : isOperator && !runs.length && !runsError ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
+                : isOperator && !runs.length && !runsError && !runsLoading ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
                   : <span className="muted">经办人提交材料后，任务会显示在这里。</span>}
             </Empty>
           ) }}

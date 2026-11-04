@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 from . import models
 from .assistant_models import AssistantAudit, AssistantEvent, AssistantMember, AssistantMessageAuthor, AssistantRun
@@ -105,6 +106,7 @@ def admit_run(db: Session, user: models.User, session: models.AssistantSession, 
     client_id = payload.client_message_id or str(uuid4())
     digest = hashlib.sha256(json.dumps({
         "content": payload.content, "task_code": session.task_code, "skill_id": payload.skill_id,
+        "source_policy": payload.source_policy, "knowledge_scope": payload.knowledge_scope,
     }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     existing = db.query(AssistantRun).filter_by(session_id=session.id, user_id=user.id, client_message_id=client_id).first()
     if existing:
@@ -144,64 +146,100 @@ def run_out(run: AssistantRun) -> dict:
             "client_message_id": run.client_message_id}
 
 
-async def execute_run(factory, run_id: str, content: str, skill_id: str | None):
+async def execute_run(factory, run_id: str, content: str, skill_id: str | None,
+                      source_policy: str = 'auto', knowledge_scope: str = 'all'):
     from .assistant_service import stream_assistant
     terminal = "error"
+    failed = False
     with factory() as db:
-        run = db.get(AssistantRun, run_id)
-        if not run or run.status != "running":
-            return
-        user = db.get(models.User, run.user_id)
         try:
-            session = session_for_user(db, run.session_id, user)
+            loaded = await run_in_threadpool(_load_run, db, run_id)
+            if loaded is None:
+                return
+            run, user, session = loaded
             # wait_for bounds both model access and retrieval; no immortal room lock.
             async with asyncio.timeout(ASSISTANT_RUN_TIMEOUT_SECONDS):
-                async for event in stream_assistant(db, user, session, content, session.task_code, skill_id, run_id=run.id):
-                    db.refresh(run)
-                    if run.status != "running":
-                        terminal = run.status
-                        break
-                    session_for_user(db, session.id, user)
-                    commit_run_event(db, run, event)
-                    if event.get("event") == "message_end":
-                        terminal = "completed"
+                async for event in stream_assistant(db, user, session, content, session.task_code, skill_id,
+                                                   run_id=run.id, source_policy=source_policy, knowledge_scope=knowledge_scope):
+                    status = await run_in_threadpool(_save_run_event, db, run, user, session, event)
+                    if status != "running":
+                        terminal = status
                         break
         except asyncio.CancelledError:
             terminal = "cancelled"
-            db.rollback()
         except Exception:
-            db.rollback()
+            failed = True
             log.exception("Assistant collaboration run failed")
-            public_event(db, run.session_id, {"event": "error", "message": "助手运行未完成，请检查模型或知识库状态后重试。"}, run.id)
         finally:
-            db.refresh(run)
-            if run.status != "running":
-                terminal = run.status
-            if run.active_session_id is not None:
-                run.status = terminal
-                run.active_session_id = None
-                public_event(db, run.session_id, {"event": "run_end", "status": terminal}, run.id)
-                db.commit()
+            await run_in_threadpool(_finish_run, db, run_id, terminal, failed)
 
 
-def launch_run(db: Session, run: AssistantRun, content: str, skill_id: str | None):
+def _load_run(db, run_id):
+    run = db.get(AssistantRun, run_id)
+    if not run or run.status != "running":
+        db.rollback()
+        return None
+    user = db.get(models.User, run.user_id)
+    session = session_for_user(db, run.session_id, user)
+    # Worker sessions use expire_on_commit=False. Release the read transaction
+    # before handing control to asynchronous retrieval/model work.
+    db.commit()
+    return run, user, session
+
+
+def _save_run_event(db, run, user, session, event):
+    db.refresh(run)
+    if run.status != "running":
+        status = run.status
+        db.rollback()
+        return status
+    session_for_user(db, session.id, user)
+    commit_run_event(db, run, event)
+    return run.status
+
+
+def _finish_run(db, run_id, terminal, failed=False):
+    # Also rolls back an answer if cancellation/failure interrupted its atomic
+    # completion. No transaction is carried across an external await.
+    db.rollback()
+    run = db.get(AssistantRun, run_id)
+    if run and run.active_session_id is not None:
+        if run.status != "running":
+            terminal = run.status
+        run.status = terminal
+        run.active_session_id = None
+        if failed:
+            public_event(db, run.session_id, {"event": "error", "message": "助手运行未完成，请检查模型或知识库状态后重试。"}, run.id)
+        public_event(db, run.session_id, {"event": "run_end", "status": terminal}, run.id)
+        db.commit()
+    else:
+        db.rollback()
+
+
+def launch_run(db: Session, run: AssistantRun, content: str, skill_id: str | None,
+               source_policy: str = 'auto', knowledge_scope: str = 'all'):
     # New sessions per worker: never retain the HTTP dependency's DB session.
     factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
-    task = asyncio.create_task(execute_run(factory, run.id, content, skill_id))
-    workers[run.id] = task
+    run_id = run if isinstance(run, str) else run.id
+    task = asyncio.create_task(execute_run(factory, run_id, content, skill_id, source_policy, knowledge_scope))
+    workers[run_id] = task
     def finished(done):
-        workers.pop(run.id, None)
+        workers.pop(run_id, None)
         # Cancellation may happen before the coroutine starts, so its finally
         # block is not guaranteed to run. Release the persisted slot here too.
-        with factory() as cleanup:
-            stored = cleanup.get(AssistantRun, run.id)
-            if stored and stored.active_session_id is not None:
-                stored.status = "cancelled" if done.cancelled() else "error"
-                stored.active_session_id = None
-                public_event(cleanup, stored.session_id, {"event": "run_end", "status": stored.status}, stored.id)
-                cleanup.commit()
-        if not done.cancelled() and done.exception():
-            log.error("Assistant worker exited unexpectedly; the persisted run will expire", exc_info=done.exception())
+        error = None if done.cancelled() else done.exception()
+        if done.cancelled() or error:
+            async def cleanup():
+                def release():
+                    with factory() as cleanup_db:
+                        _finish_run(cleanup_db, run_id, "cancelled" if done.cancelled() else "error")
+                try:
+                    await run_in_threadpool(release)
+                except Exception:
+                    log.exception("Assistant worker cleanup failed; persisted run will expire")
+            asyncio.create_task(cleanup())
+        if error:
+            log.error("Assistant worker exited unexpectedly; the persisted run will expire", exc_info=error)
     task.add_done_callback(finished)
 
 

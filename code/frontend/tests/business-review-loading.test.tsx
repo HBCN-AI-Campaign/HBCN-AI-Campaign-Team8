@@ -1,11 +1,13 @@
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api'
 import { useBusinessReview } from '@/views/task-object/hooks/useBusinessReview'
-import type { BusinessReviewRun } from '@/types'
+import { useChecks } from '@/views/task-object/hooks/useChecks'
+import type { MessageInstance } from 'antd/es/message/interface'
+import type { BusinessReviewRun, CheckResult, TaskDetail } from '@/types'
 
-vi.mock('@/api', () => ({ api: { businessReview: vi.fn() } }))
+vi.mock('@/api', () => ({ api: { businessReview: vi.fn(), taskDetail: vi.fn(), getResults: vi.fn() } }))
 const snapshot: BusinessReviewRun = { task_code: 'A', run_id: 1, status: 'needs_review',
   is_current: true, findings: [], decision_model: { status: 'completed', threshold: .9 }, advisories: {} }
 function deferred<T>() {
@@ -15,8 +17,79 @@ function deferred<T>() {
 }
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.useRealTimers())
+function useOrderedPage(code: string) {
+  const checks = useChecks(code, 'isolated', {} as MessageInstance)
+  const review = useBusinessReview(code, false)
+  useEffect(() => {
+    void checks.load(() => { void review.load() }).catch(() => {})
+  }, [checks.load, review.load])
+  return { checks, review }
+}
 
 describe('task page shared review read (isolated synthetic)', () => {
+  it('starts the review GET only after both initial reads settle, even when results fail', async () => {
+    const detail = { task_code: 'A', documents: [], status: 'to_recheck' } as unknown as TaskDetail
+    const task = deferred<TaskDetail>()
+    const results = deferred<CheckResult[]>()
+    vi.mocked(api.taskDetail).mockReturnValue(task.promise)
+    vi.mocked(api.getResults).mockReturnValue(results.promise)
+    vi.mocked(api.businessReview).mockResolvedValue(snapshot)
+    const { result } = renderHook(() => useOrderedPage('A'), { wrapper: StrictMode })
+    expect(api.taskDetail).toHaveBeenCalledTimes(1)
+    expect(api.getResults).toHaveBeenCalledTimes(1)
+    expect(api.businessReview).not.toHaveBeenCalled()
+    await act(async () => task.resolve(detail))
+    expect(result.current.checks.detail).toEqual(detail)
+    expect(api.businessReview).not.toHaveBeenCalled()
+    await act(async () => results.reject(new Error('results timeout')))
+    expect(api.businessReview).toHaveBeenCalledTimes(1)
+    expect(result.current.review.review).toEqual(snapshot)
+    expect(result.current.checks.resultsError).toBe(true)
+  })
+
+  it('obsolete initial reads cannot start a review GET after task change or a write receipt', async () => {
+    const detail = { task_code: 'B', documents: [], status: 'to_recheck' } as unknown as TaskDetail
+    const first = deferred<TaskDetail>()
+    const firstResults = deferred<CheckResult[]>()
+    const second = deferred<CheckResult[]>()
+    vi.mocked(api.taskDetail).mockImplementation(code => code === 'A' ? first.promise : Promise.resolve(detail))
+    vi.mocked(api.getResults).mockImplementation(code => code === 'A' ? firstResults.promise : second.promise)
+    vi.mocked(api.businessReview).mockResolvedValue(snapshot)
+    const { result, rerender } = renderHook(({ code }) => useOrderedPage(code), { initialProps: { code: 'A' } })
+    await act(async () => rerender({ code: 'B' }))
+    await act(async () => { first.resolve({ ...detail, task_code: 'A' }); firstResults.resolve([]) })
+    expect(api.businessReview).not.toHaveBeenCalled()
+    act(() => {
+      result.current.checks.setDetail({ ...detail, borrower: 'written' })
+      result.current.review.applyReview({ ...snapshot, task_code: 'B', run_id: 2 })
+    })
+    await act(async () => second.resolve([]))
+    expect(api.businessReview).not.toHaveBeenCalled()
+    expect(result.current.review.review?.task_code).toBe('B')
+    expect(result.current.review.review?.run_id).toBe(2)
+    expect(result.current.checks.detail?.borrower).toBe('written')
+  })
+
+  it('an overlapping plain refresh preserves the initial review read until shared results settle', async () => {
+    const detail = { task_code: 'A', documents: [], status: 'to_recheck' } as unknown as TaskDetail
+    const task = deferred<TaskDetail>()
+    const results = deferred<CheckResult[]>()
+    vi.mocked(api.taskDetail).mockReturnValue(task.promise)
+    vi.mocked(api.getResults).mockReturnValue(results.promise)
+    vi.mocked(api.businessReview).mockResolvedValue(snapshot)
+    const { result } = renderHook(() => useOrderedPage('A'))
+    await act(async () => task.resolve(detail))
+    expect(result.current.checks.detail).toEqual(detail)
+    expect(api.businessReview).not.toHaveBeenCalled()
+    let refresh!: Promise<TaskDetail | undefined>
+    act(() => { refresh = result.current.checks.load() })
+    expect(api.taskDetail).toHaveBeenCalledTimes(1)
+    expect(api.getResults).toHaveBeenCalledTimes(1)
+    await act(async () => { results.resolve([]); await refresh })
+    expect(api.businessReview).toHaveBeenCalledTimes(1)
+    expect(result.current.review.review).toEqual(snapshot)
+  })
+
   it('StrictMode and concurrent refreshes share one in-flight GET', async () => {
     const first = deferred<BusinessReviewRun>()
     vi.mocked(api.businessReview).mockReturnValue(first.promise)

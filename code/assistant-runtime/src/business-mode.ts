@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
-import { businessEvidenceCatalog, prepareBusinessEvidence, type PreparedBusinessEvidence } from "./business-evidence"
+import { businessEvidenceCatalog, prepareBusinessEvidence, visibleBusinessPayload, type PreparedBusinessEvidence } from "./business-evidence"
+import { BUSINESS_RESULT_TOOL } from './business-result'
 
 const SLICE_CHARS = 16_000
 /** Payloads above this are not inlined. A prompt that large gets compacted or clipped
@@ -40,8 +41,10 @@ export function businessOffsets(payload: Record<string, unknown>) {
 export function businessInputInfo(payload: Record<string, unknown>, prepared = prepareBusinessEvidence(payload)) {
   return { ...businessDelivery(payload), model_input_chars: prepared.model_chars,
     model_input_sha256: digest(JSON.stringify(prepared.view)),
+    evidence_scope: visibleBusinessPayload(payload) !== payload ? 'batch_visible_plus_authorized_task' : 'whole_authorized_task',
     model_input_delivery: prepared.model_chars <= INLINE_LIMIT ? "inline" : "catalog",
-    referenced_sources: prepared.referenced_sources, available_sources: prepared.entries.length }
+    referenced_sources: prepared.referenced_sources, available_sources: prepared.entries.length,
+    evidence_query_receipts: prepared.query_receipts }
 }
 
 export type BusinessEvidenceState = { business_read_offsets?: number[] }
@@ -65,20 +68,26 @@ export function readBusinessEvidence(payload: Record<string, unknown>, state: Bu
 export function businessPrompt(operation: string, payload: Record<string, unknown>, instructions: string,
   prepared: PreparedBusinessEvidence = prepareBusinessEvidence(payload)) {
   const head = [
-    "业务结构化执行：只输出JSON，完整保留所有items.id；不输出思维链。不写数据库、不作最终贷款批准。",
+    operation === 'rule_review'
+      ? `业务规则初判：通过 ${BUSINESS_RESULT_TOOL} 工具提交本批全部 items，完整保留 items.id；提交后简短结束，不在正文重复结果。不写数据库、不作最终贷款批准。`
+      : "业务结构化执行：只输出JSON，完整保留所有items.id；不输出思维链。不写数据库、不作最终贷款批准。",
     `operation=${operation}`, instructions,
   ]
   const delivery = businessInputInfo(payload, prepared)
+  const scoped = visibleBusinessPayload(payload) !== payload
+  const promptChars = scoped ? delivery.model_input_chars : delivery.input_chars
+  const promptHash = scoped ? delivery.model_input_sha256 : delivery.input_sha256
   const sourceInstructions = "证据对象中的$source_ref指向evidence_sources同名source_ref的完整原文，来源ID只是读取索引；输出evidence_refs仍用真实doc_code/page/text及可用BBox。可随时按query关键词、doc_code、page或source_ref调用read_authorized_evidence查原文；关键词查询为字面匹配，空query配合文档/页码可直接读取。知识库和法宝仍可自主调用。"
   if (delivery.model_input_delivery === "inline") {
     return [...head,
-      "完整授权输入已全部内联在下面，无需重复读取本轮证据；相同原文只保留一份引用。",
+      scoped ? "本批规则与关联材料已内联；整单其他获授权材料可按需通过证据工具查询，不必预先逐件读取。"
+        : "完整授权输入已全部内联在下面，无需重复读取本轮证据；相同原文只保留一份引用。",
       sourceInstructions,
-      `完整授权输入（原始 ${delivery.input_chars} 字符，sha256=${delivery.input_sha256}；去重视图 ${prepared.model_chars} 字符）：\n${JSON.stringify(prepared.view)}`,
+      `${scoped ? "本批可见输入" : "完整授权输入"}（${promptChars} 字符，sha256=${promptHash}；去重视图 ${prepared.model_chars} 字符）：\n${JSON.stringify(prepared.view)}`,
     ].join("\n")
   }
   return [...head,
-    `授权输入原始 ${delivery.input_chars} 字符（sha256=${delivery.input_sha256}）；下面是分析条目、当前值和证据目录，不是全部原文。完整输入保留在本次证据工具中。`,
+    `${scoped ? "本批可见输入" : "授权输入原始"} ${promptChars} 字符（sha256=${promptHash}）；下面是分析条目、当前值和证据目录，不是全部原文。完整输入保留在本次证据工具中。`,
     sourceInstructions,
     "按业务需要自主查阅相关原文、候选及适用授信范围，已知冲突和缺口据实说明，独立项继续。不需要按字符遍历全部输入。旧offset接口保留：显式传offset时每次返回16000字符和next_offset，用于查看未索引的完整JSON。",
     `材料与证据目录：\n${JSON.stringify(businessEvidenceCatalog(payload, prepared))}`,

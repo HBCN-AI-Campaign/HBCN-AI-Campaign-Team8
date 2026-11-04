@@ -10,8 +10,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from app import models
 from app.database import Base
-from app.business_review.c1 import C1Client, Question, decide, _consistent_group_result, _evidence_refs_supported
-from app.business_review.c1_rule_review import _jev_state, _sdk_state, _source_rule, review_rules
+from app.business_review.c1 import C1Client, Question, decide, review_payload, _consistent_group_result, _evidence_refs_supported
+from app.business_review.c1_rule_review import _source_rule, review_rules
 from app.business_review.c1_workflow import run_c1
 from app.business_review.service import create_review_run, input_fingerprint, _has_complete_source_location
 from app.business_review.verifications import field_decisions
@@ -35,6 +35,11 @@ def task(documents=()):
         drawdown_currency='CNY', drawdown_amount='100', documents=list(documents))
 
 
+def request_state(base, rules):
+    return json.dumps(review_payload(base, [(Question(rule['rule_id'], 'fixture'), rule)
+                                          for rule in rules], 'deepseek'))
+
+
 class SDKRouteTests(unittest.TestCase):
     def assertEvidenceDoubt(self, row):
         self.assertEqual(row['status'], 'needs_review')
@@ -42,20 +47,12 @@ class SDKRouteTests(unittest.TestCase):
         self.assertEqual(row['trace'][-1]['analysis_issue'], 'unsupported_evidence')
         self.assertIn('待核实', row['reason'])
 
-    @staticmethod
-    def grounded_jev_state():
-        return json.dumps({'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': '100'},
-            'sources': {'amount': {'page': 1, 'text': 'Amount due: USD 100.00'}}}]})
 
-    def client(self, handler):
-        client = C1Client('https://jev.test/v1', 'synthetic', '', '', transport=httpx.MockTransport(handler))
-        self.addCleanup(client.close)
-        return client
 
     def test_raw_completion_cause_is_context_and_does_not_gate_ai_initial_results(self):
         for state in ('pass', 'needs_review'):
             with self.subTest(state=state):
-                finding = {'rule_id': 'SUPPORTING__AMOUNT', 'raw_status': 'warn',
+                finding = {'finding_id': 'SUPPORTING__AMOUNT', 'rule_id': 'SUPPORTING__AMOUNT', 'raw_status': 'warn',
                     'status': 'needs_review', 'why': '原金额材料不完整',
                     'automation_blocked': False, 'completion_cause': 'required_evidence_missing'}
                 output = {'items': {'SUPPORTING__AMOUNT': {
@@ -83,16 +80,18 @@ class SDKRouteTests(unittest.TestCase):
             'reason': '字段表注明文件中不存在', 'issues': ['RULE_FIELD_EMPTY'],
             'source_field_keys': ['amount'], 'extension': {'keep': 'original'}}}
         original_fields = copy.deepcopy(document.fields)
-        findings = [{'rule_id': rid, 'status': 'needs_review', 'raw_status': 'warn',
+        findings = [{'finding_id': rid, 'rule_id': rid, 'status': 'needs_review', 'raw_status': 'warn',
                      'why': '运单金额未决', 'automation_blocked': False}]
         answer = {'items': [{'id': rid, 'status': 'needs_review', 'reason': '保留缺失分类冲突'}],
                   'model_trace': [], 'error': None}
-        client = self.client(lambda request: httpx.Response(400))
+        client = C1Client()
         with patch('app.business_review.c1.run_business_analysis', return_value=answer) as sdk:
             result = review_rules(task([document]), findings, client)
         sdk.assert_called_once()
         payload = sdk.call_args.args[1]
-        received = payload['documents'][0]
+        received = payload['authorized_evidence']['documents'][0]
+        self.assertNotIn('documents', payload)
+        self.assertEqual(payload['visible_document_codes'], ['WAYBILL'])
         self.assertEqual(received['_rule_fields'], original_fields['_rule_fields'])
         for key in ('value', 'effective_value', 'status', 'verification_status', 'absence_kind',
                     'required', 'issues', 'reason', 'reminder'):
@@ -112,205 +111,28 @@ class SDKRouteTests(unittest.TestCase):
                               'reason': '未实例化', 'issues': ['RULE_FIELD_NOT_INSTANTIATED']}}
         base = {'documents': [{'doc_code': 'WAYBILL', 'fields': {}, 'machine_fields': {},
                                '_rule_fields': metadata}]}
-        rules = [{'rule_id': 'SUPPORTING__AMOUNT'}]
-        projected = json.loads(_sdk_state(base, [], rules))
+        rules = [{'finding_id': 'SUPPORTING__AMOUNT', 'rule_id': 'SUPPORTING__AMOUNT'}]
+        projected = json.loads(request_state(base, rules))
         self.assertEqual(projected['documents'][0]['_rule_fields'], metadata)
         self.assertEqual(projected['documents'][0]['fields'], {})
 
-    def test_existing_jev_boundary_values_need_no_sdk(self):
-        for p in (.05, .10, .90, .95):
-            with self.subTest(p=p), patch('app.business_review.c1.run_business_analysis') as sdk:
-                client = self.client(lambda request: httpx.Response(200,json={'answers': {'r': {'noul': p}}}))
-                row = decide(self.grounded_jev_state(), [Question('r','condition')], client)['items']['r']
-                self.assertEqual(row['status'], 'pass' if p >= .9 else 'fail')
-                self.assertEqual(row['route'], 'jev')
-                self.assertEqual(row['evidence_refs'], [{'doc_code': 'DOC-1', 'field_key': 'amount',
-                    'page': 1, 'text': 'Amount due: USD 100.00'}])
-                self.assertIn('未返回逐条文字解释', row['reminder'][0])
-                sdk.assert_not_called()
 
-    def test_jev_extreme_without_source_uses_existing_sdk_and_cannot_invent_pass(self):
-        for p in (.05, .95):
-            for source in ({}, {'page': 1, 'bbox': [1, 2, 3, 4]},
-                           {'page': 0, 'text': 'Amount due: USD 100.00'}):
-                with self.subTest(p=p, source=source):
-                    state = json.dumps({'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': '100'},
-                        'sources': {'amount': source}}]})
-                    client = self.client(lambda request: httpx.Response(200,
-                        json={'answers': {'r': {'noul': p}}}))
-                    with patch('app.business_review.c1.run_business_analysis', return_value={
-                            'items': [{'id': 'r', 'status': 'pass', 'reason': 'unsupported',
-                                       'evidence_refs': []}]}) as sdk:
-                        row = decide(state, [Question('r', 'condition')], client)['items']['r']
-                    sdk.assert_called_once()
-                    self.assertEqual(row['route'], 'llm_fallback')
-                    self.assertEqual(row['route_reason'], 'jev_missing_source_evidence')
-                    self.assertEqual(row['p_jev'], p)
-                    self.assertEqual(row['status'], 'needs_review')
-                    self.assertEvidenceDoubt(row)
 
-    def test_jev_references_only_sources_actually_sent_in_compact_request(self):
-        state = self.grounded_jev_state()
-        client = self.client(lambda request: httpx.Response(200, json={'answers': {'r': {'noul': .95}}}))
-        compact = _jev_state(json.loads(state), [Question('r', 'condition')])
-        with patch('app.business_review.c1.run_business_analysis') as sdk:
-            row = decide(state, [Question('r', 'condition')], client, jev_state=compact)['items']['r']
-        sdk.assert_not_called()
-        self.assertEqual(row['evidence_refs'][0]['text'], 'Amount due: USD 100.00')
-        with patch('app.business_review.c1.run_business_analysis', return_value={
-                'items': [{'id': 'r', 'status': 'needs_review', 'reason': 'Source missing'}]}) as sdk:
-            row = decide(state, [Question('r', 'condition')], client, jev_state='{}')['items']['r']
-        sdk.assert_called_once()
-        self.assertEqual(row['status'], 'needs_review')
-        self.assertEqual(row['evidence_refs'], [])
 
-    def test_all_jev_errors_and_middle_probabilities_use_sdk(self):
-        cases = [httpx.Response(400), httpx.Response(200,content=b'bad json'),
-                 httpx.Response(200,json={}), httpx.Response(200,json={'answers': {'r': {'noul': True}}}),
-                 httpx.Response(200,json={'answers': {'r': {'noul': 1.1}}}),
-                 httpx.Response(200,json={'answers': {'r': {'noul': .5}}}),
-                 httpx.ReadTimeout('private endpoint'), httpx.ConnectTimeout('private endpoint'),
-                 httpx.ConnectError('private endpoint'), httpx.ReadError('connection closed')]
-        for response in cases:
-            with self.subTest(response=str(response)):
-                def respond(request):
-                    if isinstance(response,Exception): raise response
-                    return response
-                client = self.client(respond)
-                result = {'items':[dict(id='r',status='fail',confidence=.7,reason='independent SDK decision',
-                    reminder=['verify later'], evidence_refs=[])], 'model_trace':[{'provider':'opencode_sdk'}], 'error':None}
-                with patch('app.business_review.c1.run_business_analysis',return_value=result) as sdk:
-                    row=decide('{"task_id":1,"task_version":"v1"}',[Question('r','condition')],client)['items']['r']
-                sdk.assert_called_once()
-                self.assertEqual(sdk.call_args.args[0],'rule_review')
-                self.assertEqual(sdk.call_args.args[1]['task_version'],'v1')
-                self.assertEqual(row['status'],'needs_review')
-                self.assertEvidenceDoubt(row)
-                self.assertIn('verify later', row['reminder'])
-                self.assertEqual(row['trace'][-2]['provider'],'opencode_sdk')
 
-    def test_jev_execution_has_no_read_deadline_but_transport_failures_are_bounded(self):
-        observed=[]
-        def respond(request):
-            observed.append(request.extensions['timeout'])
-            return httpx.Response(200,json={'answers':{'r':{'noul':.95}}})
-        client=self.client(respond)
-        with patch('app.business_review.c1.run_business_analysis') as sdk:
-            row=decide(self.grounded_jev_state(),[Question('r','condition')],client)['items']['r']
-        self.assertIsNone(observed[0]['read'])
-        for phase in ('connect','write','pool'):
-            self.assertGreater(observed[0][phase],0)
-        self.assertIsNone(row['trace'][0]['read_timeout_seconds'])
-        self.assertEqual(row['route'],'jev')
-        sdk.assert_not_called()
 
-    def test_compact_jev_state_keeps_evidence_and_sdk_receives_compact_state(self):
-        rid = 'DRAWDOWN_VS_FACILITY_LETTER__AMOUNT'
-        seen = {}
-        def respond(request):
-            seen['jev'] = json.loads(request.content)
-            return httpx.Response(200, json={'answers': {rid: {'noul': .5}}})
-        full = json.dumps({'task_id': 1, 'task_version': 'v1',
-            'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': '100', 'unrelated': 'z' * 10000},
-                           'machine_fields': {'amount': {'evidence_refs': [{'page': 2, 'bbox': [1, 2, 3, 4]}],
-                                                         'candidates': [{'raw_value': '100'}]}}}],
-            'rules': [{'rule_id': rid, 'source_definition': {'large': 'x' * 5000}}]})
-        compact = json.dumps({'task_id': 1, 'task_version': 'v1',
-            'documents': [{'doc_code': 'DOC-1', 'fields': {'amount': {'value': '100',
-                'source': {'page': 2, 'bbox': [1, 2, 3, 4]}}}}], 'rule_ids': ['r']})
-        client = self.client(respond)
-        sdk_result = {'items': [{'id': rid, 'status': 'pass', 'confidence': .8,
-            'reason': 'sdk', 'evidence_refs': []}], 'model_trace': [], 'error': None}
-        sdk_state = json.dumps({'task_id': 1, 'task_version': 'v1',
-            'documents': [{'doc_code': 'DOC-1', 'type_code': 'DRAWDOWN_INSTRUCTION',
-                'fields': {'amount': {'value': '100', 'verification_status': 'needs_review',
-                    'source': {'page': 2, 'bbox': [1, 2, 3, 4]}}}}],
-            'rules': [{'rule_id': rid, 'source_definition': {'large': 'x' * 5000}}]})
-        with patch('app.business_review.c1.run_business_analysis', return_value=sdk_result) as sdk:
-            row = decide(full, [Question(rid, 'condition')], client, jev_state=compact,
-                         sdk_state=sdk_state)['items'][rid]
-        body = seen['jev']
-        self.assertLess(len(json.dumps(body, ensure_ascii=False)), len(full))
-        self.assertEqual(body['state'], compact)
-        self.assertIn('DOC-1', body['state'])
-        self.assertIn('amount', body['state'])
-        self.assertIn('bbox', body['state'])
-        sdk.assert_called_once()
-        sdk_payload = sdk.call_args.args[1]
-        self.assertEqual(sdk_payload['task_version'], 'v1')
-        self.assertIn('source_definition', sdk_payload['rules'][0])
-        self.assertEqual(sdk_payload['documents'][0]['doc_code'], 'DOC-1')
-        self.assertNotIn('machine_fields', sdk_payload['documents'][0])
-        self.assertLess(len(json.dumps(sdk_payload, ensure_ascii=False)), len(full))
-        self.assertEqual(row['status'], 'needs_review')
-        self.assertEvidenceDoubt(row)
 
     def test_sdk_unknown_or_transaction_batch_keeps_full_context(self):
         base = {'task_id': 7, 'task_version': 'v1', 'documents': [
             {'doc_code': 'FOL-1', 'type_code': 'FACILITY_LETTER', 'fields': {'facility': 'F', 'rate': '5%'}},
             {'doc_code': 'GOODS-1', 'type_code': 'COMMERCIAL_CONTRACT', 'fields': {'goods': 'steel'}},
             {'doc_code': 'ACCOUNT-1', 'type_code': 'PAYMENT_INSTRUCTION', 'fields': {'account': 'A'}}]}
-        rules = [{'rule_id': 'UNKNOWN_CHECK', 'source_definition': {'text': 'retain'}}]
-        context = json.loads(_sdk_state(base, [Question(rules[0]['rule_id'], 'condition')], rules))
+        rules = [{'finding_id': 'UNKNOWN_CHECK', 'rule_id': 'UNKNOWN_CHECK', 'source_definition': {'text': 'retain'}}]
+        context = json.loads(request_state(base, rules))
         self.assertEqual(context['documents'], base['documents'])
         self.assertEqual(context['rules'], rules)
 
-    def test_jev_omits_only_identical_working_values_without_mutating_sdk_input(self):
-        proof = {'page': 2, 'bbox': [.1, .2, .3, .4]}
-        candidate = {'raw_value': 'alternate', 'issues': ['CONFLICTING_VALUES']}
-        values = {'nested': [{'clause': 'original', 'amount': None}],
-                  'null': None, 'missing_working': 'current', 'changed': 'old',
-                  'cleared': 'old', 'typed': {'flag': True}, 'ordered': [1, 2]}
-        base = {'task_id': 7, 'task_version': 'v1', 'documents': [{
-            'doc_code': 'DOC-1', 'type_code': 'FACILITY_LETTER', 'fields': values,
-            'field_decisions': {key: {'working_value': value, 'verification_status': 'conflict',
-                                     'issues': ['CONFLICTING_VALUES']}
-                                for key, value in values.items() if key != 'missing_working'},
-            'sources': {'nested': proof}, 'machine_fields': {
-                'nested': {'evidence': [proof], 'candidates': [candidate]}},
-            'document_errors': ['PAGE_FAILED']}]}
-        decisions = base['documents'][0]['field_decisions']
-        decisions['changed']['working_value'] = 'new'
-        decisions['cleared']['working_value'] = None
-        decisions['typed']['working_value'] = {'flag': 1}
-        decisions['ordered']['working_value'] = [2, 1]
-        before = copy.deepcopy(base)
-        questions = [Question('first', 'condition'), Question('second', 'condition')]
-        sdk_before = _sdk_state(base, questions, [{'rule_id': 'UNKNOWN'}])
-        compact = json.loads(_jev_state(base, questions))
-        fields = compact['documents'][0]['fields']
-        for key in ('nested', 'null', 'missing_working'):
-            self.assertNotIn('working_value', fields[key])
-            self.assertEqual(fields[key]['value'], values[key])
-        for key in ('changed', 'cleared', 'typed', 'ordered'):
-            self.assertIn('working_value', fields[key])
-            self.assertEqual(fields[key]['working_value'], decisions[key]['working_value'])
-        self.assertEqual(fields['nested']['source'], proof)
-        self.assertEqual(fields['nested']['issues'], ['CONFLICTING_VALUES'])
-        self.assertEqual(fields['nested']['verification_status'], 'conflict')
-        self.assertEqual(compact['documents'][0]['machine_fields']['nested']['candidates'], [candidate])
-        self.assertEqual(compact['documents'][0]['document_errors'], ['PAGE_FAILED'])
-        self.assertEqual(compact['rule_ids'], ['first', 'second'])
-        self.assertEqual(base, before)
-        self.assertEqual(_sdk_state(base, questions, [{'rule_id': 'UNKNOWN'}]), sdk_before)
 
-    def test_review_context_compaction_reduces_full_document_payload(self):
-        large = {'raw_value': '100', 'normalized_value': '100', 'scope': 'document',
-                 'evidence': {'quote': 'x' * 2000, 'page': 2}, 'issues': []}
-        base = {'task_id': 1, 'task_version': 'v1', 'documents': [{
-            'doc_code': 'DOC-1', 'type_code': 'PAYMENT_INSTRUCTION', 'fields': {'amount': '100'},
-            'field_decisions': {'amount': {'working_value': '100', 'verification_status': 'conflict',
-                'issues': ['CONFLICTING_VALUES']}}, 'sources': {'amount': {'page': 2, 'bbox': [1, 2, 3, 4]}},
-            'machine_fields': {'amount': {'evidence': [large] * 10, 'candidates': [large] * 10}},
-            'document_errors': []}],
-        }
-        compact = _jev_state(base, [Question('r', 'condition')])
-        full = json.dumps({**base, 'rules': [{'rule_id': 'r', 'source_definition': {'text': 'x' * 3000}}]},
-                          ensure_ascii=False, default=str)
-        self.assertLess(len(compact), len(full) / 4)
-        self.assertIn('DOC-1', compact)
-        self.assertIn('amount', compact)
-        self.assertIn('bbox', compact)
 
     def test_sdk_context_keeps_all_document_dependencies_and_evidence(self):
         base = {'task_id': 6, 'task_version': 'v1', 'documents': [
@@ -325,8 +147,7 @@ class SDKRouteTests(unittest.TestCase):
             {'doc_code': 'WAYBILL-1', 'type_code': 'WAYBILL',
              'fields': {'amount': 'drop'}, 'field_decisions': {}, 'sources': {},
              'machine_fields': {}, 'document_errors': []}]}
-        compact = json.loads(_sdk_state(base, [Question('FACILITY_APPLICABILITY', 'condition')],
-                                        [{'rule_id': 'FACILITY_APPLICABILITY', 'source_definition': {'x': 'y'}}]))
+        compact = json.loads(request_state(base, [{'finding_id': 'FACILITY_APPLICABILITY', 'rule_id': 'FACILITY_APPLICABILITY', 'source_definition': {'x': 'y'}}]))
         self.assertEqual([d['doc_code'] for d in compact['documents']], ['FOL-1', 'WAYBILL-1'])
         self.assertIn('facility', compact['documents'][0]['fields'])
         self.assertIn('unrelated', compact['documents'][0]['fields'])
@@ -351,7 +172,7 @@ class SDKRouteTests(unittest.TestCase):
             'field_decisions': {key: {'verification_status': 'conflict', 'value_origin': 'ai'} for key in keys},
             'machine_fields': {key: copy.deepcopy(machine) for key in keys},
             'document_errors': ['PAGE_FAILED']} ]}
-        rules = [{'rule_id': rid, 'source_definition': {'original_rule': rid},
+        rules = [{'finding_id': rid, 'rule_id': rid, 'source_definition': {'original_rule': rid},
                   'source_mapping_rows': [{'source_row': i}]} for i, rid in enumerate(rule_ids)]
         batches = [[rules[(offset + index) % len(rules)] for index in range(size)]
                    for offset, size in enumerate([6, 6, 6, 6, 6, 6, 3])]
@@ -360,9 +181,9 @@ class SDKRouteTests(unittest.TestCase):
         original = copy.deepcopy(base)
         for batch in batches:
             with self.subTest(rules=[rule['rule_id'] for rule in batch]):
-                compact = _sdk_state(base, [], batch)
+                compact = request_state(base, batch)
                 context = json.loads(compact)
-                self.assertEqual(context, {**base, 'rules': batch})
+                self.assertEqual({k: v for k, v in context.items() if k != 'items'}, {**base, 'rules': batch})
                 self.assertEqual(context['rules'], batch)
                 document = context['documents'][0]
                 self.assertEqual(document['document_errors'], ['PAGE_FAILED'])
@@ -374,22 +195,22 @@ class SDKRouteTests(unittest.TestCase):
                         self.assertEqual(document['machine_fields'][key], machine)
         self.assertEqual(base, original)
         # One unresolved rule retains the whole batch, even beside a known rule.
-        mixed = [rules[0], {'rule_id': 'UNKNOWN_CHECK'}]
-        self.assertEqual(json.loads(_sdk_state(base, [], mixed)), {**base, 'rules': mixed})
+        mixed = [rules[0], {'finding_id': 'UNKNOWN_CHECK', 'rule_id': 'UNKNOWN_CHECK'}]
+        self.assertEqual({k: v for k, v in json.loads(request_state(base, mixed)).items() if k != 'items'}, {**base, 'rules': mixed})
 
-    def test_llm_opposite_to_jev_is_effective_without_vote_or_glm(self):
-        client=self.client(lambda request:httpx.Response(200,json={'answers':{'r':{'noul':.8}}}))
+    def test_deepseek_verdict_is_effective_without_a_second_model_vote(self):
+        client=C1Client()
         with patch('app.business_review.c1.run_business_analysis',return_value={'items':[
             {'id':'r','status':'fail','reason':'actual mismatch','confidence':.4}], 'model_trace':[], 'error':None}) as sdk:
             row=decide('{}',[Question('r','condition')],client)['items']['r']
         self.assertEqual(row['status'],'needs_review')
         self.assertEvidenceDoubt(row)
-        self.assertEqual(row['route'],'llm_middle')
-        self.assertEqual(len(client.calls),2)
+        self.assertEqual(row['route'],'deepseek')
+        self.assertEqual(len(client.calls),1)
         sdk.assert_called_once()
 
     def test_bad_or_missing_sdk_item_is_isolated(self):
-        client=self.client(lambda request:httpx.Response(400))
+        client=C1Client()
         with patch('app.business_review.c1.run_business_analysis',return_value={'items':[
             {'id':'good','status':'not_applicable','reason':'not required','confidence':None},
             {'id':'bad','status':'pass','confidence':True}], 'error':None}):
@@ -415,7 +236,7 @@ class SDKRouteTests(unittest.TestCase):
     def test_unsupported_sdk_pass_is_downgraded_but_matching_source_quote_is_kept(self):
         state = json.dumps({'documents': [{'doc_code': 'DOC-1', 'fields': {}, 'sources': {},
             'machine_fields': {'amount': {'evidence': [{'page': 1, 'text': 'Amount due: USD 100.00'}]}}}]})
-        client = self.client(lambda request: httpx.Response(200, json={'answers': {'r': {'noul': .5}}}))
+        client = C1Client()
         for refs, expected in [([], 'needs_review'),
             ([{'doc_code': 'DOC-1', 'page': 1, 'text': 'Amount due: USD 900.00'}], 'needs_review'),
             ([{'doc_code': 'DOC-1', 'page': 1, 'text': 'Amount due: USD 100.00'}], 'pass')]:
@@ -444,12 +265,12 @@ class SDKRouteTests(unittest.TestCase):
         self.assertTrue(_consistent_group_result(item, definition, documents))
 
     def test_sdk_unavailable_records_gap_instead_of_http_model_fallback(self):
-        client=self.client(lambda request:httpx.Response(400))
+        client=C1Client()
         with patch('app.business_review.c1.run_business_analysis',side_effect=ImportError('not delivered')):
             row=decide('{}',[Question('r','condition')],client)['items']['r']
         self.assertEqual(row['status'],'needs_review')
         self.assertIn('sdk_ImportError',row['reason'])
-        self.assertEqual(len(client.calls),2)
+        self.assertEqual(len(client.calls),1)
 
 
 class WorkingValuesAndReviewTests(unittest.TestCase):
@@ -468,22 +289,24 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
         findings=[dict(finding_id=str(i),rule_id=str(i),rule_name='rule',raw_status=['pass','fail','skip','warn'][i%4],
             status=['pass','fail','not_applicable','needs_review'][i%4],why='original computation',
             requires_resolution=True,automation_blocked=True) for i in range(14)]
-        findings.append(dict(rule_id='OCR_PARSE_QUALITY_REVIEW',tier='parse_quality',status='needs_review'))
+        findings.append(dict(finding_id='OCR_PARSE_QUALITY_REVIEW', rule_id='OCR_PARSE_QUALITY_REVIEW',tier='parse_quality',status='needs_review'))
         payloads=[]
-        def sdk(operation,payload):
+        def sdk(operation, payload, *, model):
             payloads.append(payload)
             if len(payloads)==2: raise RuntimeError('one batch failed')
             return {'items':[dict(id=item['id'],status='pass',confidence=.2,reason='source and unit corrected',
                 reminder=['check source later'],evidence_refs=[]) for item in payload['items']], 'model_trace':[],'error':None}
-        client=C1Client('https://jev.test/v1','synthetic','','',transport=httpx.MockTransport(lambda request:httpx.Response(400)))
+        client=C1Client()
         with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED',True), \
              patch('app.business_review.c1_workflow.C1Client',return_value=client), \
-             patch('app.business_review.c1.run_business_analysis',side_effect=sdk):
+             patch('app.business_review.c1.run_business_analysis',side_effect=sdk), \
+             patch('app.business_review.c1_rule_review._source_rule', side_effect=lambda rid: {
+                 'source_definition': {'docs': ['CONTRACT'] if int(rid) < 7 else ['PAYMENT']}}):
             out=run_c1(task([doc('COMMERCIAL_CONTRACT','1.00')]), findings, _has_complete_source_location)
         ids=[item['id'] for payload in payloads for item in payload['items']]
         self.assertEqual(len(ids),14)
         self.assertEqual(set(ids),{str(i) for i in range(14)})
-        self.assertEqual([len(p['items']) for p in payloads],[3,3,3,3,2])
+        self.assertEqual([len(p['items']) for p in payloads],[7,7])
         self.assertEqual(out['executed_nodes'],14)
         self.assertEqual(out['decided_nodes'],0)
         self.assertEqual(out['unknown_nodes'],14)
@@ -515,12 +338,9 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
     def test_stale_task_version_cannot_apply_sdk_pass(self):
         from app.business_review.c1_rule_review import review_rules
         case=task([doc('COMMERCIAL_CONTRACT','1.00')])
-        findings=[dict(rule_id='A',raw_status='warn',status='needs_review',why='original')]
-        def response(state, questions, client, *, jev_state=None, sdk_state=None):
-            self.assertIsNotNone(jev_state)
-            self.assertIsNotNone(sdk_state)
-            self.assertLess(len(jev_state), len(state))
-            self.assertIn('task_version', jev_state)
+        findings=[dict(finding_id='A', rule_id='A',raw_status='warn',status='needs_review',why='original')]
+        def response(state, questions, client):
+            self.assertIn('task_version', json.loads(state))
             case.documents[0].fields['amount']='2.00'
             return {'items':{'A':{'status':'pass','reason':'old input','trace':[]}}}
         with patch('app.business_review.c1_rule_review.decide',side_effect=response):
@@ -563,7 +383,7 @@ class WorkingValuesAndReviewTests(unittest.TestCase):
             self.assertEqual(case.documents[0].fields['_parsing'],originals[0])
             self.assertEqual(case.documents[0].fields['_auto_adoptions']['amount']['actor_id'],7)
             self.assertEqual(review.input_hash,input_fingerprint(case))
-            review.findings=[dict(rule_id='synthetic',rule_name='rule',status='pass',why='AI independent',
+            review.findings=[dict(finding_id='synthetic', rule_id='synthetic',rule_name='rule',status='pass',why='AI independent',
                 reminder=['manual check'],requires_resolution=False, c1_review={'status':'pass','stage':'sdk','reason':'AI independent'},
                 rule_result_before_c1={'status':'fail'})]
             report=render_business_review_report(case,review,process_report=True)

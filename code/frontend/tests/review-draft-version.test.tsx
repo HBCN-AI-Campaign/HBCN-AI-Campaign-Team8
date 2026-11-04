@@ -3,7 +3,8 @@ import type { MessageInstance } from 'antd/es/message/interface'
 import { describe, expect, it, vi } from 'vitest'
 import { useChecks } from '../src/views/task-object/hooks/useChecks'
 import { reviewVersionKey } from '../src/views/task-object/reviewSnapshot'
-import type { BusinessReviewRun, TaskDetail } from '../src/types'
+import type { BusinessReviewRun, BusinessReviewVersion, TaskDetail } from '../src/types'
+import { mailEml } from '../src/views/task-object/feedbackMail'
 import { syntheticFinding, syntheticRun } from './fixtures/synthetic-review'
 
 vi.mock('@/api', () => ({ api: {} }))
@@ -19,6 +20,28 @@ function mount() {
 }
 
 describe('mail draft follows the persisted review version', () => {
+  it('keeps an edited draft bound to its generation version when only server metadata changes', async () => {
+    const binding: BusinessReviewVersion = { schema: 'business-review-version/1', status: 'recorded',
+      task_code: 'SYNTHETIC', run_id: 6, input_hash: 'a'.repeat(64), rule_snapshot_status: 'recorded',
+      rule_snapshot_hash: 'b'.repeat(64), binding_hash: 'c'.repeat(64) }
+    const hook = renderHook(({ version }: { version: BusinessReviewVersion | null }) =>
+      useChecks('SYNTHETIC', 'Reviewer', message, 34, syntheticRun.findings, true,
+        reviewVersionKey(syntheticRun), true, version), { initialProps: { version: binding } })
+    act(() => hook.result.current.setDetail(detail))
+    await waitFor(() => expect(hook.result.current.mail.reviewVersion).toEqual(binding))
+    act(() => hook.result.current.setMail(previous => ({ ...previous, body: 'Manual draft' })))
+    const next = { ...binding, rule_snapshot_hash: 'd'.repeat(64), binding_hash: 'e'.repeat(64) }
+    hook.rerender({ version: next })
+    expect(hook.result.current.mailStale).toBe(true)
+    expect(hook.result.current.mail.body).toBe('Manual draft')
+    expect(mailEml(hook.result.current.mail)).toContain(`X-HBCN-Review-Binding-Hash: ${binding.binding_hash}`)
+    act(() => hook.result.current.genMail())
+    expect(hook.result.current.mail.reviewVersion).toEqual(next)
+    expect(hook.result.current.mailStale).toBe(false)
+    hook.rerender({ version: null })
+    await waitFor(() => expect(hook.result.current.mail.reviewVersion).toBeNull())
+    expect(mailEml(hook.result.current.mail)).toContain('X-HBCN-Review-Binding-Hash: unknown')
+  })
   it('also preserves text entered before the first review GET finishes', () => {
     const hook = renderHook(({ loaded }: { loaded: boolean }) =>
       useChecks('SYNTHETIC', '合成审核员', message, 34, syntheticRun.findings, true, reviewVersionKey(syntheticRun), loaded),

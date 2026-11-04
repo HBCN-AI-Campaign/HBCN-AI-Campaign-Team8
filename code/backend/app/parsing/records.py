@@ -1,5 +1,6 @@
 """Typed business rows and per-cell provenance; no inferred scalar aggregation."""
 from copy import deepcopy
+from html.parser import HTMLParser
 import hashlib
 from typing import Annotated
 import math
@@ -9,6 +10,39 @@ import unicodedata
 from pydantic import BaseModel,BeforeValidator,ConfigDict,Field,ValidationError
 
 from .normalization import compact,equivalent,normalize
+
+
+class _OcrQuoteText(HTMLParser):
+    """Read OCR HTML presentation while keeping cell boundaries distinct."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts=[]
+
+    def handle_starttag(self,tag,attrs):
+        if tag in {'table','thead','tbody','tfoot','tr','td','th'}:self.parts.append('\0')
+        elif tag in {'br','p','div'}:self.parts.append(' ')
+        elif tag not in {'span','b','strong','i','em','u','sup','sub'}:
+            self.parts.append(self.get_starttag_text())
+
+    def handle_endtag(self,tag):
+        if tag in {'table','thead','tbody','tfoot','tr','td','th'}:self.parts.append('\0')
+        elif tag in {'p','div'}:self.parts.append(' ')
+        elif tag not in {'br','span','b','strong','i','em','u','sup','sub'}:
+            self.parts.append('</'+tag+'>')
+
+    def handle_data(self,data):
+        self.parts.append(data)
+
+
+def ocr_quote_text(text):
+    """Comparison view only; never replace stored OCR blocks or literal quotes."""
+    if not re.search(r'</?(?:table|thead|tbody|tfoot|tr|td|th|br|p|div|span|b|strong|i|em|u|sup|sub)\b[^>]*>'
+                     r'|&(?:#[0-9]+|#x[0-9a-f]+|[a-z]+);',text,re.I):
+        return text
+    parser=_OcrQuoteText()
+    parser.feed(text)
+    parser.close()
+    return ''.join(parser.parts).strip(' \t\r\n\0')
 
 
 Money=Annotated[str,BeforeValidator(lambda v:normalize(v,'money'))]
@@ -157,19 +191,20 @@ def validate_record(row,key,pages):
         cell_issues=[]
         if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i in by_id for i in ids):
             cell_issues.append('CELL_EVIDENCE_MISSING');ids=[]
-        text=' '.join(by_id[i][1].text for i in ids)
-        grounded=isinstance(raw,str) and bool(raw.strip()) and compact(raw) in compact(text)
+        text=' '.join(ocr_quote_text(by_id[i][1].text) for i in ids)
+        quote=ocr_quote_text(raw) if isinstance(raw,str) else None
+        grounded=isinstance(quote,str) and bool(quote.strip()) and compact(quote) in compact(text)
         if grounded and (column in {'line_no','quantity','unit_price','amount'}):
             # A quote of "1" inside "14", or "2,000" inside "12,000",
             # cannot establish a numeric cell even when the digits align.
-            grounded=bool(re.search(r'(?<![0-9])(?<![0-9][.,])'+re.escape(compact(raw))+r'(?![0-9]|[.,][0-9])',compact(text)))
+            grounded=bool(re.search(r'(?<![0-9])(?<![0-9][.,])'+re.escape(compact(quote))+r'(?![0-9]|[.,][0-9])',compact(text)))
         if not grounded:
             cell_issues.append('CELL_QUOTE_NOT_GROUNDED')
         # Compare the literal value even for image-only cells; provenance gaps do
         # not justify substituting a different amount or party.
         if isinstance(raw,str) and raw.strip():
             try:
-                if not equivalent(column_value(raw,column),value):
+                if not equivalent(column_value(quote,column),value):
                     cell_issues.append('CELL_VALUE_SOURCE_MISMATCH')
             except (ValueError,TypeError):cell_issues.append('CELL_VALUE_SOURCE_MISMATCH')
         source_blocks=[by_id[i][1] for i in ids]

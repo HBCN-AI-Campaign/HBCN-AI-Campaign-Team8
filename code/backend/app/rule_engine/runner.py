@@ -194,7 +194,7 @@ def build_bundle(documents: list, trackers: dict[int, _DocTracker] | None = None
             if not isinstance(entry, dict):
                 continue
             status = entry.get("status")
-            if entry.get("source_field_keys") and entry.get("value") is not None:
+            if entry.get("source_field_keys") and "value" in entry:
                 fields[rule_field] = entry.get("value")
         if trackers is not None:
             by_type[type_code].append(_TrackedFields(fields, trackers[idx]))
@@ -314,7 +314,20 @@ def run_all(documents: list) -> list[RuleResult]:
     for rule in RULES:
         for tracker in trackers.values():
             tracker.reset()
-        result = rule.evaluate(bundle)
+        try:
+            result = rule.evaluate(bundle)
+        except Exception as exc:
+            # A local calculation failure is not a business violation and must
+            # not prevent AI review or the remaining independent calculations.
+            result = RuleResult(rule.id, rule.name, rule.dimension, Status.WARN,
+                why=f"确定性计算未完成（{type(exc).__name__}）；交由AI结合原件继续初判",
+                suggestion="结合原件核对本项；无法判断时说明具体缺口。",
+                detail=[["计算执行异常", type(exc).__name__, "warn"]])
+        # Supplement the workbook's declared types with actual deterministic
+        # reads. Never infer AI dependencies from visible evidence links alone.
+        result.dependency_document_types = sorted({
+            _status_text(documents[idx].type_code)
+            for idx, tracker in trackers.items() if tracker.whole or tracker.seen})
         # 回填规则序号与明细序号（规则类声明的元数据）
         result.rule_no = getattr(rule, "rule_no", 0)
         result.sub_no = getattr(rule, "sub_no", 0)

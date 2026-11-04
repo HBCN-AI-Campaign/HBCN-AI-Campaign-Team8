@@ -3,8 +3,10 @@ from copy import deepcopy
 import unittest
 from unittest.mock import patch
 
+from sqlalchemy.orm import sessionmaker
+
 from app import models
-from app.business_review import service
+from app.business_review import read_digest, service
 from app.business_review.read_projection import display_review, review_for_display
 from app.business_review.supplements import supplement_input_digest
 from . import test_field_verifications as fixtures
@@ -16,7 +18,10 @@ class BusinessReviewReadProjectionTests(unittest.TestCase):
     make_task = fixtures.FieldVerificationTests.make_task
 
     def install_review(self, *, service_error=False):
-        code, doc_id = self.make_task()
+        # This suite tests stored-read paths, not the SDK. Task creation in the
+        # isolated adapter otherwise launches a synchronous business review.
+        with patch('app.business_review.orchestration.run_and_persist'):
+            code, doc_id = self.make_task()
         evidence = [{'doc_code': 'DD-1', 'page': 1, 'bbox': [.1, .2, .3, .4],
             'quote': 'Synthetic original evidence ' * 100, 'value': None}]
         row = {'status': 'needs_review', 'reason': 'Synthetic reason', 'confidence': .5,
@@ -38,6 +43,8 @@ class BusinessReviewReadProjectionTests(unittest.TestCase):
             'calls': [{'trace': deepcopy(row['trace'])}], 'retryable': service_error,
             'field_resolution': {'status': 'partial', 'attempted_ids': ['DD-1:amount'], 'applied_ids': [],
                 'errors': [{'id': 'DD-1:amount', 'code': 'SYNTHETIC_ERROR'}], 'model_trace': deepcopy(row['trace'])}}
+        model['rule_settings_snapshot'] = {'status': 'recorded', 'format': 'rule-settings/1',
+            'snapshot_hash': 'a' * 64, 'versions': {}}
         with self.sessions() as db:
             task = db.get(models.Document, doc_id).task
             run = models.BusinessReviewRun(task_id=task.id, input_hash=service.input_fingerprint(task),
@@ -60,8 +67,13 @@ class BusinessReviewReadProjectionTests(unittest.TestCase):
         expected_findings, expected_model = display_review(complete['findings'], complete['decision_model'])
         self.assertEqual(current, {**complete, 'findings': expected_findings, 'decision_model': expected_model})
         self.assertTrue(current['is_current'])
+        self.assertEqual(current['review_version']['rule_snapshot_hash'], 'a' * 64)
+        self.assertEqual(complete['review_version'], current['review_version'])
+        self.assertEqual(len(current['review_version']['binding_hash']), 64)
         self.assertTrue(current['retryable'])
-        self.assertEqual(current['findings'][0]['evidence_refs'], findings[0]['evidence_refs'])
+        self.assertEqual(current['findings'][0]['evidence_refs'], expected_findings[0]['evidence_refs'])
+        if findings[0]['evidence_refs']:
+            self.assertEqual(current['findings'][0]['evidence_refs'][0]['verification_status'], 'unknown')
         self.assertEqual(current['findings'][0]['evidence'], findings[0]['evidence'])
         self.assertEqual(current['findings'][0]['rule_result_before_c1'], findings[0]['rule_result_before_c1'])
         self.assertEqual(current['decision_model']['field_resolution']['errors'], model['field_resolution']['errors'])
@@ -82,13 +94,61 @@ class BusinessReviewReadProjectionTests(unittest.TestCase):
         code, doc_id, run_id, _, _ = self.install_review()
         with self.sessions() as db:
             expected = supplement_input_digest(db.get(models.Document, doc_id).task)
-        with patch.object(service, 'input_fingerprint', wraps=service.input_fingerprint) as fingerprint, \
+        with patch.object(read_digest, 'input_fingerprint', wraps=read_digest.input_fingerprint) as fingerprint, \
                 patch('app.business_review.supplements.input_fingerprint',
                       side_effect=AssertionError('GET must reuse the same computed snapshot')):
             response = self.client.get(f'/api/tasks/{code}/business-review', headers=self.operator)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(fingerprint.call_count, 1)
         self.assertEqual(response.json()['current_supplement_digest'], expected)
+
+    def test_resolution_reuses_the_locked_input_digest_and_persists_event(self):
+        code, doc_id, run_id, _, _ = self.install_review()
+        with patch.object(service, 'input_fingerprint', wraps=service.input_fingerprint) as fingerprint:
+            response = self.client.post(f'/api/tasks/{code}/business-review/resolve',
+                headers=self.reviewer, json={'finding_id': 'SYNTHETIC',
+                    'action': 'acknowledge', 'reason': ''})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(fingerprint.call_count, 1)
+        self.assertTrue(response.json()['is_current'])
+        self.assertEqual(response.json()['current_input_digest'], response.json()['input_hash'])
+        self.assertEqual(response.json()['findings'][0]['resolution']['action'], 'acknowledge')
+        with self.sessions() as db:
+            self.assertEqual(len(db.query(models.BusinessReviewEvent).filter_by(run_id=run_id).all()), 1)
+            self.assertEqual(db.get(models.BusinessReviewRun, run_id).findings[0]['resolution']['action'],
+                'acknowledge')
+
+    def test_resolution_response_survives_production_style_commit_expiration(self):
+        self.sessions = sessionmaker(bind=self.engine, expire_on_commit=True)
+        code, _, _, _, _ = self.install_review()
+        response = self.client.post(f'/api/tasks/{code}/business-review/resolve',
+            headers=self.reviewer, json={'finding_id': 'SYNTHETIC',
+                'action': 'acknowledge', 'reason': ''})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()['is_current'])
+        self.assertEqual(response.json()['findings'][0]['resolution']['action'], 'acknowledge')
+
+    def test_resolution_still_rejects_changed_inputs_under_lock(self):
+        code, doc_id, run_id, _, _ = self.install_review()
+        with self.sessions() as db:
+            doc = db.get(models.Document, doc_id)
+            doc.fields = {**doc.fields, 'purpose': 'Synthetic changed purpose'}
+            db.commit()
+        response = self.client.post(f'/api/tasks/{code}/business-review/resolve',
+            headers=self.reviewer, json={'finding_id': 'SYNTHETIC',
+                'action': 'acknowledge', 'reason': ''})
+        self.assertEqual(response.status_code, 409, response.text)
+        with self.sessions() as db:
+            self.assertEqual(db.query(models.BusinessReviewEvent).filter_by(run_id=run_id).count(), 0)
+
+    def test_process_report_only_preloads_verifications_for_currentness_once(self):
+        code, _, _, _, _ = self.install_review()
+        with patch.object(service, 'eager_load_verifications',
+                wraps=service.eager_load_verifications) as preload:
+            response = self.client.get(f'/api/tasks/{code}/business-review/process-report',
+                headers=self.reviewer)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(preload.call_count, 1)
 
     def test_freshness_still_changes_after_input_edit_and_stored_audit_is_not_replaced(self):
         code, doc_id, run_id, findings, _ = self.install_review(service_error=True)

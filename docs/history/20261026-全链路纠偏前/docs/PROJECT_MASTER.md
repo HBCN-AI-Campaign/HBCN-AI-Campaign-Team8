@@ -527,7 +527,7 @@ SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector; -- 预期结果为 1
 **配置示例（backend `.env`）**
 ```bash
 AI_BASE_URL=https://llm-tlndh47wd9ustbss.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
-AI_API_KEY=sk-ws-H.PPHHHPD.V1aq.MEUCIQDs7MD9d6A299V3VZsBcB9sKkI4qHPG4cVTTrgzhI0w6AIgVQPbAlzX_V1x40FpmyucEHV-MT2NT_H6OISGCTtKJpA
+AI_API_KEY=<BAILIAN_API_KEY_FROM_SECRET_STORE>
 AI_MODEL=deepseek-v4.1-flash
 AI_REQUEST_TIMEOUT=60
 ```
@@ -535,14 +535,16 @@ AI_REQUEST_TIMEOUT=60
 **配置示例（rag-service `.env`）**
 ```bash
 BAILIAN_BASE_URL=https://llm-tlndh47wd9ustbss.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
-BAILIAN_API_KEY=sk-ws-H.PPHHHPD.V1aq.MEUCIQDs7MD9d6A299V3VZsBcB9sKkI4qHPG4cVTTrgzhI0w6AIgVQPbAlzX_V1x40FpmyucEHV-MT2NT_H6OISGCTtKJpA
+BAILIAN_API_KEY=<BAILIAN_API_KEY_FROM_SECRET_STORE>
 EMBEDDING_MODEL=qwen3.7-text-embedding-flash
 OCR_VISION_MODEL=qwen3.8-flash
 ```
 
 **注意事项**
-- API Key 已配置在本地 `.env`（gitignored）
-- 短期测试用，到期后需重新获取
+- 文档只保留环境变量占位符；真实 Key 只能放在未提交且已加入 `.gitignore` 的本地 `.env` 或运行环境变量中。
+- PowerShell 示例：`$env:BAILIAN_API_KEY = "<从密钥管理处取得的新 Key>"`；不要把值写入源码、文档、命令行参数或提交记录。
+- 排查提交前可运行：`rg -n -i "sk-|api[_ -]?key|secret|token|password" --glob "*.md" --glob "*.txt" --glob "*.yml" --glob "*.yaml" --glob "*.json" .`；输出只用于本地检查，不要把密钥贴到聊天或日志。
+- 若真实 Key 曾进入 GitHub 历史，替换文本不能抹除历史；应立即在对应服务控制台撤销/轮换，再按仓库保留策略清理历史并重新审核。
 - 禁止在前端构建变量或 Git 中保存明文 API Key
 - 生产部署时通过环境变量或 Secret 注入
 

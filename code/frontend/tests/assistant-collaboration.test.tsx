@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {MemberPresence} from '@/assistant/MemberPresence'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
 import { collaborationApi, restoreActiveReply } from '@/assistant/collaboration'
 
@@ -32,7 +33,7 @@ describe('reviewer collaboration with Ant Design components', () => {
     expect(collaborationApi.experts).toHaveBeenCalledWith(undefined, '')
     expect(collaborationApi.members).not.toHaveBeenCalled()
     expect((screen.getByRole('button', { name: /邀请加入/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/邀请前请在顶部关联审核任务/)).toBeTruthy()
+    expect(screen.getByText(/共享前请新建并关联审核任务/)).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索专家' }), { target: { value: '提单' } })
     await waitFor(() => expect(collaborationApi.experts).toHaveBeenCalledWith(undefined, '提单'))
   })
@@ -113,29 +114,25 @@ describe('reviewer collaboration with Ant Design components', () => {
     fireEvent.click(screen.getByRole('button', { name: /邀请加入/ }))
     await screen.findByText(/对方将能阅读当前会话的完整历史/)
     view.rerender(panel(4))
-    await waitFor(() => expect(collaborationApi.members).toHaveBeenCalledWith(4))
+    await waitFor(() => expect(collaborationApi.experts).toHaveBeenCalledWith(4,''))
     fireEvent.click(screen.getByRole('button', { name: /确认共享并邀请/ }))
     await waitFor(() => expect(screen.queryByText(/对方将能阅读当前会话的完整历史/)).toBeNull())
     expect(collaborationApi.invite).not.toHaveBeenCalled()
   })
 
-  it('only lets the owner manage members', async () => {
-    mount(false)
-    await screen.findByText('核验贸易材料')
-    expect((screen.getByRole('button', { name: /邀请加入/ }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('tab', { name: /会话成员/ }))
-    await screen.findByText('参与审核讨论 · 可向 AI 提问')
-    expect(screen.queryByRole('button', { name: /撤销访问/ })).toBeNull()
+  it('only lets the owner manage members through the top avatar roster',async()=>{
+    render(<ConfigProvider theme={{token:{motion:false}}}><App><MemberPresence session={{id:3,title:'协作',can_manage:false,message_count:0,updated_at:''}} revision={0} onChanged={async()=>{}}/></App></ConfigProvider>)
+    const trigger=await screen.findByRole('button',{name:'会话成员，共 2 人'})
+    fireEvent.click(trigger)
+    await screen.findByText('单证专家')
+    expect(screen.queryByRole('button',{name:'移出'})).toBeNull()
   })
 
-  it('guides an owner from an empty roster to the expert directory', async () => {
-    vi.mocked(collaborationApi.members).mockResolvedValueOnce([members[0]])
-    mount()
-    await screen.findByText('核验贸易材料')
-    fireEvent.click(screen.getByRole('tab', { name: /会话成员/ }))
-    await screen.findByText('当前只有你一位审核人员')
-    fireEvent.click(screen.getByRole('button', { name: /浏览专家库/ }))
-    expect(await screen.findByRole('searchbox', { name: '搜索专家' })).toBeTruthy()
+  it('shows membership loading errors rather than an invented empty roster',async()=>{
+    vi.mocked(collaborationApi.members).mockRejectedValue(new Error('成员权限已变更'))
+    render(<ConfigProvider theme={{token:{motion:false}}}><App><MemberPresence session={{id:3,title:'协作',can_manage:true,message_count:0,updated_at:''}} revision={0} onChanged={async()=>{}}/></App></ConfigProvider>)
+    fireEvent.click(await screen.findByRole('button',{name:'会话成员读取失败'}))
+    expect(await screen.findByText('成员权限已变更')).toBeTruthy()
   })
 
   it('reconstructs public progress and excludes reasoning events', () => {

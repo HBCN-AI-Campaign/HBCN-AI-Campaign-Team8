@@ -22,20 +22,107 @@ def _protected_keys(doc):
     return protected
 
 
-def _resolve_cached_result(task, result, task_version, runner=None, document_id=None):
+def _native_source_pages(bound, document, pending):
+    """Read only source-referenced PDF pages; never OCR or modify the receipt."""
+    from .adapter import document_path
+    from ..parsing.cache import file_digest
+    receipt = (bound.fields or {}).get('_parsing') or {}
+    code = receipt.get('source_doc_code') or bound.doc_code
+    def mismatch(reason):
+        return [], [{'doc_code': code, 'code': 'SOURCE_BINDING_MISMATCH', 'reason': reason}]
+    try:
+        path = document_path(bound.pdf_file)
+        if path is None:
+            return mismatch('ORIGINAL_UNAVAILABLE_OR_INVALID_PATH')
+        if file_digest(path) != receipt['source_sha256']:
+            return mismatch('ORIGINAL_HASH_MISMATCH')
+    except OSError:
+        return mismatch('ORIGINAL_UNREADABLE')
+    pages, issues = {}, []
+    for field in pending:
+        numbers = set()
+        def visit(value):
+            if isinstance(value, dict):
+                if type(value.get('page')) is int:
+                    numbers.add(value['page'])
+                for key, child in value.items():
+                    if key in {'pages', 'image_pages'} and isinstance(child, list):
+                        numbers.update(number for number in child if type(number) is int)
+                    # Old model decisions/raw responses cannot choose read scope.
+                    if key not in {'ai_resolution', 'ai_resolution_history', 'resolution_attempt',
+                                   'original', 'cell_sources', 'evidence_refs', 'value', 'normalized_value'}:
+                        visit(child)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child)
+        visual = field.get('selective_visual_attempt') or field.get('selective_visual') or {}
+        if visual:
+            # This fresh layer was bound to immutable receipt blocks. Do not
+            # let a legacy model's candidate.page select extra native pages.
+            numbers.update(source['page'] for source in visual.get('ocr_sources') or []
+                           if type(source.get('page')) is int)
+        else:
+            for key in ('candidates', 'row_results', 'table_scope'):
+                visit(field.get(key))
+        if not numbers:
+            issues.append({'doc_code': code, 'field_key': field['key'], 'code': 'NATIVE_SOURCE_PAGES_UNAVAILABLE'})
+        for number in numbers:
+            pages.setdefault(number, []).append(field['key'])
+    if not pages:
+        return [], issues
+    if path.suffix.lower() != '.pdf':
+        return [], issues + [{'doc_code': code, 'code': 'NATIVE_SOURCE_NOT_PDF'}]
+    native = []
+    try:
+        import pdfplumber
+        with pdfplumber.open(path) as pdf:
+            for number, keys in sorted(pages.items()):
+                if number < 1 or number > len(pdf.pages):
+                    issues.append({'doc_code': code, 'page': number, 'field_keys': sorted(keys),
+                                   'code': 'NATIVE_SOURCE_PAGE_OUT_OF_RANGE'})
+                    continue
+                try:
+                    text = pdf.pages[number - 1].extract_text()
+                    if not isinstance(text, str) or not text.strip():
+                        issues.append({'doc_code': code, 'page': number, 'field_keys': keys,
+                                       'code': 'NATIVE_SOURCE_PAGE_EMPTY'})
+                        continue
+                    native.append({'page': number, 'text': text, 'method': 'pdf_native_text',
+                                   'source_sha256': receipt['source_sha256'], 'field_keys': sorted(keys)})
+                except Exception as exc:
+                    issues.append({'doc_code': code, 'page': number, 'field_keys': keys,
+                                   'code': 'NATIVE_SOURCE_PAGE_FAILED', 'exception_type': type(exc).__name__})
+    except Exception as exc:
+        issues.append({'doc_code': code, 'code': 'NATIVE_SOURCE_READ_FAILED', 'exception_type': type(exc).__name__})
+    return native, issues
+
+
+def _resolve_cached_result(task, result, task_version, runner=None, document_id=None, document_ids=None):
     """Resolve unfinished cached fields through the existing SDK; never rerun OCR."""
-    from ..parsing.pipeline import has_field_resolution, resolve_parse_fields
+    from ..parsing.pipeline import has_field_resolution, resolve_parse_fields, field_resolution_definitions
+    from ..parsing.selective_visual import refresh_visual_sources
     output = deepcopy(result)
     output.update(task_id=task.id, task_version=task_version)
     task_docs = {(doc.fields or {}).get("_parsing", {}).get("source_doc_code") or doc.doc_code: doc
-                 for doc in task.documents if document_id is None or doc.id == document_id}
+                 for doc in task.documents if (document_id is None or doc.id == document_id)
+                 and (document_ids is None or doc.id in document_ids)}
+    source_errors = [deepcopy(error) for error in (result.get('field_resolution') or {}).get('errors') or []
+                     if error.get('code') == 'SOURCE_BINDING_MISMATCH']
     for document in output.get("documents") or []:
         bound = task_docs.get(document.get("doc_code"))
         if bound is None:
             continue
         fields = bound.fields or {}
+        receipt = fields.get('_parsing') or {}
+        if (document.get('pdf_file') != bound.pdf_file
+                or document.get('type_code') != getattr(bound.type_code, 'value', bound.type_code)
+                or not receipt.get('source_sha256') or document.get('source_sha256') != receipt['source_sha256']):
+            source_errors.append({'doc_code': document['doc_code'], 'code': 'SOURCE_BINDING_MISMATCH',
+                                  'reason': 'RECEIPT_BINDING_MISMATCH'})
+            continue
         current = current_parsing(fields).get('fields') or {}
         protected = _protected_keys(bound)
+        definitions = field_resolution_definitions(document['type_code'])
         receipt_keys = {item['key'] for item in document.get('fields') or []}
         # Frozen keys can have been instantiated after this original receipt.
         # Carry their completed decisions too, before the parser adds empty tasks.
@@ -43,18 +130,62 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
             completed = audit.get('machine') or {}
             if key not in receipt_keys and (key in protected or
                     completed.get('method') == 'code_mapping' or
-                    has_field_resolution(completed)):
+                    completed.get('ai_resolution') or completed.get('ai_resolution_applied')):
                 document.setdefault('fields', []).append({**deepcopy(completed), 'key': key})
         for machine in document.get("fields") or []:
             key = machine.get("key")
             completed = (current.get(key) or {}).get('machine') or {}
-            if has_field_resolution(completed):
+            # A successful visual read survives a later SDK failure too: reuse
+            # its sources, while retaining the old working value and audit.
+            attempt = completed.get('resolution_attempt') or {}
+            visual_source = attempt if attempt.get('selective_visual') or attempt.get('selective_visual_attempt') else completed
+            if visual_source.get('selective_visual') or visual_source.get('selective_visual_attempt'):
+                completed = {**completed, **{name: deepcopy(visual_source[name]) for name in
+                    ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt') if name in visual_source}}
+            if completed.get('ai_resolution') or completed.get('ai_resolution_applied'):
+                source = {name: deepcopy(machine[name]) for name in
+                          ('candidates', 'row_results', 'table_scope') if name in machine}
+                if completed.get('selective_visual') or completed.get('selective_visual_attempt'):
+                    source.update({name: deepcopy(completed[name]) for name in
+                        ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt') if name in completed})
+                reusable = has_field_resolution({**completed, **source}, definitions.get(key), document)
                 machine.clear()
                 machine.update(deepcopy(completed), key=key)
+                if not reusable:
+                    # The receipt supplies pre-SDK source evidence; the previous
+                    # decision remains history and is excluded from the request.
+                    machine.update(source)
             if key in protected:
                 machine.update(value=fields.get(key), effective_value=fields.get(key), value_origin="human")
+            elif completed.get('selective_visual') or completed.get('selective_visual_attempt'):
+                machine.update({name: deepcopy(completed[name]) for name in
+                    ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt') if name in completed})
+        failures = refresh_visual_sources(bound, document, definitions, protected)
+        fatal = [error for error in failures.values() if error['code'] == 'SOURCE_BINDING_MISMATCH']
+        if fatal:
+            source_errors.extend({**error, 'doc_code': document['doc_code']} for error in fatal)
+            continue
+        pending = [field for field in document.get('fields') or []
+                   if field['key'] in definitions and field.get('value_origin') != 'human'
+                   and not has_field_resolution(field, definitions[field['key']], document)
+                   and not (field.get('value') is not None and field.get('status') == 'accepted'
+                            and field.get('method') == 'code_mapping'
+                            and not field.get('selective_visual')
+                            and field.get('adoption_basis') != 'high_score_literal')]
+        if pending:
+            native, issues = _native_source_pages(bound, document, pending)
+            fatal = [issue for issue in issues if issue['code'] == 'SOURCE_BINDING_MISMATCH']
+            if fatal:
+                source_errors.extend(fatal)
+                continue
+            if native:
+                document['source_text_pages'] = [*(document.get('source_text_pages') or []), *native]
+            document['source_text_issues'] = issues
+        elif 'source_text_issues' in current_parsing(fields):
+            document['source_text_issues'] = deepcopy(current_parsing(fields)['source_text_issues'])
     output['documents'] = [document for document in output.get('documents') or []
-                           if document.get('doc_code') in task_docs]
+                           if document.get('doc_code') in task_docs and not any(
+                               error.get('doc_code') == document.get('doc_code') for error in source_errors)]
     attempted, returned = [], set()
 
     def tracked_runner(operation, payload):
@@ -79,9 +210,7 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
     # remain in the original receipt, not in the new attempt's call list.
     output['field_resolution'] = {'model_trace': [], 'errors': []}
     resolved = resolve_parse_fields(output, runner=tracked_runner)
-    resolved['field_resolution']['errors'].extend(error
-        for error in (result.get('field_resolution') or {}).get('errors') or []
-        if error.get('code') == 'SOURCE_BINDING_MISMATCH')
+    resolved['field_resolution']['errors'].extend(source_errors)
     resolution = resolved.setdefault('field_resolution', {})
     failed = {item.get('id') for item in resolution.get('errors') or []}
     resolution['attempted_ids'] = list(dict.fromkeys(attempted))
@@ -185,8 +314,28 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
             value = current_value
             old_audit = (previous.get('fields') or {}).get(key) or {}
             state = old_audit.get('status') or 'needs_review'
-            machine = {**deepcopy(old_audit.get('machine') or {}), 'key': key,
-                       'value': value, 'effective_value': value, 'source': deepcopy(sources.get(key))}
+            old_machine = deepcopy(old_audit.get('machine') or {})
+            old_machine.pop('selective_visual_attempt', None)
+            checked = machine if (machine.get('citation_check_version') == 'source-page-v1'
+                and refreshed.get('doc_code') == source_code and has_field_resolution(old_machine)
+                and machine.get('ai_resolution_basis') == old_machine.get('ai_resolution_basis')) else None
+            machine = {**old_machine, 'key': key,
+                       'value': value, 'effective_value': value, 'source': deepcopy(sources.get(key)),
+                       **{name: deepcopy(machine[name]) for name in ('selective_visual_attempt',)
+                          if name in machine}}
+            if checked is not None:
+                machine.update({name: deepcopy(checked[name]) for name in
+                    ('evidence_refs', 'source', 'location_status', 'scope', 'citation_check_version')})
+                source = {name: deepcopy(value) for name, value in (sources.get(key) or {}).items()
+                          if name not in {'page', 'bbox'}}
+                source.update(machine['source'] or {})
+                machine['source'] = source or None
+                if isinstance(machine.get('ai_resolution'), dict):
+                    machine['ai_resolution']['evidence_refs'] = deepcopy(machine['evidence_refs'])
+                if machine['source'] is None:
+                    sources.pop(key, None)
+                else:
+                    sources[key] = deepcopy(machine['source'])
         elif preserve_failed or preserve_empty_redecision:
             value = current_value
             old_audit = (previous.get("fields") or {}).get(key) or {}
@@ -219,6 +368,8 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
                                        if item["machine"].get("required") and item["status"] not in {"accepted", "confirmed"}],
                "page_diagnostics": deepcopy(refreshed.get("page_diagnostics") or []),
                "field_diagnostics": deepcopy(refreshed.get("field_diagnostics") or [])}
+    if 'source_text_issues' in refreshed:
+        current['source_text_issues'] = deepcopy(refreshed['source_text_issues'])
     if resolution is not None or refreshed.get("field_resolution") or preserved:
         current["field_resolution"] = {"status": "partial_error" if preserved or document_resolution['errors'] else "completed",
             "actor_id": actor_id, "applied_fields": applied, "preserved_fields": preserved,
@@ -246,14 +397,16 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
     return changed
 
 
-def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None, document_id=None):
+def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None, document_id=None,
+                           document_ids=None):
     """Refresh cached decisions; optional SDK field resolution never invokes OCR."""
     from .service import input_fingerprint
     results, changed = {}, []
-    documents = [doc for doc in task.documents if document_id is None or doc.id == document_id]
+    documents = [doc for doc in task.documents if (document_id is None or doc.id == document_id)
+                 and (document_ids is None or doc.id in document_ids)]
     if document_id is not None and not documents:
         raise ValueError('单据不属于当前任务')
-    scope = {'mode': 'document' if document_id is not None else 'task',
+    scope = {'mode': 'document' if document_id is not None or document_ids is not None else 'task',
              'document_ids': [doc.id for doc in documents],
              'doc_codes': [doc.doc_code for doc in documents]}
     task_version = input_fingerprint(task)
@@ -288,7 +441,7 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                         results[run_id]['documents'] = [item for item in results[run_id].get('documents', [])
                                                        if item.get('doc_code') != source_code]
                 results[run_id] = _resolve_cached_result(task, results[run_id], task_version, runner,
-                                                       document_id=document_id)
+                                                       document_id=document_id, document_ids=document_ids)
     if resolve_with_ai and input_fingerprint(task) != task_version:
         raise ValueError("任务输入版本已变化，字段AI补全结果未应用，请刷新后重试")
     resolutions = {key: result.get("field_resolution") or {"model_trace": [], "errors": []}

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 from .contracts import ParseError
 from .normalization import compact
-from .records import column_value, merge_records, row_schema, validate_record, valid_bbox
+from .records import column_value, merge_records, row_schema, validate_record, valid_bbox, ocr_quote_text
 
 
 HEADINGS=('Purpose','Utilization','Interest','Default Interest','Prepayment',
@@ -109,7 +109,7 @@ def _validate(row,clause,pages):
         ids=[s['block_id'] for s in cell.get('sources',[])]
         want=expected['cell_sources'][column]
         # An in-block substring alone cannot establish the whole legal clause.
-        if ids!=want['block_ids'] or compact(cell.get('raw_value') or '')!=compact(want['raw_value']):
+        if ids!=want['block_ids'] or compact(ocr_quote_text(cell.get('raw_value') or ''))!=compact(ocr_quote_text(want['raw_value'])):
             code='TERMS_CLAUSE_NOT_COMPLETE' if column=='clause_text' else 'TERMS_SCOPE_MISMATCH'
             result['issues'].append(code)
     if result['issues']:result['status']='needs_review'
@@ -132,8 +132,12 @@ def extract_terms(pages,semantic,cfg,progress):
         group=[c for c in clauses if c.focus==focus]
         allowed={b.id for c in group for _,b in c.blocks()}
         positions=[i for i,p in enumerate(pages) if any(b.id in allowed for b in p.blocks)]
+        focus_position=next(i for i,p in enumerate(pages) if p.number==focus)
+        # Keep the actual facility title and every body/continuation page. Other
+        # earlier clauses between a remote title and this heading need not use
+        # the image budget; OCR-empty pages within this body still do.
         context=[replace(p,blocks=[b for b in p.blocks if b.id in allowed])
-                 for p in pages[min(positions):max(positions)+1]]
+                 for i,p in enumerate(pages) if i in positions or focus_position<=i<=max(positions)]
         failure=None;response=None
         if not callable(extract):failure='TERMS_PROVIDER_NOT_AVAILABLE'
         elif len(attempts)>=cfg.max_terms_calls:failure='TERMS_CALL_BUDGET_EXCEEDED'

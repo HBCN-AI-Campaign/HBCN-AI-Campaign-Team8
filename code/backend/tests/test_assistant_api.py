@@ -1,13 +1,14 @@
 import asyncio
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app import models
 from app.assistant_service import _rag_search, _safe_final_answer, _strip_tool_echo, run_agent_events
@@ -23,10 +24,12 @@ async def _collect_events(stream):
 
 class AssistantApiTests(unittest.TestCase):
     def setUp(self):
+        # Separate connections are required now that synchronous DB phases run
+        # in threads; StaticPool shares one DBAPI connection across transactions.
+        self.db_temp = tempfile.TemporaryDirectory()
         self.engine = create_engine(
-            "sqlite://",
+            "sqlite:///" + (Path(self.db_temp.name) / "assistant.db").as_posix(),
             connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
         )
         Base.metadata.create_all(self.engine)
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False)
@@ -80,6 +83,7 @@ class AssistantApiTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
         self.engine.dispose()
+        self.db_temp.cleanup()
 
     def test_session_is_private_to_owner(self):
         created = self.client.post(
@@ -183,6 +187,7 @@ class AssistantApiTests(unittest.TestCase):
             "warnings": [],
         }
         with patch("app.assistant_service.settings.RAG_BASE_URL", "http://rag-service"), patch(
+            "app.assistant_service.settings.RAG_SERVICE_TOKEN", "test-rag-token"), patch(
             "app.assistant_service.query_business_knowledge", return_value=response
         ) as query:
             hits = _rag_search(context, "提款币种")
@@ -190,6 +195,7 @@ class AssistantApiTests(unittest.TestCase):
         query.assert_called_once_with(
             "提款币种",
             top_k=6,
+            user_id=None,
         )
         self.assertEqual(hits[0]["type"], "task")
         self.assertEqual(hits[-1]["type"], "knowledge")
@@ -203,9 +209,11 @@ class AssistantApiTests(unittest.TestCase):
         }
         warnings = []
         with patch("app.assistant_service.settings.RAG_BASE_URL", "http://rag-service"), patch(
+            "app.assistant_service.settings.RAG_SERVICE_TOKEN", "test-rag-token"), patch(
             "app.assistant_service.query_business_knowledge", side_effect=RuntimeError("private connection detail")
-        ):
+        ) as query:
             hits = _rag_search(context, "currency", warnings)
+        query.assert_called_once_with('currency', top_k=6, user_id=None)
 
         self.assertEqual([hit["type"] for hit in hits], ["task", "document"])
         self.assertEqual(len(warnings), 1)
@@ -221,8 +229,7 @@ class AssistantApiTests(unittest.TestCase):
                     200,
                     json={"status": "ready", "configured": True, "model": "qwen3.8-flash", "assistant_protocol": ASSISTANT_PROTOCOL},
                 )
-            if request.url.path == "/api/v1/ready":
-                self.assertEqual(request.headers.get("Authorization"), "Bearer rag-token")
+            if request.url.path == "/health":
                 return httpx.Response(200, json={"status": "ready", "service": "hbcn-rag-service"},
                                       headers={"X-RAG-Contract-Version": "1.3.3"})
             return httpx.Response(404)
@@ -290,7 +297,7 @@ class AssistantApiTests(unittest.TestCase):
             'app.routers.assistant.runtime_readiness', new=AsyncMock(return_value={
                 'ready': True, 'code': 'ready', 'model': 'test-model',
             })
-        ), patch('app.routers.assistant.rag_readiness', new=AsyncMock(return_value={
+        ), patch('app.routers.assistant.rag_connection', new=AsyncMock(return_value={
             'ready': False, 'code': 'contract_mismatch', 'contract_version': '2.0.0',
         })), patch('app.routers.assistant.settings.RAG_BASE_URL', 'http://rag-service'), patch(
             'app.routers.assistant.settings.RAG_SERVICE_TOKEN', 'rag-token'
@@ -330,7 +337,9 @@ class AssistantApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         skills = response.json()
-        self.assertEqual(len(skills), 6)
+        self.assertEqual([item['id'] for item in skills[:5]], [
+            'term-explain', 'business-translate', 'document-summary', 'email-polish', 'meeting-notes'])
+        self.assertTrue(all(item['category'] == 'office' for item in skills[:5]))
         sanctions = next(item for item in skills if item["id"] == "sanctions-screening-review")
         self.assertEqual(sanctions["name"], "制裁名单筛查")
         self.assertEqual(sanctions["permissions"], ["read_authorized_evidence"])

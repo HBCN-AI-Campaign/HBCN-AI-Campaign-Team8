@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { type AxiosRequestConfig } from 'axios'
 import { appBase } from '@/deployment'
 import { parseRunErrorText, parsingProgressText } from '@/parsing/progress'
 import { message as staticMessage } from 'antd'
@@ -116,7 +116,6 @@ async function pollParsingRun(
         : reason
           ? `这批材料没有完成解析：${reason}。请查看处理记录及可用操作。`
           : '这批材料没有完成解析，请查看处理记录及可用操作。'
-      message.error(detail)
       throw new Error(detail)
     }
     await new Promise((resolve) => window.setTimeout(resolve, 1500))
@@ -146,6 +145,23 @@ function apiErrorText(detail: unknown): string | null {
   return null
 }
 
+// Share the server's structured reason with inline errors as well as toasts.
+export function apiErrorMessage(error: unknown, fallback = '请求未完成，请刷新状态后再操作'): string {
+  if (axios.isAxiosError(error)) {
+    if (error.response?.status === 401) return error.config?.url?.split('?')[0] === '/api/auth/login'
+      ? '用户名或密码错误，请使用本环境分配的账号和密码' : '登录已过期，请重新登录'
+    const detail = apiErrorText(error.response?.data?.detail)
+    if (detail) return detail
+    if (error.response?.status === 403) return '没有权限执行该操作'
+    if (['ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '')) {
+      return '等待服务器响应超时，尚不能确认操作结果；请先刷新状态，避免重复提交。'
+    }
+    if (!error.response) return '无法连接服务器，尚不能确认操作结果；请检查网络并刷新状态。'
+    return `请求未完成（HTTP ${error.response.status}），请刷新状态后再操作。`
+  }
+  return error instanceof Error && error.message.trim() ? error.message : fallback
+}
+
 // 响应拦截：统一错误处理
 http.interceptors.response.use(
   (resp) => resp,
@@ -154,7 +170,6 @@ http.interceptors.response.use(
     if (typeof error.config?.sessionToken === 'string'
       && error.config.sessionToken !== useAuthStore.getState().token) return Promise.reject(error)
     const status = error.response?.status
-    const detail = apiErrorText(error.response?.data?.detail)
     if (status === 401) {
       if (error.config?.url?.split('?')[0] === '/api/auth/login') {
         message.error('用户名或密码错误，请使用本环境分配的账号和密码')
@@ -164,9 +179,9 @@ http.interceptors.response.use(
       navigate?.('/login')
       message.error('登录已过期，请重新登录')
     } else if (status === 403) {
-      message.error(detail || '没有权限执行该操作')
-    } else {
-      message.error(detail || '请求失败，请稍后重试')
+      message.error(apiErrorMessage(error))
+    } else if (!error.config?.silentError) {
+      message.error(apiErrorMessage(error))
     }
     return Promise.reject(error)
   },
@@ -177,11 +192,11 @@ export const api = {
     const { data } = await http.post<TaskDetail>(`/api/tasks/${encodeURIComponent(code)}/documents/${docId}/field-verifications`, items, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
-  async login(username: string, password: string): Promise<LoginResp> {
+  async login(username: string, password: string, signal?: AbortSignal): Promise<LoginResp> {
     const form = new URLSearchParams()
     form.append('username', username)
     form.append('password', password)
-    const { data } = await http.post<LoginResp>('/api/auth/login', form)
+    const { data } = await http.post<LoginResp>('/api/auth/login', form, { signal })
     return data
   },
 
@@ -190,10 +205,11 @@ export const api = {
     return data
   },
 
-  async listTasks(mine = false, customerNo?: string): Promise<TaskOut[]> {
+  async listTasks(mine = false, customerNo?: string, options?: { silent?: boolean }): Promise<TaskOut[]> {
     const params: Record<string, unknown> = { mine }
     if (customerNo) params.customer_no = customerNo
-    const { data } = await http.get<TaskOut[]>('/api/tasks', { params })
+    const config: AxiosRequestConfig & { silentError?: boolean } = { params, silentError: options?.silent }
+    const { data } = await http.get<TaskOut[]>('/api/tasks', config)
     return data
   },
 
@@ -269,8 +285,9 @@ export const api = {
     return data
   },
 
-  async listParseRuns(): Promise<ParseRunSummary[]> {
-    const { data } = await http.get<ParseRunSummary[]>('/api/parsing/runs')
+  async listParseRuns(options?: { silent?: boolean }): Promise<ParseRunSummary[]> {
+    const config: AxiosRequestConfig & { silentError?: boolean } = { silentError: options?.silent }
+    const { data } = await http.get<ParseRunSummary[]>('/api/parsing/runs', config)
     return data
   },
 
@@ -357,9 +374,11 @@ export const api = {
     return data
   },
 
-  async businessReview(code: string): Promise<BusinessReviewRun> {
+  async businessReview(code: string, options?: { silent?: boolean }): Promise<BusinessReviewRun> {
+    const config: AxiosRequestConfig & { silentError?: boolean } = { silentError: options?.silent }
     const { data } = await http.get<BusinessReviewRun>(
       `/api/tasks/${encodeURIComponent(code)}/business-review`,
+      config,
     )
     return data
   },
@@ -367,15 +386,19 @@ export const api = {
   async downloadBusinessReviewReport(code: string): Promise<Blob> {
     const { data } = await http.get<Blob>(
       `/api/tasks/${encodeURIComponent(code)}/business-review/report`,
-      { responseType: 'blob' },
+      { responseType: 'blob', timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },
 
-  async downloadBusinessReviewProcessReport(code: string): Promise<Blob> {
+  async downloadBusinessReviewProcessReport(code: string, options?: { silent?: boolean; signal?: AbortSignal }): Promise<Blob> {
+    const config: AxiosRequestConfig & { silentError?: boolean } = {
+      responseType: 'blob', silentError: options?.silent, timeout: BUSINESS_PROCESSING_TIMEOUT_MS,
+      signal: options?.signal,
+    }
     const { data } = await http.get<Blob>(
       `/api/tasks/${encodeURIComponent(code)}/business-review/process-report`,
-      { responseType: 'blob' },
+      config,
     )
     return data
   },

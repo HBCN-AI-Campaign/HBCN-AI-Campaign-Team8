@@ -43,17 +43,27 @@ def prepare_review_snapshot(db, task):
     return detached, digest, previous
 
 
-def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolution=None):
+def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolution=None, change_scope=None,
+                      rule_snapshot=None):
     """No ORM objects enter this phase; AI failures cannot undo saved inputs."""
     try:
-        if run_models and field_resolution is None and any((doc.fields or {}).get('_parsing', {}).get('run_id')
-                                                          for doc in task.documents):
+        # Relationship load order is not a business input. Match the existing
+        # input_fingerprint order before refresh, rules, C1 and reuse hashing.
+        # This task is detached: do not reorder ORM collections or nested rows.
+        task.documents = sorted(task.documents,
+                                key=lambda item: (str(item.type_code), item.doc_code))
+        if (run_models and field_resolution is None and
+                (change_scope is None or change_scope.get('parse_document_ids')) and any((doc.fields or {}).get('_parsing', {}).get('run_id')
+                                                          for doc in task.documents)):
             from .parsing_refresh import refresh_task_documents
-            field_resolution = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True)['field_resolution']
+            field_resolution = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True,
+                document_ids=(change_scope or {}).get('parse_document_ids'))['field_resolution']
         from .service import persist_working_values
         persist_working_values(task, actor_id)
         results = run_all(task.documents)
-        evaluation = evaluate_review(task, results, run_models=run_models, previous_run=previous)
+        evaluation = evaluate_review(task, results, run_models=run_models, previous_run=previous,
+                                     rule_snapshot=rule_snapshot)
+        evaluation[1]['change_scope'] = deepcopy(change_scope)
         return results, evaluation, field_resolution
     except Exception as exc:
         raise HTTPException(502, detail={"code": "REVIEW_EXECUTION_FAILED", "inputs_saved": True,
@@ -75,7 +85,13 @@ def lock_review_snapshot(db, snapshot, digest, previous):
     by_id = {doc.id: doc for doc in task.documents}
     for doc in snapshot.documents:
         saved = by_id[doc.id]
-        saved.fields, saved.field_sources = deepcopy(doc.fields), deepcopy(doc.field_sources)
+        fields = deepcopy(doc.fields or {})
+        # These append-only audits are deliberately excluded from the business
+        # digest. Keep the locked current copy, including notes added during AI.
+        for key in ('_field_edits', '_field_verification_bindings'):
+            if key in (saved.fields or {}):
+                fields[key] = deepcopy(saved.fields[key])
+        saved.fields, saved.field_sources = fields, deepcopy(doc.field_sources)
     return task, current
 
 
@@ -87,11 +103,16 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
     # A disposition entered while AI was running belongs to the same inputs.
     # Read it under the task lock instead of restoring an older cached copy.
     findings, decision = evaluation
-    if current and decision.get('reused_rule_ids'):
-        old = {f['rule_id']: f for f in current.findings or []}
+    if current:
+        old = {f['finding_id']: f for f in current.findings or []}
         for finding in findings:
-            if finding.get('reused_from_run_id') == current.id and old.get(finding['rule_id'], {}).get('resolution'):
-                finding['resolution'] = deepcopy(old[finding['rule_id']]['resolution'])
+            prior = old.get(finding['finding_id'], {})
+            if finding.get('reused_from_run_id') == current.id:
+                finding['resolution'] = deepcopy(prior.get('resolution'))
+            elif prior.get('resolution'):
+                finding.update(previous_resolution=deepcopy(prior['resolution']),
+                    previous_resolution_run_id=current.id, resolution_review_required=True,
+                    requires_resolution=True)
     db.query(models.CheckResult).filter_by(task_id=task.id).delete()
     persisted = []
     for r in results:
@@ -105,7 +126,9 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
         persisted.append(r)
     review = create_review_run(db, task, results=results, actor_id=actor_id, evaluation=evaluation)
     if current and decision.get('reused_run_id') == current.id:
-        review.advisories = deepcopy(current.advisories or {})
+        reused = {f['finding_id'] for f in findings if f.get('reused_from_run_id') == current.id}
+        review.advisories = {key: deepcopy(value) for key, value in (current.advisories or {}).items()
+                            if key in reused}
     if field_resolution is not None:
         review.decision_model = {**(review.decision_model or {}), 'field_resolution': field_resolution}
     if field_resolution is not None and automatic_resolution:
@@ -116,7 +139,7 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
 
 def run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None = None, *,
                      run_models: bool = True, field_resolution: dict | None = None,
-                     advance_stage: bool = False) -> list:
+                     advance_stage: bool = False, change_scope: dict | None = None) -> list:
     """Commit inputs, evaluate outside SQL, then persist only a current result.
 
     The caller commits the short result transaction. Saved inputs survive an
@@ -126,11 +149,11 @@ def run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None
         from .execution import enqueue_review
         from ..execution.service import assert_current_execution
         assert_current_execution(db)
-        enqueue_review(db, task, actor_id, advance_stage=advance_stage)
+        enqueue_review(db, task, actor_id, advance_stage=advance_stage, change_scope=change_scope)
         return []  # Queued execution is never presented as already-computed rules.
     snapshot, digest, previous = prepare_review_snapshot(db, task)
     automatic_resolution = field_resolution is None
     results, evaluation, field_resolution = evaluate_snapshot(snapshot, previous, actor_id,
-        run_models=run_models, field_resolution=field_resolution)
+        run_models=run_models, field_resolution=field_resolution, change_scope=change_scope)
     return persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
         field_resolution=field_resolution, automatic_resolution=automatic_resolution)

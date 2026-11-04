@@ -91,10 +91,11 @@ class ExecutionStateContractTests(unittest.TestCase):
             request_id = self.accept(db).id
             db.commit()
 
-        with patch.object(service, '_job', side_effect=SQLAlchemyError('synthetic queue outage')):
+        with patch.object(service, '_jobs', side_effect=SQLAlchemyError('synthetic queue outage')):
             with self.sessions() as db:
                 with self.assertRaises(SQLAlchemyError):
                     service.list_executions(db, 101)
+        with patch.object(service, '_job', side_effect=SQLAlchemyError('synthetic queue outage')):
             with patch.object(jobs, '_sessions', return_value=self.sessions):
                 with self.assertRaises(HTTPException) as raised:
                     jobs.read_run(request_id, 101)

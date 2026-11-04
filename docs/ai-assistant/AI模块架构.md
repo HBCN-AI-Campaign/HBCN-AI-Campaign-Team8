@@ -1,6 +1,6 @@
 # AI 模块架构
 
-> 2026-10-26 纠偏：当前目标遵循 [全链路 AI 自主初判共识](../integration/全链路AI自主初判共识-20261026.md)。本轮仅核对源码并修改文档；没有运行模型、OCR 或网站。以下现有聊天能力、待接入结构化能力和历史验收分别说明。
+> 2026-10-28 状态同步：本地 `lfc@0ec542b` 已保留 `4218493` 的 MCP/审核自主检索及内部字段/规则接线。本文当前实现段已更新，历史问答/浏览器证据仍限原轮次；本次仅文档核对，未运行服务或模型。证据分级与未解决项见 [模块入口](README.md)。
 
 ## 0. AI 执行内核与业务落表
 
@@ -8,7 +8,7 @@ AI 模块提供现有 OpenCode SDK 执行内核，不只是一条聊天旁路。
 
 ```mermaid
 flowchart TD
-  P[固定字段表与原件上下文] --> PA[解析语义适配：待接入]
+  P[固定字段表与原件上下文] --> PA[解析resolve_parse_fields：已接入]
   P --> CODE[确定性映射与计算]
   PA --> EX[AI模块现有OpenCode SDK执行内核]
   EX --> FV[字段工作值、来源、核实状态、提醒]
@@ -16,7 +16,7 @@ flowchart TD
   FV --> C1[C1：全部业务规则和材料上下文]
   C1 --> J[Jev]
   J -->|有效p不大于0.1或不小于0.9| JD[Jev初判]
-  J -->|中间概率或失败、无概率| AD[C1结构化LLM适配：待接入]
+  J -->|中间概率或失败、无概率| AD[assistant_business：rule_review]
   AD --> EX
   EX --> RD[逐规则status、confidence、reason、reminder、证据]
   JD --> SAVE[服务端校验schema、任务版本、权限后直接落表]
@@ -25,18 +25,18 @@ flowchart TD
   REPORT --> HUMAN[查改、补件、例外、外部核验及最终审批]
 ```
 
-图为目标接线，不是已验收调用链。C1 保留主编排、Jev 保留第一判断；中间概率和 Jev HTTP 400、超时、坏 JSON、无概率均进入 LLM，不能直接形成 `unknown`。LLM 初判不以 Jev 同向投票、新增语义验真层或 GLM 批准为落表条件。真实证据不足可输出有具体原因的 `needs_review`，提醒可与 `pass/fail` 同时存在。局部失败只影响该字段/规则，不阻断其余条目和初审报告。
+图为当前源码接线，不代表完整真实流程已验收。C1 保留主编排、Jev 保留第一判断；中间概率和 Jev HTTP 400、超时、坏 JSON、无概率均进入 SDK LLM。LLM 初判不以 Jev 同向投票或 GLM 批准为条件；当前服务端仍检查原件引用及分组子规则完整性/一致性，不能将文档目标误写成这些校验已经删除。真实证据不足可输出有具体原因的 `needs_review`，独立项继续。
 
-### 当前源码与目标之间的实际差距
+### 当前源码接线与剩余边界（2026-10-28）
 
-| 接缝 | 本轮源码核对结果 | 待修改方向 |
+| 接缝 | 当前源码事实 | 验证 / 限制 |
 |---|---|---|
-| Python SDK / V1 | `AssistantClient` 提供会话、runs、事件、恢复；最终对象是 `message.content/citations/steps` | 保持聊天兼容；固定字段/逐规则结果需增加结构化调用适配，不能把现有聊天文本当已实现的业务 DTO |
-| 内部执行协议 | `assistant_execution.execute_events` 调用 runtime `/runs`；协议 2 输入为 message、instructions、conversation、evidence，返回 `assistant_result.answer` | 复用执行内核并提供明确的结构化任务模式；不新增通用 Agent 框架 |
-| runtime 角色 | `src/index.ts` 当前 `loan-review-assistant` 提示词为只读解释，不得批准、拒绝或改变贷款审核结论 | 保留禁止最终审批；结构化任务允许 AI 初判，避免把“不能审批”扩成“不能给业务初判” |
-| 旧业务适配 | `business_review/llm.py` 已引用公共执行层，但仅指定语义项，且存在 semantic_refs、usable、引用全集、块数/长度等提前返回 | 由业务模块改为全量 C1 上下文；支持分批，移除替 AI 作业务判断的门槛，不要求每个输入都被引用 |
-| C1 当前支路 | `business_review/c1.py` 的 `decide()` 仍经自身 client 调用；不能因旧 llm.py 引用了公共层便宣称 C1 已接 SDK | C1 保留路由与审计，LLM 通过共享执行适配接入并联测 |
-| 证据预算 | runtime/assistant_evidence 当前有 20 条、单条 4,000 字截断行为 | 分批或受控按需取证，记录覆盖范围；不能静默丢规则/材料后称全量审核 |
+| Python SDK / V1 | `AssistantClient` 仍返回聊天消息；公开契约 1.3.0、SDK 1.1.2 | 没有公开字段/规则机器 API，不将内部协议当公开端点 |
+| 内部结构化协议 | `assistant_business.run_business_analysis` → runtime `/runs`，协议 2、mode=business、operation=field_resolution/rule_review、business_payload；返回 structured.items 和 model_trace | 固定 ID、状态、金额类型等校验后由调用方持久化；不写任意业务库 |
+| runtime 角色与工具 | 已有聊天及业务两个角色，共享授权证据、rag_search、法宝 search_article/get_article | 无 business 禁查或 inline 全禁工具；真实 search_article 有证据，RAG 仅夹具、get_article 未真实验收 |
+| 解析与 C1 | pipeline.resolve_parse_fields 调 field_resolution；c1.decide 的中间/失败支路调 rule_review | 旧 llm.py 不能代表当前 C1 主路径；保留 Jev 两端路由，不是每条规则都调用 SDK |
+| 业务输入交付 | business-mode 对 JSON 字符数 <=128000 的 payload 完整内联；更大输入每片16000字符，带 SHA/游标读取 | 内联/分片均允许检索；聊天 evidence 的预算不代表业务 payload 被同样截断；仍有总请求体等技术上限 |
+| 视觉兜底 | Qwen3.8-flash 从真实页图提取，图像转录候选进入字段 SDK；DeepSeek runtime 只处理文本结构化 | 真实单页持久化验证完成；不伪造 OCR/BBox，不等于全案页面通过；详情见解析验收 |
 
 结构校验只负责字段/规则 ID、JSON 类型、任务归属、引用真实性、版本与权限。缺 BBox、候选冲突、尚未人工核实、RAG 无结果等是输入和提醒，不能成为 AI 调用前的业务关卡。引用 ID 归属校验和 RAG 来源授权继续保留；它们不证明结论语义正确，也不替代模型分析。
 
@@ -66,7 +66,7 @@ flowchart TB
     CO --> DB
     EXEC --> EV
   end
-  STRUCT[旧业务语义适配已引用公共层<br/>全量C1结构化接线待改] --> EXEC
+  STRUCT[解析 / C1内部结构化适配<br/>assistant_business] --> RT
   RT[独立 OpenCode runtime<br/>SDK / 工具白名单 / 最终答案提取]
   HSBC[汇丰模型 API<br/>仅服务端持有凭证]
   RAG[独立 RAG<br/>索引 / 检索 / 缺口]
@@ -74,6 +74,8 @@ flowchart TB
   WF --> SDK --> API
   EXEC --> RT --> HSBC
   EXEC -->|助手知识适配 / business_rules| RAG
+  RT -->|rag_search / business_rules| RAG
+  RT -->|search_article / get_article| LAW[北大法宝MCP]
 ```
 
 | 能力 | 边界 |
@@ -83,8 +85,8 @@ flowchart TB
 | 专家协作 | 真实审核账号及自填介绍；邀请后同一会话讨论、问 AI，不授予审批权 |
 | 用户入口 | 历史目录失败与空历史区分并可原地重试；输入沿用 Ant Design X Sender 的 Enter / Shift+Enter / IME 语义；流式输出尊重用户手动阅读位置；手机高度按动态视口减顶栏约束，并验收到 360×640 |
 | RAG | 助手适配已接，真实联合验收仍待完成；不接管 RAG 内部 |
-| 结构化调用 | 旧 `business_review/llm.py` 已引用公共层；固定字段落表和全量 C1 SDK 接线尚待实现/验收，不由聊天测试担保 |
-| 后续能力 | 独立机器身份、Agent 按需检索与统一法宝迁移仍属后续 |
+| 结构化调用 | 字段及 C1 的 SDK 适配已实现/合入；真实单页字段、隔离法规查询与全案业务验收分开记录 |
+| 后续能力 | 独立机器身份、真实审核 RAG / get_article 联验及全案页面验收未完成；按需检索代码已交付 |
 
 ## 2. 一次问答的时序
 
@@ -183,7 +185,7 @@ sequenceDiagram
   participant API as 助手适配层
   participant UI as 慧眼页面
   participant PDF as 现有原件查看器
-  participant FILE as 已授权原件接口 / 样本 PDF
+  participant FILE as 已授权真实原件接口
   X-->>API: 本轮已验证引用（类型、来源编号、页码）
   API->>API: 仅匹配当前任务单据并校验路径与文件存在
   API-->>UI: 单据引用元数据（不加入模型证据）
