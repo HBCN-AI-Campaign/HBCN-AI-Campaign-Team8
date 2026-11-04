@@ -1,0 +1,138 @@
+"""Isolated fixtures: graph consumption and scopes, never business gold data."""
+import copy
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+from app.business_review.transaction_groups import resolve_groups, scope_findings
+from app.business_review.c1 import Question, review_batches
+from app.business_review.service import _finding, evaluate_review
+from app.rule_engine.runner import build_bundle
+from app.rule_engine.rules_v2 import R20S01_ContractNoCrossMatch, R17S01_PaymentTotalGteDrawdownSameCurrency
+
+
+def doc(identity, kind, **fields):
+    return NS(id=identity, doc_code=f'{kind}-{identity}', type_code=kind, fields=fields,
+              pdf_file=None, field_sources={}, field_verifications=[])
+
+
+def task():
+    return NS(id=99, task_code='isolated-fixture', borrower='Buyer',
+              drawdown_currency='CNY', drawdown_amount='200', documents=[
+        doc(1, 'PAYMENT_INSTRUCTION', amount='100', currency='CNY'),
+        doc(2, 'COMMERCIAL_CONTRACT', contract_no='A'),
+        doc(3, 'PROFORMA_INVOICE', contract_no='A'),
+        doc(4, 'PAYMENT_INSTRUCTION', amount='100', currency='CNY'),
+        doc(5, 'COMMERCIAL_CONTRACT', contract_no='B'),
+        doc(6, 'PROFORMA_INVOICE', contract_no='B')])
+
+
+def edge(kind, left, right, state='supported'):
+    return dict(kind=kind, from_doc_id=left, to_doc_id=right,
+                association_status=state, reason='synthetic relationship', evidence_refs=[])
+
+
+def output(t, overrides=None):
+    values = {1: [edge('payment_contract', 1, 2), edge('material_contract', 3, 2)],
+              4: [edge('payment_contract', 4, 5), edge('material_contract', 6, 5)]}
+    values.update(overrides or {})
+    return {'items': [dict(id=d.doc_code, value={'relations': values[d.id], 'unmatched_references': []},
+                 verification_status='needs_review', reason='synthetic inference')
+            for d in t.documents if d.type_code == 'PAYMENT_INSTRUCTION']}
+
+
+def findings(t):
+    result = R20S01_ContractNoCrossMatch().evaluate(build_bundle(t.documents))
+    return [_finding(result)]
+
+
+class TransactionGroupsTests(unittest.TestCase):
+    def test_reverse_supported_edges_form_two_separate_working_groups(self):
+        t = task()
+        with patch('app.assistant_business.run_business_analysis', return_value=output(t)):
+            receipt = resolve_groups(t, run_models=True)
+        rows = scope_findings(t, findings(t), receipt)
+        self.assertEqual([r['document_ids'] for r in rows], [[1, 2, 3], [4, 5, 6]])
+        self.assertEqual([r['raw_status'] for r in rows], ['pass', 'pass'])
+        self.assertEqual(len({r['finding_id'] for r in rows}), 2)
+        self.assertEqual(receipt['groups'][0]['source_verification'], 'not_independently_verified')
+
+    def test_uncertain_edges_do_not_become_supported_through_a_shared_material(self):
+        t = task()
+        with patch('app.assistant_business.run_business_analysis', return_value=output(t, {
+            1: [edge('payment_contract', 1, 2, 'uncertain'), edge('material_contract', 3, 2)]})):
+            receipt = resolve_groups(t, run_models=True)
+        row = scope_findings(t, findings(t), receipt)[0]
+        self.assertEqual(row['raw_status'], 'warn')
+        self.assertEqual(row['transaction_scope']['association_state'], 'needs_review')
+        self.assertIn(5, row['document_ids'])  # alternatives visible, never chosen by order
+
+    def test_bad_edge_does_not_erase_good_edges_and_foreign_source_is_retained_as_error(self):
+        t = task(); answer = output(t)
+        bad = edge('material_reference', 3, 6)
+        bad['evidence_refs'] = [{'doc_code': 'foreign', 'text': 'fixture'}]
+        answer['items'][0]['value']['relations'] += [bad, edge('material_contract', 3, 999)]
+        with patch('app.assistant_business.run_business_analysis', return_value=answer):
+            receipt = resolve_groups(t, run_models=True)
+        self.assertEqual(len(receipt['groups'][0]['relations']), 2)
+        self.assertEqual(len(receipt['groups'][0]['invalid_relations']), 2)
+        self.assertEqual(receipt['execution_status'], 'incomplete')
+
+    def test_material_reference_transports_a_real_graph_role_without_relabeling(self):
+        t = task(); answer = output(t)
+        answer['items'][0]['value']['relations'] = [edge('payment_support', 1, 3), edge('material_reference', 3, 2)]
+        with patch('app.assistant_business.run_business_analysis', return_value=answer):
+            receipt = resolve_groups(t, run_models=True)
+        self.assertEqual(scope_findings(t, findings(t), receipt)[0]['document_ids'], [1, 2, 3])
+
+    def test_no_model_without_prior_graph_never_reverts_to_first_contract(self):
+        t = task()
+        with patch('app.assistant_business.run_business_analysis') as sdk:
+            receipt = resolve_groups(t, run_models=False)
+        sdk.assert_not_called()
+        self.assertEqual([r['raw_status'] for r in scope_findings(t, findings(t), receipt)], ['warn', 'warn'])
+
+    def test_no_payment_keeps_all_trade_materials_without_first_contract(self):
+        t = task()
+        t.documents = [d for d in t.documents if d.type_code != 'PAYMENT_INSTRUCTION']
+        with patch('app.assistant_business.run_business_analysis') as sdk:
+            receipt = resolve_groups(t, run_models=True)
+        sdk.assert_not_called()
+        row = scope_findings(t, findings(t), receipt)[0]
+        self.assertEqual(row['raw_status'], 'warn')
+        self.assertEqual(row['document_ids'], [2, 3, 5, 6])
+        self.assertIsNone(row['transaction_scope']['payment_doc_id'])
+
+    def test_same_material_snapshot_reuses_graph_but_changed_value_does_not(self):
+        t = task()
+        with patch('app.assistant_business.run_business_analysis', return_value=output(t)):
+            receipt = resolve_groups(t, run_models=True)
+        old = NS(id=7, decision_model={'transaction_groups': receipt})
+        with patch('app.assistant_business.run_business_analysis') as sdk:
+            self.assertEqual(resolve_groups(t, run_models=False, previous_run=old)['reused_from_run_id'], 7)
+            t.documents[0].fields['amount'] = '101'
+            self.assertEqual(resolve_groups(t, run_models=False, previous_run=old)['execution_status'], 'not_run')
+        sdk.assert_not_called()
+
+    def test_two_scopes_do_not_share_c1_batch_or_duplicate_graph_per_rule(self):
+        pending = [(Question(str(i), 'fixture'), {'rule_id': str(i),
+            'source_definition': {'docs': ['COMMERCIAL_CONTRACT']},
+            'transaction_scope': {'scope_id': f'pi:{i}', 'document_ids': [i]}}) for i in (1, 2)]
+        batches = list(review_batches({}, pending))
+        self.assertEqual(len(batches), 2)
+        self.assertNotIn('transaction_scope', batches[0][1]['rules'][0])
+        self.assertEqual(batches[0][1]['transaction_scope']['scope_id'], 'pi:1')
+
+    def test_existing_decision_carrier_receives_graph_without_splitting_task_total(self):
+        t = task(); answer = output(t)
+        result = R17S01_PaymentTotalGteDrawdownSameCurrency().evaluate(build_bundle(t.documents))
+        with patch('app.assistant_business.run_business_analysis', return_value=answer), \
+                patch('app.business_review.c1_workflow.run_c1', return_value={'items': {}}):
+            rows, decision = evaluate_review(t, [result], run_models=True)
+        self.assertIn('transaction_groups', decision)
+        self.assertEqual(len([r for r in rows if r['rule_id'] == 'R17S01']), 1)
+        self.assertNotIn('transaction_scope', rows[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

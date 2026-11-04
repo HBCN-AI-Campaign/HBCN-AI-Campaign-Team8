@@ -366,6 +366,9 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
     from .c1 import VERSION
     from .c1_workflow import run_c1
     findings = [_finding(item) for item in results]
+    from .transaction_groups import resolve_groups, scope_findings
+    transaction_groups = resolve_groups(task, run_models=run_models, previous_run=previous_run)
+    findings = scope_findings(task, findings, transaction_groups)
     findings.extend(_parse_quality_findings(task))
     from .rule_settings import bind_rule_settings, snapshot_receipt
     bind_rule_settings(task, findings, rule_snapshot)
@@ -420,6 +423,7 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
             finding['requires_resolution'] = True
     decision['reuse_scope'] = {f['finding_id']: f['reuse_basis'] for f in findings}
     decision['rule_settings_snapshot'] = snapshot_receipt(rule_snapshot)
+    decision['transaction_groups'] = transaction_groups
     return findings, decision
 
 

@@ -14,7 +14,7 @@ from html import unescape
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-VERSION = "c1-material-groups-v2-20261104-rule-semantics"
+VERSION = "c1-material-groups-v3-20261104-payment-scopes"
 
 ANALYSIS_ISSUE_MESSAGES = {
     "incomplete_group_result": "SDK子规则结果缺失或格式不完整",
@@ -47,9 +47,16 @@ def run_business_analysis(operation, payload, *, model):
 
 
 def review_payload(context, batch, route):
-    return {**context, "rules": [rule for _, rule in batch], "items": [
+    # One group belongs to one batch; avoid repeating every relationship quote
+    # twice for every rule. Full association audit stays on each saved finding.
+    rules = [{k: v for k, v in (rule or {}).items() if k != 'transaction_scope'}
+             for _, rule in batch]
+    payload = {**context, "rules": rules, "items": [
         {"id": q.id, "definition": q.proposition, "rule_result": rule, "route": route}
-        for q, rule in batch]}
+        for (q, _), rule in zip(batch, rules)]}
+    if batch and (batch[0][1] or {}).get('transaction_scope'):
+        payload['transaction_scope'] = deepcopy(batch[0][1]['transaction_scope'])
+    return payload
 
 
 def review_batch_key(rule):
@@ -69,9 +76,13 @@ def review_batches(context, pending, route="deepseek"):
     """
     groups = {}
     for pair in pending:
-        groups.setdefault(review_batch_key(pair[1]), []).append(pair)
+        scope = ((pair[1] or {}).get('transaction_scope') or {}).get('scope_id')
+        groups.setdefault((review_batch_key(pair[1]), scope), []).append(pair)
     for batch in groups.values():
-        yield batch, review_payload(context, batch, route)
+        payload = review_payload(context, batch, route)
+        if (batch[0][1] or {}).get('transaction_scope'):
+            payload['transaction_scope'] = deepcopy(batch[0][1]['transaction_scope'])
+        yield batch, payload
 
 
 def _normalise_quote(value):

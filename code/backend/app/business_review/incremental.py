@@ -16,7 +16,7 @@ def code_version():
     files = list((root.parent / 'rule_engine').glob('*.py'))
     files += [root / name for name in ('c1.py', 'c1_workflow.py', 'c1_rule_review.py',
                                       'risk_baseline.py', 'incremental.py', 'verifications.py', 'service.py',
-                                      'rule_settings.py')]
+                                      'rule_settings.py', 'transaction_groups.py')]
     files += [root.parent / 'rule_management/sdk_adapter.py']
     files += list((root.parent / 'parsing').glob('*.py'))
     files += [root.parent / 'assistant_business.py', root.parent / 'assistant_readiness.py']
@@ -89,7 +89,8 @@ def batch_rule_dependencies(findings, snapshot):
             # editable prompt and inherit only the source group's docs.
             docs = definition.get('docs') or []
             definition = {'docs': docs, 'sub_rules': [{'docs': docs}]}
-        key = review_batch_key({'source_definition': definition})
+        key = (review_batch_key({'source_definition': definition}),
+               (finding.get('transaction_scope') or {}).get('scope_id'))
         groups.setdefault(key, []).append((finding, mapping))
     dependencies = {}
     for key, members in groups.items():
@@ -102,7 +103,8 @@ def batch_rule_dependencies(findings, snapshot):
         }]
                  for finding, mapping in members]
         for finding, _ in members:
-            dependencies[finding['finding_id']] = {'document_types': list(key), 'peers': peers}
+            dependencies[finding['finding_id']] = {'document_types': list(key[0]), 'peers': peers,
+                'transaction_scope': finding.get('transaction_scope')}
     return dependencies
 
 
@@ -143,6 +145,7 @@ def basis(task, finding, version, document_cache, *, rule_snapshot=None, batch_d
                                            input_hash=_digest(payload))
         documents.append(document_cache[doc.doc_code])
     payload = dict(policy=3, code_version=version, definition=definition,
+        transaction_scope=finding.get('transaction_scope'),
         identity=finding['finding_id'], task_facts=[task.borrower, task.drawdown_currency,
                                                    str(task.drawdown_amount)],
         document_index=sorted([dict(doc_code=d.doc_code, doc_id=getattr(d, 'id', None),

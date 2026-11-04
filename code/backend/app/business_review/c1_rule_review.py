@@ -27,6 +27,7 @@ _SOURCE_ALIASES = {
 
 # Interpret the existing source rule; these notes supply no case facts or result.
 _RULE_INTERPRETATION_NOTES = {
+    'R25S04': '先识别当前合同/发票/订单是否已有明确账期、起算事件及日期，再按该真实条款计算到期日并比较提款日；仅无明确期限时才使用现行规则的备用期间条件。日期字段空不能替代原文日期；按证据区分提款日、申请日及付款日。明确超过约定账期不能仅泛称需语义审核，也不能被同案无关缺口掩盖；条款修改或展期未提供就不编造，具体缺口按missing_evidence保留。',
     'R07S02': '先区分额度计价币种与可提用币种：额度表或USD等值上限不等于只允许该币种提款。结合本笔拟使用授信、主体及FOL对应品种的Utilization正文、utilization_currency和facility_terms核对，保留provided that等条件；RMB/CNY名称差异应按实际币种语义解释。跨品种条款不能直接套用；对应品种或条件有真实缺口时明确列出，不据单个allowed_currencies字段确定不通过，也不因别处出现允许币种就泛化通过。适用品种对应关系若仍影响本题结论，应给needs_review并说明，不能一边pass一边仅在提醒里要求确认该对应关系。本题只判断币种范围，其他不影响币种适用的额度/主体要求归其对应规则。',
     'R17S01': '按本条“币种相等时支付指令加总金额应大于等于提款金额”的实际条件判断，保留所有已提供的支付指令。其他规则中的授信名称、额度或日期疑点不能抹掉本题已有证据成立的同币种金额违反；只有本题适用性或计算输入有实际缺口时列明该缺口，不凭假设补出未提供的支付指令。',
     'R14S02': '顶层disbursement_threshold为空不证明FOL未约定。结合tranches、disbursement_method、facility_terms及相应正文查明门槛所属品种、借款人和计量对象；先列明条款的计算对象：单笔payment、提款总额或累计余额。若原件约束单笔payment，必须使用对应支付金额，不能用提款总额替代后认定已触发；原规则表达式与原件对象不一致应说明该差异，不能静默改套。若在所有有证据支持的可能条件下，已选择的支付方式均满足要求，可据此独立判断而不强制先确认借款人分组；若不同适用条件会改变本题结论，才列出具体未决点。不擅选某组门槛，也不用not_applicable掩盖已存在的条件条款。',
@@ -312,6 +313,12 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         if note := _RULE_INTERPRETATION_NOTES.get(finding['rule_id']):
             question_definition += ('\n原规则语义参考（仅在与本轮当前生效的检查条件一致时使用；'
                 '不得覆盖rule_snapshot中用户已编辑生效的描述、条件或适用范围）：' + note)
+        if finding.get('transaction_scope'):
+            question_definition += ('\n仅审核transaction_scope所指支付指令的交易材料组。'
+                '关系为AI工作推断，不是原件已核实；检查其理由、候选及未匹配引用。'
+                '关联不确定且影响本题时needs_review、review_issue=missing_evidence；'
+                '不以全案第一合同/订单为各组基准，不把其他组引用当作本组不一致，'
+                '也不能只选同号文件掩盖已有关联材料的错号。全案合计归全案规则，不在本组重新分摊。')
         if baseline:
             question_definition += (
                 "\n规则预设风险（实质违反时的通常影响，不是本案结论）：" +
@@ -341,6 +348,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             'rule_no', 'sub_no', 'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')},
             "rule_id": rid, "business_rule_id": finding['rule_id'],
             "risk_baseline": baseline,
+            **({'transaction_scope': deepcopy(finding['transaction_scope']),
+                'document_ids': finding['document_ids']} if finding.get('transaction_scope') else {}),
             "source_mapping": {k: v for k, v in source_mapping.items() if k not in {"source_definition", "mapping_rows"}},
             "source_mapping_rows": source_mapping.get("mapping_rows", []),
             "source_definition": source_definition,
@@ -406,8 +415,10 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
     for batch, payload in review_batches(base, pending):
         batch_questions = [q for q, _ in batch]
         associated_types = set(review_batch_key(batch[0][1]))
+        scoped_ids = (payload.get('transaction_scope') or {}).get('document_ids')
         payload['documents'] = [doc for doc in documents
-                                if not associated_types or doc['type_code'] in associated_types]
+                                if (not associated_types or doc['type_code'] in associated_types)
+                                and (scoped_ids is None or doc['doc_id'] in scoped_ids)]
         # No declared dependency means a directory-only first prompt, not a
         # second full-case inline copy. The authorized evidence tool still
         # receives every document through C1Client.authorized_documents.
