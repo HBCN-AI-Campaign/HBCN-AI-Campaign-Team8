@@ -16,22 +16,23 @@ from ..security import get_current_user, oauth2_scheme, require_role
 
 router = APIRouter(prefix='/workspace', tags=['assistant-workspace'])
 reviewer = Depends(require_role(models.Role.REVIEWER))
+assistant_user = Depends(require_role(models.Role.REVIEWER, models.Role.OPERATOR))
 
 
-@router.get('/sessions/{session_id}/files', dependencies=[reviewer])
+@router.get('/sessions/{session_id}/files', dependencies=[assistant_user])
 def files(session_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     session_for_user(db, session_id, user)
     return file_list(db, session_id)
 
 
-@router.post('/sessions/{session_id}/files', status_code=201, dependencies=[reviewer])
+@router.post('/sessions/{session_id}/files', status_code=201, dependencies=[assistant_user])
 def upload(session_id: int, file: UploadFile = File(...), db: Session = Depends(get_db),
            user=Depends(get_current_user)):
     session_for_user(db, session_id, user)
     return save_file(db, session_id, user.id, file.filename or '', file.file.read(MAX_FILE_BYTES + 1))
 
 
-@router.get('/sessions/{session_id}/files/{file_id}', dependencies=[reviewer])
+@router.get('/sessions/{session_id}/files/{file_id}', dependencies=[assistant_user])
 def download(session_id: int, file_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     session_for_user(db, session_id, user)
     record, path = find_file(db, session_id, file_id)
@@ -47,7 +48,7 @@ def execute(operation: dict, token: str = Depends(oauth2_scheme), db: Session = 
         user = db.get(models.User, claims['user_id'])
         if not run or run.status != 'running' or run.session_id != claims['session_id'] or run.user_id != claims['user_id']:
             raise ValueError('运行已结束')
-        if not user or not user.is_active or user.role != models.Role.REVIEWER:
+        if not user or not user.is_active or user.role not in (models.Role.REVIEWER, models.Role.OPERATOR):
             raise ValueError('用户不可用')
     except (JWTError, KeyError, ValueError) as exc:
         raise HTTPException(403, '工作区凭证无效、已过期或运行已结束') from exc

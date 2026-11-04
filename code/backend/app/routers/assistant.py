@@ -41,7 +41,7 @@ from .assistant_collaboration import router as collaboration_router
 
 router = APIRouter(
     tags=["assistant"],
-    dependencies=[Depends(require_role(models.Role.REVIEWER))],
+    dependencies=[Depends(require_role(models.Role.REVIEWER, models.Role.OPERATOR))],
     responses={code: {"model": AssistantHTTPError} for code in (401, 403, 404, 409)},
 )
 logger = logging.getLogger(__name__)

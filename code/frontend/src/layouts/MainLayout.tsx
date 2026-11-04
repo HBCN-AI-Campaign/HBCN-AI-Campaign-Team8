@@ -104,7 +104,7 @@ export default function MainLayout() {
           <VersionTag />
           <Button className="main-header-settings" aria-label="设置" type={isSettings ? 'primary' : 'text'}
             aria-current={isSettings ? 'page' : undefined} onClick={() => navigate('/settings/rules')}>设置</Button>
-          {role === 'reviewer' && <Button type={isAssistant || assistantOpen ? 'primary' : 'text'} icon={<RobotOutlined />} aria-label="慧眼助手" aria-expanded={assistantOpen} onClick={() => setAssistantOpen(value=>!value)}>慧眼助手</Button>}
+          {!taskCode && (role === 'reviewer' || role === 'operator') && <Button type={isAssistant || assistantOpen ? 'primary' : 'text'} icon={<RobotOutlined />} aria-label="慧眼助手" aria-expanded={assistantOpen} onClick={() => { if (!isAssistant) setAssistantOpen(value=>!value) }}>慧眼助手</Button>}
           <Tag color={tag.color}>{tag.label}</Tag>
           <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>
           <Dropdown menu={{ items: menuItems, onClick: onMenuClick }} placement="bottomRight">
@@ -118,7 +118,7 @@ export default function MainLayout() {
       <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : 20, overflow: isAssistant ? 'hidden' : 'auto', minHeight: 0 }}>
         <Outlet />
       </Content>
-      {!isAssistant && role === 'reviewer' && <Drawer rootClassName="assistant-float-drawer" className="assistant-float-shell"
+      {!isAssistant && !taskCode && (role === 'reviewer' || role === 'operator') && <Drawer rootClassName="assistant-float-drawer" className="assistant-float-shell"
         placement="right" open={assistantOpen} onClose={()=>setAssistantOpen(false)} mask={false} push={false}
         closable={false} destroyOnHidden={false} autoFocus={false} width="min(66.6667vw, 980px)" zIndex={900}
         rootStyle={{top:64}} styles={{body:{padding:0,overflow:'hidden'}}}>

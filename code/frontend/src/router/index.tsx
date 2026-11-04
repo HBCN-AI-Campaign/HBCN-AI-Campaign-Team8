@@ -55,7 +55,7 @@ export const router = createBrowserRouter([
         element: <CreateTaskRoute />,
       },
       { path: 'tasks/:code', element: <TaskObjectView /> },
-      { path: 'assistant', element: <ProtectedRoute reviewerOnly><Suspense fallback={<Spin tip="加载慧眼助手"><div style={{ minHeight: 200 }} /></Spin>}><AssistantView /></Suspense></ProtectedRoute> },
+      { path: 'assistant', element: <ProtectedRoute><Suspense fallback={<Spin tip="加载慧眼助手"><div style={{ minHeight: 200 }} /></Spin>}><AssistantView /></Suspense></ProtectedRoute> },
       {
         path: 'settings',
         element: <SettingsLayout />,

@@ -30,7 +30,7 @@ workers: dict[str, asyncio.Task] = {}
 def session_for_user(db: Session, session_id: int, user: models.User) -> models.AssistantSession:
     db.refresh(user)
     session = db.get(models.AssistantSession, session_id)
-    if not user.is_active or user.role != models.Role.REVIEWER or not session:
+    if not user.is_active or user.role not in (models.Role.REVIEWER, models.Role.OPERATOR) or not session:
         raise HTTPException(404, "助手会话不存在或无权访问")
     if session.user_id != user.id:
         member = db.query(AssistantMember).populate_existing().filter_by(session_id=session_id, user_id=user.id).first()
@@ -38,8 +38,6 @@ def session_for_user(db: Session, session_id: int, user: models.User) -> models.
             raise HTTPException(404, "助手会话不存在或无权访问")
     if session.task_code and not task_for_user(db, user, session.task_code):
         raise HTTPException(404, "任务不存在或无权访问")
-    if user.role != models.Role.REVIEWER and is_shared(db, session.id):
-        raise HTTPException(404, "助手会话不存在或无权访问")
     return session
 
 
@@ -54,8 +52,7 @@ def visible_sessions(db: Session, user: models.User):
         models.AssistantSession.id.in_(joined) if user.role == models.Role.REVIEWER else False,
     )).order_by(models.AssistantSession.updated_at.desc()).all()
     return [row for row in rows
-            if (not row.task_code or task_for_user(db, user, row.task_code))
-            and (user.role == models.Role.REVIEWER or not is_shared(db, row.id))]
+            if not row.task_code or task_for_user(db, user, row.task_code)]
 
 
 def author_out(db: Session, message: models.AssistantMessage) -> dict:

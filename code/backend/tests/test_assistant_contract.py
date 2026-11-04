@@ -24,7 +24,7 @@ class ContractTests(unittest.TestCase):
     def test_contract_is_authenticated_and_independent_of_runtime_readiness(self):
         path = '/api/assistant/v1/contract'
         self.assertEqual(self.client.get(path).status_code, 401)
-        self.assertEqual(self.client.get(path, headers=self.operator_headers).status_code, 403)
+        self.assertEqual(self.client.get(path, headers=self.operator_headers).status_code, 200)
         info = self.client.get(path, headers=self.reviewer_headers).json()
         self.assertEqual(info['contract_version'], '1.3.0')
         self.assertEqual(info['limits']['content_chars'], 8000)
@@ -44,9 +44,9 @@ class ContractTests(unittest.TestCase):
         new = self.client.get(f'/api/assistant/v1/sessions/{identifier}', headers=self.reviewer_headers)
         self.assertEqual(old.json(), new.json())
         for prefix in ('/api/assistant', '/api/assistant/v1'):
-            self.assertEqual(self.client.get(f'{prefix}/sessions/{identifier}', headers=self.operator_headers).status_code, 403)
+            self.assertEqual(self.client.get(f'{prefix}/sessions/{identifier}', headers=self.operator_headers).status_code, 404)
             self.assertEqual(self.client.post(f'{prefix}/sessions/{identifier}/runs', headers=self.operator_headers,
-                                             json={'content': '禁止调用'}).status_code, 403)
+                                             json={'content': '禁止调用'}).status_code, 404)
 
     def test_openapi_matches_reviewed_v1_baseline(self):
         baseline = Path(__file__).resolve().parents[3] / 'docs/ai-assistant/contracts/assistant-v1.openapi.json'
@@ -136,7 +136,7 @@ class ContractTests(unittest.TestCase):
                                    json={'content': '核对'}).json()
         path = f"/api/assistant/v1/sessions/{room['id']}/runs/{run['id']}"
         self.assertEqual(self.client.get(path, headers=expert_headers).status_code, 200)
-        self.assertEqual(self.client.get(path, headers=self.operator_headers).status_code, 403)
+        self.assertEqual(self.client.get(path, headers=self.operator_headers).status_code, 404)
         wrong = f"/api/assistant/v1/sessions/{other['id']}/runs/{run['id']}"
         self.assertEqual(self.client.get(wrong, headers=self.reviewer_headers).status_code, 404)
         self.assertEqual(self.client.get(path + '-missing', headers=self.reviewer_headers).status_code, 404)

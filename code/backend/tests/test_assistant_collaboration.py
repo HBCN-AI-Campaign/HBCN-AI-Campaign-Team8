@@ -68,7 +68,7 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(self.client.get(self.base, headers=self.expert_headers).status_code, 404)
 
     def test_experts_use_real_profiles_and_reviewer_permissions(self):
-        self.assertEqual(self.client.get('/api/assistant/experts', headers=self.operator_headers).status_code, 403)
+        self.assertEqual(self.client.get('/api/assistant/experts', headers=self.operator_headers).status_code, 200)
         self.client.put('/api/assistant/experts/me', headers=self.expert_headers,
                         json={"specialty": "国际单证", "bio": "核验贸易材料", "tags": ["提单", "贸易融资"]})
         people = self.client.get('/api/assistant/experts', params={"session_id": self.room, "q": "提单"}, headers=self.reviewer_headers).json()
@@ -78,7 +78,7 @@ class CollaborationTests(unittest.TestCase):
         result = self.client.post(self.base + '/members', headers=self.reviewer_headers, json={"user_id": self.operator_id})
         self.assertEqual(result.status_code, 404)
 
-    def test_operator_cannot_call_collaboration_or_model_routes(self):
+    def test_operator_cannot_manage_skills_or_access_another_users_room(self):
         operations = [
             ('GET', '/api/assistant/skill-library', None),
             ('GET', '/api/assistant/experts/me', None),
@@ -93,7 +93,7 @@ class CollaborationTests(unittest.TestCase):
             for method, path, payload in operations:
                 with self.subTest(method=method, path=path):
                     result = self.client.request(method, path, headers=self.operator_headers, json=payload)
-                    self.assertEqual(result.status_code, 403)
+                    self.assertEqual(result.status_code, 403 if '/skill-library' in path or '/experts/me' in path else 404)
             model.assert_not_called()
 
     def test_self_profile_is_independent_of_directory_limit_and_current_search(self):

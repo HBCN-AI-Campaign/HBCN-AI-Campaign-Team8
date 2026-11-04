@@ -131,7 +131,7 @@ class WorkspaceTests(unittest.TestCase):
         self.client.delete(f'/api/assistant/v1/sessions/{self.room}/members/{self.other_id}', headers=self.reviewer_headers)
         self.assertEqual(self.client.get(url, headers=self.other_headers).status_code, 404)
         self.assertEqual(self.execute(capability, action='list_files').status_code, 403)
-        self.assertEqual(self.client.get(self.base, headers=self.operator_headers).status_code, 403)
+        self.assertEqual(self.client.get(self.base, headers=self.operator_headers).status_code, 404)
 
     def test_capability_is_not_login_token_and_finished_run_is_denied(self):
         self.upload()

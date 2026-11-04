@@ -23,12 +23,13 @@ from ..assistant_service import task_for_user
 from ..assistant_skills import (custom_skill_document, get_skill_for_user,
     list_skills, list_user_skills, new_custom_skill_id, skill_content_hash, export_skill_document)
 from ..database import get_db
-from ..security import get_current_user
+from ..security import get_current_user, require_role
 
 router = APIRouter()
+reviewer = Depends(require_role(models.Role.REVIEWER))
 
 
-@router.get("/skill-library", response_model=list[AssistantLibrarySkillOut])
+@router.get("/skill-library", response_model=list[AssistantLibrarySkillOut], dependencies=[reviewer])
 def skill_library(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     installed = {row.skill_id: row for row in db.query(AssistantUserSkill).filter_by(user_id=user.id)}
     result = []
@@ -49,7 +50,7 @@ def skill_library(db: Session = Depends(get_db), user: models.User = Depends(get
     return result
 
 
-@router.post("/skill-library/custom", response_model=AssistantCustomSkillOut, status_code=201)
+@router.post("/skill-library/custom", response_model=AssistantCustomSkillOut, status_code=201, dependencies=[reviewer])
 def create_custom_skill(payload: AssistantCustomSkillIn, db: Session = Depends(get_db),
                         user: models.User = Depends(get_current_user)):
     skill_id = new_custom_skill_id(user.id)
@@ -63,7 +64,7 @@ def create_custom_skill(payload: AssistantCustomSkillIn, db: Session = Depends(g
     return get_skill_for_user(db, user.id, skill_id)
 
 
-@router.get("/skill-library/custom/{skill_id}", response_model=AssistantCustomSkillDetail)
+@router.get("/skill-library/custom/{skill_id}", response_model=AssistantCustomSkillDetail, dependencies=[reviewer])
 def custom_skill_detail(skill_id: str, db: Session = Depends(get_db),
                         user: models.User = Depends(get_current_user)):
     skill = get_skill_for_user(db, user.id, skill_id)
@@ -72,7 +73,7 @@ def custom_skill_detail(skill_id: str, db: Session = Depends(get_db),
     return skill
 
 
-@router.put("/skill-library/custom/{skill_id}", response_model=AssistantCustomSkillOut)
+@router.put("/skill-library/custom/{skill_id}", response_model=AssistantCustomSkillOut, dependencies=[reviewer])
 def update_custom_skill(skill_id: str, payload: AssistantCustomSkillUpdate, db: Session = Depends(get_db),
                         user: models.User = Depends(get_current_user)):
     row = db.get(AssistantCustomSkill, skill_id)
@@ -95,7 +96,7 @@ def update_custom_skill(skill_id: str, payload: AssistantCustomSkillUpdate, db: 
     return get_skill_for_user(db, user.id, skill_id)
 
 
-@router.delete("/skill-library/custom/{skill_id}")
+@router.delete("/skill-library/custom/{skill_id}", dependencies=[reviewer])
 def delete_custom_skill(skill_id: str, expected_revision: int = Query(ge=1), db: Session = Depends(get_db),
                         user: models.User = Depends(get_current_user)):
     row = db.get(AssistantCustomSkill, skill_id)
@@ -112,7 +113,7 @@ def delete_custom_skill(skill_id: str, expected_revision: int = Query(ge=1), db:
     return {"deleted": True}
 
 
-@router.get("/skill-library/{skill_id}/export", response_model=AssistantSkillExport)
+@router.get("/skill-library/{skill_id}/export", response_model=AssistantSkillExport, dependencies=[reviewer])
 def export_skill(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     skill = get_skill_for_user(db, user.id, skill_id)
     if not skill:
@@ -120,7 +121,7 @@ def export_skill(skill_id: str, db: Session = Depends(get_db), user: models.User
     return {"filename": f"{skill_id}/SKILL.md", "content": export_skill_document(skill)}
 
 
-@router.get("/skill-library/{skill_id}", response_model=AssistantSkillDetail)
+@router.get("/skill-library/{skill_id}", response_model=AssistantSkillDetail, dependencies=[reviewer])
 def skill_detail(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     skill = get_skill_for_user(db, user.id, skill_id)
     if not skill:
@@ -128,7 +129,7 @@ def skill_detail(skill_id: str, db: Session = Depends(get_db), user: models.User
     return skill
 
 
-@router.put("/skill-library/{skill_id}")
+@router.put("/skill-library/{skill_id}", dependencies=[reviewer])
 def install_skill(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     skill = get_skill_for_user(db, user.id, skill_id)
     if not skill:
@@ -140,7 +141,7 @@ def install_skill(skill_id: str, db: Session = Depends(get_db), user: models.Use
     return {"installed": True, "version": saved.version}
 
 
-@router.delete("/skill-library/{skill_id}")
+@router.delete("/skill-library/{skill_id}", dependencies=[reviewer])
 def uninstall_skill(skill_id: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     saved = db.get(AssistantUserSkill, (user.id, skill_id))
     if saved:
@@ -150,8 +151,8 @@ def uninstall_skill(skill_id: str, db: Session = Depends(get_db), user: models.U
 
 def owner_session(db, user, session_id):
     session = session_for_user(db, session_id, user)
-    if session.user_id != user.id or user.role != models.Role.REVIEWER:
-        raise HTTPException(403, "仅会话创建审核人员可管理成员")
+    if session.user_id != user.id:
+        raise HTTPException(403, "仅会话创建者可管理成员")
     return session
 
 
@@ -189,8 +190,6 @@ def update_profile(payload: ProfileIn, db: Session = Depends(get_db), user: mode
 @router.get("/experts", response_model=list[AssistantExpertOut])
 def experts(session_id: int | None = None, q: str = Query(default="", max_length=128),
             db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    if user.role != models.Role.REVIEWER:
-        raise HTTPException(403, "专家目录仅面向审核人员")
     session = session_for_user(db, session_id, user) if session_id else None
     candidates = db.query(models.User, AssistantExpertProfile).outerjoin(
         AssistantExpertProfile, models.User.id == AssistantExpertProfile.user_id
