@@ -10,7 +10,7 @@ import json
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
-VERSION = 'payment-material-groups/1'
+VERSION = 'payment-material-groups/2'
 SUPPORT = {'COMMERCIAL_CONTRACT', 'COMMERCIAL_ORDER', 'PROFORMA_INVOICE',
            'WAYBILL', 'CUSTOMS_DECLARATION'}
 FIELDS = {'contract_no', 'order_no', 'invoice_no', 'proforma_invoice_no',
@@ -107,13 +107,34 @@ def association_payload(task):
                       if d['type_code'] == 'PAYMENT_INSTRUCTION']}
 
 
+def _supported_document_ids(group):
+    """Only supported paths rooted in this PI establish a working assignment."""
+    selected = {group['payment_doc_id']} if group.get('payment_doc_id') is not None else set()
+    changed = True
+    while changed:
+        before = set(selected)
+        for edge in group['relations']:
+            ends = {edge['from_doc_id'], edge['to_doc_id']}
+            if edge['association_status'] == 'supported' and ends.intersection(selected):
+                selected.update(ends)
+        changed = before != selected
+    return selected
+
+
+def _unassigned_document_ids(documents, groups):
+    assigned = set().union(*(_supported_document_ids(g) for g in groups))
+    return sorted(d['doc_id'] for d in documents
+                  if d['type_code'] in SUPPORT and d['doc_id'] not in assigned)
+
+
 def resolve_groups(task, *, run_models, previous_run=None):
     from ..assistant_business import run_business_analysis
     payload = association_payload(task)
     basis = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True,
         default=str).encode()).hexdigest()
     receipt = {'version': VERSION, 'input_basis': basis, 'groups': [], 'model_trace': [],
-               'execution_status': 'not_run'}
+               'execution_status': 'not_run',
+               'unassigned_document_ids': _unassigned_document_ids(payload['documents'], [])}
     if not payload['items']:
         if any(d['type_code'] in SUPPORT for d in payload['documents']):
             receipt['groups'] = [{'scope_id': 'unassigned:trade-materials',
@@ -197,12 +218,8 @@ def resolve_groups(task, *, run_models, previous_run=None):
             receipt['execution_status'] = 'incomplete'
         receipt['groups'].append(group)
     # Failed inference still produces an explicit unresolved group, not a stop.
-    assigned = {g['payment_doc_id'] for g in receipt['groups']}
-    for group in receipt['groups']:
-        for edge in group['relations']:
-            assigned.update((edge['from_doc_id'], edge['to_doc_id']))
-    receipt['unassigned_document_ids'] = sorted(i for i, d in by_id.items()
-        if d['type_code'] in SUPPORT and i not in assigned)
+    receipt['unassigned_document_ids'] = _unassigned_document_ids(
+        payload['documents'], receipt['groups'])
     return receipt
 
 
@@ -224,18 +241,10 @@ def scope_findings(task, findings, receipt):
             scoped.append(finding)
             continue
         for group in receipt['groups']:
-            selected = {group['payment_doc_id']} if group['payment_doc_id'] in docs else set()
+            selected = _supported_document_ids(group)
             candidates = set()
             # Each response belongs to ONE PI. Traverse its supported edges in
             # both directions; uncertain edges never become supported by reachability.
-            changed = True
-            while changed:
-                before = set(selected)
-                for edge in group['relations']:
-                    ends = {edge['from_doc_id'], edge['to_doc_id']}
-                    if edge['association_status'] == 'supported' and ends.intersection(selected):
-                        selected.update(ends)
-                changed = before != selected
             for edge in group['relations']:
                 if edge['association_status'] == 'uncertain':
                     candidates.update({edge['from_doc_id'], edge['to_doc_id']} - selected)

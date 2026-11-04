@@ -56,6 +56,7 @@ class TransactionGroupsTests(unittest.TestCase):
         self.assertEqual([r['raw_status'] for r in rows], ['pass', 'pass'])
         self.assertEqual(len({r['finding_id'] for r in rows}), 2)
         self.assertEqual(receipt['groups'][0]['source_verification'], 'not_independently_verified')
+        self.assertEqual(receipt['unassigned_document_ids'], [])
 
     def test_uncertain_edges_do_not_become_supported_through_a_shared_material(self):
         t = task()
@@ -66,6 +67,7 @@ class TransactionGroupsTests(unittest.TestCase):
         self.assertEqual(row['raw_status'], 'warn')
         self.assertEqual(row['transaction_scope']['association_state'], 'needs_review')
         self.assertIn(5, row['document_ids'])  # alternatives visible, never chosen by order
+        self.assertEqual(receipt['unassigned_document_ids'], [2, 3])
 
     def test_bad_edge_does_not_erase_good_edges_and_foreign_source_is_retained_as_error(self):
         t = task(); answer = output(t)
@@ -91,6 +93,7 @@ class TransactionGroupsTests(unittest.TestCase):
             receipt = resolve_groups(t, run_models=False)
         sdk.assert_not_called()
         self.assertEqual([r['raw_status'] for r in scope_findings(t, findings(t), receipt)], ['warn', 'warn'])
+        self.assertEqual(receipt['unassigned_document_ids'], [2, 3, 5, 6])
 
     def test_no_payment_keeps_all_trade_materials_without_first_contract(self):
         t = task()
@@ -102,6 +105,7 @@ class TransactionGroupsTests(unittest.TestCase):
         self.assertEqual(row['raw_status'], 'warn')
         self.assertEqual(row['document_ids'], [2, 3, 5, 6])
         self.assertIsNone(row['transaction_scope']['payment_doc_id'])
+        self.assertEqual(receipt['unassigned_document_ids'], [2, 3, 5, 6])
 
     def test_same_material_snapshot_reuses_graph_but_changed_value_does_not(self):
         t = task()
