@@ -23,7 +23,11 @@ def _protected_keys(doc):
 
 
 def _native_source_pages(bound, document, pending):
-    """Read only source-referenced PDF pages; never OCR or modify the receipt."""
+    """Read referenced pages, or native document text when no field scope exists.
+
+    A missing candidate page does not mean the bound original lacks the field.
+    Never OCR, infer coordinates, or modify the immutable receipt here.
+    """
     from .adapter import document_path
     from ..parsing.cache import file_digest
     receipt = (bound.fields or {}).get('_parsing') or {}
@@ -38,7 +42,7 @@ def _native_source_pages(bound, document, pending):
             return mismatch('ORIGINAL_HASH_MISMATCH')
     except OSError:
         return mismatch('ORIGINAL_UNREADABLE')
-    pages, issues = {}, []
+    pages, issues, unscoped_keys = {}, [], []
     for field in pending:
         numbers = set()
         def visit(value):
@@ -65,10 +69,10 @@ def _native_source_pages(bound, document, pending):
             for key in ('candidates', 'row_results', 'table_scope'):
                 visit(field.get(key))
         if not numbers:
-            issues.append({'doc_code': code, 'field_key': field['key'], 'code': 'NATIVE_SOURCE_PAGES_UNAVAILABLE'})
+            unscoped_keys.append(field['key'])
         for number in numbers:
             pages.setdefault(number, []).append(field['key'])
-    if not pages:
+    if not pages and not unscoped_keys:
         return [], issues
     if path.suffix.lower() != '.pdf':
         return [], issues + [{'doc_code': code, 'code': 'NATIVE_SOURCE_NOT_PDF'}]
@@ -76,6 +80,10 @@ def _native_source_pages(bound, document, pending):
     try:
         import pdfplumber
         with pdfplumber.open(path) as pdf:
+            # Read actual native text for the AI to locate the field itself.
+            # Explicit but invalid page references still remain local gaps.
+            for number in range(1, len(pdf.pages) + 1) if unscoped_keys else ():
+                pages.setdefault(number, []).extend(unscoped_keys)
             for number, keys in sorted(pages.items()):
                 if number < 1 or number > len(pdf.pages):
                     issues.append({'doc_code': code, 'page': number, 'field_keys': sorted(keys),

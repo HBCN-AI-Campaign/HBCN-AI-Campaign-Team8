@@ -50,6 +50,18 @@ def answer(identity, value):
         reason='new source-based decision', reminder=[], evidence_refs=[])
 
 
+def retain_other_field_decisions(task, receipt):
+    # This fixture tests obsolete borrowers/facility_terms decisions. Other
+    # revised definitions already have a decision for their current basis.
+    from app.parsing.pipeline import _field_resolution_basis
+    definitions = field_resolution_definitions('FACILITY_LETTER')
+    for layer in ('_parsing', '_parsing_current'):
+        for key, audit in task.documents[0].fields[layer]['fields'].items():
+            if key not in {'borrowers', 'facility_terms'} and definitions[key].get('semantic_revision'):
+                audit['machine']['ai_resolution_basis'] = _field_resolution_basis(
+                    receipt['documents'][0], audit['machine'], definitions[key])
+
+
 def fixture():
     definitions = field_resolution_definitions('FACILITY_LETTER')
     receipt_fields = []
@@ -83,7 +95,9 @@ def fixture():
         fields={**values, '_parsing': imported, '_parsing_current': deepcopy(imported)})
     receipt = {'documents': [dict(doc_code='FOL', type_code='FACILITY_LETTER',
         source_sha256='original-sha', pdf_file=document.pdf_file, fields=receipt_fields)]}
-    return SimpleNamespace(id=7, documents=[document]), receipt
+    task = SimpleNamespace(id=7, documents=[document])
+    retain_other_field_decisions(task, receipt)
+    return task, receipt
 
 
 class DefinitionReuseTests(unittest.TestCase):
@@ -170,7 +184,8 @@ class DefinitionReuseTests(unittest.TestCase):
     def test_native_source_pages_change_redecides_same_field_with_same_file_hash(self):
         task, receipt = fixture()
         task.documents[0].fields['_field_edits'] = [{'field_key': 'facility_terms'}]
-        receipt['documents'][0]['source_text_pages'] = [dict(page=1, text='Original native source')]
+        receipt['documents'][0]['source_text_pages'] = [dict(page=1, text='Original native source',
+                                                          field_keys=['borrowers'])]
         result, _ = self.execute(task, receipt)
         self.apply_result(task, result)
         old_basis = deepcopy(next(f for f in result['documents'][0]['fields']
@@ -272,6 +287,7 @@ class NativeSourceRefreshTests(unittest.TestCase):
         self.receipt['documents'][0]['source_sha256'] = self.digest
         for key in ('_parsing', '_parsing_current'):
             self.task.documents[0].fields[key]['source_sha256'] = self.digest
+        retain_other_field_decisions(self.task, self.receipt)
         root_patch = patch('app.config.UPLOAD_DIR', self.root)
         root_patch.start(); self.addCleanup(root_patch.stop)
         self.reads = []
@@ -374,6 +390,7 @@ class NativeSourceRefreshTests(unittest.TestCase):
                     good.fields[key]['source_doc_code'] = 'OTHER'
                 self.root.joinpath('other.pdf').write_bytes(self.path.read_bytes())
                 other = deepcopy(receipt['documents'][0]); other.update(doc_code='OTHER', pdf_file=good.pdf_file)
+                retain_other_field_decisions(SimpleNamespace(documents=[good]), {'documents': [other]})
                 task.documents.append(good); receipt['documents'].append(other)
                 if mode == 'hash':
                     task.documents[0].fields['_parsing']['source_sha256'] = 'different'
@@ -402,7 +419,7 @@ class NativeSourceRefreshTests(unittest.TestCase):
                 self.assertEqual(sent['row_results'], old['row_results'])
                 self.assertEqual(len(calls[0]['items']), 2)
 
-    def test_out_of_range_or_no_scope_never_reads_whole_document(self):
+    def test_out_of_range_keeps_local_gap_but_missing_scope_reads_bound_native_text(self):
         self.set_page('borrowers', 99)
         result, calls = self.execute()
         self.assertEqual([i['id'] for i in calls[0]['items']], ['FOL:borrowers', 'FOL:facility_terms'])
@@ -418,9 +435,18 @@ class NativeSourceRefreshTests(unittest.TestCase):
         self.reads.clear()
         self.set_page('borrowers', 1)
         next(f for f in self.receipt['documents'][0]['fields'] if f['key'] == 'borrowers')['row_results'] = []
-        _, calls = self.execute()
-        self.assertEqual(self.reads, [3])
-        self.assertIn('NATIVE_SOURCE_PAGES_UNAVAILABLE', [i['code'] for i in calls[0]['documents'][0]['source_text_issues']])
+        original = deepcopy(self.task.documents[0].fields['_parsing'])
+        result, calls = self.execute()
+        self.assertEqual(self.reads, [1, 2, 3])
+        pages = calls[0]['documents'][0]['source_text_pages']
+        self.assertEqual([p['text'] for p in pages], self.texts)
+        self.assertEqual([p['field_keys'] for p in pages],
+                         [['borrowers'], ['borrowers'], ['borrowers', 'facility_terms']])
+        self.assertEqual(calls[0]['documents'][0]['source_text_issues'], [])
+        self.assertTrue(all(p['source_sha256'] == self.digest and 'bbox' not in p for p in pages))
+        self.apply(result)
+        self.assertEqual(self.task.documents[0].fields['_parsing'], original)
+        self.assertEqual(self.execute()[1], [])
 
 
 if __name__ == '__main__':
