@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert, Button, Dropdown, Input, Segmented, Select, Spin, Tooltip, Typography } from 'antd'
-import { CloseOutlined, ExpandOutlined, MinusOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, ShrinkOutlined, StopOutlined } from '@ant-design/icons'
+import { CloseOutlined, ExpandOutlined, MinusOutlined, PaperClipOutlined, PlusOutlined, SendOutlined, ShrinkOutlined, StopOutlined, TeamOutlined } from '@ant-design/icons'
 import { useAssistant } from '@/assistant/useAssistant'
 import { renderMarkdownWithEvidence } from '@/assistant/markdown'
 import { ConversationFiles } from '@/assistant/ConversationFiles'
+import { CollaborationPanel } from '@/assistant/CollaborationPanel'
+import { MemberPresence } from '@/assistant/MemberPresence'
 import { KnowledgeSource } from '@/assistant/KnowledgeLibrary'
 import { isRagLocator, type RagSource } from '@/assistant/ragApi'
 import type { AssistantCitation } from '@/assistant/types'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
+import '@/assistant/assistant-panels.css'
 import './WorkbenchAssistant.css'
 
 export interface WorkbenchAssistantContext {
@@ -46,6 +49,7 @@ function WorkbenchAssistantRoom({ taskCode, context, onCollapse, onExpand, expan
   const [selectedText, setSelectedText] = useState('')
   const [filesOpen, setFilesOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [collaborationOpen, setCollaborationOpen] = useState(false)
   const [mode, setMode] = useState('问 AI')
   const [ragSource, setRagSource] = useState<RagSource | null>(null)
   const [pdfSource, setPdfSource] = useState<AssistantCitation | null>(null)
@@ -55,6 +59,7 @@ function WorkbenchAssistantRoom({ taskCode, context, onCollapse, onExpand, expan
   const busy = assistant.loading || assistant.switching || assistant.sending || uploading
   const waiting = Boolean(assistant.activeRun) && mode !== '发给成员'
   const sessions = assistant.sessions.filter(session => session.task_code === taskCode)
+  const activeSession = sessions.find(session => session.id === assistant.activeId)
   const pageLabel = (page?: number) => Number.isInteger(page) && Number(page) > 0 ? `第 ${page} 页` : '位置未标定'
 
   useEffect(() => {
@@ -81,19 +86,26 @@ function WorkbenchAssistantRoom({ taskCode, context, onCollapse, onExpand, expan
       : [...items, { ...reference }])
   }
 
-  const send = () => {
-    if (!draft.trim() || busy || waiting || !taskCode || assistant.taskCode !== taskCode) return
-    const content = references.length ? `${draft.trim()}\n\n以下为用户选择的参考内容，请区分用户补充与原件事实，仅解释，不修改业务数据或流程：\n${references.map((item, index) =>
+  const send = (organize = false) => {
+    if (!draft.trim() || busy || (organize ? assistant.activeRun : waiting) || !taskCode || assistant.taskCode !== taskCode) return
+    const question = organize ? `请根据下面的问题和用户选定的引用，整理一份可供专家讨论的简短咨询稿。\n读取当前任务中与问题相关的获授权材料和已有审核结果，说明问题、必要背景、比较点、需要专家判断的事项，附可核对的文件编号和真实页码；未标定的页码不要猜测。用户补充的背景与原件已证明的事实分开表述，疑点如实保留，不为整理而重新审核全案。仅返回可编辑的咨询正文，不邀请、不发送给任何人，不修改字段、材料关系、正式邮件或流程。\n\n用户的问题与补充：\n${draft.trim()}` : draft.trim()
+    const content = references.length ? `${question}\n\n以下为用户选择的参考内容，请区分用户补充与原件事实，仅解释，不修改业务数据或流程：\n${references.map((item, index) =>
       `\n[用户引用 ${index + 1}] ${item.label}${item.docId ? ` · 文件ID：${item.docId}` : ''} · ${pageLabel(item.page)}\n${item.text || '仅提供文件标识，原文请从当前任务获授权材料读取。'}`,
-    ).join('\n')}` : draft.trim()
+    ).join('\n')}` : question
     if (content.length > 8000) {
       assistant.setError('问题与引用合计超过 8000 字，请缩短问题或移除部分引用后发送。')
       return
     }
     follow.current = true
+    if (organize) setMode('问 AI')
     const accepted = () => { setDraft(''); setReferences([]) }
-    if (mode === '发给成员' && assistant.shared) void assistant.discuss(content, accepted)
+    if (!organize && mode === '发给成员' && assistant.shared) void assistant.discuss(content, accepted)
     else void assistant.send(content, accepted, { source_policy: 'auto' })
+  }
+
+  const openCollaboration = async () => {
+    if (busy || assistant.activeRun || assistant.taskCode !== taskCode) return
+    if (await assistant.prepareCollaboration()) setCollaborationOpen(true)
   }
 
   const showCitation = (citation: AssistantCitation) => {
@@ -147,7 +159,10 @@ function WorkbenchAssistantRoom({ taskCode, context, onCollapse, onExpand, expan
           </div>)}</details>}
           {message.status === 'completed' && !message.citations.length && <small className="wb-assistant-muted">本轮未提供可核验引用，请结合原件核对。</small>}
           {['error', 'stopped'].includes(message.status) && <p className="wb-assistant-incomplete">{message.status === 'stopped' ? '已停止接收，答复可能不完整。' : '本轮未完成，请查看错误提示。'}</p>}
-          {message.content && !message.streaming && <Typography.Paragraph copyable={{ text: message.content }} className="wb-assistant-copy">复制答复</Typography.Paragraph>}
+          {message.content && !message.streaming && <div className="wb-assistant-reply-actions">
+            <Typography.Paragraph copyable={{ text: message.content }} className="wb-assistant-copy">复制答复</Typography.Paragraph>
+            {message.status === 'completed' && <Button type="link" size="small" disabled={busy || Boolean(assistant.activeRun)} onClick={() => setDraft(value => [value.trim(), message.content].filter(Boolean).join('\n\n'))}>带入输入框</Button>}
+          </div>}
         </>}
       </article>)}
     </div>
@@ -171,14 +186,18 @@ function WorkbenchAssistantRoom({ taskCode, context, onCollapse, onExpand, expan
           if (key === 'selection' && selectedText) addReference({ key: `selection:${selectedText}`, label: '用户选中文字（来源位置未标定）', text: selectedText })
           if (key === 'files') setFilesOpen(value => !value)
         } }}><Button icon={<PaperClipOutlined />} size="small" disabled={busy}>引用 / 附件</Button></Dropdown>
+        <Button size="small" disabled={!draft.trim() || busy || Boolean(assistant.activeRun) || assistant.taskCode !== taskCode} onClick={() => send(true)}>AI 整理咨询</Button>
+        <Tooltip title="沿用当前会话邀请同事讨论，不改变审核流程"><Button icon={<TeamOutlined />} size="small" disabled={busy || Boolean(assistant.activeRun) || assistant.taskCode !== taskCode} onClick={() => void openCollaboration()}>协作</Button></Tooltip>
         <div className="wb-assistant-send-actions">
           {assistant.shared && <Segmented size="small" aria-label="发送方式" options={['问 AI', '发给成员']} value={mode} disabled={busy} onChange={value => setMode(String(value))} />}
-          {(assistant.sending || assistant.activeRun) && mode !== '发给成员' ? <Button size="small" icon={<StopOutlined />} disabled={!assistant.sending} onClick={assistant.stop}>停止</Button> : <Button type="primary" size="small" icon={<SendOutlined />} loading={assistant.sending} disabled={!draft.trim() || busy || waiting || !taskCode || assistant.taskCode !== taskCode} onClick={send}>{mode === '发给成员' ? '发给成员' : '发送'}</Button>}
+          {(assistant.sending || assistant.activeRun) && mode !== '发给成员' ? <Button size="small" icon={<StopOutlined />} disabled={!assistant.sending} onClick={assistant.stop}>停止</Button> : <Button type="primary" size="small" icon={<SendOutlined />} loading={assistant.sending} disabled={!draft.trim() || busy || waiting || !taskCode || assistant.taskCode !== taskCode} onClick={() => send()}>{mode === '发给成员' ? '发给成员' : '发送'}</Button>}
         </div>
       </div>
       {filesOpen && <ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={busy || Boolean(assistant.activeRun)} onUploading={setUploading} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id || ''}`} />}
-      <small className="wb-assistant-muted">Enter 发送，Shift + Enter 换行。加入引用不会自动发送。图片与智能咨询整理尚未接入；专家协作沿用完整页。</small>
+      {activeSession && <MemberPresence session={activeSession} revision={assistant.membershipEvents.length} onChanged={assistant.refreshSession} />}
+      <small className="wb-assistant-muted">Enter 发送，Shift + Enter 换行。咨询稿可带入输入框修改后再发给成员；加入引用不会自动发送。图片附件暂不支持。</small>
     </div>
+    <CollaborationPanel open={collaborationOpen} onClose={() => setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={[draft, ...references.map(item => item.text)].join('\n')} showShowcase={false} />
     {ragSource && <KnowledgeSource source={ragSource} onClose={() => setRagSource(null)} />}
     {pdfSource?.pdf_file && <PdfSourceViewer visible source={{ pdf_file: pdfSource.pdf_file, doc_code: pdfSource.doc_code || pdfSource.label, page: Number.isInteger(pdfSource.page) && Number(pdfSource.page) > 0 ? Number(pdfSource.page) : 1, bbox: [] }} title={`${pdfSource.label || '材料'}原件${pdfSource.page == null ? '（未标定页码，从第 1 页打开）' : ''}`} onClose={() => setPdfSource(null)} />}
   </section>

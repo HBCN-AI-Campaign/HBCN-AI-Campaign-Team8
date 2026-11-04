@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { CheckResult, DocumentOut, TaskDetail, FieldSource } from '@/types'
+import type { CheckResult, DocumentOut, TaskDetail, FieldSource, TaskAssociationOut } from '@/types'
 
 // 单据在链路里的角色
 export type NodeKind =
@@ -23,6 +23,7 @@ export interface GraphNode {
   matchedSupportCodes?: string[]
   // 支付指令专用：匹配到的支持性材料对象（作为子节点展开成树）
   matchedSupports?: SupportNode[]
+  associationSaved?: boolean
   // 提款节点专用：未被任何支付匹配的游离材料（挂在提款下的"其他材料"）
   orphanSupports?: SupportNode[]
 }
@@ -96,6 +97,7 @@ function fmtAmount(v: string | undefined): string | undefined {
 export function useObjectGraph(
   detail: TaskDetail | null,
   results: CheckResult[],
+  association?: TaskAssociationOut | null,
 ) {
   // doc_code → 聚合状态（根据规则结果 detail 中出现的 source.doc_code）
   const docStatus = useMemo(() => {
@@ -187,12 +189,23 @@ export function useObjectGraph(
     }
 
     // L3 支付指令（匹配支持性材料，材料作为子节点挂在收款人下）
+    const savedAssociation = association?.task_code === detail?.task_code
+      && ['awaiting_confirmation', 'confirmed', 'saved', 'reviewing'].includes(association?.status ?? '')
+      ? association : null
+    for (const support of supports) support.matchedPaymentCodes = []
     for (const d of byType['PAYMENT_INSTRUCTION'] ?? []) {
       const payee = fieldOf(d, 'payee')
       const payeeNorm = normName(payee)
       const matched: string[] = []
       const matchedDocs: SupportNode[] = []
-      if (payeeNorm) {
+      if (savedAssociation) {
+        const ids = new Set(savedAssociation.groups.find(group => group.payment_doc_id === d.id)?.material_doc_ids ?? [])
+        for (const support of supports) if (ids.has(support.doc.id)) {
+          matched.push(support.doc.doc_code)
+          matchedDocs.push(support)
+          support.matchedPaymentCodes.push(d.doc_code)
+        }
+      } else if (payeeNorm) {
         for (const s of supports) {
           if (s.seller && normName(s.seller) === payeeNorm) {
             matched.push(s.doc.doc_code)
@@ -211,6 +224,7 @@ export function useObjectGraph(
         status: statusOf(d),
         matchedSupportCodes: matched,
         matchedSupports: matchedDocs,
+        associationSaved: Boolean(savedAssociation),
       })
     }
 
@@ -223,7 +237,7 @@ export function useObjectGraph(
 
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [byType, detail, supports, docStatus])
+  }, [byType, detail, supports, docStatus, association])
 
   // 表头结构化字段（图一）：从授信函 + 提款指令 + 商务合同字段汇总
   const headerFacts: HeaderFacts = useMemo(() => {

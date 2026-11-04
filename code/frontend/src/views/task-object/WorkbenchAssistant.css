@@ -25,6 +25,8 @@
 .wb-assistant-source small { display:block; color:#657681; }
 .wb-assistant-source:focus { outline:2px solid #1677ff; outline-offset:2px; }
 .wb-assistant-copy { font-size:11px; color:#657681; margin:6px 0 0!important; }
+.wb-assistant-reply-actions { display:flex; align-items:center; gap:8px; }
+.wb-assistant-reply-actions .ant-btn { font-size:11px; height:auto; padding:0; }
 .wb-assistant-incomplete { color:#9a5c16; font-size:12px; }
 .wb-assistant-composer { flex-shrink:0; border-top:1px solid #e9eef1; padding:10px 12px 12px; display:flex; flex-direction:column; gap:8px; max-height:60%; overflow:auto; }
 .wb-assistant-composer textarea { font-size:13px; }

@@ -11,6 +11,7 @@ import { expertShowcase } from './expertShowcase'
 interface Props {
   open: boolean; onClose: () => void; session: AssistantSession | undefined
   onChanged: () => Promise<void>; context: string
+  showShowcase?: boolean
 }
 
 // Role references from the HTML; saved personal profiles always take precedence.
@@ -46,7 +47,7 @@ function directoryProfile(expert: Expert) {
   }
 }
 
-export function CollaborationPanel({ open, onClose, session, onChanged, context }: Props) {
+export function CollaborationPanel({ open, onClose, session, onChanged, context, showShowcase = true }: Props) {
   const { modal, message } = App.useApp()
   const [experts, setExperts] = useState<Expert[]>([])
   const [searchResults, setSearchResults] = useState<Expert[]>([])
@@ -112,7 +113,7 @@ export function CollaborationPanel({ open, onClose, session, onChanged, context 
   const directory = [...new Map([...experts, ...searchResults].map(expert => [expert.user_id, expert])).values()].map(directoryProfile)
   const search = query.trim().toLocaleLowerCase()
   const visible = directory.filter(expert => [expert.name, expert.specialty, expert.bio, ...expert.tags].join(' ').toLocaleLowerCase().includes(search))
-  const visibleShowcase = expertShowcase.filter(expert => [expert.name, expert.specialty, expert.bio, ...expert.tags].join(' ').toLocaleLowerCase().includes(search))
+  const visibleShowcase = showShowcase ? expertShowcase.filter(expert => [expert.name, expert.specialty, expert.bio, ...expert.tags].join(' ').toLocaleLowerCase().includes(search)) : []
   const recommended = directory.filter((expert) => expert.maintained && !expert.joined && !expert.is_self && expert.tags.some((tag) => context.includes(tag))).slice(0, 3)
   const inviteReason = (expert: Expert) => expert.joined ? '对方已加入当前会话'
     : !session?.task_code ? '先关联审核任务，再邀请同事加入会话'

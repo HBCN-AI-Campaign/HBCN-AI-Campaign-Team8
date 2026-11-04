@@ -56,8 +56,8 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
           .filter(item => supportPayments.get(item.doc.id)?.size === 1)
           .map(item => [item.doc.id, item])).values()]
         const children = candidates.map(item => material(item.doc,
-          `${typeLabel(item.doc.type_code)} · ${item.doc.doc_code}${item.seller ? ` · 候选卖方：${item.seller}` : ' · 候选关联'}，待核实`))
-        return { ...material(payment.doc!, payment.subtitle || `${typeLabel(payment.doc!.type_code)} · ${payment.doc!.doc_code}`), children }
+          `${typeLabel(item.doc.type_code)} · ${item.doc.doc_code}${payment.associationSaved ? '' : `${item.seller ? ` · 候选卖方：${item.seller}` : ' · 候选关联'}，待核实`}`))
+        return { ...material(payment.doc!, `${typeLabel(payment.doc!.type_code)} · ${payment.doc!.doc_code}${payment.subtitle ? ` · ${payment.subtitle}` : ''}`), children }
       }),
       ...(sharedSupports.length ? [{
         key: 'shared-supports', label: '多个支付共有的候选材料 · 待核实',

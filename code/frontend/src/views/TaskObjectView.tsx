@@ -128,17 +128,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   useEffect(() => {
     setAssociation(null); setAssociationError(''); associationRequest.current += 1
   }, [code])
-  useEffect(() => {
-    if (!associationOpen) return
-    const request = ++associationRequest.current
-    setAssociationLoading(true); setAssociationError('')
-    void http.get<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`).then(response => {
-      if (request === associationRequest.current) setAssociation(response.data)
-    }).catch(error => {
-      if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
-    }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
-    return () => { associationRequest.current += 1 }
-  }, [associationOpen, code, review?.run_id])
   const [assistantWidth, setAssistantWidth] = useState<number | string>('27%')
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 1180px)')
@@ -191,6 +180,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   } = checks
   const taskReady = detail?.task_code === code && !loadError
   const reviewExecution = review?.execution ?? (detail?.task_code === code ? detail.execution : null) ?? null
+  useEffect(() => {
+    if (!code) return
+    const request = ++associationRequest.current
+    setAssociationLoading(true); setAssociationError('')
+    void http.get<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`).then(response => {
+      if (request === associationRequest.current) setAssociation(response.data)
+    }).catch(error => {
+      if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
+    }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
+    return () => { associationRequest.current += 1 }
+  }, [associationOpen, code, review?.run_id, detail?.association_status, reviewExecution?.status])
   const reviewFailureCount = review?.is_current
     ? review.findings.filter(finding => finding.c1_review?.service_error).length : 0
   const serverProcessing = ['queued', 'running'].includes(reviewExecution?.status ?? '')
@@ -210,7 +210,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '')
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
-  const graph = useObjectGraph(detail, results)
+  const graph = useObjectGraph(detail, results, association)
 
   const canSupplement = canEdit && detail?.status === 'need_supplement'
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
