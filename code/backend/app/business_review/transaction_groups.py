@@ -21,11 +21,12 @@ FIELDS = {'contract_no', 'order_no', 'invoice_no', 'proforma_invoice_no',
           'debit_date', 'shipment_date'}
 INSTRUCTION = (
     '按每份支付指令自主识别交易材料关系，不执行业务合规判断，不按文件顺序选第一合同。'
-    '读取全部提供的编号、附言、订单/发票/提单引用、主体、币种和金额；编号相同仅是线索，'
-    '同主体同金额不能在多个候选中消歧。允许一对多及材料共享，不虚构分摊。'
-    '优先追踪明确引用链，再用其他证据解释；矛盾或未匹配引用必须保留，'
-    '不得只挑编号相同的材料以制造一致，更不能用被检查的合同号相等本身排除错号材料。'
-    '字段值、OCR摘录和来源核实状态分开，模型选值不是原件已独立核实。'
+    '结合编号、附言、订单/发票/提单引用、主体、币种和金额追踪引用链；重复候选不能仅靠同主体同金额消歧。'
+    '允许一对多及材料共享，不虚构分摊，不靠只挑同号材料掩盖错号或未匹配引用。'
+    '结合field_decisions、_rule_fields、候选和实际原文自主判断日期、账号归属、计量单位等疑虑是否实质影响每条边。'
+    '疑虑不影响归属且证据足够可直接给supported工作关联；影响消歧才给uncertain，不因任一未核实字段统一拒绝。'
+    '每条reason简述支持、具体疑虑及其影响；不能只在组层待核，却在边理由无条件称日期、账号或单位已一致。'
+    '字段读数、工作推断与原件独立核实分开，不把候选解释升级为已证实事实。'
     'value返回{relations:[{kind,from_doc_id,to_doc_id,association_status,reason,evidence_refs}],'
     'unmatched_references:[字符串]}。kind为payment_drawdown/payment_contract/payment_support/'
     'material_contract/material_reference；端点只能是本任务真实doc_id。association_status为supported（有依据的工作关联）'
@@ -37,7 +38,7 @@ INSTRUCTION = (
     '不冒用material_contract连接非合同终点。'
     'NA/N/A/空栏是未提供引用，不是一个真实编号，也不应当作未匹配引用；仍说明缺少明示编号的推断限制。'
     '单笔PI金额与提款总额差异不妨碍识别关系，但不得据此认定支付加总覆盖已满足或两者无需比较。'
-    '每条关系说明支持与反证，嵌套evidence_refs可引用关系两端的实际原文，'
+    '嵌套evidence_refs可引用关系两端的实际原文，'
     '顶层evidence_refs只引用本PI。保留未关联材料，不因仅有一份合同就宣称对应已证实。'
 )
 
