@@ -158,7 +158,7 @@ def resolve_groups(task, *, run_models, previous_run=None):
             for d in payload['documents'] if d['type_code'] == 'PAYMENT_INSTRUCTION']
         return receipt
     try:
-        result = run_business_analysis('field_resolution', payload, model='deepseek-v4.1-flash')
+        result = run_business_analysis('field_resolution', payload)
     except Exception as exc:
         result = {'items': [], 'error': type(exc).__name__}
     receipt.update(execution_status='failed' if result.get('error') else 'completed',

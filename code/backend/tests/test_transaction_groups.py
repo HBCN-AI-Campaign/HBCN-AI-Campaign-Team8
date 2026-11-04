@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
-from app.business_review.transaction_groups import document_summary, resolve_groups, scope_findings
+from app.business_review.transaction_groups import association_payload, document_summary, resolve_groups, scope_findings
 from app.business_review.verifications import field_decisions, effective_rule_projection
 from app.business_review.c1 import Question, review_batches
 from app.business_review.service import _finding, evaluate_review
@@ -102,8 +102,9 @@ class TransactionGroupsTests(unittest.TestCase):
 
     def test_reverse_supported_edges_form_two_separate_working_groups(self):
         t = task()
-        with patch('app.assistant_business.run_business_analysis', return_value=output(t)):
+        with patch('app.assistant_business.run_business_analysis', return_value=output(t)) as sdk:
             receipt = resolve_groups(t, run_models=True)
+        sdk.assert_called_once_with('field_resolution', association_payload(t))
         rows = scope_findings(t, findings(t), receipt)
         self.assertEqual([r['document_ids'] for r in rows], [[1, 2, 3], [4, 5, 6]])
         self.assertEqual([r['raw_status'] for r in rows], ['pass', 'pass'])
