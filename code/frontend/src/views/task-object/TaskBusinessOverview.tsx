@@ -1,8 +1,9 @@
-import type { BusinessReviewRun, CheckResult, DocumentOut, TaskDetail } from '@/types'
+import type { BusinessReviewRun, CheckResult, DocumentOut, FieldSource, TaskDetail } from '@/types'
 import { typeLabel } from '@/utils'
 import { fieldValueText, moneyText } from '@/parsing/fieldRowsText'
 import { findingsForScopeWithChecks, highestRisk, riskLabels } from './reviewRisk'
 import { highestRuleBaseRisk, ruleIdsForScope } from './ruleBaseRisk'
+import PaymentReviewSummary from './PaymentReviewSummary'
 import './TaskBusinessOverview.css'
 
 export interface TaskBusinessOverviewProps {
@@ -15,6 +16,8 @@ export interface TaskBusinessOverviewProps {
   onSelectField: (document: DocumentOut, fieldKey: string, label: string) => void
   onSelectDocument: (document: DocumentOut) => void
   onViewDocument: (docId: number) => void
+  onLocateEvidence?: (source: FieldSource) => void
+  onSelectFinding?: (findingId: string) => void
 }
 
 const labels: Record<string, string> = {
@@ -73,7 +76,7 @@ function keysFor(doc: DocumentOut) {
 }
 
 export default function TaskBusinessOverview({ detail, selectedDocumentId, selectedField, review, checks, loading,
-  onSelectField, onSelectDocument, onViewDocument }: TaskBusinessOverviewProps) {
+  onSelectField, onSelectDocument, onViewDocument, onLocateEvidence, onSelectFinding }: TaskBusinessOverviewProps) {
   const selected = detail?.documents.find(doc => doc.id === selectedDocumentId)
   const drawdowns = detail?.documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION') ?? []
   const documents = selectedDocumentId == null ? drawdowns : selected ? [selected] : []
@@ -105,6 +108,11 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       {selected && <button type="button" className="tbo-original" disabled={!selected.pdf_file} onClick={() => onViewDocument(selected.id)}>{selected.pdf_file ? '查看原件' : '无原件'}</button>}
     </header>
     <div className="tbo-body">
+      <PaymentReviewSummary documents={detail?.documents ?? []} review={review} checks={checks}
+        selectedDocumentId={selectedDocumentId} onViewDocument={onViewDocument} onSelectDocument={onSelectDocument}
+        onLocateEvidence={onLocateEvidence} onSelectFinding={onSelectFinding} />
+      <details className="tbo-trace">
+        <summary>字段关联追溯 · 识别值与关联检查</summary>
       {loading && <p className="tbo-note" role="status">正在加载业务材料…</p>}
       {!loading && !detail && <p className="tbo-note">暂无任务材料</p>}
       {review && !review.is_current && <p className="tbo-note">审核结果非当前材料版本，字段风险暂未评定。</p>}
@@ -127,6 +135,7 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
             </td>)}
           </tr>)}{!payments.length && <tr><td colSpan={6} className="tbo-note">暂无支付指令材料</td></tr>}</tbody></table></div>
       </div>}
+      </details>
     </div>
   </section>
 }

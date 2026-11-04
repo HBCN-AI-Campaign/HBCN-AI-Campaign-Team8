@@ -68,6 +68,38 @@
 .tbo-currency { display: inline-flex; align-items: center; font-size: 11px; color: #68758a; margin: 0; }
 .tbo-note, .tbo-fallback { font-size: 12px; color: #68758a; line-height: 1.7; margin: 8px 0; }
 .tbo-fallback { background: #f7f9fc; border-radius: 7px; padding: 10px; }
+.tbo-trace { margin-top: 18px; border-top: 1px solid #e8ecf2; padding-top: 12px; }
+.tbo-trace > summary { font-size: 12px; color: #56677e; cursor: pointer; padding: 6px 0; }
+.tbo-trace[open] > summary { margin-bottom: 12px; }
+.prs { font-size: 13px; line-height: 1.75; }
+.prs-title, .prs-card > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.prs-title { justify-content: space-between; margin-bottom: 12px; }
+.prs-muted { color: #737f90; font-size: 12px; }
+.prs-card { padding: 14px; border: 1px solid #e4e9f0; border-radius: 8px; margin-top: 10px; }
+.prs-card > header h3 { font-size: 13px; margin: 0; color: #26384d; }
+.prs-card > header > button { margin-left: auto; }
+.prs-comment { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #36465c; }
+.prs-empty { color: #737f90; padding: 8px 0; }
+.prs-version { background: #fff7e8; border-radius: 6px; padding: 8px 10px; color: #87500c; }
+.prs summary { cursor: pointer; color: #476789; }
+.prs summary:focus-visible, .tbo-trace > summary:focus-visible { outline: 2px solid #1677ff; outline-offset: 3px; }
+.prs-details > summary { font-size: 12px; }
+.prs-finding { margin-top: 8px; border-top: 1px solid #edf0f5; padding-top: 8px; }
+.prs-finding > summary { font-size: 12px; }
+.prs-finding > summary > span { margin-right: 8px; }
+.prs-status { display: inline-block; border-radius: 4px; background: #f1f3f6; color: #64738a; padding: 0 6px; font-size: 11px; }
+.prs-status-fail { color: #ae3028; background: #fff0ee; }
+.prs-status-needs_review { color: #96601b; background: #fff6e5; }
+.prs-status-pass { color: #327052; background: #edf7f1; }
+.prs-finding-body { padding: 4px 0 6px 14px; overflow-wrap: anywhere; }
+.prs-finding-body p { white-space: pre-wrap; margin: 7px 0; }
+.prs button { color: #3562a0; border: 1px solid #dbe1e9; border-radius: 5px; background: #fff; padding: 2px 7px; font: inherit; font-size: 12px; cursor: pointer; }
+.prs button:disabled { color: #929bab; cursor: default; }
+.prs button:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
+.prs-links { display: flex; gap: 5px; flex-wrap: wrap; margin: 8px 0; font-size: 12px; }
+.prs-evidence { padding: 6px 0; border-bottom: 1px solid #edf0f5; }
+.prs-evidence button { margin-left: 8px; }
+.prs-action { margin-top: 10px; }
 @media (max-width: 680px) {
   .tbo-fields { grid-template-columns: 1fr; }
   .tbo-body { padding: 10px 10px 15px; }
