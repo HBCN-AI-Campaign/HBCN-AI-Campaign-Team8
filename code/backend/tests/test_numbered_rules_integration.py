@@ -13,12 +13,49 @@ from app.rule_engine.rules_v2 import (
     R17S02_PaymentTotalGteDrawdownFxConverted,
     R19S01_RemitterMatchesBorrower,
     R20S01_ContractNoCrossMatch,
+    R03S01_FacilityLetterDateMatches,
+    R25S06_PaymentDateNotLaterThanDrawdown,
 )
 from app.business_review.c1_rule_review import _checklist_rules, _source_rule, review_rules
 from app.business_review.service import _finding
 
 
 class NumberedRulesTests(unittest.TestCase):
+    def test_referenced_facility_date_accepts_initial_or_latest_without_replacing_either(self):
+        rule = R03S01_FacilityLetterDateMatches()
+        for initial, latest, reference, expected in (
+            ('2024-01-02', '2024-06-03', '2024-06-03', Status.PASS),
+            ('2024-01-02', '2024-06-03', '2024-01-02', Status.PASS),
+            ('2024-01-02', 'unreadable', '2024-01-02', Status.PASS),
+            ('2024-01-02', 'unreadable', '2024-05-04', Status.WARN),
+            ('unreadable', '2024-06-03', '2024-05-04', Status.WARN),
+            (None, '2024-06-03', '2024-06-03', Status.PASS),
+            ('2024-01-02', '2024-06-03', '2024-05-04', Status.FAIL),
+            ('2024-01-02', None, '2024-05-04', Status.FAIL),
+            (None, 'unreadable', '2024-05-04', Status.WARN),
+        ):
+            with self.subTest(initial=initial, latest=latest, reference=reference):
+                bundle = DocBundle({'FACILITY_LETTER': [{'date': initial, 'latest_date': latest}],
+                    'DRAWDOWN_INSTRUCTION': [{'facility_letter_date': reference}]})
+                self.assertEqual(rule.evaluate(bundle).status, expected)
+
+    def test_payment_date_gap_is_reviewable_and_does_not_fall_back_to_debit_date(self):
+        for value in (None, '', '12/10/2024', 'not a date'):
+            with self.subTest(value=value):
+                bundle = DocBundle({'DRAWDOWN_INSTRUCTION': [{'drawdown_date': '2024-10-12'}],
+                    'PAYMENT_INSTRUCTION': [{'payment_date': value, 'debit_date': '2024-10-12'}]})
+                result = R25S06_PaymentDateNotLaterThanDrawdown().evaluate(bundle)
+                self.assertEqual(result.status, Status.WARN)
+                self.assertEqual(_finding(result)['status'], 'needs_review')
+
+    def test_payment_date_comparison_preserves_equal_earlier_and_later_results(self):
+        for payment, expected in (('2024-10-11', Status.PASS),
+                                  ('2024-10-12', Status.PASS), ('2024-10-13', Status.FAIL)):
+            with self.subTest(payment=payment):
+                bundle = DocBundle({'DRAWDOWN_INSTRUCTION': [{'drawdown_date': '2024-10-12'}],
+                    'PAYMENT_INSTRUCTION': [{'payment_date': payment}]})
+                self.assertEqual(R25S06_PaymentDateNotLaterThanDrawdown().evaluate(bundle).status, expected)
+
     def test_explicit_null_projection_masks_a_stale_flat_value(self):
         doc = SimpleNamespace(type_code='FACILITY_LETTER', doc_code='FOL-1', id=1,
             fields={'facility_terms': [{'facility_name': 'stale value'}]},

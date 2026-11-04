@@ -291,7 +291,7 @@ class R03S01_FacilityLetterDateMatches(Rule):
     id = "R03S01"
     rule_no = 3
     sub_no = 1
-    name = "提款指令授信函日期等于 FOL 订立日期"
+    name = "提款指令授信函日期等于 FOL 最初或最新订立日期"
     dimension = "A"
 
     def evaluate(self, docs: DocBundle) -> RuleResult:
@@ -300,23 +300,37 @@ class R03S01_FacilityLetterDateMatches(Rule):
         if not dd or not fol:
             return _skip(self.id, self.name, self.dimension, "缺少提款指令或授信函，无法校验。")
         dd_fld = _d(dd.get("facility_letter_date"))
-        fol_date = _d(fol.get("date"))
+        candidates = [(key, label, _d(fol.get(key))) for key, label in (
+            ("date", "FOL 最初订立日期"), ("latest_date", "FOL 最新订立日期"))]
+        dates = [(key, label, value) for key, label, value in candidates if value is not None]
         if dd_fld is None:
             return _skip(self.id, self.name, self.dimension, "提款指令未填授信函日期，跳过。")
-        if fol_date is None:
+        if not dates:
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why="FOL 订立日期未识别，无法核对授信函日期一致性。",
-                              suggestion="补全 FOL 订立日期。")
-        if dd_fld == fol_date:
+                              why="FOL 最初及最新订立日期均无法解析，无法核对授信函日期一致性。",
+                              suggestion="核实 FOL 最初或最新订立日期。")
+        matched = next(((key, label, value) for key, label, value in dates if dd_fld == value), None)
+        if matched:
+            key, label, value = matched
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"提款指令授信函日期 {dd_fld} 等于 FOL 订立日期 {fol_date}。",
+                              why=f"提款指令授信函日期 {dd_fld} 等于{label} {value}。",
                               detail=[["提款指令授信函日期", str(dd_fld), "", docs.locate("DRAWDOWN_INSTRUCTION", "facility_letter_date")],
-                                      ["FOL 订立日期", str(fol_date), "", docs.locate("FACILITY_LETTER", "date")]])
+                                      [label, str(value), "", docs.locate("FACILITY_LETTER", key)]])
+        unreadable = [(key, label) for key, label, value in candidates
+                      if value is None and _has(fol.get(key))]
+        if unreadable:
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why="已识别的 FOL 日期未匹配，但另有非空日期无法解析，尚不能认定最初和最新日期均不符。",
+                              suggestion="核实无法解析的 FOL 日期后再比较；不补造或改写日期。",
+                              detail=[["提款指令授信函日期", str(dd_fld), "", docs.locate("DRAWDOWN_INSTRUCTION", "facility_letter_date")],
+                                      *[[label, fol.get(key), "", docs.locate("FACILITY_LETTER", key)]
+                                        for key, label in unreadable]])
         return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"提款指令授信函日期 {dd_fld} 与 FOL 订立日期 {fol_date} 不一致。",
+                          why=f"提款指令授信函日期 {dd_fld} 与已识别的 FOL 最初/最新订立日期均不一致。",
                           suggestion="核实授信函日期，应等于 FOL 最初或最新订立日期。",
                           detail=[["提款指令授信函日期", str(dd_fld), "bad", docs.locate("DRAWDOWN_INSTRUCTION", "facility_letter_date")],
-                                  ["FOL 订立日期", str(fol_date), "bad", docs.locate("FACILITY_LETTER", "date")]])
+                                  *[[label, str(value), "bad", docs.locate("FACILITY_LETTER", key)]
+                                    for key, label, value in dates]])
 
 
 # ================================================================
@@ -1958,7 +1972,11 @@ class R25S06_PaymentDateNotLaterThanDrawdown(Rule):
         pay_date = _d(pi.get("payment_date"))
         use_date = _d(dd.get("drawdown_date"))
         if pay_date is None or use_date is None:
-            return _skip(self.id, self.name, self.dimension, "付款日期或提款日未识别，跳过。")
+            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                              why="付款日期或提款日缺失或无法解析，尚不能比较先后，不能据此认定本项不适用。",
+                              suggestion="结合原文核实付款日期与提款日；不以扣款日或申请日直接替代付款日，不猜测数字日期的日月顺序。",
+                              detail=[["付款日期", pi.get("payment_date"), "", docs.locate("PAYMENT_INSTRUCTION", "payment_date")],
+                                      ["提款日", dd.get("drawdown_date"), "", docs.locate("DRAWDOWN_INSTRUCTION", "drawdown_date")]])
         if pay_date <= use_date:
             return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                               why=f"支付指令付款日期 {pay_date} 不晚于提款日 {use_date}。",
