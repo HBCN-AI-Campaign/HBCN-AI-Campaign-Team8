@@ -222,6 +222,7 @@ export interface BusinessReviewVersion {
 }
 
 export interface BusinessReviewRun {
+  review_summary?: unknown
   run_id?: number
   task_code?: string
   retryable?: boolean | null

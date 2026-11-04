@@ -128,14 +128,15 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   useEffect(() => {
     setAssociation(null); setAssociationError(''); associationRequest.current += 1
   }, [code])
-  const [assistantWidth, setAssistantWidth] = useState<number | string>('27%')
+  const [assistantWidth, setAssistantWidth] = useState<number | string>('26%')
   useEffect(() => {
-    const narrow = window.matchMedia('(max-width: 1180px)')
-    if (narrow.matches) setAssistantCollapsed(true)
-    const adapt = () => { if (narrow.matches) setAssistantCollapsed(true) }
-    narrow.addEventListener('change', adapt)
-    return () => narrow.removeEventListener('change', adapt)
-  }, [])
+    if (!assistantExpanded) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAssistantExpanded(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [assistantExpanded])
   useEffect(() => {
     setSelectedDocumentId(null)
     setSelectedField(null)
@@ -215,7 +216,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const canSupplement = canEdit && detail?.status === 'need_supplement'
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
   const actionableFindings = reviewVerified
-    ? reviewFindings.filter((finding) => finding.requires_resolution)
+    ? reviewFindings.filter(findingNeedsAction)
     : []
   const resolvedFindings = actionableFindings.filter((finding) => Boolean(finding.resolution)).length
   const resolutionProgress = actionableFindings.length
@@ -1110,7 +1111,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   ]
 
   const citedFinding = reviewFindings.find(item => item.finding_id === focusedFindingId)
-  const assistantContext = selectedMaterial ? {
+  const assistantContext = citedFinding ? {
+    key: `finding:${citedFinding.finding_id}`,
+    label: `${citedFinding.rule_id} · ${citedFinding.rule_name}`,
+    text: [citedFinding.reason, citedFinding.why].filter(Boolean).join('\n'),
+  } : selectedMaterial ? {
     key: `document:${selectedMaterial.id}:${selectedField?.fieldKey ?? 'all'}`,
     label: selectedField ? `${selectedMaterial.doc_code} · ${selectedField.label}`
       : `${typeLabel(selectedMaterial.type_code)} · ${selectedMaterial.doc_code}`,
@@ -1118,10 +1123,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       : `当前选择材料：${selectedMaterial.doc_code}；类别：${typeLabel(selectedMaterial.type_code)}。请从当前任务获授权原件读取内容。`,
     docId: String(selectedMaterial.id),
     page: selectedField ? selectedMaterial.field_sources?.[selectedField.fieldKey]?.page ?? undefined : undefined,
-  } : citedFinding ? {
-    key: `finding:${citedFinding.finding_id}`,
-    label: `${citedFinding.rule_id} · ${citedFinding.rule_name}`,
-    text: [citedFinding.reason, citedFinding.why].filter(Boolean).join('\n'),
   } : {
     key: `task:${code}`,
     label: `${code} · 当前任务`,
@@ -1241,7 +1242,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         </Card>
       </section>
         </Splitter.Panel>
-        <Splitter.Panel size={assistantCollapsed ? 0 : assistantWidth} min={assistantCollapsed ? 0 : 280}
+        <Splitter.Panel size={assistantCollapsed ? 0 : assistantWidth} min={assistantCollapsed ? 0 : 260}
           max="48%" resizable={!assistantCollapsed}>
           <div hidden={assistantCollapsed} className={`workbench-assistant-shell${assistantExpanded ? ' is-expanded' : ''}`}>
             <WorkbenchAssistant taskCode={code} context={assistantContext}
@@ -1250,6 +1251,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           </div>
         </Splitter.Panel>
       </Splitter>
+      {assistantExpanded && <button type="button" className="workbench-assistant-backdrop"
+        aria-label="收回慧眼助手" onClick={() => setAssistantExpanded(false)} />}
       <Drawer title="当前材料关联" width={560} open={associationOpen} onClose={() => setAssociationOpen(false)}>
         {associationError && <Alert type="error" showIcon message={associationError} />}
         <Spin spinning={associationLoading}>

@@ -254,7 +254,18 @@ def get_task_associations(
     task = _get_task(db, task_code)
     _require_task_read(task, user)
     from ..business_review.associations import association_out
-    return association_out(task, latest_review_run(db, task.id),
+    from ..business_review.read_projection import documents_for_display
+    from types import SimpleNamespace
+    # The relationship picker reads working values, not megabytes of model traces.
+    receipt = db.scalar(select(models.BusinessReviewRun.decision_model['transaction_groups'])
+        .where(models.BusinessReviewRun.task_id == task.id)
+        .order_by(models.BusinessReviewRun.id.desc()).limit(1))
+    view = SimpleNamespace(id=task.id, task_code=task.task_code,
+        association_data=task.association_data,
+        association_confirmation_required=task.association_confirmation_required,
+        documents=documents_for_display(db, task.id))
+    previous = SimpleNamespace(decision_model={'transaction_groups': receipt}) if receipt else None
+    return association_out(view, previous,
                           __import__("app.business_review.execution", fromlist=["latest_execution"]).latest_execution(db, task.id))
 
 
@@ -738,9 +749,13 @@ def get_business_review(
     from ..business_review.read_digest import input_digest_for_display
     from ..business_review.supplements import supplement_input_digest
     from ..business_review.execution import latest_execution
+    from ..business_review.review_summary import build_review_summary
     result = run_response(review_for_display(db, task.id, include_audit=include_audit), task,
                           current_input_digest=input_digest_for_display(db, task))
-    return {**result, 'execution': latest_execution(db, task.id),
+    documents = [dict(row) for row in db.execute(select(models.Document.id, models.Document.doc_code,
+        models.Document.type_code).where(models.Document.task_id == task.id)).mappings()]
+    return {**result, 'review_summary': build_review_summary(result['findings'], documents),
+        'execution': latest_execution(db, task.id),
         'current_supplement_digest': supplement_input_digest(task, input_digest=result['current_input_digest'])}
 
 
