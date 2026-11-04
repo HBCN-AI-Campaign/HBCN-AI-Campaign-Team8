@@ -1761,8 +1761,8 @@ class ParsingPipeline:
                     parse_error={'code':code,'exception_type':type(exc).__name__})
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
-            if item.get('classification'):
-                doc['classification']=dict(item['classification'])
+            from .classification import routing_metadata
+            doc['classification']=routing_metadata(item, doc)
             documents.append(doc)
         resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner)
         documents=resolved['documents']

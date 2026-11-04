@@ -344,6 +344,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             working_fields[key] = decision['working_value']
         documents.append({'doc_code': doc.doc_code, 'doc_id': getattr(doc, 'id', None),
             'type_code': getattr(doc.type_code, 'value', doc.type_code),
+            'classification': deepcopy(parsing.get('classification')),
             'field_source_context': field_source_context(getattr(doc.type_code, 'value', doc.type_code)),
             'fields': working_fields,
             'field_decisions': {k: {name: v.get(name) for name in ('value', 'working_value',

@@ -226,6 +226,7 @@ class ParsedDocument(BaseModel):
     type_code: str                 # 8 类之一
     type_label: str                # 中文类型名
     source_filename: str           # 上传的原始文件名
+    classification: dict | None = None  # 路由声明及独立内容观察；不覆盖 type_code
     pdf_file: str | None = None    # 上传原件相对路径（/uploads/<批次>/<文件名>）
     fields: list[ParsedField]
     status: str = "needs_review"

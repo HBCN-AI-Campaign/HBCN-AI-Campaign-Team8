@@ -1,9 +1,10 @@
 """Explicit operator routing metadata; never a model classification score."""
 import json
+from copy import deepcopy
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .registry import TYPE_LABELS
+from .registry import TYPE_LABELS, guess_type
 
 
 class DocumentTypeSelection(BaseModel):
@@ -31,3 +32,29 @@ def parse_selections(raw,count):
         return [DocumentTypeSelection.model_validate(value) for value in values]
     except (ValidationError,json.JSONDecodeError,TypeError):
         raise ValueError('文件类别信息格式不正确；请选择支持的类别并填写依据') from None
+
+
+def routing_metadata(upload, document):
+    """Record routing provenance without claiming content classification ran.
+
+    Existing operator_selected keys stay intact. Cached operator identities never
+    become the current uploader's declaration. No business type is overwritten.
+    """
+    record = deepcopy(upload.get("classification") or {})
+    requested = upload.get("type_code")
+    hint = guess_type(upload.get("filename", ""))
+    origin = ("operator_selected" if record.get("method") == "operator_selected" else
+              "provided_type_code" if requested else "filename_hint" if hint else "unknown")
+    record["routing"] = dict(type_code=document.get("type_code"), origin=origin,
+                             requested_type_code=requested, filename_hint=hint)
+    prior = (document.get("classification") or {}).get("content_observation")
+    # Only content evidence pinned to these same original bytes is reusable;
+    # this does not validate its semantic judgement or its reported coordinates.
+    if (isinstance(prior, dict) and document.get("source_sha256") and
+            prior.get("source_sha256") == document["source_sha256"]):
+        record["content_observation"] = deepcopy(prior)
+        record["content_status"] = "recorded"
+    else:
+        record["content_observation"] = None
+        record["content_status"] = "not_run"
+    return record
