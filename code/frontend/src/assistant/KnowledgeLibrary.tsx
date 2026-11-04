@@ -1,5 +1,6 @@
+import { AssistantLibrarySurface as Drawer } from './AssistantLibrarySurface'
 import {useEffect,useState} from 'react'
-import {Alert,Badge,Button,Drawer,Empty,Input,List,Modal,Select,Space,Tabs,Tag,Timeline,Upload} from 'antd'
+import {Alert,Badge,Button,Empty,Input,List,Modal,Select,Space,Tabs,Tag,Timeline,Upload} from 'antd'
 import {ArrowLeftOutlined,FileTextOutlined,PlusOutlined,ReloadOutlined,UploadOutlined} from '@ant-design/icons'
 import {ragApi,isRagLocator,ragScopeOptions,type RagContent,type RagDocument,type RagScope,type RagSource} from './ragApi'
 import {documentName as nameOf,documentStatus,documentGuidance,eventTime,needsQualityCheck,processingDocument as processing,searchableDocument} from './knowledgeState'
@@ -67,7 +68,7 @@ export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>v
  </Modal>
 }
 
-export function KnowledgeLibrary({open,onClose,sharedAvailable,onQueryShared}:{open:boolean;onClose:()=>void;sharedAvailable?:boolean;onQueryShared?:()=>void}){
+export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQueryShared}:{open:boolean;inline?:boolean;onClose:()=>void;sharedAvailable?:boolean;onQueryShared?:()=>void}){
  const [library,setLibrary]=useState('personal')
  const {docs,loaded,loading,loadError,lastSynced,actionError,selected,setSelected,receiptDocument,uploadNotice,uploading,busy,pending,refresh,upload,mutate}=useKnowledgeDocuments(open&&library==='personal')
  const [query,setQuery]=useState(''),[scope,setScope]=useState<RagScope|'all'>('all'),[status,setStatus]=useState('all')
@@ -95,7 +96,7 @@ export function KnowledgeLibrary({open,onClose,sharedAvailable,onQueryShared}:{o
    </>}
    action={uploadNotice.kind==='unknown'?<Button size="small" loading={loading} onClick={()=>void refresh()}>核对接收结果</Button>:undefined}/>
  return <>
-   <Drawer className={showDetail?'hy-knowledge-detail':'hy-knowledge-drawer'} title={showDetail?<Space><Button type="text" aria-label="返回文件列表" icon={<ArrowLeftOutlined/>} onClick={()=>setSelected(null)}/>个人文件详情</Space>:'知识库'} width="min(520px, 100vw)" open={open} onClose={onClose}>
+   <Drawer inline={inline} className={showDetail?'hy-knowledge-detail':'hy-knowledge-drawer'} title={showDetail?<Space><Button type="text" aria-label="返回文件列表" icon={<ArrowLeftOutlined/>} onClick={()=>setSelected(null)}/>个人文件详情</Space>:'知识库'} width="min(520px, 100vw)" open={open} onClose={onClose}>
      {!showDetail&&<Tabs activeKey={library} onChange={value=>{setLibrary(value);setSelected(null);setUploadOpen(false)}} items={[{key:'personal',label:'个人知识库'},{key:'shared',label:'共享知识库'}]}/>}
      {library==='shared'?<section className="kl-shared-library">
        <h3>团队共享资料</h3>

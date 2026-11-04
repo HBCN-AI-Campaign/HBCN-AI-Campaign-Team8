@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Bubble, Conversations, Sender, ThoughtChain, XProvider } from '@ant-design/x'
-import { Alert, App, Badge, Button, Collapse, Drawer, Empty, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd'
-import { CheckCircleOutlined, CloseCircleOutlined, StopOutlined, DeleteOutlined, DownOutlined, FileSearchOutlined, FileTextOutlined, HistoryOutlined, LoadingOutlined, MailOutlined, MoreOutlined, MinusOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, ThunderboltOutlined, TranslationOutlined, UserOutlined } from '@ant-design/icons'
+import { Alert, App, Badge, Button, Collapse, Drawer, Dropdown, Empty, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd'
+import { CheckCircleOutlined, CloseCircleOutlined, CloseOutlined, ExpandOutlined, ShrinkOutlined, InfoCircleOutlined, PaperClipOutlined, StopOutlined, DeleteOutlined, DownOutlined, FileSearchOutlined, FileTextOutlined, HistoryOutlined, LoadingOutlined, MailOutlined, MoreOutlined, MinusOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, ThunderboltOutlined, TranslationOutlined, UserOutlined } from '@ant-design/icons'
 import { renderMarkdownWithEvidence } from '@/assistant/markdown'
 import { useAssistant } from '@/assistant/useAssistant'
 import type { AssistantCitation, AssistantMessage } from '@/assistant/types'
@@ -21,6 +21,7 @@ import { useAuthStore } from '@/stores/auth'
 import { accountDisplayName } from '@/accountLabels'
 import './AssistantView.css'
 import '@/assistant/assistant-panels.css'
+import './task-object/WorkbenchAssistant.css'
 
 const suggestions = [
   { title: '翻译与解释', prompt: '请翻译并解释下面这段内容，保留专业术语、金额和日期；上下文不足时请说明：', caption: '读懂术语与跨语言表达', icon: <TranslationOutlined /> },
@@ -36,7 +37,7 @@ function externalSource(url?: string): string | undefined {
   } catch { return undefined }
 }
 
-function AssistantReply({ message }: { message: AssistantMessage }) {
+function AssistantReply({ message, onUseText }: { message: AssistantMessage; onUseText?: (text: string) => void }) {
   const [expanded, setExpanded] = useState(Boolean(message.streaming))
   const [sourcesExpanded, setSourcesExpanded] = useState(false)
   const [ragCitation,setRagCitation]=useState<RagSource|null>(null)
@@ -166,7 +167,7 @@ function AssistantReply({ message }: { message: AssistantMessage }) {
         title={`${previewCitation.doc_code || previewCitation.label || '任务材料'}原件`}
         onClose={() => setPreviewCitation(null)}
       />}
-      {message.content && !message.streaming && <Typography.Paragraph className="hy-copy" copyable={{ text: message.content }}>复制答复</Typography.Paragraph>}
+      {message.content && !message.streaming && <div className="hy-reply-actions"><Typography.Paragraph className="hy-copy" copyable={{ text: message.content }}>复制答复</Typography.Paragraph>{onUseText && <Button type="text" size="small" onClick={() => onUseText(message.content)}>带入输入框</Button>}</div>}
     </div>
   )
 }
@@ -186,11 +187,40 @@ function KnowledgeAnswer({result,id}:{result:RagAnswer;id:string}) {
   </section>
 }
 
-export default function AssistantView({floating=false,taskCode='',onCollapse}:{floating?:boolean;taskCode?:string;onCollapse?:()=>void}={}) {
+export interface WorkbenchAssistantContext {
+  key: string
+  label: string
+  text: string
+  docId?: string
+  page?: number
+}
+interface AssistantViewProps {
+  floating?: boolean
+  taskCode?: string
+  onCollapse?: () => void
+  workbench?: boolean
+  context?: WorkbenchAssistantContext
+  onExpand?: () => void
+  expanded?: boolean
+}
+
+function AssistantNotice({ type, title, detail, onClose, action }: { type: 'error' | 'warning' | 'info'; title: string; detail: string; onClose?: () => void; action?: React.ReactNode }) {
+  return <div className={`hy-compact-notice ${type}`} role={type === 'error' ? 'alert' : 'status'}>
+    <InfoCircleOutlined /><span>{title}</span><Popover trigger="click" content={<div className="hy-notice-detail">{detail}{action && <div>{action}</div>}</div>}><Button type="text" size="small">详情</Button></Popover>
+    {onClose && <Button type="text" size="small" aria-label="关闭提示" icon={<CloseOutlined />} onClick={onClose} />}
+  </div>
+}
+
+export default function AssistantView({floating=false,taskCode='',onCollapse,workbench=false,context,onExpand,expanded=false}:AssistantViewProps={}) {
   const [query, setQuery] = useSearchParams()
   const assistant = useAssistant(floating ? taskCode : query.get('task_code') || query.get('task') || '')
   const { modal } = App.useApp()
   const [draft, setDraft] = useState('')
+  const [references, setReferences] = useState<WorkbenchAssistantContext[]>([])
+  const [selectedText, setSelectedText] = useState('')
+  const [filesOpen, setFilesOpen] = useState(false)
+  const [activeTool, setActiveTool] = useState('聊天')
+  const panel = useRef<HTMLElement>(null)
   const [uploadingAttachment, setUploadingAttachment] = useState(false)
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -200,6 +230,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
   const [messageMode, setMessageMode] = useState('问 AI')
   const [knowledgeScope, setKnowledgeScope] = useState<RagScope|'all'>('all')
   const role = useAuthStore((state) => state.role)
+  const canBrowseExperts = role === 'operator' || role === 'reviewer'
   const token = useAuthStore((state) => state.token)
   const knowledgeHistory = useKnowledgeHistory(token, assistant.taskCode ? `task-${assistant.taskCode}` : 'office')
   const scrollArea = useRef<HTMLDivElement>(null)
@@ -215,8 +246,44 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
   const requestedSession = floating?null:query.get('session_id')
   const waitingForRun = Boolean(assistant.activeRun) && !(assistant.shared && messageMode === '发给成员')
 
+  useEffect(() => {
+    if (!workbench) return
+    const capture = () => {
+      const selection = window.getSelection()
+      if (!selection || selection.isCollapsed || !selection.rangeCount) return
+      const node = selection.getRangeAt(0).commonAncestorContainer
+      const element = node instanceof Element ? node : node.parentElement
+      if (panel.current?.contains(node) || element?.closest('input, textarea, [contenteditable="true"]')) return
+      setSelectedText(selection.toString().trim())
+    }
+    document.addEventListener('selectionchange', capture)
+    return () => document.removeEventListener('selectionchange', capture)
+  }, [workbench])
+
+  const addReference = (reference: WorkbenchAssistantContext) => {
+    setReferences(items => items.some(item => item.key === reference.key)
+      ? items.map(item => item.key === reference.key ? { ...reference } : item)
+      : [...items, { ...reference }])
+  }
+  const openTool = (name: string) => {
+    setActiveTool(name)
+    setSkillsOpen(name === '技能库')
+    setToolsOpen(name === '知识库')
+    setCollaborationOpen(name === '专家库')
+    setHistoryOpen(name === '最近会话')
+    // Match the original expert entry: create a discussion room only on this
+    // explicit user action. Inviting still requires the existing confirmation.
+    if (name === '专家库' && assistant.activeId === null && taskCode && !disabled) {
+      void assistant.prepareCollaboration().then(ok => {
+        if (!ok) { setActiveTool('聊天'); setCollaborationOpen(false) }
+      })
+    }
+  }
+  const backToChat = () => openTool('聊天')
+
   const resetComposer = () => {
     setDraft('')
+    setReferences([])
     setMessageMode('问 AI')
     assistant.setSkillId(undefined)
   }
@@ -228,7 +295,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
       follow.current = true
       setShowJumpToLatest(false)
     }
-    if (!draft.trim()) { apply(); return }
+    if (!draft.trim() && !references.length) { apply(); return }
     modal.confirm({
       title: '当前草稿尚未发送',
       content: '切换任务或会话会清空这段草稿，避免把问题带到另一个审核上下文。',
@@ -306,32 +373,42 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
     previousActiveId.current = assistant.activeId
   }, [assistant.activeId])
 
-  const submit = (value: string) => {
-    if(!value.trim())return
-    if (value.trim().length > 8000) {
-      assistant.setError('单条消息最多 8000 字，请精简后再发送。')
+  const submit = (value: string, organize = false) => {
+    if (!value.trim() || disabled || uploadingAttachment || waitingForRun) return
+    const question = organize
+      ? `请根据用户的问题与引用，整理一份可编辑的简短专家咨询稿。说明问题、必要背景、比较点、希望专家判断的事项，引用获授权材料的文件编号和真实页码；缺少位置时不要猜测。用户补充与原件事实分开，保留具体疑点。不重新审核全案，不邀请或发送给任何人，不修改字段、关联、正式邮件或流程。仅返回咨询正文。\n\n用户问题：\n${value.trim()}`
+      : value.trim()
+    const content = workbench
+      ? `${question}\n\n本轮为只读咨询，不修改业务数据或流程。${references.length ? '\n用户选择的参考内容（用户补充不自动代表原件事实）：\n' + references.map((item, index) => `[引用 ${index + 1}] ${item.label}${item.docId ? ' · 文件ID：' + item.docId : ''} · ${item.page && item.page > 0 ? '第 ' + item.page + ' 页' : '位置未标定'}\n${item.text || '仅提供文件标识，请从获授权材料读取原文。'}`).join('\n\n') : ''}`
+      : question
+    if (content.length > 8000) {
+      assistant.setError('问题与引用合计最多 8000 字，请精简问题或移除部分引用。')
       return
     }
     follow.current = true
     setShowJumpToLatest(false)
-    if (messageMode === '查知识库') {
-      void assistant.send(value, () => setDraft(''), {source_policy:'knowledge_only', knowledge_scope:knowledgeScope})
-    } else if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(value, () => setDraft(''))
-    else void assistant.send(value, () => { setDraft(''); assistant.setSkillId(undefined) })
+    const accepted = () => { setDraft(''); setReferences([]) }
+    if (organize) {
+      setMessageMode('问 AI')
+      void assistant.send(content, () => { accepted(); assistant.setSkillId(undefined) })
+    } else if (messageMode === '查知识库') {
+      void assistant.send(content, accepted, {source_policy:'knowledge_only', knowledge_scope:knowledgeScope})
+    } else if (messageMode === '发给成员' && assistant.shared) void assistant.discuss(content, accepted)
+    else void assistant.send(content, () => { accepted(); assistant.setSkillId(undefined) })
   }
 
   const history = <>
     <div className="hy-brand"><span className="hy-logo"><ThunderboltOutlined /></span><div><strong>慧眼助手</strong></div></div>
-    <Button block type="primary" icon={<PlusOutlined />} disabled={disabled} onClick={() => changeConversation(() => { assistant.newConversation(); setHistoryOpen(false) })}>新建会话</Button>
+    <Button block type="primary" icon={<PlusOutlined />} disabled={disabled} onClick={() => changeConversation(() => { assistant.newConversation(workbench ? taskCode : ''); setHistoryOpen(false); if (workbench) backToChat() })}>新建会话</Button>
     <div className="hy-history-label">最近会话</div>
     {assistant.loading ? <Skeleton active paragraph={{ rows: 4 }} /> : assistant.sessions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="开始你的第一轮问答" /> : <Conversations
       className="hy-conversations"
-      items={assistant.sessions.map((item) => ({ key: String(item.id), label: `${item.shared ? item.can_manage === false ? '受邀协作 · ' : '协作 · ' : ''}${item.title}`, disabled, icon: <HistoryOutlined /> }))}
+      items={assistant.sessions.filter(item => !workbench || item.task_code === taskCode).map((item) => ({ key: String(item.id), label: `${item.shared ? item.can_manage === false ? '受邀协作 · ' : '协作 · ' : ''}${item.title}`, disabled, icon: <HistoryOutlined /> }))}
       activeKey={assistant.activeId === null ? '' : String(assistant.activeId)}
       onActiveChange={(key) => {
         const id = Number(key)
-        if (id === assistant.activeId) { setHistoryOpen(false); return }
-        changeConversation(() => { void assistant.selectSession(id); setHistoryOpen(false) })
+        if (id === assistant.activeId) { setHistoryOpen(false); if (workbench) backToChat(); return }
+        changeConversation(() => { void assistant.selectSession(id); setHistoryOpen(false); if (workbench) backToChat() })
       }}
       menu={(item) => ({
         items: [{ key: 'delete', label: '删除会话', icon: <DeleteOutlined />, danger: true, disabled: disabled || assistant.sessions.find((session) => String(session.id) === item.key)?.can_manage === false }],
@@ -364,11 +441,20 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
   </>
 
   return <XProvider>
-    <section className={`hy-assistant ${floating?'hy-floating':''}`} aria-label="慧眼助手">
-      <aside className="hy-rail">{history}</aside>
-      <Drawer title="会话记录" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={290}><div className="hy-mobile-history">{history}</div></Drawer>
+    <section ref={panel} className={`hy-assistant ${floating?'hy-floating':''} ${workbench?'hy-workbench':''} ${workbench && !expanded?'is-compact':''}`} aria-label="慧眼助手">
+      {!workbench && <aside className="hy-rail">{history}</aside>}
+      {!workbench && <Drawer title="会话记录" placement="left" open={historyOpen} onClose={() => setHistoryOpen(false)} width={290}><div className="hy-mobile-history">{history}</div></Drawer>}
       <main className="hy-main">
-        <header className="hy-toolbar">
+        {workbench ? <>
+          <header className="hy-workbench-heading">
+            <div className="hy-workbench-identity"><span className="hy-logo"><ThunderboltOutlined /></span><div><strong>慧眼助手</strong><span>{taskCode} · 只读咨询</span></div></div>
+            <Space size={2}>
+              {onExpand && <Tooltip title={expanded ? '恢复侧栏' : '展开助手'}><Button type="text" size="small" aria-label={expanded ? '恢复慧眼侧栏' : '展开慧眼助手'} icon={expanded ? <ShrinkOutlined /> : <ExpandOutlined />} onClick={onExpand} /></Tooltip>}
+              {onCollapse && <Tooltip title="收起助手"><Button type="text" size="small" aria-label="收起慧眼助手" icon={<MinusOutlined />} onClick={onCollapse} /></Tooltip>}
+            </Space>
+          </header>
+          <div className="hy-workbench-navigation"><Segmented block size="small" aria-label="慧眼助手页面" value={activeTool} onChange={value => openTool(String(value))} options={['聊天','最近会话','技能库','知识库',...(canBrowseExperts ? ['专家库'] : [])]} /></div>
+        </> : <header className="hy-toolbar">
           <div className="hy-title"><Button className="hy-mobile-button" type="text" aria-label="打开会话记录" icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)} /><strong>{activeSession?.title || '新会话'}</strong><Tag color={assistant.shared ? 'green' : 'blue'}>{assistant.shared ? '协作会话' : assistant.taskCode ? '审核辅助' : '办公助手'}</Tag></div>
           <Space wrap>
             <Select className="hy-task-select" aria-label="关联审核任务" placeholder="关联审核任务（可选）" allowClear showSearch optionFilterProp="label"
@@ -383,11 +469,13 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
               }} />
             <Button aria-label="业务技能" icon={<ThunderboltOutlined />} onClick={() => setSkillsOpen(true)}>技能库</Button>
             <Button aria-label="知识库" icon={<FileSearchOutlined />} onClick={() => setToolsOpen(true)}>知识库</Button>
-            {role === 'reviewer' && <Tooltip title={assistant.activeId||assistant.taskCode ? '搜索专家并邀请加入当前会话' : '可以先浏览专家；关联任务后可邀请'}><Button aria-label="专家库" icon={<TeamOutlined />} disabled={assistant.loading || assistant.switching} loading={assistant.switching} onClick={async () => {if(assistant.activeId===null&&assistant.taskCode&&!await assistant.prepareCollaboration())return;setCollaborationOpen(true)}}>专家库</Button></Tooltip>}
+            {canBrowseExperts && <Tooltip title={assistant.activeId||assistant.taskCode ? '搜索专家并邀请加入当前会话' : '可以先浏览专家；关联任务后可邀请'}><Button aria-label="专家库" icon={<TeamOutlined />} disabled={assistant.loading || assistant.switching} loading={assistant.switching} onClick={async () => {if(assistant.activeId===null&&assistant.taskCode&&!await assistant.prepareCollaboration())return;setCollaborationOpen(true)}}>专家库</Button></Tooltip>}
             {floating&&<Button type="text" aria-label="收起慧眼助手" icon={<MinusOutlined/>} onClick={onCollapse}/>}
           </Space>
-        </header>
+        </header>}
 
+        <div className="hy-chat-room" hidden={workbench && activeTool !== '聊天'}>
+        {workbench && <div className="hy-workbench-session"><span title={activeSession?.title}>{activeSession?.title || '新会话'}</span><Tooltip title="新建本任务会话"><Button type="text" size="small" aria-label="新建本任务会话" icon={<PlusOutlined />} disabled={disabled} onClick={() => changeConversation(() => assistant.newConversation(taskCode))} /></Tooltip></div>}
         {activeSession&&<div className="hy-members-strip"><MemberPresence session={activeSession} revision={(assistant.membershipEvents||[]).length} onChanged={assistant.refreshSession}/><span className="hy-muted">{assistant.shared?'成员共享对话和 AI 答复；任务材料按原权限访问':'个人会话'}</span></div>}
         <div className="hy-chat-scroll" ref={scrollArea} onScroll={() => {
           const area = scrollArea.current
@@ -412,7 +500,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
                 variant={message.role === 'user' ? 'filled' : 'borderless'}
                 avatar={{ src:message.role==='user'&&message.author_id?avatarFor(message.author_id):undefined, icon: message.role === 'user' ? <UserOutlined /> : <ThunderboltOutlined />, style: { background: message.role === 'user' ? '#edf1f8' : '#315fc4', color: message.role === 'user' ? '#58657d' : '#fff' } }}
                 header={message.role === 'user' ? accountDisplayName(message.author_name || '') || (assistant.shared ? '审核成员' : '你') : '慧眼助手'}
-                content={message.role === 'user' ? <div className="hy-user-text">{message.content}</div> : <AssistantReply message={message} />}
+                content={message.role === 'user' ? <div className="hy-user-text">{message.content}</div> : <AssistantReply message={message} onUseText={workbench ? setDraft : undefined} />}
               />)(entry.message))}
             </div></>}
             {knowledgeHistory.records.length > 0 && <section className="hy-knowledge-history" aria-label="个人知识库查询记录">
@@ -434,35 +522,54 @@ export default function AssistantView({floating=false,taskCode='',onCollapse}:{f
           }}>回到最新</Button>}
 
           {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage ? <Button size="small" onClick={() => { void collaborationApi.cancel(assistant.activeId!, assistant.activeRun!.id).then(assistant.refreshSession).catch((cause: Error) => assistant.setError(cause.message)) }}>停止运行</Button> : undefined} />}
-          {assistant.error && <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />}
-          {assistant.notice && <Alert type="warning" showIcon message={assistant.notice} />}
-          {!assistant.loading && !assistant.capabilities?.configured && <Alert type="warning" showIcon
+          {assistant.error && (workbench ? <AssistantNotice type="error" title={assistant.error.includes('角色') || assistant.error.includes('权限') ? '当前账号暂无此功能权限' : '请求未完成，请查看详情'} detail={assistant.error} onClose={() => assistant.setError('')} /> : <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />)}
+          {assistant.notice && (workbench ? <AssistantNotice type="warning" title="部分功能暂不可用，仍可普通问答" detail={assistant.notice} /> : <Alert type="warning" showIcon message={assistant.notice} />)}
+          {workbench && !assistant.loading && !assistant.capabilities?.configured && <AssistantNotice type="warning" title="模型服务状态待确认" detail={assistant.capabilities?.message || '暂未确认模型服务状态。'} action={<Button size="small" onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}
+          {!workbench && !assistant.loading && !assistant.capabilities?.configured && <Alert type="warning" showIcon
             message={assistant.capabilities?.message || '暂未确认模型服务状态，请检查后端与 OpenCode runtime。'}
             action={<Button size="small" icon={<ReloadOutlined />} onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}
-          {messageMode==='问 AI'&&<ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled||Boolean(assistant.activeRun)} onUploading={setUploadingAttachment} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`}/>}
-          <Sender value={draft} onChange={setDraft} onSubmit={uploadingAttachment?undefined:submit} onCancel={assistant.stop}
+          {!workbench && messageMode==='问 AI'&&<ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled||Boolean(assistant.activeRun)} onUploading={setUploadingAttachment} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`}/>}
+          {workbench && references.length > 0 && <div className="hy-composer-references" aria-label="待发送引用">{references.map(item => <Tag key={item.key} closable title={item.text} onClose={() => setReferences(items => items.filter(reference => reference.key !== item.key))}><FileTextOutlined /> {item.label}</Tag>)}</div>}
+          <Sender value={draft} onChange={setDraft} onSubmit={uploadingAttachment?undefined:(value) => submit(value)} onCancel={assistant.stop}
             loading={assistant.sending} disabled={assistant.loading || assistant.switching || uploadingAttachment}
-            placeholder={messageMode === '查知识库' ? '查询你上传的个人资料；查询共享资料请使用「问 AI」…' : assistant.taskCode ? '询问此任务的风险、依据或复核建议…' : '输入问题，或粘贴需要翻译、总结、起草的内容…'}
-            autoSize={{ minRows: 2, maxRows: 6 }}
-            actions={(_, { components: { SendButton, LoadingButton } }) => assistant.sending
+            placeholder={workbench && messageMode === '问 AI' ? '输入问题或补充背景…' : messageMode === '查知识库' ? '查询你上传的个人资料；查询共享资料请使用「问 AI」…' : assistant.taskCode ? '询问此任务的风险、依据或复核建议…' : '输入问题，或粘贴需要翻译、总结、起草的内容…'}
+            autoSize={{ minRows: workbench ? 3 : 2, maxRows: expanded ? 8 : 5 }}
+            actions={workbench ? false : (_, { components: { SendButton, LoadingButton } }) => assistant.sending
               ? <LoadingButton aria-label="停止接收" title="停止接收" />
               : <SendButton aria-label="发送消息" title={uploadingAttachment?'附件正在上传':waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun || uploadingAttachment} />}
+            footer={workbench ? ({ components: { SendButton, LoadingButton } }) => <div className="hy-composer-tools">
+              <Popover trigger="click" placement="topLeft" open={filesOpen} onOpenChange={setFilesOpen} content={<div className="hy-reference-menu">
+                <strong>引用 / 附件</strong><p>添加后先检查内容，再发送。</p>
+                <Button block size="small" aria-label="引用当前材料或比对项" disabled={!context} icon={<FileTextOutlined />} onClick={() => { if (context) addReference(context); setFilesOpen(false) }}>引用当前材料或比对项</Button>
+                <Button block size="small" aria-label="引用选中文字" disabled={!selectedText} icon={<PlusOutlined />} onClick={() => { addReference({key:'selection:'+selectedText,label:'选中文字',text:selectedText}); setFilesOpen(false) }}>引用选中文字</Button>
+                {selectedText && <blockquote>{selectedText}</blockquote>}
+                <ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled || Boolean(assistant.activeRun)} onUploading={setUploadingAttachment} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`} />
+              </div>}><Button type="text" size="small" icon={<PaperClipOutlined />} aria-label="引用与附件" title="引用当前材料、选中文字，或添加附件" /></Popover>
+              <Dropdown trigger={['click']} menu={{items:[{key:'organize',label:'AI 整理咨询稿',disabled:!draft.trim() || disabled || uploadingAttachment || waitingForRun}],onClick:({key})=>{if(key==='organize')submit(draft,true)}}}><Button type="text" size="small" aria-label="更多咨询操作" title="更多操作" icon={<MoreOutlined />} /></Dropdown>
+              <Tooltip title="Enter 发送，Shift + Enter 换行。引用不会自动发送；可将答复带入输入框修改后再发给协作成员。附件支持 PDF、Excel、CSV、TXT、JSON，暂不支持图片。聊天仅解释，不操作审核流程。"><Button type="text" size="small" aria-label="输入与引用说明" icon={<InfoCircleOutlined />} /></Tooltip>
+              <span className="hy-composer-send">{assistant.sending ? <LoadingButton aria-label="停止接收" title="停止接收" /> : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成' : '发送消息'} disabled={!draft.trim() || disabled || waitingForRun || uploadingAttachment} />}</span>
+            </div> : undefined}
             header={<div className="hy-sender-options"><Segmented size="small" aria-label="消息发送方式" options={assistant.shared?['问 AI','发给成员','查知识库']:['问 AI','查知识库']} value={messageMode} onChange={(value) => setMessageMode(String(value))} disabled={assistant.sending} />{messageMode === '查知识库' && <span className="hy-muted">{assistant.taskCode||assistant.shared?'共享知识库':'个人知识库'} · 仅查本地资料</span>}{messageMode === '查知识库' && <Select aria-label="查询资料范围" size="small" value={knowledgeScope} options={[{value:'all',label:'全部资料'},...ragScopeOptions]} onChange={setKnowledgeScope} disabled={assistant.sending} />}{activeSkill && messageMode==='问 AI' && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
           {messageMode === '查知识库' && <p className="hy-knowledge-query-note">查询个人知识库；结果仅你可见，并在本标签页保留。</p>}
-          <div className="hy-composer-footer"><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>
+          <div className={`hy-composer-footer ${workbench ? 'hy-workbench-footer' : ''}`}><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>
         </div>
-      </main>
-      <CollaborationPanel open={collaborationOpen} onClose={() => setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={assistant.messages.slice(-8).map((message) => message.content).join('\n')} />
-      <KnowledgeLibrary open={toolsOpen} onClose={() => setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={() => {setToolsOpen(false);setMessageMode('问 AI');setDraft('请检索共享知识库，查找以下问题的依据，并注明来源：'+(draft.trim()?'\n'+draft:''))}} />
+        </div>
+        {workbench && <div className="hy-inline-history" hidden={activeTool !== '最近会话'}>{history}</div>}
+        <div className={workbench ? 'hy-workbench-libraries' : undefined} hidden={workbench && ['聊天','最近会话'].includes(activeTool)}>
+      <CollaborationPanel inline={workbench} open={collaborationOpen} onClose={() => workbench ? backToChat() : setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={assistant.messages.slice(-8).map((message) => message.content).join('\n')} />
+      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={() => workbench ? backToChat() : setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={() => {if(workbench)backToChat();else setToolsOpen(false);setMessageMode('问 AI');setDraft('请检索共享知识库，查找以下问题的依据，并注明来源：'+(draft.trim()?'\n'+draft:''))}} />
       <SkillLibraryDrawer
         open={skillsOpen}
+        inline={workbench}
         disabled={disabled}
         selectedSkillId={assistant.skillId}
-        onClose={() => setSkillsOpen(false)}
+        onClose={() => workbench ? backToChat() : setSkillsOpen(false)}
         onChoose={(skill) => assistant.setSkillId(skill?.id)}
         onRefreshSkills={assistant.refreshSkills}
       />
+        </div>
+      </main>
     </section>
   </XProvider>
 }

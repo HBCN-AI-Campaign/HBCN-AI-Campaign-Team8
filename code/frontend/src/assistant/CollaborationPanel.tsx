@@ -1,6 +1,7 @@
+import { AssistantLibrarySurface as Drawer } from './AssistantLibrarySurface'
 import {avatarFor} from './avatar'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, App, Avatar, Button, Drawer, Empty, Form, Input, List, Modal, Spin, Tag, Tooltip } from 'antd'
+import { Alert, App, Avatar, Button, Empty, Form, Input, List, Modal, Spin, Tag, Tooltip } from 'antd'
 import { EditOutlined, TeamOutlined } from '@ant-design/icons'
 import { collaborationApi } from './collaboration'
 import type { Expert } from './collaboration'
@@ -11,7 +12,7 @@ import { expertShowcase } from './expertShowcase'
 interface Props {
   open: boolean; onClose: () => void; session: AssistantSession | undefined
   onChanged: () => Promise<void>; context: string
-  showShowcase?: boolean
+  showShowcase?: boolean; inline?: boolean
 }
 
 // Role references from the HTML; saved personal profiles always take precedence.
@@ -47,7 +48,7 @@ function directoryProfile(expert: Expert) {
   }
 }
 
-export function CollaborationPanel({ open, onClose, session, onChanged, context, showShowcase = true }: Props) {
+export function CollaborationPanel({ open, onClose, session, onChanged, context, showShowcase = true, inline = false }: Props) {
   const { modal, message } = App.useApp()
   const [experts, setExperts] = useState<Expert[]>([])
   const [searchResults, setSearchResults] = useState<Expert[]>([])
@@ -143,7 +144,7 @@ export function CollaborationPanel({ open, onClose, session, onChanged, context,
     })
   }
   return <>
-    <Drawer className="hy-collaboration-drawer" title={<><TeamOutlined /> 专家库</>} width="min(520px, 100vw)" open={open} onClose={onClose}>
+    <Drawer inline={inline} className="hy-collaboration-drawer" title={<><TeamOutlined /> 专家库</>} width="min(520px, 100vw)" open={open} onClose={onClose}>
       {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => setRevision(value => value + 1)}>重新加载</Button>} />}
           <div className="hy-expert-directory-header">
             <div><strong>按专长找到协作同事</strong><p>已开通账号可邀请讨论；更多专业方向可浏览下方专家介绍。</p></div>

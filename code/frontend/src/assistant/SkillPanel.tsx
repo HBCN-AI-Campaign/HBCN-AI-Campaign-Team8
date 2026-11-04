@@ -1,5 +1,6 @@
+import { AssistantLibrarySurface as Drawer } from './AssistantLibrarySurface'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, App, Button, Collapse, Drawer, Empty, Form, Input, Modal, Segmented, Space, Spin, Tag, Typography } from 'antd'
+import { Alert, App, Button, Collapse,  Empty, Form, Input, Modal, Segmented, Space, Spin, Tag, Typography } from 'antd'
 import { TranslationOutlined, ReadOutlined, FileTextOutlined, MailOutlined, MessageOutlined, SafetyCertificateOutlined, EditOutlined, PlusOutlined, StarFilled, StarOutlined } from '@ant-design/icons'
 import { collaborationApi } from './collaboration'
 import type { LibrarySkill, SkillDetail, SkillInput } from './collaboration'
@@ -7,13 +8,13 @@ import type {AssistantSkill} from './types'
 import './SkillPanel.css'
 
 interface Props {
-  open: boolean; onClose: () => void; selectedId?: string; taskCode?: string
+  open: boolean; inline?: boolean; onClose: () => void; selectedId?: string; taskCode?: string
   disabled: boolean; onSelect: (id: string,skill?:AssistantSkill) => void; onChanged: () => Promise<void>
 }
 const skillIcons:Record<string,ReactNode>={'term-explain':<ReadOutlined/>, 'business-translate':<TranslationOutlined/>, 'document-summary':<FileTextOutlined/>, 'email-polish':<MailOutlined/>, 'meeting-notes':<MessageOutlined/>}
 const failure = (cause: unknown) => cause instanceof Error ? cause.message : '技能操作失败，请重试'
 
-export function SkillPanel({ open, onClose, selectedId, disabled, onSelect, onChanged }: Props) {
+export function SkillPanel({ open, inline = false, onClose, selectedId, disabled, onSelect, onChanged }: Props) {
   const { modal } = App.useApp()
   const [items, setItems] = useState<LibrarySkill[]>([])
   const [query, setQuery] = useState('')
@@ -127,7 +128,7 @@ export function SkillPanel({ open, onClose, selectedId, disabled, onSelect, onCh
   const errorAlert = error ? <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => setRevision((value) => value + 1)}>重新加载</Button>} /> : null
 
   return <>
-    <Drawer title="技能库" width="min(520px, 100vw)" open={open} onClose={onClose} className="hy-skill-panel">
+    <Drawer inline={inline} title="技能库" width="min(520px, 100vw)" open={open} onClose={onClose} className="hy-skill-panel">
       <div className="hy-skill-controls"><Input.Search aria-label="搜索技能" placeholder="搜索用途、技能名称或维护人" value={query} onChange={(event) => setQuery(event.target.value)} allowClear /><Button aria-label="新建技能" type="primary" icon={<PlusOutlined />} disabled={busy} onClick={() => edit('new')}>新建技能</Button></div>
       <Segmented aria-label="技能库范围" options={['我的技能', '公共技能库']} value={library} onChange={(value)=>{setLibrary(value);setCategory('全部');setExpanded([]);setDetail(null)}} />
       <Segmented aria-label="技能分类" options={library==='我的技能'?['全部', '我的收藏', '我创建的']:['全部', '办公常用', '业务审核']} value={category} onChange={setCategory} />
