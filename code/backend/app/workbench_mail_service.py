@@ -2,22 +2,42 @@
 from copy import deepcopy
 import hashlib
 import json
+from types import SimpleNamespace
 
 from fastapi import HTTPException
+from sqlalchemy import select, text
 
 from . import models
+from .business_review.read_digest import input_digest_for_display
 from .business_review.service import input_fingerprint, is_current, latest_review_run, lock_task_inputs
 from .workbench_mail_models import WorkbenchMailState, WorkbenchMailVersion, WorkbenchMailReview, now
 from .workbench_mail_patch import update_mail
 
+_MAIL_FACT_KEYS = ('finding_id', 'rule_id', 'rule_name', 'status', 'reason', 'why', 'reminder',
+                   'risk_level', 'requires_resolution', 'resolution', 'completion_blocked_reason', 'related_fields')
+_VERSION_KEYS = ('id', 'task_id', 'parent_version_id', 'review_run_id', 'input_hash', 'findings_hash',
+                 'origin', 'actor_id', 'changes_summary', 'created_at', 'language')
+_CONTENT_KEYS = ('recipient', 'subject', 'body')
+
+# Keep exactly mail_facts' raw stored values. The general review display DTO can
+# restore legacy display statuses, which must not alter formal mail hash binding.
+_MAIL_REVIEW_SQL = """
+SELECT r.id, r.input_hash,
+       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           %s,
+           'execution_error', f.value -> 'c1_review' -> 'service_error'
+       ) ORDER BY f.ordinality), '[]'::jsonb)
+        FROM jsonb_array_elements(COALESCE(NULLIF(r.findings::jsonb, 'null'::jsonb), '[]'::jsonb))
+             WITH ORDINALITY f) AS facts
+FROM business_review_runs r WHERE r.task_id = :task_id ORDER BY r.id DESC LIMIT 1
+""" % ',\n           '.join(f"'{key}', f.value -> '{key}'" for key in _MAIL_FACT_KEYS)
+
 
 def mail_facts(findings):
     """Only recorded conclusions/actions, no internal reasoning or model traces."""
-    keys = ('finding_id', 'rule_id', 'rule_name', 'status', 'reason', 'why', 'reminder',
-            'risk_level', 'requires_resolution', 'resolution', 'completion_blocked_reason', 'related_fields')
     result = []
     for finding in findings or []:
-        row = {key: deepcopy(finding.get(key)) for key in keys}
+        row = {key: deepcopy(finding.get(key)) for key in _MAIL_FACT_KEYS}
         row['execution_error'] = (finding.get('c1_review') or {}).get('service_error')
         result.append(row)
     return sorted(result, key=lambda row: row.get('finding_id') or '')
@@ -206,25 +226,47 @@ def assert_mail_reviewed(db, task, run=None):
 
 
 def _version_out(version, include_body=True):
-    result = {key: getattr(version, key) for key in ('id', 'task_id', 'parent_version_id', 'review_run_id',
-        'input_hash', 'findings_hash', 'origin', 'actor_id', 'changes_summary', 'created_at', 'language')}
+    result = {key: getattr(version, key) for key in _VERSION_KEYS}
     if include_body:
         result.update(recipient=version.recipient, subject=version.subject, body=version.body)
     return result
 
 
+def _binding_for_display(db, task_id, digest):
+    if db.get_bind().dialect.name == 'postgresql':
+        row = db.execute(text(_MAIL_REVIEW_SQL), {'task_id': task_id}).mappings().first()
+        facts = sorted(row['facts'] or [], key=lambda item: item.get('finding_id') or '') if row else None
+    else:
+        # Isolated SQLite checks use the same original hash algorithm without
+        # loading decision_model, advisories or any other run audit columns.
+        row = db.execute(select(models.BusinessReviewRun.id, models.BusinessReviewRun.input_hash,
+            models.BusinessReviewRun.findings).where(models.BusinessReviewRun.task_id == task_id)
+            .order_by(models.BusinessReviewRun.id.desc()).limit(1)).mappings().first()
+        facts = mail_facts(row['findings']) if row else None
+    return {'run_id': row['id'] if row else None, 'input_hash': row['input_hash'] if row else None,
+            'findings_hash': facts_hash(facts) if row else None,
+            'is_current': bool(row and row['input_hash'] == digest)}
+
+
 def mail_response(db, task, user):
-    state, version = state_and_version(db, task.id)
-    _, binding = current_binding(db, task)
+    digest = input_digest_for_display(db, task)
+    binding = _binding_for_display(db, task.id, digest)
+    state = db.get(WorkbenchMailState, task.id)
+    version = None
+    if state and state.current_version_id:
+        row = db.execute(select(*(getattr(WorkbenchMailVersion, key) for key in (*_VERSION_KEYS, *_CONTENT_KEYS)))
+            .where(WorkbenchMailVersion.id == state.current_version_id)).mappings().first()
+        version = SimpleNamespace(**row) if row else None
     reviewed = _review_record(db, version, binding)
-    versions = db.query(WorkbenchMailVersion).filter_by(task_id=task.id).order_by(WorkbenchMailVersion.id.desc()).all()
+    versions = db.execute(select(*(getattr(WorkbenchMailVersion, key) for key in _VERSION_KEYS))
+        .where(WorkbenchMailVersion.task_id == task.id).order_by(WorkbenchMailVersion.id.desc())).mappings().all()
     current = version_matches(version, binding)
     sync_status = 'synced' if current else 'failed' if state and state.sync_status == 'failed' else 'not_synced'
     record = None if reviewed is None else {key: getattr(reviewed, key) for key in (
         'id', 'version_id', 'review_run_id', 'actor_id', 'created_at', 'input_hash', 'findings_hash')}
     return {'current': _version_out(version) if version else None,
-        'versions': [_version_out(v, False) for v in versions], 'current_review': binding,
-        'task_input_hash': input_fingerprint(task), 'sync_status': sync_status,
+        'versions': [dict(v) for v in versions], 'current_review': binding,
+        'task_input_hash': digest, 'sync_status': sync_status,
         'sync_error': state.sync_error if state and not current else None,
         'reviewed': bool(reviewed), 'review_record': record,
         'can_edit': user.role == models.Role.OPERATOR and task.status != models.TaskStatus.COMPLETED,

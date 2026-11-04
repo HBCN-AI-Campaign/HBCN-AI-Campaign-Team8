@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -14,6 +14,7 @@ from app import models
 from app.database import Base, get_db
 from app.security import get_current_user
 from app.business_review.service import input_fingerprint
+from app.business_review import read_digest
 from app.routers.workbench_mail import router, MailSaveInput, MailReviewInput
 from app.workbench_mail_models import WorkbenchMailVersion, WorkbenchMailReview
 from app import workbench_mail_service as service
@@ -143,6 +144,56 @@ class WorkbenchMailTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()['sync_status'], 'synced')
         self.assertEqual(result.json()['current']['body'], '称呼\n\n落款')
+
+    def test_mail_read_reuses_validated_digest_and_loads_no_run_or_mail_audit(self):
+        version = self.save(); self.review(version)
+        expected = service.current_binding(self.db, self.task)[1]
+        read_digest._CACHE.clear()
+        first = service.mail_response(self.db, self.task, self.maker)
+        statements = []
+        def capture(connection, cursor, statement, parameters, context, executemany):
+            statements.append(statement.lower())
+        event.listen(self.engine, 'before_cursor_execute', capture)
+        try:
+            with patch.object(read_digest, 'input_fingerprint', side_effect=AssertionError('warm read recomputed full digest')), \
+                 patch.object(service, 'latest_review_run', side_effect=AssertionError('read loaded full run')), \
+                 patch.object(service, 'input_fingerprint', side_effect=AssertionError('read bypassed digest reuse')):
+                result = service.mail_response(self.db, self.task, self.maker)
+        finally:
+            event.remove(self.engine, 'before_cursor_execute', capture)
+        self.assertEqual(result, first)
+        self.assertEqual(result['current_review'], expected)
+        self.assertTrue(result['reviewed'])
+        self.assertEqual(result['task_input_hash'], input_fingerprint(self.task))
+        selects = '\n'.join(statements)
+        for audit_column in ('business_review_runs.decision_model', 'business_review_runs.advisories',
+                             'workbench_mail_versions.source_findings', 'workbench_mail_versions.ai_receipt',
+                             'workbench_mail_versions.patch'):
+            self.assertNotIn(audit_column, selects)
+        history = next(statement for statement in statements if 'from workbench_mail_versions' in statement
+                       and 'workbench_mail_versions.task_id =' in statement)
+        self.assertNotIn('workbench_mail_versions.body', history)
+
+    def test_mail_read_keeps_raw_facts_hash_and_invalidates_changed_findings_or_input(self):
+        version = self.save(); self.review(version)
+        original = service.mail_response(self.db, self.task, self.maker)
+        self.assertEqual(original['sync_status'], 'synced')
+        changed = deepcopy(self.run.findings)
+        changed[0]['reason'] = 'Updated stored finding'
+        changed[0]['c1_review'] = {'service_error': 'Local execution gap', 'trace': [{'large': 'audit'}]}
+        self.run.findings = changed
+        self.db.commit()
+        result = service.mail_response(self.db, self.task, self.maker)
+        self.assertEqual(result['current_review'], service.current_binding(self.db, self.task)[1])
+        self.assertEqual(result['sync_status'], 'not_synced')
+        self.assertFalse(result['reviewed'])
+        self.assertNotEqual(result['current_review']['findings_hash'], original['current_review']['findings_hash'])
+        self.task.borrower = 'Updated current case input'
+        self.db.commit()
+        result = service.mail_response(self.db, self.task, self.maker)
+        self.assertFalse(result['current_review']['is_current'])
+        self.assertNotEqual(result['task_input_hash'], original['task_input_hash'])
+        self.assertEqual(result['task_input_hash'], input_fingerprint(self.task))
 
 
 if __name__ == '__main__': unittest.main()
