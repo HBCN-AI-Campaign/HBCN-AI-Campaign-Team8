@@ -955,6 +955,8 @@ def field_resolution_definitions(type_code):
     catalog=rule_field_catalog(type_code)
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
+    if type_code=='DRAWDOWN_INSTRUCTION':
+        definitions['interest_rate']['semantic_revision']='selection-group-stroke-ownership-20261104'
     if type_code=='PAYMENT_INSTRUCTION':
         for key in ('application_date','debit_date'):
             definitions[key]['semantic_revision']='date-order-source-20261104'
@@ -993,6 +995,13 @@ def _sdk_field_definition(definition):
     sdk=deepcopy(definition)
     if sdk.get('key')=='borrowers':
         sdk['note']=(sdk.get('note') or '')+_BORROWERS_SDK_SOURCE_NOTE
+    if sdk.get('visual_context')=='selection_group':
+        sdk['note']=(sdk.get('note') or '')+(
+            '候选是同一原件的可错识别报告，不是多份独立事实。逐组选项对照raw_value与reason中的具体笔画观察；'
+            '旧报告“未见标记”或OCR只保留印刷备选，不等于证实原图没有标记。'
+            '对已报告明确落点的可用读法可写工作值并标needs_review，说明与旧读法的差异；'
+            '不因报告之间有差异直接丢弃全部可用值，也不只按新旧顺序或模型名称选值。'
+            '利率可为基准、期限与加减点的文字公式，缺当日报价不影响保留原件公式；实际无法分清的组单独说明。')
     return sdk
 
 

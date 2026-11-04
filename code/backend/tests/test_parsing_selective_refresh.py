@@ -15,7 +15,7 @@ from PIL import Image
 
 from app.parsing.config import ParserSettings
 from app.parsing.contracts import Page, ParseError
-from app.parsing.pipeline import field_resolution_definitions
+from app.parsing.pipeline import field_resolution_definitions, _field_resolution_basis
 from app.parsing.providers import OpenAICompatibleVisionProvider
 from app.parsing import selective_visual as visual
 from app.parsing.preprocess import render_selected_pages
@@ -67,9 +67,9 @@ class SelectiveRefreshTests(unittest.TestCase):
                     'short_name':dict(raw_value='SLC',page=n,block_ids=[])})
                 result=dict(records=[row],complete=True)
             else:
-                self.assertEqual([s['key'] for s in data['fields']],['commitment'])
+                self.assertIn([s['key'] for s in data['fields']],[['commitment'],['interest_rate']])
                 n=data['pages'][0]['page']
-                result=dict(fields=[dict(key='commitment',value='synthetic selected condition',
+                result=dict(fields=[dict(key=data['fields'][0]['key'],value='synthetic selected condition',
                     raw_value='synthetic selected condition',page=n,block_ids=['forged'],
                     bbox=[.1,.1,.9,.9],visual_state='clear')])
             return httpx.Response(200,json=dict(choices=[dict(finish_reason='stop',
@@ -88,7 +88,7 @@ class SelectiveRefreshTests(unittest.TestCase):
             if fail_sdk:raise RuntimeError('controlled SDK failure')
             return dict(items=[answer(i['id'],[{'name':'Synthetic Legal Company'}]
                 if i['definition']['key']=='borrowers' else 'new synthetic condition'
-                if i['definition']['key']=='commitment' else None) for i in payload['items']],model_trace=[])
+                if i['definition']['key'] in {'commitment','interest_rate'} else None) for i in payload['items']],model_trace=[])
         return self.functions['_resolve_cached_result'](task or self.task,receipt or self.receipt,'same-version',runner)
 
     def apply(self,result,task=None):
@@ -118,6 +118,9 @@ class SelectiveRefreshTests(unittest.TestCase):
             fields={**values,'_parsing':deepcopy(imported),'_parsing_current':deepcopy(imported)})
         doc=dict(doc_code='DRAW',type_code=bound.type_code,source_sha256=self.digest,
                  pdf_file=bound.pdf_file,page_count=4,fields=fields)
+        for layer in ('_parsing','_parsing_current'):
+            rate=bound.fields[layer]['fields']['interest_rate']['machine']
+            rate['ai_resolution_basis']=_field_resolution_basis(doc,rate,definitions['interest_rate'])
         return SimpleNamespace(id=9,documents=[bound]),dict(documents=[doc])
 
     def test_borrowers_only_new_image_sources_reach_sdk_and_persist_reuse(self):
@@ -155,6 +158,60 @@ class SelectiveRefreshTests(unittest.TestCase):
         self.apply(result,task);self.execute(task,receipt)
         self.assertEqual(len(self.wires),1);self.assertEqual(len(self.render_calls),1)
         self.assertEqual(old.documents[0].fields['_parsing'],task.documents[0].fields['_parsing'])
+
+    def test_rate_new_pixels_replace_old_work_then_reuse_without_duplicate_context_calls(self):
+        task,receipt=self.commitment()
+        def render(path,numbers,cfg):
+            self.render_calls.append(list(numbers));pages=[]
+            for n in numbers:
+                buffer=BytesIO();Image.new('RGB',(400,600),'white').save(buffer,format='PNG')
+                pages.append(Page(n,400,600,buffer.getvalue()))
+            return pages,[]
+        self.render=render
+        bound=task.documents[0]
+        for layer in ('_parsing','_parsing_current'):
+            audit=bound.fields[layer]['fields']
+            rate=audit['interest_rate']['machine']
+            rate.update(deepcopy(audit['commitment']['machine']),key='interest_rate')
+            rate['candidates'][0]['evidence']=[dict(block_id=f'source-{n}-{i}',page=n,
+                text='synthetic original option group',bbox=box,method='textin_sdk',score=None)
+                for n,i,box in [(1,0,[.1,.1,.8,.2]),(2,0,[.2,.2,.8,.3]),(2,1,[.2,.5,.8,.6])]]
+            audit['interest_rate']['final_value']='old condition'
+            audit['commitment']['machine'].update(value=None,effective_value=None,
+                ai_resolution=answer('DRAW:commitment',None))
+        bound.fields['interest_rate']='old condition';bound.fields['commitment']=None
+        for field in receipt['documents'][0]['fields']:
+            key=field['key']
+            field.clear();field.update(deepcopy(bound.fields['_parsing']['fields'][key]['machine']))
+        original=deepcopy(bound.fields['_parsing'])
+        result=self.execute(task,receipt)
+        self.assertEqual(len(self.wires),1)
+        sent=next(f for f in self.sdk[0]['documents'][0]['fields'] if f['key']=='interest_rate')
+        self.assertEqual(sent['selective_visual']['attempts'][0]['context_pages'],[1,2])
+        self.assertEqual(len(sent['selective_visual']['attempts'][0]['regions']),1)
+        self.assertNotIn('old condition',json.dumps(self.wires))
+        self.apply(result,task)
+        self.assertEqual(bound.fields['interest_rate'],'new synthetic condition')
+        self.assertEqual(bound.fields['_parsing'],original)
+        self.execute(task,receipt)
+        self.assertEqual(len(self.wires),1);self.assertEqual(len(self.sdk),1)
+
+    def test_revised_rate_definition_retries_legacy_null_but_keeps_other_current_null(self):
+        task,receipt=self.commitment();bound=task.documents[0]
+        for layer in ('_parsing','_parsing_current'):
+            audit=bound.fields[layer]['fields']
+            rate=audit['interest_rate']['machine']
+            rate['candidates']=deepcopy(audit['commitment']['machine']['candidates'])
+            rate.pop('ai_resolution_basis')
+            audit['commitment']['machine'].update(value=None,effective_value=None,
+                ai_resolution=answer('DRAW:commitment',None))
+        for field in receipt['documents'][0]['fields']:
+            key=field['key'];field.clear()
+            field.update(deepcopy(bound.fields['_parsing']['fields'][key]['machine']))
+        result=self.execute(task,receipt)
+        self.assertEqual(len(self.wires),1)
+        self.assertEqual([item['id'] for item in self.sdk[0]['items']],['DRAW:interest_rate'])
+        self.assertIn('DRAW:interest_rate',result['field_resolution']['applied_ids'])
 
     def test_definition_prompt_and_true_source_changes_reexecute_but_old_ai_page_does_not(self):
         result=self.execute();self.apply(result)

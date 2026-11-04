@@ -1,4 +1,4 @@
-"""Refresh two existing visual fields from immutable OCR provenance, never OCR anew."""
+"""Refresh existing visual fields from immutable OCR provenance, never OCR anew."""
 from copy import deepcopy
 from dataclasses import replace
 import hashlib
@@ -11,6 +11,7 @@ from .providers import OpenAICompatibleVisionProvider, SYSTEM_PROMPT, RECORDS_PR
 from .registry import FIELDS
 from .structured import STRUCTURED_FIELDS, structure_spec, extract_structures
 from .records import merge_records
+from .regional import crop_page
 
 
 def _digest(value):
@@ -67,14 +68,14 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
     from ..business_review.adapter import document_path
     from .cache import file_digest
     from .pipeline import has_field_resolution, extract_pixel_candidates
-    targets={'FACILITY_LETTER':{'borrowers'},'DRAWDOWN_INSTRUCTION':{'commitment'}}
+    targets={'FACILITY_LETTER':{'borrowers'},'DRAWDOWN_INSTRUCTION':{'commitment','interest_rate'}}
     keys=targets.get(document.get('type_code'),set())-set(protected)
     selected=[]
     for field in document.get('fields') or []:
         if field['key'] not in keys or field.get('value_origin')=='human':continue
         # A successful explicit null is not an invitation to repeatedly read images.
         decision=field.get('ai_resolution') or {}
-        if has_field_resolution(field) and 'value' in decision and decision['value'] is None:continue
+        if has_field_resolution(field,definitions[field['key']],document) and 'value' in decision and decision['value'] is None:continue
         selected.append(field)
     if not selected:return {}
     cfg=cfg or get_settings(); render=render or render_selected_pages
@@ -118,12 +119,20 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
             else:
                 spec=next(s for s in FIELDS[document['type_code']] if s['key']==key)
                 prompts=[SYSTEM_PROMPT]
+            selection_group=spec.get('visual_context')=='selection_group'
+            if selection_group:
+                # Read the whole source group together. Unlike a continuation,
+                # an unrelated following page adds no option-group context.
+                size=cfg.max_vision_pages_per_call
+                contexts={anchors[i]:anchors[i:i+size] for i in range(0,len(anchors),size)}
+                numbers=anchors
             basis=_digest(dict(source_sha256=receipt['source_sha256'],doc_code=document['doc_code'],
                 type_code=document['type_code'],definition=definitions[key],visual_spec=spec,
                 prompts=prompts,blocks=blocks,focus_pages=anchors,context_pages=contexts,
                 render_scale=cfg.render_scale,max_pixels=cfg.max_pixels,
                 max_vision_pages_per_call=cfg.max_vision_pages_per_call,call_budget=budget,
-                model=cfg.vision_model,image_enabled=cfg.vision_image_enabled))
+                model=cfg.vision_model,image_enabled=cfg.vision_image_enabled,
+                **({'image_strategy':'full_width_source_group_v1'} if selection_group else {})))
             previous=field.get('selective_visual') or {}
             if previous.get('status')=='completed' and previous.get('input_sha256')==basis:
                 field.pop('selective_visual_attempt',None)
@@ -155,12 +164,35 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
                 field['row_results']=merge_records(key,[*(field.get('row_results') or []),*rows])
             else:
                 generated=[];attempts=[]
-                for number in anchors:
-                    views=[available[n] for n in contexts[number]]
+                regions={}
+                if selection_group:
+                    for number in anchors:
+                        boxes=[b['bbox'] for b in blocks if b['page']==number and
+                               isinstance(b.get('bbox'),list) and len(b['bbox'])==4]
+                        if len(boxes)<2:continue
+                        # Keep the full horizontal strip spanning ALL source
+                        # blocks, including unselected options and handwriting.
+                        prepared=crop_page(available[number],
+                            [0,min(b[1] for b in boxes),1,max(b[3] for b in boxes)],cfg.max_pixels)
+                        if prepared:regions[number]=prepared
+                for number,context in contexts.items():
+                    views=[regions[n][0] if n in regions else available[n] for n in context]
                     try:
                         found=extract_pixel_candidates(provider,views,document['type_code'],[spec],pages)
+                        for candidate in found:
+                            region=regions.get(candidate.get('page'))
+                            if region:
+                                image,box=region;original=available[image.number]
+                                candidate['pixel_evidence']=dict(page=image.number,
+                                    bbox=[box[0]/original.width,box[1]/original.height,
+                                          box[2]/original.width,box[3]/original.height],
+                                    image_sha256=hashlib.sha256(image.image).hexdigest(),
+                                    page_image_sha256=hashlib.sha256(original.image).hexdigest())
                         generated.extend(found)
-                        attempts.append(dict(page=number,context_pages=contexts[number],status='completed'))
+                        attempts.append(dict(page=number,context_pages=context,status='completed',
+                            regions=[dict(page=n,box=list(regions[n][1]),
+                                image_sha256=hashlib.sha256(regions[n][0].image).hexdigest())
+                                for n in context if n in regions]))
                     except Exception as exc:
                         attempts.append(dict(page=number,status='failed',exception_type=type(exc).__name__))
                 if any(a['status']=='failed' for a in attempts) or not generated:
