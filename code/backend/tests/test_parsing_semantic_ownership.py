@@ -100,8 +100,13 @@ class SemanticOwnershipTests(unittest.TestCase):
         self.assertTrue(any(item['type'] == 'image_url' for item in content))
         sent = json.loads(content[0]['text'])
         rate = next(field for field in sent['fields'] if field['key'] == 'interest_rate')
-        self.assertIn('不得固定认为第iii项是LPR', rate['note'])
-        self.assertNotIn('是勾了 1', rate['note'])
+        spec = next(field for field in FIELDS['DRAWDOWN_INSTRUCTION'] if field['key'] == 'interest_rate')
+        self.assertEqual(rate['note'], spec['note'])
+        self.assertIn('单选、多选或组合选择', rate['note'])
+        self.assertIn('印刷斜线/括号与手写标记', rate['note'])
+        self.assertIn('不负责获取基准报价或决定最终执行利率', rate['note'])
+        self.assertNotIn('独立确认', rate['note'])
+        self.assertNotIn('不得固定认为第iii项是LPR', rate['note'])
 
 
 if __name__ == '__main__':

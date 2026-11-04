@@ -956,7 +956,7 @@ def field_resolution_definitions(type_code):
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
     if type_code=='DRAWDOWN_INSTRUCTION':
-        definitions['interest_rate']['semantic_revision']='selection-group-stroke-ownership-20261104'
+        definitions['interest_rate']['semantic_revision']='selection-group-reading-not-pricing-20261104-v2'
     if type_code=='PAYMENT_INSTRUCTION':
         for key in ('application_date','debit_date'):
             definitions[key]['semantic_revision']='date-order-source-20261104'
@@ -1008,13 +1008,6 @@ def _sdk_field_definition(definition):
     sdk=deepcopy(definition)
     if sdk.get('key')=='borrowers':
         sdk['note']=(sdk.get('note') or '')+_BORROWERS_SDK_SOURCE_NOTE
-    if sdk.get('visual_context')=='selection_group':
-        sdk['note']=(sdk.get('note') or '')+(
-            '候选是同一原件的可错识别报告，不是多份独立事实。逐组选项对照raw_value与reason中的具体笔画观察；'
-            '旧报告“未见标记”或OCR只保留印刷备选，不等于证实原图没有标记。'
-            '对已报告明确落点的可用读法可写工作值并标needs_review，说明与旧读法的差异；'
-            '不因报告之间有差异直接丢弃全部可用值，也不只按新旧顺序或模型名称选值。'
-            '利率可为基准、期限与加减点的文字公式，缺当日报价不影响保留原件公式；实际无法分清的组单独说明。')
     return sdk
 
 
@@ -1053,6 +1046,20 @@ def _field_source_input(field):
     """Keep parser evidence for re-decision, excluding previous SDK conclusions."""
     source={key:deepcopy(field[key]) for key in ('key','label','kind','data_type','required',
         'candidates','row_results','table_scope','selective_visual','selective_visual_attempt') if key in field}
+    visual=field.get('selective_visual') or {}
+    if visual.get('status')=='completed':
+        refreshed_regions={}
+        for attempt in visual.get('attempts') or []:
+            if attempt.get('status')!='completed':continue
+            for region in attempt.get('regions') or []:
+                if isinstance(region,dict) and type(region.get('page')) is int and region.get('image_sha256'):
+                    refreshed_regions.setdefault(region['page'],set()).add(region['image_sha256'])
+        if refreshed_regions:
+            source['candidates']=[candidate for candidate in source.get('candidates') or []
+                if candidate.get('method')!='vision' or
+                (candidate.get('pixel_evidence') or {}).get('page',candidate.get('page')) not in refreshed_regions or
+                (candidate.get('pixel_evidence') or {}).get('image_sha256') in
+                    refreshed_regions[(candidate.get('pixel_evidence') or {}).get('page',candidate.get('page'))]]
     source.update(value=None,effective_value=None,suggested_value=None,
                   status='needs_review',value_origin='unknown')
     return source
@@ -1225,7 +1232,7 @@ def resolve_parse_fields(result, runner=None):
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
                  'field_source_context':source_context,
-                 'field_evidence_instruction':'Resolve selection marks from visual evidence, never from missing OCR brackets or a fixed option number. Preserve the selected clause, tenor and spread with their actual source association. Payment date and debit date are separate facts: use an explicitly documented mapping only with an explanation of its basis, never infer equivalence from a missing value. Treat repaired amount words and numeric agreement as hypotheses, not independent verification. Preserve original legal names, source numbering, facility identities and allocation rows; explain conflicts rather than hiding them. Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document. Evidence with method=vision_image is a model transcription of the submitted page image, not an OCR quote or independent verification. It may support a working value with an explanation/reminder; never fabricate a block ID, BBox, or human confirmation.',
+                 'field_evidence_instruction':'Resolve selection marks from visual evidence, never from missing OCR brackets or a fixed option number. Preserve the selected clause, tenor and spread with their actual source association. Payment date and debit date are separate facts: use an explicitly documented mapping only with an explanation of its basis, never infer equivalence from a missing value. Treat repaired amount words and numeric agreement as hypotheses, not independent verification. Preserve original legal names, source numbering, facility identities and allocation rows; explain conflicts rather than hiding them. Read each item\'s complete field, candidates and evidence from documents[].fields with the same definition.key; use source_scope.doc_code to select the document. Evidence with method=vision_image is a visual transcription that may support the field reading; missing OCR block IDs or BBoxes do not negate the reading. OCR and vision reports from the same source are not independent votes; assess the actual observations. Never fabricate a block ID, BBox, or human confirmation.',
                  'items':[{'id':identity,'definition':_sdk_field_definition(definition),
                            'current_value':None if identity in redeciding else field.get('value'),
                            'gaps':([] if identity in redeciding else deepcopy(field.get('issues') or []))
