@@ -11,6 +11,7 @@ import {
   Col,
   Collapse,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -19,6 +20,7 @@ import {
   Row,
   Space,
   Spin,
+  Splitter,
   Select,
   Table,
   Tabs,
@@ -37,6 +39,7 @@ import {
   ReloadOutlined,
   RollbackOutlined,
   SendOutlined,
+  RobotOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { useAuthStore } from '@/stores/auth'
@@ -51,6 +54,7 @@ import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import MaterialSidebar from './task-object/MaterialSidebar'
 import TaskBusinessOverview from './task-object/TaskBusinessOverview'
+import WorkbenchAssistant from './task-object/WorkbenchAssistant'
 import './task-object/TaskReviewWorkspace.css'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
@@ -93,7 +97,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const reviewLoaded = !reviewLoading && review !== null
   const reviewVerified = reviewLoaded && review.is_current
   const processReportAvailable = Boolean(review?.run_id) && !reviewReadError
-  const processReportStatus = reviewLoading || reviewReadError ? '待确认' : '尚未生成'
   const reviewFindings = review?.findings ?? []
   const reviewPending = reviewFindings.filter(findingNeedsAction).length
   const reviewVersion = useMemo(() => review ? reviewVersionKey(review) : '', [review])
@@ -116,6 +119,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [reviewActionsOpen, setReviewActionsOpen] = useState(false)
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false)
   const [focusedFindingId, setFocusedFindingId] = useState<string | null>(null)
+  const [assistantCollapsed, setAssistantCollapsed] = useState(false)
+  const [assistantExpanded, setAssistantExpanded] = useState(false)
+  const [allRulesOpen, setAllRulesOpen] = useState(false)
+  const [associationOpen, setAssociationOpen] = useState(false)
+  const [assistantWidth, setAssistantWidth] = useState<number | string>('27%')
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 1180px)')
+    if (narrow.matches) setAssistantCollapsed(true)
+    const adapt = () => { if (narrow.matches) setAssistantCollapsed(true) }
+    narrow.addEventListener('change', adapt)
+    return () => narrow.removeEventListener('change', adapt)
+  }, [])
   useEffect(() => {
     setSelectedDocumentId(null)
     setSelectedField(null)
@@ -123,6 +138,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setFocusedFindingId(null)
     setTaskDrawerOpen(false)
     setReviewActionsOpen(false)
+    setAssociationOpen(false)
+    setAllRulesOpen(false)
   }, [code])
   useEffect(() => {
     if (reviewReadError) setReviewActionsOpen(true)
@@ -137,6 +154,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     reportController.current?.abort()
   }, [code])
   const canReview = role === 'reviewer'
+  const canEdit = role === 'operator'
   // 术语解释：命中索引用于规则说明文字的就地高亮；仅审核人员用到（卡片在右栏按 canReview 渲染）。
   const glossary = useGlossary()
 
@@ -296,7 +314,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }, [code, review?.execution, load])
 
   // ======= Tab 1：规则审核结果 =======
-  // 字段编辑（经办人/审核人皆可更正抓取内容）
+  // 字段更正由经办人操作，复核人查看原件与结果。
   const [editRow, setEditRow] = useState<{
     docId: number
     fieldKey: string
@@ -515,7 +533,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       title: '值',
       dataIndex: 'value',
       render: (v: string, row) => {
-        const editable = !!(row.source?.doc_id && row.source?.field_key)
+        const editable = canEdit && !!(row.source?.doc_id && row.source?.field_key)
         return (
           <span className="rule-value-cell">
             <span className={row.flag === 'bad' ? 'badvalue' : undefined}>{v}</span>
@@ -785,24 +803,28 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <p className="muted">客户号：{detail?.customer_no || '待关联'}</p>
             <MaterialSidebar documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               selectedId={selectedDocumentId} onSelect={selectMaterial}
+              onOpenOriginal={(document: DocumentOut) => pdf.viewDoc(document.id)}
               findings={reviewVerified ? reviewFindings : []} current={reviewVerified}
               checks={currentChecks}
-              onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }}
-              onSelectRisk={(doc, risk) => { selectMaterial(doc); setRiskFilter(risk) }} />
+              onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }} />
           </Card>
         </aside>
   )
 
   const rulesTab = (
     <>
-      <div className="task-reference-workspace">
-        {materialTree}
+      <div className="workbench-review-overview">
         <div className="task-reference-overview">
           <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId}
             selectedField={selectedField} review={review} checks={currentChecks} loading={loading}
-            onSelectField={selectField} onSelectDocument={selectMaterial} onViewDocument={pdf.viewDoc} />
+            onSelectField={selectField} onSelectDocument={selectMaterial} onViewDocument={pdf.viewDoc}
+            onLocateEvidence={pdf.locateRow}
+            onSelectFinding={(id) => { setAllRulesOpen(true); showReview(reviewFindings.find(item => item.finding_id === id)) }} />
         </div>
       </div>
+      <Collapse className="workbench-rule-details" activeKey={allRulesOpen ? ['all-rules'] : []}
+        onChange={(keys) => setAllRulesOpen(keys.includes('all-rules'))}
+        items={[{ key: 'all-rules', label: '全部规则与字段比较', children: <>
       {(selectedMaterial || selectedField) && <div className="selected-material-head">
         <Tag color="blue" className="selected-material-tag">{selectedField
           ? `关联字段：${selectedField.label}`
@@ -838,6 +860,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <h3>其他核对 <Tag>{orphanGroups.length} 项</Tag></h3>
         {renderRuleChecks(orphanGroups)}
       </section>}
+      </> }]} />
     </>
   )
 
@@ -904,49 +927,36 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const finalTab = (
     <>
-    {canReview && detail?.status === 'completed' && <Space style={{ marginBottom: 12 }}>
-      <Button icon={<DownloadOutlined />} onClick={() => void downloadBusinessReport()}>
-        下载最终审核报告
-      </Button>
-    </Space>}
-    {detail?.status !== 'completed' && <Space style={{ marginBottom: 12 }} wrap>
-      <Button icon={<EyeOutlined />} loading={processReportPreviewLoading} disabled={!processReportAvailable}
-        onClick={() => void previewBusinessProcessReport()}>
-        查看审核过程报告（{processReportAvailable ? '含未决项' : processReportStatus}）
-      </Button>
-      <Button icon={<DownloadOutlined />} disabled={!processReportAvailable} onClick={() => void downloadBusinessProcessReport()}>
-        下载审核过程报告（{processReportAvailable ? '含未决项' : processReportStatus}）
-      </Button>
-    </Space>}
+    <p className="muted">整案回复邮件 · 材料选择不改变邮件范围</p>
     <Row gutter={16}>
-      {canReview && (
-        <Col xs={24} xl={14}>
+        <Col span={24}>
           <Card size="small" title="回复邮件草稿">
             <Alert type="info" showIcon style={{ marginBottom: 16 }} message="草稿预览 · 不自动发送"
-              description="草稿依据当前有效审核版本生成。未修改的草稿会随版本更新；人工修改会保留，版本变化后请核对并重新生成。收件人、适用期限和附件由审核人员确认。" />
+              description="当前为本页草稿预览，尚未接入正式邮件的共享保存和复核。经办人可编辑，复核人只读；未修改的草稿随审核版本更新。" />
             {mailStale && <Alert type="warning" showIcon style={{ marginBottom: 16 }}
               message="审核版本已变化，当前草稿未对应最新结果"
               description="已保留人工编辑内容；请对照当前审核结果，保存需要的修改后重新生成草稿。" />}
             <p className="muted">草稿依据：{mail.reviewVersion?.status === 'recorded'
               ? `审核记录 #${mail.reviewVersion.run_id}；${mail.reviewVersion.rule_snapshot_status === 'recorded' ? '已记录规则版本' : '规则版本未记录或无效'}`
               : '审核版本未记录'}</p>
-            <Space wrap style={{ marginBottom: 16 }}>
+            {canEdit && <Space wrap style={{ marginBottom: 16 }}>
               <span>邮件形式</span>
               <Select aria-label="邮件形式" value={mailLanguage} style={{ width: 180 }}
                 options={[{ value: 'en', label: '英文客户澄清邮件' }, { value: 'zh', label: '中文内部反馈' }]}
                 onChange={setMailLanguage} />
               <span className="muted">切换后点击重新生成草稿</span>
-            </Space>
+            </Space>}
             <Form labelCol={{ flex: '72px' }} labelAlign="left">
               <Form.Item label="收件人">
-                <Input aria-label="邮件收件人" placeholder="请填写并核对实际收件人" value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} />
+                <Input readOnly={!canEdit} aria-label="邮件收件人" placeholder="请填写并核对实际收件人" value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} />
               </Form.Item>
               <Form.Item label="主题">
-                <Input aria-label="邮件主题" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
+                <Input readOnly={!canEdit} aria-label="邮件主题" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
               </Form.Item>
               <Form.Item label="正文">
                 <Input.TextArea
                   aria-label="邮件正文"
+                  readOnly={!canEdit}
                   value={mail.body}
                   rows={14}
                   onChange={(e) => setMail({ ...mail, body: e.target.value })}
@@ -956,12 +966,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <div style={{ textAlign: 'right' }}>
               <Space wrap>
                 <Button icon={<DownloadOutlined />} onClick={downloadMail}>下载邮件草稿 .eml</Button>
-                <Button icon={<ReloadOutlined />} onClick={() => Modal.confirm({
+                {canEdit && <Button icon={<ReloadOutlined />} onClick={() => Modal.confirm({
                   title: '重新生成将替换当前主题和正文', content: '收件人会保留；请先保存需要保留的手工修改。',
                   okText: '替换草稿', cancelText: '取消', onOk: genMail,
                 })}>
                   重新生成草稿
-                </Button>
+                </Button>}
                 <Button type="primary" icon={<SendOutlined />} onClick={() => void copyMail()}>
                   复制邮件内容
                 </Button>
@@ -979,6 +989,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 </span>
                 <Checkbox
                   checked={includeAttachments}
+                  disabled={!canEdit}
                   onChange={(e) => setIncludeAttachments(e.target.checked)}
                 >
                   生成时列出拟附材料清单
@@ -1003,9 +1014,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             </p>
           </Card>
         </Col>
-      )}
 
-      <Col xs={24} xl={canReview ? 10 : 24}>
+      <Col span={24} style={{ marginTop: 16 }}>
         <Card size="small" title="审核决定">
           {canReview ? (
             <>
@@ -1164,8 +1174,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     {
       key: 'parsing-evidence',
       label: <span className="tab-label"><EyeOutlined /> 识别与证据</span>,
-      children: <div className="task-reference-workspace">
-        {materialTree}
+      children: <div className="workbench-parsing-view">
         <div>
         <Alert
           type="info"
@@ -1202,8 +1211,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
         onBrowseDocument={pdf.browseDocument}
         onRelatedReview={(document, row) => selectField(document, row.key, row.label)}
-        onSaveField={(document, row, value) => saveFieldAndConfirm(document, row, value)}
-        onConfirmField={(document, row) => void confirmParsedField(document, row)} />
+        onSaveField={canEdit ? (document, row, value) => saveFieldAndConfirm(document, row, value) : undefined}
+        onConfirmField={canEdit ? (document, row) => void confirmParsedField(document, row) : undefined} />
         </div>
       </div>,
     },
@@ -1211,12 +1220,31 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       key: 'final',
       label: (
           <span className="tab-label">
-          <MailOutlined /> 最终回复
+          <MailOutlined /> 回复邮件
         </span>
       ),
       children: finalTab,
     },
   ]
+
+  const citedFinding = reviewFindings.find(item => item.finding_id === focusedFindingId)
+  const assistantContext = selectedMaterial ? {
+    key: `document:${selectedMaterial.id}:${selectedField?.fieldKey ?? 'all'}`,
+    label: selectedField ? `${selectedMaterial.doc_code} · ${selectedField.label}`
+      : `${typeLabel(selectedMaterial.type_code)} · ${selectedMaterial.doc_code}`,
+    text: selectedField ? `${selectedField.label}：${serializeFieldValue(selectedMaterial.fields[selectedField.fieldKey])}`
+      : `当前选择材料：${selectedMaterial.doc_code}；类别：${typeLabel(selectedMaterial.type_code)}。请从当前任务获授权原件读取内容。`,
+    docId: String(selectedMaterial.id),
+    page: selectedField ? selectedMaterial.field_sources?.[selectedField.fieldKey]?.page ?? undefined : undefined,
+  } : citedFinding ? {
+    key: `finding:${citedFinding.finding_id}`,
+    label: `${citedFinding.rule_id} · ${citedFinding.rule_name}`,
+    text: [citedFinding.reason, citedFinding.why].filter(Boolean).join('\n'),
+  } : {
+    key: `task:${code}`,
+    label: `${code} · 当前任务`,
+    text: `任务：${code}；客户：${detail?.customer_name ?? '未提供'}；当前视图：${activeTab === 'review' ? '智能审核' : activeTab === 'final' ? '回复邮件' : '识别与证据'}。请以当前任务获授权材料和有效审核版本为准。`,
+  }
 
   return (
     <div className="task-review-page">
@@ -1243,6 +1271,24 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <Button className="task-heading-pending" onClick={() => setTaskDrawerOpen(true)}>
               任务事项{reviewVerified ? ` ${reviewPending}` : ''}
             </Button>
+            <Dropdown menu={{ items: [
+              { key: 'preview', label: '查看审核过程报告', disabled: !processReportAvailable },
+              { key: 'process', label: '下载审核过程报告', disabled: !processReportAvailable },
+              { key: 'final', label: '下载最终审核报告', disabled: detail?.status !== 'completed' },
+              { key: 'excel', label: '支持性材料明细 Excel（待接通）', disabled: true },
+            ], onClick: ({ key }) => {
+              if (key === 'preview') void previewBusinessProcessReport()
+              if (key === 'process') void downloadBusinessProcessReport()
+              if (key === 'final') void downloadBusinessReport()
+            } }}>
+              <Button icon={<DownloadOutlined />}>导出</Button>
+            </Dropdown>
+            {canReview && <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
+              loading={acting} icon={<CheckOutlined />} onClick={() => Modal.confirm({
+                title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',
+                okText: '确认归档', cancelText: '取消', onOk: doComplete,
+              })}>关闭归档</Button>}
+            {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
           </div>
           {detail && (
             <div className="hdr-facts">
@@ -1272,7 +1318,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           ? '当前材料尚无有效业务审核结论。可查看或下载含未决项的过程报告；最终审批仍须依据有效审核版本。'
           : reviewLoading ? '正在读取审核状态，报告可用性待确认。'
           : '审核过程报告尚未生成，请等待首轮审核结果。'} />}
-      <section id="task-review-panel" className="task-reference-review" aria-label="材料比对与复核">
+      <Splitter className="workbench-columns" onResizeEnd={(sizes) => {
+        if (!assistantCollapsed && sizes[2]) setAssistantWidth(sizes[2])
+      }}>
+        <Splitter.Panel defaultSize={220} min={170} max="30%" collapsible>
+          {materialTree}
+          <div className="workbench-association-entry">
+            <Button block onClick={() => setAssociationOpen(true)}>材料关联</Button>
+          </div>
+        </Splitter.Panel>
+        <Splitter.Panel min="35%">
+      <section id="task-review-panel" className="task-reference-review workbench-center" aria-label="材料比对与复核">
         <Card loading={loading}>
           <div className="task-review-runbar">
             <span className="task-review-current-status">{reviewSummary.label}</span>
@@ -1293,6 +1349,27 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             </Button>} />
         </Card>
       </section>
+        </Splitter.Panel>
+        <Splitter.Panel size={assistantCollapsed ? 0 : assistantWidth} min={assistantCollapsed ? 0 : 280}
+          max="48%" resizable={!assistantCollapsed}>
+          <div hidden={assistantCollapsed} className={`workbench-assistant-shell${assistantExpanded ? ' is-expanded' : ''}`}>
+            <WorkbenchAssistant taskCode={code} context={assistantContext}
+              onCollapse={() => { setAssistantCollapsed(true); setAssistantExpanded(false) }}
+              onExpand={() => setAssistantExpanded(value => !value)} expanded={assistantExpanded} />
+          </div>
+        </Splitter.Panel>
+      </Splitter>
+      <Drawer title="当前材料关联" width={560} open={associationOpen} onClose={() => setAssociationOpen(false)}>
+        <Alert type="info" showIcon message="当前展示已有材料关系"
+          description="人工调整关联与审核前确认开关尚未接通。这里的展示不会保存修改或启动重审。" />
+        <div className="workbench-association-list">{graph.nodes.filter(node => node.kind === 'payment').map(node =>
+          <section key={node.key}><h4>{node.title}</h4>
+            {node.matchedSupports?.length ? node.matchedSupports.map(item => <Button type="link" key={item.doc.id}
+              onClick={() => pdf.viewDoc(item.doc.id)}>{item.title}</Button>) : <p className="muted">暂无已展示的关联材料</p>}
+          </section>)}
+          {!graph.nodes.some(node => node.kind === 'payment') && <Empty description="暂无支付材料关系" />}
+        </div>
+      </Drawer>
       <Drawer title="任务事项" width={480} open={taskDrawerOpen} onClose={() => setTaskDrawerOpen(false)}>
         <div className="task-pending-navigation">
           <Button onClick={() => { setTaskDrawerOpen(false); setActiveTab('parsing-evidence') }}>识别与证据</Button>
@@ -1314,11 +1391,16 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </Drawer>
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
-        mode={pdf.pdfMode} documents={pdf.pdfDocuments} onSelectDocument={pdf.selectDocument} />
+        mode={pdf.pdfMode} documents={pdf.pdfDocuments} onSelectDocument={pdf.selectDocument}
+        onDownload={() => { const doc = detail?.documents.find(item => item.doc_code === pdf.pdfSource?.doc_code); if (doc) void downloadDoc(doc) }}
+        sidePanel={<ParsingEvidencePanel key={pdf.pdfSource?.doc_code ?? 'none'} documents={(detail?.documents ?? []).filter(item => item.doc_code === pdf.pdfSource?.doc_code)}
+          onLocate={pdf.locateRow} onBrowseDocument={pdf.browseDocument}
+          onSaveField={canEdit ? saveFieldAndConfirm : undefined}
+          onConfirmField={canEdit ? (document, row) => void confirmParsedField(document, row) : undefined} />} />
 
       {processReportPreview}
 
-      {/* 字段更正弹窗（经办人/审核人皆可） */}
+      {/* 经办人字段更正弹窗 */}
       <Modal
         title={`更正字段：${editRow?.label ?? ''}`}
         open={!!editRow}

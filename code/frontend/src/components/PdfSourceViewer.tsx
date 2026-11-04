@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Modal, Button, Select, Spin, Alert } from 'antd'
 import * as pdfjsLib from 'pdfjs-dist'
 // Vite 专用 worker 入口
@@ -29,6 +29,8 @@ interface Props {
   documents?: ViewerDocument[]
   onSelectDocument?: (index: number) => void
   onClose: () => void
+  sidePanel?: ReactNode
+  onDownload?: () => void
 }
 
 type PageSize = { w: number; h: number }
@@ -41,6 +43,8 @@ export default function PdfSourceViewer({
   documents,
   onSelectDocument,
   onClose,
+  sidePanel,
+  onDownload,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const pdfDocRef = useRef<PDFDocumentProxy | null>(null)
@@ -404,7 +408,7 @@ export default function PdfSourceViewer({
     <Modal
       open={visible}
       title={title || (browsing ? '查看原件' : '定位原文')}
-      width={820}
+      width={sidePanel ? 'min(1400px, 96vw)' : 820}
       style={{ top: '4vh' }}
       footer={null}
       onCancel={onClose}
@@ -414,6 +418,7 @@ export default function PdfSourceViewer({
       {!validLocator && !browsing && <Alert style={{ marginBottom: 10 }} type="warning" showIcon
         message="无法定位：缺少有效页码/BBox；显示原件供人工核对。" />}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 10, flexWrap: 'wrap' }}>
+        {onDownload && <Button size="small" onClick={onDownload}>下载原件</Button>}
         {documents && documents.length > 1 && currentIndex >= 0 ? (
           <Select
             size="small"
@@ -471,6 +476,7 @@ export default function PdfSourceViewer({
         )}
       </div>
 
+      <div className={sidePanel ? 'pdf-evidence-comparison' : undefined}>
       <Spin spinning={loading}>
         {error ? (
           <div style={{ padding: 40, color: '#ef4444', fontSize: 14 }}>{error}</div>
@@ -519,6 +525,8 @@ export default function PdfSourceViewer({
           </div>
         )}
       </Spin>
+      {sidePanel && <aside className="pdf-evidence-text" aria-label="原文识别值与候选">{sidePanel}</aside>}
+      </div>
     </Modal>
   )
 }

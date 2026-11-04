@@ -99,3 +99,35 @@
   .task-reference-review .ant-tabs-nav-wrap { min-width: 0; }
   .task-reference-review .ant-tabs-extra-content .ant-btn { font-size: 11px; }
 }
+
+/* A single material tree and a persistent assistant surround the central views. */
+.workbench-columns { height: max(710px, calc(100vh - 205px)); border: 1px solid #e3e9f0; border-radius: 10px; background: #fff; overflow: hidden; }
+.workbench-columns > .ant-splitter-panel { overflow: auto; min-width: 0; }
+.workbench-columns .ant-splitter-bar-dragger::before { background: #e8edf4; }
+.workbench-columns .ant-splitter-bar-dragger:hover::before { background: #86a9da; }
+.workbench-columns .task-reference-materials { border: 0; }
+.workbench-columns .task-reference-materials > .ant-card { background: #fbfcfe; }
+.workbench-columns .mt-toolbar { flex-wrap: wrap; }
+.workbench-columns .mt-toolbar .ant-input-search { order: 4; flex: 1 0 100%; }
+.workbench-center { margin: 0; min-width: 0; }
+.workbench-center > .ant-card { border: 0; border-radius: 0; }
+.workbench-center > .ant-card > .ant-card-body { padding: 0 14px 20px; }
+.workbench-center .task-review-runbar { font-size: 11px; gap: 7px; }
+.workbench-center .review-resolution-progress { display: none; }
+.workbench-review-overview { min-width: 0; }
+.workbench-rule-details { margin-top: 14px; }
+.workbench-parsing-view { min-width: 0; }
+.workbench-association-entry { padding: 12px; border-top: 1px solid #edf0f5; }
+.workbench-association-list section { padding: 10px 0; border-bottom: 1px solid #edf0f5; }
+.workbench-assistant-shell { height: 100%; min-height: 560px; background: #fbfcfe; }
+.workbench-assistant-shell.is-expanded { position: fixed; inset: 60px 24px 24px; z-index: 1001; border: 1px solid #d6e1ee; border-radius: 12px; box-shadow: 0 12px 70px #152d4b40; overflow: hidden; }
+.pdf-evidence-comparison { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
+.pdf-evidence-comparison > * { min-width: 0; }
+.pdf-evidence-text { max-height: 72vh; overflow: auto; border-left: 1px solid #e5eaf1; padding-left: 14px; }
+.pdf-evidence-text .ant-collapse-content-box { padding: 10px !important; }
+@media (max-width: 850px) {
+  .workbench-columns { height: calc(100vh - 180px); min-height: 620px; }
+  .pdf-evidence-comparison { grid-template-columns: minmax(0, 1fr); }
+  .pdf-evidence-text { border-left: 0; border-top: 1px solid #e5eaf1; padding: 12px 0 0; }
+  .workbench-assistant-shell.is-expanded { inset: 54px 8px 8px; }
+}
