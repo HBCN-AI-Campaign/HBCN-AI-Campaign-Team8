@@ -115,7 +115,7 @@ export default function MainLayout() {
         </div>
       </Header>
 
-      <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : 20, overflow: isAssistant ? 'hidden' : 'auto', minHeight: 0 }}>
+      <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : taskCode ? 10 : 20, overflow: isAssistant || taskCode ? 'hidden' : 'auto', minHeight: 0 }}>
         <Outlet />
       </Content>
       {!isAssistant && !taskCode && (role === 'reviewer' || role === 'operator') && <Drawer rootClassName="assistant-float-drawer" className="assistant-float-shell"

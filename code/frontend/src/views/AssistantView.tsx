@@ -487,7 +487,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
           <div className="hy-chat-content">
             {assistant.switching ? <Skeleton active paragraph={{ rows: 8 }} /> : <>{assistant.messages.length === 0 && knowledgeHistory.records.length === 0 && <div className="hy-welcome">
               <span className="hy-welcome-logo"><ThunderboltOutlined /></span>
-              <h1>把日常工作，<br />交给慧眼一起完成。</h1>
+              <h1>{workbench && !expanded ? '有什么需要一起看看？' : <>把日常工作，<br />交给慧眼一起完成。</>}</h1>
               <p>翻译解释、总结材料、起草邮件。<br />也可以查知识库、选用技能，或关联任务梳理审核依据。</p>
               {assistant.taskCode && <Tag color="blue">当前任务：{assistant.taskCode}</Tag>}
               <div className="hy-suggestions">{suggestions.map((item) => <button key={item.title} disabled={disabled} onClick={() => { setDraft(item.prompt) }}>
@@ -533,7 +533,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
           <Sender value={draft} onChange={setDraft} onSubmit={uploadingAttachment?undefined:(value) => submit(value)} onCancel={assistant.stop}
             loading={assistant.sending} disabled={assistant.loading || assistant.switching || uploadingAttachment}
             placeholder={workbench && messageMode === '问 AI' ? '输入问题或补充背景…' : messageMode === '查知识库' ? '查询你上传的个人资料；查询共享资料请使用「问 AI」…' : assistant.taskCode ? '询问此任务的风险、依据或复核建议…' : '输入问题，或粘贴需要翻译、总结、起草的内容…'}
-            autoSize={{ minRows: workbench ? 3 : 2, maxRows: expanded ? 8 : 5 }}
+            autoSize={{ minRows: workbench ? 1 : 2, maxRows: expanded ? 8 : workbench ? 4 : 5 }}
             actions={workbench ? false : (_, { components: { SendButton, LoadingButton } }) => assistant.sending
               ? <LoadingButton aria-label="停止接收" title="停止接收" />
               : <SendButton aria-label="发送消息" title={uploadingAttachment?'附件正在上传':waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun || uploadingAttachment} />}

@@ -1131,10 +1131,15 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   return (
     <div className="task-review-page">
+      <Splitter className="workbench-frame" onResizeEnd={(sizes) => {
+        if (!assistantCollapsed && sizes[1]) setAssistantWidth(sizes[1])
+      }}>
+        <Splitter.Panel min="52%">
+        <div className="workbench-main">
+        <div className="workbench-case-header">
       {loadError && <Alert type="error" showIcon message="任务详情暂不可用"
-        description="暂时无法确认当前任务状态，请刷新后查看，勿重复提交。"
         action={<Button onClick={() => void load().catch(() => {})}>刷新任务详情</Button>} />}
-      {resultsError && <Alert type="warning" showIcon message="原规则核对结果暂不可用，任务材料和业务审核仍可查看"
+      {resultsError && <Alert type="warning" showIcon message="规则比对读取失败"
         action={<Button onClick={() => void refreshResults().catch(() => {})}>刷新核对结果</Button>} />}
       <div
         className="page-head"
@@ -1210,16 +1215,15 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           ? '当前材料尚无有效业务审核结论。可查看或下载含未决项的过程报告；最终审批仍须依据有效审核版本。'
           : reviewLoading ? '正在读取审核状态，报告可用性待确认。'
           : '审核过程报告尚未生成，请等待首轮审核结果。'} />}
-      <Splitter className="workbench-columns" onResizeEnd={(sizes) => {
-        if (!assistantCollapsed && sizes[2]) setAssistantWidth(sizes[2])
-      }}>
+        </div>
+      <Splitter className="workbench-columns">
         <Splitter.Panel defaultSize={220} min={170} max="30%" collapsible>
           {materialTree}
           <div className="workbench-association-entry">
             <Button block onClick={() => setAssociationOpen(true)}>材料关联</Button>
           </div>
         </Splitter.Panel>
-        <Splitter.Panel min="35%">
+        <Splitter.Panel min="50%">
       <section id="task-review-panel" className="task-reference-review workbench-center" aria-label="材料比对与复核">
         <Card loading={loading}>
           <div className="task-review-runbar">
@@ -1235,12 +1239,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             </div>
             <Button size="small" loading={reviewLoading} onClick={() => void loadReview()}>刷新审核状态</Button>
           </div>
-          <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems}
-            tabBarExtraContent={<Button type="link" onClick={() => setTaskDrawerOpen(true)}>
-              待处理事项{reviewVerified ? ` ${reviewPending}` : ''}
-            </Button>} />
+          <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
         </Card>
       </section>
+        </Splitter.Panel>
+      </Splitter>
+        </div>
         </Splitter.Panel>
         <Splitter.Panel size={assistantCollapsed ? 0 : assistantWidth} min={assistantCollapsed ? 0 : 260}
           max="48%" resizable={!assistantCollapsed}>

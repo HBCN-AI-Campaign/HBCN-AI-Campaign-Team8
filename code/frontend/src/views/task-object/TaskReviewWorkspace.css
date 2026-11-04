@@ -1,4 +1,6 @@
 .task-review-page {
+  height: calc(100dvh - 84px);
+  min-height: 0;
   --blue: #1677ff;
   color: #1f2733;
   font-size: 13px;
@@ -101,7 +103,21 @@
 }
 
 /* A single material tree and a persistent assistant surround the central views. */
-.workbench-columns { height: max(400px, calc(100dvh - 205px)); border: 1px solid #e3e9f0; border-radius: 10px; background: #fff; overflow: hidden; }
+.workbench-frame { height: 100%; min-height: 0; background: #fff; border: 1px solid #e3e9f0; border-radius: 10px; overflow: hidden; }
+.workbench-frame > .ant-splitter-panel { min-width: 0; overflow: hidden; }
+.workbench-main { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.workbench-case-header { flex: 0 0 auto; padding: 8px 12px 0; background: #fafbfd; border-bottom: 1px solid #e8edf4; }
+.workbench-case-header .page-head { margin-bottom: 6px !important; padding: 0; }
+.workbench-case-header .title-row { gap: 5px; flex-wrap: wrap; }
+.workbench-case-header .title-row h2 { font-size: 17px; margin: 0; }
+.workbench-case-header .title-row > .ant-btn, .workbench-case-header .title-row > .ant-dropdown-trigger { height: 26px; padding: 0 7px; font-size: 12px; }
+.workbench-case-header .task-heading-label { font-size: 12px; }
+.workbench-case-header .hdr-facts { margin-top: 2px; padding: 0 0 4px 7px; font-size: 11px; }
+.workbench-case-header > .ant-alert { padding: 4px 8px; margin-bottom: 5px !important; font-size: 12px; }
+.workbench-case-header > .ant-alert .ant-alert-message { font-size: 12px; }
+.workbench-case-header > .ant-alert .ant-alert-description { font-size: 11px; }
+.workbench-case-header > .ant-alert .ant-btn { height: 24px; padding: 0 6px; font-size: 11px; }
+.workbench-columns { flex: 1; height: 0; min-height: 0; background: #fff; overflow: hidden; }
 .workbench-columns > .ant-splitter-panel { overflow: auto; min-width: 0; }
 .workbench-columns .ant-splitter-bar-dragger::before { background: #e8edf4; }
 .workbench-columns .ant-splitter-bar-dragger:hover::before { background: #86a9da; }
@@ -128,7 +144,6 @@
 .pdf-evidence-text { max-height: 72vh; overflow: auto; border-left: 1px solid #e5eaf1; padding-left: 14px; }
 .pdf-evidence-text .ant-collapse-content-box { padding: 10px !important; }
 @media (max-width: 850px) {
-  .workbench-columns { height: max(400px, calc(100dvh - 205px)); }
   .pdf-evidence-comparison { grid-template-columns: minmax(0, 1fr); }
   .pdf-evidence-text { border-left: 0; border-top: 1px solid #e5eaf1; padding: 12px 0 0; }
   .workbench-assistant-shell.is-expanded { top: 54px; bottom: 8px; width: calc(100vw - 16px); }
