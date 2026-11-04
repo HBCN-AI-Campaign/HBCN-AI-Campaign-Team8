@@ -78,11 +78,13 @@ class CollaborationTests(unittest.TestCase):
         result = self.client.post(self.base + '/members', headers=self.reviewer_headers, json={"user_id": self.operator_id})
         self.assertEqual(result.status_code, 404)
 
-    def test_operator_cannot_manage_skills_or_access_another_users_room(self):
+    def test_operator_can_use_own_skills_but_not_expert_profile_or_another_users_room(self):
+        library = self.client.get('/api/assistant/skill-library', headers=self.operator_headers)
+        self.assertEqual(library.status_code, 200)
+        skill_id = next(item['id'] for item in library.json() if not item['is_custom'])
+        self.assertEqual(self.client.put('/api/assistant/skill-library/' + skill_id, headers=self.operator_headers).status_code, 200)
         operations = [
-            ('GET', '/api/assistant/skill-library', None),
             ('GET', '/api/assistant/experts/me', None),
-            ('PUT', '/api/assistant/skill-library/risk-review', None),
             ('GET', self.base + '/members', None),
             ('GET', self.base + '/events', None),
             ('POST', self.base + '/messages', {'content': '经办人讨论'}),
@@ -93,7 +95,7 @@ class CollaborationTests(unittest.TestCase):
             for method, path, payload in operations:
                 with self.subTest(method=method, path=path):
                     result = self.client.request(method, path, headers=self.operator_headers, json=payload)
-                    self.assertEqual(result.status_code, 403 if '/skill-library' in path or '/experts/me' in path else 404)
+                    self.assertEqual(result.status_code, 403 if '/experts/me' in path else 404)
             model.assert_not_called()
 
     def test_self_profile_is_independent_of_directory_limit_and_current_search(self):
@@ -220,16 +222,16 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual([row['role'] for row in history['messages']], ['user'])
         self.assertIsNone(history['active_run'])
 
-    def test_private_run_cannot_publish_answer_after_actor_loses_reviewer_role(self):
+    def test_private_run_cannot_publish_answer_after_actor_is_deactivated(self):
         async def downgraded_before_final(*args, **kwargs):
             with self.session_factory() as db:
                 user = db.get(models.User, self.reviewer_id)
-                user.role = models.Role.OPERATOR
+                user.is_active = False
                 db.commit()
             yield {'event': 'assistant_result', 'answer': '权限撤销后不可见的答复', 'citations': []}
         with patch('app.assistant_service.run_agent_events', downgraded_before_final):
             response = self.client.post(self.base + '/messages/stream', headers=self.reviewer_headers,
-                                        json={'content': '生成期间取消审核角色'})
+                                        json={'content': '生成期间停用用户'})
         self.assertNotIn('权限撤销后不可见的答复', response.text)
         self.assertNotIn('event: message_end', response.text)
         with self.session_factory() as db:
@@ -326,15 +328,15 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual([row['status'] for row in replay['events']
                           if row['event'] == 'run_end' and row['run_id'] == run_id], ['cancelled'])
 
-    def test_downgraded_owner_cannot_list_or_read_shared_history(self):
+    def test_deactivated_owner_cannot_list_or_read_shared_history(self):
         self.invite()
         with self.session_factory() as db:
             owner = db.get(models.User, self.reviewer_id)
-            owner.role = models.Role.OPERATOR
+            owner.is_active = False
             db.commit()
-        self.assertEqual(self.client.get(self.base, headers=self.reviewer_headers).status_code, 403)
+        self.assertEqual(self.client.get(self.base, headers=self.reviewer_headers).status_code, 401)
         listed = self.client.get('/api/assistant/sessions', headers=self.reviewer_headers)
-        self.assertEqual(listed.status_code, 403)
+        self.assertEqual(listed.status_code, 401)
 
     def test_legacy_rows_have_owner_attribution_and_shared_delete_cleans_tables(self):
         with self.session_factory() as db:

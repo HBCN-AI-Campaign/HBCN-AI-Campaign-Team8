@@ -105,7 +105,7 @@ class AssistantSkillsTests(unittest.TestCase):
             body = {"name": "名称", "desc": "用途", "instructions": "指引", field: value}
             self.assertEqual(self.call("post", "/skill-library/custom", json=body).status_code, 422)
         self.assertEqual(self.call("post", "/skill-library/custom", headers=self.operator_headers,
-                                  json={"name": "名称", "desc": "用途", "instructions": "指引"}).status_code, 403)
+                                  json={"name": "名称", "desc": "用途", "instructions": "指引"}).status_code, 201)
 
     def test_uncollected_project_skill_uses_actual_published_instructions_and_trace(self):
         skill_id = 'business-translate'

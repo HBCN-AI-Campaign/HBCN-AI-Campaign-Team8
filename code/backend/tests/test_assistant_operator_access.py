@@ -92,19 +92,56 @@ class OperatorAccessTests(unittest.TestCase):
             launch.assert_called_once()
         self.assertEqual(self.client.post(root + f"/runs/{run.json()['id']}/cancel", headers=self.operator_headers).status_code, 200)
 
-    def test_management_remains_reviewer_only(self):
-        operations = [('GET', '/skill-library', None), ('POST', '/skill-library/custom', {'name':'x','desc':'x','instructions':'x'}),
-                      ('PUT', '/skill-library/risk-review', None), ('POST', '/workspace/skill-draft', {'requirement':'x'})]
-        for method, suffix, body in operations:
-            with self.subTest(suffix=suffix):
-                self.assertEqual(self.client.request(method, '/api/assistant/v1'+suffix, headers=self.operator_headers, json=body).status_code, 403)
+    def test_assistant_libraries_are_available_but_private_skills_remain_owner_scoped(self):
+        prefix = '/api/assistant/v1'
+        library = prefix + '/skill-library'
+        self.assertEqual(self.client.get(library, headers=self.operator_headers).status_code, 200)
+        created = self.client.post(library + '/custom', headers=self.operator_headers,
+            json={'name': 'Own skill', 'desc': 'Private context', 'instructions': 'Explain only.'})
+        self.assertEqual(created.status_code, 201, created.text)
+        skill_id = created.json()['id']
+        for method, suffix, payload in [
+            ('GET', f'/{skill_id}', None),
+            ('GET', f'/custom/{skill_id}', None),
+            ('GET', f'/{skill_id}/export', None),
+            ('PUT', f'/{skill_id}', None),
+            ('PUT', f'/custom/{skill_id}', {'name': 'Changed', 'desc': 'Own edit', 'instructions': 'Explain.', 'expected_revision': 1}),
+            ('DELETE', f'/custom/{skill_id}?expected_revision=1', None),
+        ]:
+            with self.subTest(method=method, suffix=suffix):
+                result = self.client.request(method, library + suffix, headers=self.reviewer_headers, json=payload)
+                self.assertEqual(result.status_code, 404, result.text)
+        self.assertEqual(self.client.put(library + '/' + skill_id, headers=self.operator_headers).status_code, 200)
+        self.assertEqual(self.client.get(library + '/' + skill_id, headers=self.operator_headers).status_code, 200)
+        self.assertNotIn(skill_id, [row['id'] for row in self.client.get(library, headers=self.reviewer_headers).json()])
+        updated = self.client.put(library + '/custom/' + skill_id, headers=self.operator_headers,
+            json={'name': 'Updated', 'desc': 'Own edit', 'instructions': 'Explain only.', 'expected_revision': 1})
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(self.client.delete(library + '/custom/' + skill_id + '?expected_revision=2',
+            headers=self.operator_headers).status_code, 200)
+        self.assertEqual(self.client.get(prefix + '/experts/me', headers=self.operator_headers).status_code, 403)
+        self.assertEqual(self.client.get(prefix + '/experts', headers=self.operator_headers).status_code, 200)
+
+    def test_operator_can_preview_skill_draft_without_saving_or_business_write(self):
+        async def draft(*args):
+            yield {'event': 'assistant_result', 'answer': '{"name":"Draft","desc":"Private draft","instructions":"Explain only."}'}
+        with patch('app.assistant_service.run_agent_events', draft):
+            result = self.client.post('/api/assistant/v1/workspace/skill-draft', headers=self.operator_headers,
+                json={'requirement': 'Explain a document'})
+        self.assertEqual(result.status_code, 200, result.text)
+        library = self.client.get('/api/assistant/v1/skill-library', headers=self.operator_headers).json()
+        self.assertFalse(any(row.get('is_custom') for row in library))
+
+    def test_personal_rag_routes_forward_operator_identity_without_shared_privileges(self):
         app = FastAPI()
         app.include_router(rag_router)
         app.dependency_overrides[get_db] = self.client.app.dependency_overrides[get_db]
-        with TestClient(app) as client, patch('app.routers.assistant_rag._request') as upstream:
-            for method, suffix, body in [('GET','/documents',None), ('POST','/documents',None), ('PUT','/documents/a/retrieval',{'enabled':True}), ('POST','/retrievals',{'query':'x'})]:
-                self.assertEqual(client.request(method, '/api/assistant/v1/rag'+suffix, headers=self.operator_headers,json=body).status_code,403)
-            upstream.assert_not_called()
+        response = Mock()
+        response.json.return_value = {'documents': []}
+        with TestClient(app) as client, patch('app.routers.assistant_rag._request', new=AsyncMock(return_value=response)) as upstream:
+            read = client.get('/api/assistant/v1/rag/documents', headers=self.operator_headers)
+            self.assertEqual(read.status_code, 200, read.text)
+            upstream.assert_awaited_once_with('GET', '/api/v1/documents', user_id=self.operator_id)
 
     def test_operator_can_open_shared_citation_without_personal_library_management(self):
         app = FastAPI()

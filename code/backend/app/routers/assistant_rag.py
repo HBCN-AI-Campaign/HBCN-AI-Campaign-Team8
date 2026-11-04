@@ -20,10 +20,12 @@ from ..models import Role, User
 from ..security import get_current_user, require_role
 from ..assistant_rag_scope import personal_config, verify_handshake, verify_namespace
 
+assistant_user = Depends(require_role(Role.REVIEWER, Role.OPERATOR))
+
 router = APIRouter(
     prefix="/api/assistant/v1/rag",
     tags=["assistant-rag"],
-    dependencies=[Depends(require_role(Role.REVIEWER, Role.OPERATOR))],
+    dependencies=[assistant_user],
 )
 
 RagScope = Literal["business_rules", "project_design", "law"]
@@ -106,13 +108,13 @@ async def library_source(document_id: str, user: User = Depends(get_current_user
                  "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 
 
-@router.get("/documents", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.get("/documents", dependencies=[assistant_user])
 async def documents(user: User = Depends(get_current_user)):
     response = await _request("GET", "/api/v1/documents", user_id=user.id)
     return response.json()
 
 
-@router.post("/documents", status_code=202, dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.post("/documents", status_code=202, dependencies=[assistant_user])
 async def ingest(
     file: UploadFile = File(...),
     scope: RagScope = Form("business_rules"),
@@ -134,12 +136,12 @@ async def ingest(
     return _receipt(response.json())
 
 
-@router.get("/documents/{document_id}", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.get("/documents/{document_id}", dependencies=[assistant_user])
 async def document(document_id: str, user: User = Depends(get_current_user)):
     return (await _request("GET", f"/api/v1/documents/{_id(document_id)}", user_id=user.id)).json()
 
 
-@router.post("/documents/{document_id}/retry", status_code=202, dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.post("/documents/{document_id}/retry", status_code=202, dependencies=[assistant_user])
 async def retry(document_id: str, user: User = Depends(get_current_user)):
     result = (await _request("POST", f"/api/v1/documents/{_id(document_id)}/retry", user_id=user.id)).json()
     return _receipt(result)
@@ -151,13 +153,13 @@ class RetrievalToggle(BaseModel):
     expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-@router.put("/documents/{document_id}/retrieval", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.put("/documents/{document_id}/retrieval", dependencies=[assistant_user])
 async def toggle(document_id: str, payload: RetrievalToggle, user: User = Depends(get_current_user)):
     return (await _request("PUT", f"/api/v1/documents/{_id(document_id)}/retrieval",
                            user_id=user.id, json=payload.model_dump())).json()
 
 
-@router.get("/documents/{document_id}/quality", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.get("/documents/{document_id}/quality", dependencies=[assistant_user])
 async def quality(document_id: str, user: User = Depends(get_current_user)):
     # Viewing one's saved text/report does not require a shared curator key.
     # This read-only view neither approves quality nor changes index visibility.
@@ -166,7 +168,7 @@ async def quality(document_id: str, user: User = Depends(get_current_user)):
             "notice": "解析结果需与原件核对；本页查看不构成质量批准或业务审批"}
 
 
-@router.get("/documents/{document_id}/content", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.get("/documents/{document_id}/content", dependencies=[assistant_user])
 async def content(document_id: str, chunk_id: str | None = None, user: User = Depends(get_current_user)):
     path = f"/api/v1/documents/{_id(document_id)}/content"
     if chunk_id:
@@ -174,7 +176,7 @@ async def content(document_id: str, chunk_id: str | None = None, user: User = De
     return (await _request("GET", path, user_id=user.id)).json()
 
 
-@router.get("/documents/{document_id}/source", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.get("/documents/{document_id}/source", dependencies=[assistant_user])
 async def source(document_id: str, user: User = Depends(get_current_user)):
     response = await _request("GET", f"/api/v1/documents/{_id(document_id)}/source", user_id=user.id)
     return Response(content=response.content, media_type=response.headers.get("content-type", "application/octet-stream"), headers={"Content-Disposition": response.headers.get("content-disposition", "attachment"), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
@@ -190,6 +192,6 @@ async def _knowledge_result(payload: dict, user: User, path: str):
     return _source_links((await _request("POST", path, user_id=user.id, json=payload)).json())
 
 
-@router.post("/retrievals", dependencies=[Depends(require_role(Role.REVIEWER))])
+@router.post("/retrievals", dependencies=[assistant_user])
 async def retrieval(payload: dict, user: User = Depends(get_current_user)):
     return await _knowledge_result(payload, user, "/api/v1/retrievals")

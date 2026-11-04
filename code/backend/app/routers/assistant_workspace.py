@@ -15,7 +15,6 @@ from ..database import get_db
 from ..security import get_current_user, oauth2_scheme, require_role
 
 router = APIRouter(prefix='/workspace', tags=['assistant-workspace'])
-reviewer = Depends(require_role(models.Role.REVIEWER))
 assistant_user = Depends(require_role(models.Role.REVIEWER, models.Role.OPERATOR))
 
 
@@ -72,7 +71,7 @@ class DraftIn(BaseModel):
     current: DraftCurrent = Field(default_factory=DraftCurrent)
 
 
-@router.post('/skill-draft', response_model=AssistantCustomSkillIn, dependencies=[reviewer])
+@router.post('/skill-draft', response_model=AssistantCustomSkillIn, dependencies=[assistant_user])
 async def draft(payload: DraftIn, user=Depends(get_current_user)):
     import json
     from ..assistant_service import run_agent_events

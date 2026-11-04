@@ -170,7 +170,7 @@ class PersonalRagTests(unittest.TestCase):
         self.assertEqual(result["evidence"][0]["page"], 3)
         self.assertEqual(len(seen), 2)
 
-    def test_toggle_boolean_is_strict_and_endpoint_requires_reviewer(self):
+    def test_toggle_boolean_is_strict_and_both_business_roles_use_own_identity(self):
         application = FastAPI()
         application.include_router(assistant_rag.router)
         application.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=41, role=Role.REVIEWER)
@@ -179,7 +179,11 @@ class PersonalRagTests(unittest.TestCase):
                 json={"enabled": "false", "expected_sha256": "a" * 64})
             self.assertEqual(response.status_code, 422)
             application.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=42, role=Role.OPERATOR)
-            self.assertEqual(client.get("/api/assistant/v1/rag/documents").status_code, 403)
+            from unittest.mock import AsyncMock
+            upstream = httpx.Response(200, json={"documents": []})
+            with patch('app.routers.assistant_rag._request', new=AsyncMock(return_value=upstream)) as request:
+                self.assertEqual(client.get("/api/assistant/v1/rag/documents").status_code, 200)
+                request.assert_awaited_once_with('GET', '/api/v1/documents', user_id=42)
 
 
 if __name__ == "__main__":
