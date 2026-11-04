@@ -1270,13 +1270,30 @@ class R17S03_AmountInWordsMatches(Rule):
         pis = docs.all("PAYMENT_INSTRUCTION")
         if not pis:
             return _skip(self.id, self.name, self.dimension, "缺少支付指令，无法校验。")
-        words = _norm(pis[0].get("amount_in_words"))
-        if not words:
-            return _skip(self.id, self.name, self.dimension, "支付指令未填金额大写，跳过。")
-        amt = _dec(pis[0].get("amount"))
-        return _handoff(self.id, self.name, self.dimension,
-                        f"金额大写“{words}”与金额 {amt:,.2f} 的一致性需金额大写解析能力校验。",
-                        suggestion="接入金额大写解析后自动判定；当前移交专项审核。")
+        details, checks, empty = [], [], []
+        metas = docs.meta_by_type.get("PAYMENT_INSTRUCTION") or []
+        for idx, pi in enumerate(pis):
+            meta = metas[idx] if idx < len(metas) else {}
+            label = meta.get("doc_code") or f"支付指令第{idx + 1}份"
+            words = _norm(pi.get("amount_in_words"))
+            amount = pi.get("amount")
+            for key, title, value in (("amount_in_words", "金额大写", words), ("amount", "汇款金额", amount)):
+                source = docs.locate("PAYMENT_INSTRUCTION", key, idx)
+                if source is None:
+                    source = dict(doc_id=meta.get("doc_id"), doc_code=meta.get("doc_code"),
+                                  type_code="PAYMENT_INSTRUCTION", field_key=key, pdf_file=meta.get("pdf_file"))
+                details.append([f"{label} {title}", value, "", source])
+            if words:
+                checks.append(f"{label}：金额大写“{words}”，汇款金额{amount if _has(amount) else '未识别'}，交专项核对一致性")
+            else:
+                empty.append(f"{label}未填金额大写，按可空说明跳过该份")
+        if not checks:
+            return RuleResult(self.id, self.name, self.dimension, Status.SKIP,
+                              why="；".join(empty), detail=details)
+        return RuleResult(self.id, self.name, self.dimension, Status.WARN,
+                          why=HANDOFF + " " + "；".join(checks + empty),
+                          suggestion="结合各份支付指令原文，按现有专项语义审核分别核对金额大写与汇款金额。",
+                          detail=details)
 
 
 # ================================================================
@@ -1291,28 +1308,68 @@ class R18S01_PaymentAccountMatches(Rule):
     dimension = "B"
 
     def evaluate(self, docs: DocBundle) -> RuleResult:
-        dd = docs.first("DRAWDOWN_INSTRUCTION")
-        pi = docs.first("PAYMENT_INSTRUCTION")
-        if not dd or not pi:
-            return _skip(self.id, self.name, self.dimension, "缺少提款指令或支付指令，无法校验。")
-        dd_acct = _account_digits(dd.get("payment_account"))
-        pi_acct = _account_digits(pi.get("payment_account"))
-        if not dd_acct:
-            return _skip(self.id, self.name, self.dimension, "提款指令未填放款指示账号，跳过。")
-        if not pi_acct:
+        dds = docs.all("DRAWDOWN_INSTRUCTION")
+        pis = docs.all("PAYMENT_INSTRUCTION")
+        if len(dds) > 1 and pis:
+            details = []
+            for type_code, title, documents in (("DRAWDOWN_INSTRUCTION", "放款指示账号", dds),
+                                                 ("PAYMENT_INSTRUCTION", "支付指令账号", pis)):
+                metas = docs.meta_by_type.get(type_code) or []
+                for idx, document in enumerate(documents):
+                    meta = metas[idx] if idx < len(metas) else {}
+                    label = meta.get("doc_code") or f"{type_code}第{idx + 1}份"
+                    value = document.get("payment_account")
+                    location = docs.locate(type_code, "payment_account", idx)
+                    if location is None:
+                        location = dict(doc_id=meta.get("doc_id"), doc_code=meta.get("doc_code"),
+                                        type_code=type_code, field_key="payment_account", pdf_file=meta.get("pdf_file"))
+                    details.append([f"{label} {title}", value, "warn", location])
             return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why="支付指令未识别汇款人账号，无法核对一致性。",
-                              suggestion="补全支付指令汇款人账号。")
-        if dd_acct == pi_acct:
-            return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"支付指令账号“{pi.get('payment_account')}”与放款指示账号“{dd.get('payment_account')}”一致。",
-                              detail=[["放款指示账号", dd.get("payment_account"), "", docs.locate("DRAWDOWN_INSTRUCTION", "payment_account")],
-                                      ["支付指令账号", pi.get("payment_account"), "", docs.locate("PAYMENT_INSTRUCTION", "payment_account")]])
-        return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"支付指令账号“{pi.get('payment_account')}”与放款指示账号“{dd.get('payment_account')}”不一致。",
-                          suggestion="核实支付账号，应与放款指示账号一致。",
-                          detail=[["放款指示账号", dd.get("payment_account"), "bad", docs.locate("DRAWDOWN_INSTRUCTION", "payment_account")],
-                                  ["支付指令账号", pi.get("payment_account"), "bad", docs.locate("PAYMENT_INSTRUCTION", "payment_account")]])
+                              why="存在多份提款指令，当前输入未提供可消费的明确支付归属；保留全部账号，归属未定，不据此判定账号不一致。",
+                              suggestion="交现有AI结合全部提款及支付指令原文独立初判归属与账号一致性，其他审核继续。",
+                              detail=details)
+        dd = docs.first("DRAWDOWN_INSTRUCTION")
+        pis = docs.all("PAYMENT_INSTRUCTION")
+        if not dd or not pis:
+            return _skip(self.id, self.name, self.dimension, "缺少提款指令或支付指令，无法校验。")
+        dd_value = dd.get("payment_account")
+        dd_acct = _account_digits(dd_value)
+        dd_meta = (docs.meta_by_type.get("DRAWDOWN_INSTRUCTION") or [{}])[0]
+        dd_source = docs.locate("DRAWDOWN_INSTRUCTION", "payment_account")
+        if dd_source is None:
+            dd_source = dict(doc_id=dd_meta.get("doc_id"), doc_code=dd_meta.get("doc_code"),
+                             type_code="DRAWDOWN_INSTRUCTION", field_key="payment_account", pdf_file=dd_meta.get("pdf_file"))
+        details = [["放款指示账号", dd_value, "" if dd_acct else "warn", dd_source]]
+        mismatch, missing, matched = [], [], []
+        if not dd_acct:
+            missing.append("提款指令未识别放款指示账号")
+        metas = docs.meta_by_type.get("PAYMENT_INSTRUCTION") or []
+        for idx, pi in enumerate(pis):
+            meta = metas[idx] if idx < len(metas) else {}
+            label = meta.get("doc_code") or f"支付指令第{idx + 1}份"
+            value = pi.get("payment_account")
+            account = _account_digits(value)
+            source = docs.locate("PAYMENT_INSTRUCTION", "payment_account", idx)
+            if source is None:
+                source = dict(doc_id=meta.get("doc_id"), doc_code=meta.get("doc_code"),
+                              type_code="PAYMENT_INSTRUCTION", field_key="payment_account", pdf_file=meta.get("pdf_file"))
+            flag = ""
+            if not account:
+                missing.append(f"{label}未识别汇款人账号")
+                flag = "warn"
+            elif dd_acct and account != dd_acct:
+                mismatch.append(f"{label}账号“{value}”与放款指示账号“{dd_value}”不一致")
+                flag = "bad"
+            elif dd_acct:
+                matched.append(f"{label}账号“{value}”与放款指示账号“{dd_value}”一致")
+            else:
+                flag = "warn"
+            details.append([f"{label} 支付指令账号", value, flag, source])
+        status = Status.FAIL if mismatch else Status.WARN if missing else Status.PASS
+        return RuleResult(self.id, self.name, self.dimension, status,
+                          why="；".join(mismatch + missing + matched),
+                          suggestion="核实逐份支付指令账号，应与放款指示账号一致。" if status != Status.PASS else "",
+                          detail=details)
 
 
 # ================================================================
@@ -1379,12 +1436,12 @@ class R20S01_ContractNoCrossMatch(Rule):
         rows = []
         mismatch = []
         for code, label in [("COMMERCIAL_ORDER", "商业订单"), ("WAYBILL", "运单"), ("PROFORMA_INVOICE", "形式发票")]:
-            for d in docs.all(code):
+            for idx, d in enumerate(docs.all(code)):
                 v = _norm(d.get("contract_no"))
                 if not v:
                     continue
                 ok = _sem.sem_equal(contract_no, v, kind="doc_no").equal
-                rows.append([label + "合同号", v, "" if ok else "bad", docs.locate(code, "contract_no")])
+                rows.append([label + "合同号", v, "" if ok else "bad", docs.locate(code, "contract_no", idx)])
                 if not ok:
                     mismatch.append(f"{label}（{v}）")
         if not rows:
@@ -1420,12 +1477,12 @@ class R21S01_OrderNoCrossMatch(Rule):
         rows = []
         mismatch = []
         for code, label in [("WAYBILL", "运单"), ("PROFORMA_INVOICE", "形式发票")]:
-            for d in docs.all(code):
+            for idx, d in enumerate(docs.all(code)):
                 v = _norm(d.get("order_no"))
                 if not v:
                     continue
                 ok = _sem.sem_equal(order_no, v, kind="doc_no").equal
-                rows.append([label + "订单号", v, "" if ok else "bad", docs.locate(code, "order_no")])
+                rows.append([label + "订单号", v, "" if ok else "bad", docs.locate(code, "order_no", idx)])
                 if not ok:
                     mismatch.append(f"{label}（{v}）")
         if not rows:
