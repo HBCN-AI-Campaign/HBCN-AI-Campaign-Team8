@@ -1399,34 +1399,43 @@ class R19S01_RemitterMatchesBorrower(Rule):
 
     def evaluate(self, docs: DocBundle) -> RuleResult:
         fol = docs.first("FACILITY_LETTER")
-        pi = docs.first("PAYMENT_INSTRUCTION")
-        if not fol or not pi:
+        pis = docs.all("PAYMENT_INSTRUCTION")
+        if not fol or not pis:
             return _skip(self.id, self.name, self.dimension, "缺少授信函或支付指令，无法校验。")
         borrower = _norm(fol.get("borrower"))
-        remitter = _norm(pi.get("remitter_name"))
         if not borrower:
             return _skip(self.id, self.name, self.dimension, "FOL 未识别借款人，跳过。")
-        if not remitter:
-            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why="支付指令未识别汇款人名称，无法核对一致性。",
-                              suggestion="补全支付指令汇款人名称。")
-        sem = _sem.sem_equal(remitter, borrower, kind="name")
-        if sem.equal:
-            return RuleResult(self.id, self.name, self.dimension, Status.PASS,
-                              why=f"汇款人“{remitter}”与 FOL 借款人“{borrower}”语义一致。",
-                              detail=[["FOL 借款人", borrower, "", docs.locate("FACILITY_LETTER", "borrower")],
-                                      ["汇款人名称", remitter, "", docs.locate("PAYMENT_INSTRUCTION", "remitter_name")]])
-        if sem.method == "unknown":
-            return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                              why=f"汇款人“{remitter}”与 FOL 借款人“{borrower}”语义无法判定，需人工确认。",
-                              suggestion="核对汇款人与 FOL 借款人是否语义一致（含中英文差异）。",
-                              detail=[["FOL 借款人", borrower, "", docs.locate("FACILITY_LETTER", "borrower")],
-                                      ["汇款人名称", remitter, "", docs.locate("PAYMENT_INSTRUCTION", "remitter_name")]])
-        return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
-                          why=f"汇款人“{remitter}”与 FOL 借款人“{borrower}”语义不一致。",
-                          suggestion="核实汇款人，应与 FOL 借款人一致。",
-                          detail=[["FOL 借款人", borrower, "bad", docs.locate("FACILITY_LETTER", "borrower")],
-                                  ["汇款人名称", remitter, "bad", docs.locate("PAYMENT_INSTRUCTION", "remitter_name")]])
+        details = [["FOL 借款人", borrower, "", docs.locate("FACILITY_LETTER", "borrower")]]
+        matched, unresolved, mismatch = [], [], []
+        metas = docs.meta_by_type.get("PAYMENT_INSTRUCTION") or []
+        for idx, pi in enumerate(pis):
+            meta = metas[idx] if idx < len(metas) else {}
+            label = meta.get("doc_code") or f"支付指令第{idx + 1}份"
+            remitter = _norm(pi.get("remitter_name"))
+            source = docs.locate("PAYMENT_INSTRUCTION", "remitter_name", idx)
+            if source is None:
+                source = dict(doc_id=meta.get("doc_id"), doc_code=meta.get("doc_code"),
+                              type_code="PAYMENT_INSTRUCTION", field_key="remitter_name", pdf_file=meta.get("pdf_file"))
+            flag = ""
+            if not remitter:
+                unresolved.append(f"{label}未识别汇款人名称，无法核对一致性")
+                flag = "warn"
+            else:
+                sem = _sem.sem_equal(remitter, borrower, kind="name")
+                if sem.equal:
+                    matched.append(f"{label}汇款人“{remitter}”与 FOL 借款人“{borrower}”一致")
+                elif sem.method == "unknown":
+                    unresolved.append(f"{label}汇款人“{remitter}”与 FOL 借款人“{borrower}”语义尚未判定")
+                    flag = "warn"
+                else:
+                    mismatch.append(f"{label}汇款人“{remitter}”与 FOL 借款人“{borrower}”不一致")
+                    flag = "bad"
+            details.append([f"{label} 汇款人名称", pi.get("remitter_name"), flag, source])
+        status = Status.FAIL if mismatch else Status.WARN if unresolved else Status.PASS
+        return RuleResult(self.id, self.name, self.dimension, status,
+                          why="；".join(mismatch + unresolved + matched),
+                          suggestion="交现有 C1 逐份核对汇款人与 FOL 借款人（含中英文差异），保留各份证据。" if status != Status.PASS else "",
+                          detail=details)
 
 
 # ================================================================

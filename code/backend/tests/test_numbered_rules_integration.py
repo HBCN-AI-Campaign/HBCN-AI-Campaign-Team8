@@ -21,6 +21,26 @@ from app.business_review.service import _finding
 
 
 class NumberedRulesTests(unittest.TestCase):
+    def test_remitter_comparison_reads_later_payments_and_keeps_their_own_sources(self):
+        for names, expected in ((['Borrower Ltd', 'Other Ltd'], Status.WARN),
+                                (['Borrower Ltd', None], Status.WARN),
+                                (['Borrower Ltd', 'BORROWER LTD'], Status.PASS),
+                                (['Other Ltd', 'Borrower Ltd'], Status.WARN)):
+            with self.subTest(names=names):
+                metas = [{'doc_id': index, 'doc_code': f'PI-{index}', 'pdf_file': f'pi-{index}.pdf',
+                          'field_sources': {'remitter_name': {'page': index, 'bbox': [0.1, 0.2, 0.4, 0.5]}}}
+                         for index in (1, 2)]
+                bundle = DocBundle({'FACILITY_LETTER': [{'borrower': 'Borrower Ltd'}],
+                                    'PAYMENT_INSTRUCTION': [{'remitter_name': name} for name in names]},
+                                   meta_by_type={'PAYMENT_INSTRUCTION': metas})
+                result = R19S01_RemitterMatchesBorrower().evaluate(bundle)
+                self.assertEqual(result.status, expected)
+                rows = [row for row in result.detail if row[3] and row[3].get('doc_code') == 'PI-2']
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0][1], names[1])
+                self.assertEqual(rows[0][3]['page'], 2)
+                self.assertEqual(rows[0][3]['pdf_file'], 'pi-2.pdf')
+
     def test_referenced_facility_date_accepts_initial_or_latest_without_replacing_either(self):
         rule = R03S01_FacilityLetterDateMatches()
         for initial, latest, reference, expected in (
