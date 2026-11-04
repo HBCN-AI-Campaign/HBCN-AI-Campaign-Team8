@@ -242,10 +242,11 @@ class SelectiveRefreshTests(unittest.TestCase):
     def test_render_failure_keeps_work_other_field_continues_and_retry_is_possible(self):
         self.fail_page=1;old=deepcopy(self.task.documents[0].fields['borrowers'])
         result=self.execute();self.assertEqual(self.wires,[])
-        # Legacy currency decisions also need the current semantic definition.
+        # Currency, obligation and interest-period decisions need current definitions.
         # Identify the failing field by ID, independently of SDK item order.
         items={item['id']:item for item in self.sdk[0]['items']}
         self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency',
+                                    'FOL:commitment','FOL:interest_period',
                                     'FOL:borrowers','FOL:facility_terms'})
         self.assertEqual({key for key,item in items.items()
                           if 'VISUAL_SOURCE_RENDER_FAILED' in item['gaps']},{'FOL:borrowers'})
@@ -335,6 +336,7 @@ class SelectiveRefreshTests(unittest.TestCase):
         self.assertEqual(self.wires,[]);self.assertEqual(self.render_calls,[])
         items={item['id']:item for item in self.sdk[0]['items']}
         self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency',
+                                    'FOL:commitment','FOL:interest_period',
                                     'FOL:borrowers','FOL:facility_terms'})
         self.assertEqual({key for key,item in items.items()
                           if 'VISUAL_SOURCE_CALL_BUDGET_EXCEEDED' in item['gaps']},{'FOL:borrowers'})
