@@ -463,7 +463,7 @@ export interface TaskAssociationOut {
   status: 'not_required' | 'queued' | 'awaiting_confirmation' | 'confirmed' | 'saved' | 'reviewing' | 'failed'
   confirmed: boolean
   groups: TaskAssociationGroup[]
-  materials: Array<{ doc_id: number; doc_code: string; type_code: string; label: string; fields: Record<string, unknown> }>
+  materials: Array<{ doc_id: number; doc_code: string; type_code: string; label: string; search_text?: string; fields: Record<string, unknown> }>
   unassigned_document_ids: number[]
   events?: Array<Record<string, unknown>>
 }

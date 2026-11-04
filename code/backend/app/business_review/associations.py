@@ -6,6 +6,41 @@ from fastapi import HTTPException, status
 
 from .. import models
 from .transaction_groups import SUPPORT, _supported_document_ids
+from .verifications import field_decisions
+
+
+_IDENTIFIER_FIELDS = ('contract_no', 'order_no', 'invoice_no', 'proforma_invoice_no',
+                      'bill_of_lading_no', 'customs_declaration_no')
+_PARTY_FIELDS = ('seller', 'supplier', 'supplier_name', 'payee', 'payee_name',
+                 'beneficiary', 'beneficiary_name', 'buyer', 'remitter_name')
+_PRIMARY_IDENTIFIER = {'COMMERCIAL_CONTRACT': 'contract_no', 'COMMERCIAL_ORDER': 'order_no',
+                       'PROFORMA_INVOICE': 'invoice_no', 'WAYBILL': 'bill_of_lading_no',
+                       'CUSTOMS_DECLARATION': 'customs_declaration_no'}
+
+
+def _search_value(value):
+    if isinstance(value, (list, tuple)):
+        return ' / '.join(filter(None, (_search_value(item) for item in value)))
+    if value is None or isinstance(value, (dict, bool)):
+        return ''
+    return ' '.join(str(value).split())
+
+
+def _material_search(doc, type_code, fields):
+    """Describe actual working fields; this does not infer or change a relation."""
+    identifiers = [_search_value(fields.get(key)) for key in _IDENTIFIER_FIELDS]
+    parties = [_search_value(fields.get(key)) for key in _PARTY_FIELDS]
+    currency = _search_value(fields.get('currency'))
+    amounts = [_search_value(fields.get(key)) for key in ('amount', 'total_amount')]
+    primary = _search_value(fields.get(_PRIMARY_IDENTIFIER.get(type_code)))
+    identifier = primary or next(filter(None, identifiers), '')
+    party = next(filter(None, parties), '')
+    amount = next(filter(None, amounts), '')
+    short_parts = [doc.doc_code, identifier, party[:64], ' '.join(filter(None, (currency, amount)))]
+    label = ' · '.join(dict.fromkeys(part for part in short_parts if part))
+    search_text = ' '.join(dict.fromkeys(part for part in
+        [doc.doc_code, type_code, *identifiers, *parties, currency, *amounts] if part))
+    return label, search_text
 
 
 def task_association_receipt(task, latest_run=None):
@@ -36,8 +71,10 @@ def association_out(task, latest_run=None, latest_execution=None):
             continue
         fields = {key: value for key, value in (doc.fields or {}).items()
                   if not key.startswith('_')}
+        fields.update({key: row['working_value'] for key, row in field_decisions(doc).items()})
+        label, search_text = _material_search(doc, type_code, fields)
         materials.append({'doc_id': doc.id, 'doc_code': doc.doc_code, 'type_code': type_code,
-                          'label': doc.doc_code, 'fields': fields})
+                          'label': label, 'search_text': search_text, 'fields': fields})
     groups = []
     for group in receipt.get('groups', []) if receipt else []:
         payment_id = group.get('payment_doc_id')

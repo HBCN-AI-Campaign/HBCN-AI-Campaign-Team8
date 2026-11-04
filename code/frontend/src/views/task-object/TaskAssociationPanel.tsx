@@ -21,6 +21,12 @@ export default function TaskAssociationPanel({ association, canEdit, loading = f
   }, [association])
 
   const materialById = new Map(association.materials.map(material => [material.doc_id, material]))
+  const materialOptions = association.materials.map(material => ({
+    value: material.doc_id,
+    label: `${typeLabel(material.type_code)} · ${material.label || material.doc_code}`,
+    searchText: `${typeLabel(material.type_code)} ${material.search_text || material.label || material.doc_code}`,
+  }))
+  const normalizeSearch = (value: string) => value.toLocaleLowerCase().replace(/[\s,，]/g, '')
   const dirty = association.groups.some(group => {
     const current = [...(selected[group.payment_doc_id] ?? [])].sort((a, b) => a - b)
     const initial = [...group.material_doc_ids].sort((a, b) => a - b)
@@ -83,15 +89,14 @@ export default function TaskAssociationPanel({ association, canEdit, loading = f
                 aria-label={`为${group.payment_doc_code}选择支持材料`}
                 mode="multiple"
                 showSearch
-                optionFilterProp="label"
+                filterOption={(input, option) => normalizeSearch(option?.searchText || '')
+                  .includes(normalizeSearch(input))}
                 style={{ width: '100%', marginTop: 6 }}
-                placeholder="选择合同、发票、提单等支持材料"
+                placeholder="搜索编号、供应商/收款人或金额，选择支持材料"
                 value={selected[group.payment_doc_id] ?? []}
                 disabled={!canEdit || loading || saving}
-                options={association.materials.map(material => ({
-                  value: material.doc_id,
-                  label: `${material.doc_code} · ${typeLabel(material.type_code)}`,
-                }))}
+                options={materialOptions}
+                optionRender={option => <span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{option.label}</span>}
                 onChange={ids => setSelected(previous => ({ ...previous, [group.payment_doc_id]: ids }))}
               />
               {group.reason && <Typography.Paragraph type="secondary" style={{ marginTop: 6 }}>{group.reason}</Typography.Paragraph>}
