@@ -4,6 +4,14 @@ import { createFeedbackMail } from '../src/views/task-object/feedbackMail'
 import { oldRuleResults, syntheticFinding, syntheticRun } from './fixtures/synthetic-review'
 
 describe('current persisted review projection (isolated synthetic fixture)', () => {
+  it('正常通过和不适用不沿用旧待处置标记，真实硬矛盾仍保留', () => {
+    for (const status of ['pass', 'not_applicable'] as const) {
+      const finding = { ...syntheticFinding(status), requires_resolution: true }
+      expect(findingNeedsAction(finding)).toBe(false)
+      expect(findingNeedsAction({ ...finding, hard_rule_difference: true })).toBe(true)
+      expect(findingNeedsAction({ ...finding, completion_blocked_reason: '真实硬边界' })).toBe(true)
+    }
+  })
   it('单轮减法：处置要求来自后端标记，不从四态结果额外推断', () => {
     const findings = ['fail', 'needs_review'].map(status => ({
       ...syntheticFinding(status as 'fail' | 'needs_review'), requires_resolution: false,

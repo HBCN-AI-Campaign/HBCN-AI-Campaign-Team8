@@ -12,6 +12,7 @@ def legacy_finding(code='unsupported_evidence', *, subrules=None):
                 'reminder': '', 'risk_level': 'low', 'subrule_results': []}
     reason = original['reason'] + '；待核实：' + ANALYSIS_ISSUE_MESSAGES[code]
     finding = {'finding_id': 'SYNTHETIC', 'rule_id': 'SYNTHETIC', 'status': 'needs_review',
+        'requires_resolution': True,
         'reason': reason, 'why': reason, 'reminder': [ANALYSIS_ISSUE_MESSAGES[code]],
         'c1_review': {'status': 'needs_review', 'reason': reason,
             'reminder': [ANALYSIS_ISSUE_MESSAGES[code]],
@@ -31,10 +32,29 @@ class ReviewSummaryTests(unittest.TestCase):
         self.assertEqual(row['status'], 'pass')
         self.assertEqual(row['stored_status'], 'needs_review')
         self.assertEqual(row['risk_level'], 'low')
+        self.assertFalse(row['requires_resolution'])
         self.assertEqual(original, snapshot)
         self.assertEqual(row['c1_review']['analysis_diagnostics'][0]['code'], 'unsupported_evidence')
         original['reason'] = '人工已更新判断，不能覆盖'
         self.assertEqual(display_review([original], {})[0][0]['status'], 'needs_review')
+
+    def test_recovered_pass_keeps_actual_hard_difference_and_evidence_blockers(self):
+        for boundary in ({'hard_rule_difference': True}, {'automation_blocked': True}):
+            original = {**legacy_finding(), **boundary}
+            row = display_review([original], {})[0][0]
+            self.assertEqual(row['status'], 'pass')
+            self.assertTrue(row['requires_resolution'])
+
+    def test_normal_pass_stale_action_flag_is_removed_without_ignoring_hard_boundary(self):
+        rows = display_review([
+            {'status': 'pass', 'requires_resolution': True, 'completion_blocked_reason': 'stale'},
+            {'status': 'not_applicable', 'requires_resolution': True},
+            {'status': 'pass', 'requires_resolution': True, 'hard_rule_difference': True},
+        ], {})[0]
+        self.assertFalse(rows[0]['requires_resolution'])
+        self.assertIsNone(rows[0]['completion_blocked_reason'])
+        self.assertFalse(rows[1]['requires_resolution'])
+        self.assertTrue(rows[2]['requires_resolution'])
 
     def test_single_independent_subrule_empty_array_is_only_format_diagnostic(self):
         row = legacy_finding('incomplete_group_result', subrules=[{'seq': 7}])

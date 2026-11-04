@@ -2,7 +2,9 @@ import type { BusinessReviewFinding, BusinessReviewRun } from '@/types'
 
 export function findingNeedsAction(finding: BusinessReviewFinding): boolean {
   return Boolean('completion_blocked_reason' in finding && finding.completion_blocked_reason)
-    || Boolean(finding.requires_resolution && !finding.resolution)
+    || Boolean((finding.status === 'fail' || finding.status === 'needs_review'
+      || finding.hard_rule_difference || finding.business_conflict)
+      && finding.requires_resolution && !finding.resolution)
 }
 
 export function reviewVersionKey(run: BusinessReviewRun): string {

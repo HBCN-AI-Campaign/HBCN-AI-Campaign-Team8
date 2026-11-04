@@ -219,6 +219,19 @@ def display_review(findings, decision_model):
             if issues:
                 item['c1_review']['trace'] = issues
                 _separate_analysis_diagnostics(item, issues)
+        # Legacy technical downgrades also left requires_resolution=True.
+        # Keep real hard-rule differences/evidence blockers independent from
+        # the model verdict; normal passed/NA items need no disposition.
+        if item.get('status') in {'pass', 'not_applicable'}:
+            from .completion_gate import blocking_reason, resolution_blocking_reason
+            blocker = blocking_reason(item)
+            if not blocker and item.get('requires_resolution'):
+                item['stored_requires_resolution'] = True
+                item['requires_resolution'] = False
+            if 'completion_blocked_reason' in item:
+                item['completion_blocked_reason'] = blocker
+            if 'resolution_blocked_reason' in item:
+                item['resolution_blocked_reason'] = resolution_blocking_reason(item)
         displayed.append(item)
     model = {key: value for key, value in (decision_model or {}).items()
              if key not in {'runs', 'calls', 'reuse_scope'}}
