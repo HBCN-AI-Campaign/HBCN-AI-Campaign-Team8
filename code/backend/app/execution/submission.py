@@ -19,16 +19,20 @@ def submit_task(request: dict) -> dict:
         if parsed['state'] != 'completed' or not isinstance(parsed.get('result'), dict):
             raise ValueError('PARSE_RESULT_NOT_READY')
         result = parsed['result']
-        borrower = result.get('suggested_borrower') or ''
-        borrower_source = result.get('suggested_borrower_source')
-        if borrower_source == 'document_field:FACILITY_LETTER':
-            # Also repair already-completed receipts without repeating OCR/AI.
+        task = existing.task if existing else None
+        case_identity = bool(task and task.case_customer_no and task.customer_name_zh and task.customer_name_en)
+        borrower = task.customer_name_en if case_identity else (result.get('suggested_borrower') or '')
+        borrower_source = 'operator_case_input' if case_identity else result.get('suggested_borrower_source')
+        if not case_identity and borrower_source == 'document_field:FACILITY_LETTER':
             from ..parsing.borrower import borrower_suggestion
-            borrower, borrower_source = borrower_suggestion(
-                result.get('documents') or [], result.get('facility_context') or {})
+            borrower, borrower_source = borrower_suggestion(result.get('documents') or [], result.get('facility_context') or {})
         amount_value = result.get('suggested_amount')
         amount = str(amount_value).strip() if amount_value is not None else ''
-        payload = TaskCreate(submission_run_id=parse_id, customer_no=result.get('suggested_customer_no'),
+        payload = TaskCreate(submission_run_id=parse_id,
+            customer_no=task.case_customer_no if case_identity else result.get('suggested_customer_no'),
+            customer_name_zh=task.customer_name_zh if case_identity else None,
+            customer_name_en=task.customer_name_en if case_identity else None,
+            association_confirmation_required=bool(task.association_confirmation_required) if case_identity else False,
             borrower=borrower, drawdown_currency=result.get('suggested_currency') or '',
             drawdown_amount=amount if re.fullmatch(r'\d+(?:\.\d+)?', amount) else None,
             documents=[dict(parse_run_id=parse_id, doc_code=doc['doc_code'], type_code=doc['type_code'],

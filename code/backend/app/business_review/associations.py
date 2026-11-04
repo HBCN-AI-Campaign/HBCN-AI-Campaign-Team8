@@ -1,0 +1,119 @@
+"""Case-local projection and maker edits for the existing transaction-group receipt."""
+from copy import deepcopy
+from datetime import datetime, timezone
+
+from fastapi import HTTPException, status
+
+from .. import models
+from .transaction_groups import SUPPORT, _supported_document_ids
+
+
+def task_association_receipt(task, latest_run=None):
+    data = deepcopy(task.association_data or {})
+    receipt = data.get('receipt')
+    if not isinstance(receipt, dict) and latest_run is not None:
+        receipt = deepcopy((latest_run.decision_model or {}).get('transaction_groups'))
+        if isinstance(receipt, dict):
+            data = {'status': 'saved', 'required': False, 'confirmed': False,
+                    'input_basis': receipt.get('input_basis'), 'receipt': receipt, 'events': []}
+    return data, receipt if isinstance(receipt, dict) else None
+
+
+def association_out(task, latest_run=None, latest_execution=None):
+    data, receipt = task_association_receipt(task, latest_run)
+    documents = {doc.id: doc for doc in task.documents}
+    materials = []
+    for doc in task.documents:
+        type_code = getattr(doc.type_code, 'value', doc.type_code)
+        if type_code not in SUPPORT:
+            continue
+        fields = {key: value for key, value in (doc.fields or {}).items()
+                  if not key.startswith('_')}
+        materials.append({'doc_id': doc.id, 'doc_code': doc.doc_code, 'type_code': type_code,
+                          'label': doc.doc_code, 'fields': fields})
+    groups = []
+    for group in receipt.get('groups', []) if receipt else []:
+        payment_id = group.get('payment_doc_id')
+        payment = documents.get(payment_id)
+        if payment is None:
+            continue
+        related = _supported_document_ids(group) - {payment_id}
+        material_ids = sorted(identity for identity in related if identity in documents and
+            getattr(documents[identity].type_code, 'value', documents[identity].type_code) in SUPPORT)
+        groups.append({'scope_id': group.get('scope_id', f'payment:{payment.doc_code}'),
+            'payment_doc_id': payment_id, 'payment_doc_code': payment.doc_code,
+            'material_doc_ids': material_ids, 'relations': deepcopy(group.get('relations') or []),
+            'reason': group.get('reason') or ''})
+    state = data.get('status')
+    if not task.association_confirmation_required and not data:
+        state = 'not_required'
+    execution_state = (latest_execution or {}).get('state') or (latest_execution or {}).get('status')
+    if state == 'queued' and execution_state == 'failed':
+        state = 'failed'
+    if state == 'queued' and execution_state == 'running':
+        state = 'reviewing'
+    if state in {'confirmed', 'saved'} and execution_state == 'running':
+        state = 'reviewing'
+    return {'task_code': task.task_code,
+            'required': bool(task.association_confirmation_required),
+            'status': state or ('awaiting_confirmation' if task.association_confirmation_required else 'not_required'),
+            'confirmed': bool(data.get('confirmed')),
+            'groups': groups,
+            'materials': materials,
+            'unassigned_document_ids': deepcopy((receipt or {}).get('unassigned_document_ids') or []),
+            'events': deepcopy(data.get('events') or [])}
+
+
+def update_receipt(task, selections, actor_id, *, confirm, latest_run=None):
+    data, receipt = task_association_receipt(task, latest_run)
+    if not receipt:
+        raise HTTPException(status.HTTP_409_CONFLICT, '当前任务没有可调整的材料关联回执')
+    docs = {doc.id: doc for doc in task.documents}
+    groups = {group.get('payment_doc_id'): group for group in receipt.get('groups') or []
+              if group.get('payment_doc_id') in docs}
+    submitted = {item.payment_doc_id: item.material_doc_ids for item in selections}
+    if set(submitted) != set(groups):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, '请为每笔支付指令提交当前材料选择')
+    previous_ids = {payment_id: sorted(_supported_document_ids(group) - {payment_id})
+                    for payment_id, group in groups.items()}
+    for payment_id, material_ids in submitted.items():
+        if len(material_ids) != len(set(material_ids)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, '同一材料不能在同一支付组重复选择')
+        payment_type = getattr(docs[payment_id].type_code, 'value', docs[payment_id].type_code)
+        if payment_type != 'PAYMENT_INSTRUCTION':
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, '关联组必须对应本任务内的支付指令')
+        relations = [edge for edge in groups[payment_id].get('relations') or []
+                     if edge.get('kind') not in {'payment_contract', 'payment_support',
+                                                'material_contract', 'material_reference'}]
+        for material_id in material_ids:
+            doc = docs.get(material_id)
+            if doc is None or getattr(doc.type_code, 'value', doc.type_code) not in SUPPORT:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, '所选支持材料不属于当前任务或类型不适用')
+            kind = 'payment_contract' if getattr(doc.type_code, 'value', doc.type_code) == 'COMMERCIAL_CONTRACT' else 'payment_support'
+            relations.append({'kind': kind, 'from_doc_id': payment_id, 'to_doc_id': material_id,
+                'association_status': 'supported', 'reason': 'Maker已调整本次材料关联；业务事实仍需依据原件审核。',
+                'evidence_refs': []})
+        groups[payment_id]['relations'] = relations
+        groups[payment_id]['association_status'] = 'supported'
+        groups[payment_id]['reason'] = 'Maker已调整本次材料关联；关系仍以原件证据为准。'
+        groups[payment_id]['association_source'] = 'maker'
+    receipt['groups'] = list(groups.values())
+    receipt['unassigned_document_ids'] = sorted(
+        doc.id for doc in task.documents
+        if getattr(doc.type_code, 'value', doc.type_code) in SUPPORT
+        and all(doc.id not in _supported_document_ids(group) for group in receipt['groups']))
+    now = datetime.now(timezone.utc).isoformat()
+    events = list(data.get('events') or [])
+    changes = []
+    for payment_id, material_ids in submitted.items():
+        changes.append({'payment_doc_id': payment_id, 'material_doc_ids': material_ids,
+                        'previous_material_doc_ids': previous_ids[payment_id]})
+    requires_confirmation = bool(task.association_confirmation_required)
+    status_text = ('confirmed' if requires_confirmation else 'saved') if confirm else 'awaiting_confirmation'
+    events.append({'action': 'association_confirmed' if confirm and requires_confirmation else 'association_adjusted',
+                   'actor_id': actor_id, 'at': now, 'changes': changes})
+    return {'status': status_text,
+            'required': requires_confirmation, 'confirmed': bool(confirm and requires_confirmation),
+            'confirmed_by': actor_id if confirm and requires_confirmation else None,
+            'confirmed_at': now if confirm and requires_confirmation else None,
+            'input_basis': receipt.get('input_basis'), 'receipt': receipt, 'events': events}

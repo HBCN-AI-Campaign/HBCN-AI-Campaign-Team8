@@ -72,12 +72,25 @@ class TaskCreate(BaseModel):
     submission_run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     # 任务编号由后端自增生成（2026-0001），前端不再传入
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
+    customer_name_zh: str | None = None
+    customer_name_en: str | None = None
+    association_confirmation_required: bool = False
     borrower: str
     drawdown_currency: str
     # 金额未识别到时可留空；留空后由规则判"无法比较"，不得当成 0
     drawdown_amount: TaskMoney | None = None
     documents: list[DocumentIn] = []
     facility_selection: FacilitySelection | None = None
+
+
+class TaskAssociationGroupIn(BaseModel):
+    payment_doc_id: int = Field(gt=0)
+    material_doc_ids: list[int] = Field(default_factory=list)
+
+
+class TaskAssociationUpdateIn(BaseModel):
+    groups: list[TaskAssociationGroupIn]
+    confirm: bool = False
 
 
 class FacilityContextIn(BaseModel):
@@ -94,6 +107,10 @@ class TaskOut(BaseModel):
     task_code: str
     customer_no: str | None = None         # 客户号
     customer_name: str | None = None       # 客户名称
+    customer_name_zh: str | None = None
+    customer_name_en: str | None = None
+    association_confirmation_required: bool = False
+    association_status: str | None = None
     loan_contract_numbers: list[str] = Field(default_factory=list)
     borrower: str
     drawdown_currency: str

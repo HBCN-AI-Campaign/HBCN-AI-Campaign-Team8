@@ -1,0 +1,109 @@
+import { useEffect, useState } from 'react'
+import { Alert, Button, Select, Space, Tag, Typography } from 'antd'
+import type { TaskAssociationOut, TaskAssociationUpdate } from '@/types'
+
+type Props = {
+  association: TaskAssociationOut
+  canEdit: boolean
+  loading?: boolean
+  onSave: (payload: TaskAssociationUpdate) => Promise<void> | void
+}
+
+export default function TaskAssociationPanel({ association, canEdit, loading = false, onSave }: Props) {
+  const [selected, setSelected] = useState<Record<number, number[]>>({})
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setSelected(Object.fromEntries(association.groups.map(group => [group.payment_doc_id, group.material_doc_ids])))
+  }, [association])
+
+  const materialById = new Map(association.materials.map(material => [material.doc_id, material]))
+  const dirty = association.groups.some(group => {
+    const current = [...(selected[group.payment_doc_id] ?? [])].sort((a, b) => a - b)
+    const initial = [...group.material_doc_ids].sort((a, b) => a - b)
+    return current.length !== initial.length || current.some((id, index) => id !== initial[index])
+  })
+  const showConfirm = association.required && !association.confirmed
+
+  async function save(confirm: boolean) {
+    setSaving(true)
+    try {
+      await onSave({
+        groups: association.groups.map(group => ({
+          payment_doc_id: group.payment_doc_id,
+          material_doc_ids: selected[group.payment_doc_id] ?? [],
+        })),
+        confirm,
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section aria-label="材料关联">
+      <Space align="center" style={{ marginBottom: 12 }}>
+        <Typography.Title level={5} style={{ margin: 0 }}>材料关联</Typography.Title>
+        <Tag color={association.confirmed ? 'green' : association.status === 'failed' ? 'red' : 'blue'}>
+          {association.confirmed ? '已确认' : association.status === 'reviewing' ? '复审中' : association.status === 'failed' ? '处理失败' : '待确认'}
+        </Tag>
+      </Space>
+
+      {association.required && !association.confirmed && (
+        <Alert
+          type="info"
+          showIcon
+          message="核对支付指令与其支持材料的归属，确认后继续审核。"
+          style={{ marginBottom: 12 }}
+        />
+      )}
+
+      {association.groups.length === 0 ? (
+        <Alert type="info" showIcon message="当前没有可关联的支付指令分组。" />
+      ) : (
+        <Space direction="vertical" size={12} style={{ display: 'flex' }}>
+          {association.groups.map(group => (
+            <div key={group.payment_doc_id}>
+              <Typography.Text strong>{group.payment_doc_code}</Typography.Text>
+              <Select
+                aria-label={`为${group.payment_doc_code}选择支持材料`}
+                mode="multiple"
+                showSearch
+                optionFilterProp="label"
+                style={{ width: '100%', marginTop: 6 }}
+                placeholder="选择合同、发票、提单等支持材料"
+                value={selected[group.payment_doc_id] ?? []}
+                disabled={!canEdit || loading || saving}
+                options={association.materials.map(material => ({
+                  value: material.doc_id,
+                  label: `${material.doc_code} · ${material.type_code}`,
+                }))}
+                onChange={ids => setSelected(previous => ({ ...previous, [group.payment_doc_id]: ids }))}
+              />
+            </div>
+          ))}
+        </Space>
+      )}
+
+      {association.unassigned_document_ids.length > 0 && (
+        <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
+          未关联材料：{association.unassigned_document_ids
+            .map(id => materialById.get(id)?.doc_code ?? `单据 ${id}`).join('、')}
+        </Typography.Paragraph>
+      )}
+
+      {canEdit && association.groups.length > 0 && (
+        <Space style={{ marginTop: 14 }}>
+          <Button
+            type="primary"
+            loading={saving || loading}
+            disabled={!dirty && !showConfirm}
+            onClick={() => save(showConfirm)}
+          >
+            {showConfirm ? '确认关联并继续审核' : '保存关联并重新审核'}
+          </Button>
+        </Space>
+      )}
+    </section>
+  )
+}

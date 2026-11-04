@@ -139,6 +139,11 @@ def resolve_groups(task, *, run_models, previous_run=None):
     receipt = {'version': VERSION, 'input_basis': basis, 'groups': [], 'model_trace': [],
                'execution_status': 'not_run',
                'unassigned_document_ids': _unassigned_document_ids(payload['documents'], [])}
+    saved = getattr(task, 'association_data', None)
+    if (isinstance(saved, dict) and saved.get('input_basis') == basis
+            and isinstance(saved.get('receipt'), dict)
+            and saved.get('status') in {'awaiting_confirmation', 'confirmed', 'saved', 'reviewing'}):
+        return deepcopy(saved['receipt'])
     if not payload['items']:
         if any(d['type_code'] in SUPPORT for d in payload['documents']):
             receipt['groups'] = [{'scope_id': 'unassigned:trade-materials',

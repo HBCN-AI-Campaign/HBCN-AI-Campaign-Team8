@@ -13,6 +13,10 @@ export interface TaskOut {
   loan_contract_numbers?: string[]
   customer_no?: string | null
   customer_name?: string | null
+  customer_name_zh?: string | null
+  customer_name_en?: string | null
+  association_confirmation_required?: boolean
+  association_status?: string | null
   borrower: string
   drawdown_currency: string
   drawdown_amount: string | number | null // 新接口返回十进制字符串；金额未提取到时为 null，不得当成 0
@@ -433,12 +437,40 @@ export interface TaskCreate {
   submission_run_id?: string
   // 任务编号由后端自增生成，前端不再传入
   customer_no?: string | null
+  customer_name_zh?: string | null
+  customer_name_en?: string | null
+  association_confirmation_required?: boolean
   borrower: string
   drawdown_currency: string
   // 金额未识别到时可留空：后端按"无法比较"处理，不得当成 0，也不阻断创建
   drawdown_amount: string | null
   documents: DocumentIn[]
   facility_selection?: FacilitySelection | null
+}
+
+export interface TaskAssociationGroup {
+  scope_id: string
+  payment_doc_id: number
+  payment_doc_code: string
+  material_doc_ids: number[]
+  relations: Array<Record<string, unknown>>
+  reason?: string
+}
+
+export interface TaskAssociationOut {
+  task_code: string
+  required: boolean
+  status: 'not_required' | 'queued' | 'awaiting_confirmation' | 'confirmed' | 'saved' | 'reviewing' | 'failed'
+  confirmed: boolean
+  groups: TaskAssociationGroup[]
+  materials: Array<{ doc_id: number; doc_code: string; type_code: string; label: string; fields: Record<string, unknown> }>
+  unassigned_document_ids: number[]
+  events?: Array<Record<string, unknown>>
+}
+
+export interface TaskAssociationUpdate {
+  groups: Array<{ payment_doc_id: number; material_doc_ids: number[] }>
+  confirm?: boolean
 }
 
 export interface ParsedCandidate {

@@ -130,6 +130,12 @@ class ReviewTask(Base):
     customer_id: Mapped[int | None] = mapped_column(
         ForeignKey("customers.id"), index=True, nullable=True
     )
+    # Case-local identity entered by the operator; deliberately independent of Customer master data.
+    case_customer_no: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    customer_name_zh: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    customer_name_en: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    association_confirmation_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    association_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     borrower: Mapped[str] = mapped_column(String(256))
     drawdown_currency: Mapped[str] = mapped_column(String(8))
     # 金额未提取到时为 NULL；不允许用 0 冒充"没识别到"

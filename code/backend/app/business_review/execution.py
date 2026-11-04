@@ -18,6 +18,10 @@ class IncompleteExecution(RuntimeError):
 
 def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None,
                    change_scope=None):
+    association = task.association_data or {}
+    if task.association_confirmation_required and not association.get('confirmed'):
+        from fastapi import HTTPException
+        raise HTTPException(409, detail='请先确认支付指令与支持材料的关联')
     db.flush()
     eager_load_verifications(db, task)
     persist_working_values(task, actor_id)
@@ -48,6 +52,20 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     return row
 
 
+def enqueue_association(db, task, actor_id):
+    """Run only the existing payment-material inference, then wait for its maker."""
+    db.flush()
+    version = input_fingerprint(task)
+    from .incremental import code_version
+    batch = hashlib.sha256(f'task:{task.id}:association:{version}:{code_version()}'.encode()).hexdigest()
+    row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage='review',
+        task_id=task.id, batch_id=batch, input_version=version,
+        payload={'actor_id': actor_id, 'association_only': True})
+    task.association_data = {'status': 'queued', 'required': True, 'confirmed': False}
+    task.needs_recheck = False
+    return row
+
+
 def latest_execution(db, task_id):
     row = db.execute(select(*_SUMMARY_COLUMNS).where(models.ExecutionRequest.task_id == task_id,
         models.ExecutionRequest.stage.in_(['parse', 'submit', 'review', 'refresh']))
@@ -57,6 +75,8 @@ def latest_execution(db, task_id):
 
 def _execute(request):
     # Import the existing orchestration only in a worker; never run AI on API acceptance.
+    if request['payload'].get('association_only'):
+        return _execute_association(request)
     from .orchestration import prepare_review_snapshot, evaluate_snapshot, persist_snapshot_review
     from ..execution.service import assert_current_execution
     actor_id = request['payload'].get('actor_id')
@@ -85,6 +105,10 @@ def _execute(request):
         review = db.query(models.BusinessReviewRun).filter_by(task_id=task.id).order_by(
             models.BusinessReviewRun.id.desc()).first()
         task.needs_recheck = False
+        association = task.association_data or {}
+        if association.get('status') == 'reviewing':
+            task.association_data = {**association, 'status':
+                'confirmed' if task.association_confirmation_required and association.get('confirmed') else 'saved'}
         if task.status != models.TaskStatus.NEED_SUPPLEMENT and (
                 request['payload'].get('advance_stage') or task.status == models.TaskStatus.AI_REVIEWING):
             task.status = models.TaskStatus.TO_RECHECK
@@ -98,6 +122,58 @@ def _execute(request):
         errors = model.get('retryable') or (field_resolution or {}).get('errors')
         if errors or model.get('status') == 'not_configured':
             raise IncompleteExecution('AI_EXECUTION_INCOMPLETE')
+        return result
+
+
+def _execute_association(request):
+    from types import SimpleNamespace
+    from ..business_review.service import eager_load_verifications, input_fingerprint, lock_task_inputs
+    from ..execution.service import assert_current_execution
+    actor_id = request['payload'].get('actor_id')
+    with SessionLocal() as db:
+        task = db.get(models.ReviewTask, request['task_id'])
+        if task is None:
+            raise ValueError('REVIEW_TASK_MISSING')
+        task = lock_task_inputs(db, task)
+        if not task.association_confirmation_required or task.status == models.TaskStatus.COMPLETED:
+            raise ValueError('ASSOCIATION_CONFIRMATION_NOT_AVAILABLE')
+        eager_load_verifications(db, task)
+
+        def snapshot(row):
+            return SimpleNamespace(**{column.key: deepcopy(getattr(row, column.key))
+                                      for column in row.__table__.columns})
+
+        expected = input_fingerprint(task)
+        detached = snapshot(task)
+        detached.documents = []
+        for document in task.documents:
+            copied = snapshot(document)
+            copied.field_verifications = [snapshot(item) for item in document.field_verifications]
+            detached.documents.append(copied)
+        db.commit()
+
+    from .transaction_groups import resolve_groups
+    receipt = resolve_groups(detached, run_models=True)
+    with SessionLocal() as db:
+        task = db.get(models.ReviewTask, request['task_id'])
+        if task is None:
+            raise ValueError('REVIEW_TASK_MISSING')
+        task = lock_task_inputs(db, task)
+        if input_fingerprint(task) != expected:
+            raise ValueError('INPUT_VERSION_CHANGED')
+        assert_current_execution(db)
+        task.association_data = {
+            'status': 'awaiting_confirmation', 'required': True, 'confirmed': False,
+            'input_basis': receipt['input_basis'], 'receipt': receipt,
+            'events': [],
+        }
+        task.needs_recheck = False
+        task.status = models.TaskStatus.PENDING
+        result = {'task_id': task.id, 'task_code': task.task_code,
+                  'association_status': 'awaiting_confirmation',
+                  'input_version': expected, 'association_input_basis': receipt['input_basis']}
+        store_result(db, request['id'], result)
+        db.commit()
         return result
 
 

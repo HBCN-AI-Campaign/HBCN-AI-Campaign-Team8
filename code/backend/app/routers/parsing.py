@@ -67,10 +67,23 @@ async def _save_batch(files,folder,batch,cfg,owner_id):
 
 
 @router.post("/runs",status_code=202)
-async def create_run(files:list[UploadFile]=File(...),document_types:str|None=Form(default=None),create_task:bool=Form(default=False),upload_id:str|None=Form(default=None,pattern=r'^[a-f0-9]{32}$'),user:User=Depends(require_role(Role.OPERATOR))):
+async def create_run(
+    files: list[UploadFile] = File(...),
+    document_types: str | None = Form(default=None),
+    create_task: bool = Form(default=False),
+    upload_id: str | None = Form(default=None, pattern=r'^[a-f0-9]{32}$'),
+    customer_no: str | None = Form(default=None),
+    customer_name_zh: str | None = Form(default=None),
+    customer_name_en: str | None = Form(default=None),
+    association_confirmation_required: bool = Form(default=False),
+    user: User = Depends(require_role(Role.OPERATOR)),
+):
     from ..parsing.classification import parse_selections
     try:selections=parse_selections(document_types,len(files))
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
+    if create_task and not all(value and value.strip() for value in
+            (customer_no, customer_name_zh, customer_name_en)):
+        raise HTTPException(400, '上传前请完整填写本次客户号和中英文名称')
     saved=await save_uploads(files,user.id)
     for item,selection in zip(saved,selections):
         if selection.type_code:
@@ -93,6 +106,13 @@ async def create_run(files:list[UploadFile]=File(...),document_types:str|None=Fo
     try:
         kwargs={'create_task':create_task}
         if upload_id is not None:kwargs['upload_id']=upload_id
+        if create_task:
+            kwargs['task_input'] = {
+                'customer_no': customer_no.strip(),
+                'customer_name_zh': customer_name_zh.strip(),
+                'customer_name_en': customer_name_en.strip(),
+                'association_confirmation_required': association_confirmation_required,
+            }
         run_id=await run_in_threadpool(jobs.submit,saved,user.id,**kwargs)
     except (OSError,jobs.ParseError):
         raise HTTPException(503,detail={'code':'ORIGINAL_STORAGE_UNAVAILABLE',

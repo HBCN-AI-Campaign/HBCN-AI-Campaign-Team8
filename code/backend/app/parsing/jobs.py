@@ -97,7 +97,7 @@ def material_version(uploads):
     return hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
-def submit(uploads,owner_id,*,create_task=False,upload_id=None):
+def submit(uploads,owner_id,*,create_task=False,upload_id=None,task_input=None):
     """Return only after acceptance and queue insertion commit together."""
     manifest=upload_manifest(uploads)
     batch_ids={Path(item['pdf_url']).parts[1] for item in manifest}
@@ -111,7 +111,7 @@ def submit(uploads,owner_id,*,create_task=False,upload_id=None):
             if create_task:
                 from ..models import User
                 from ..business_review.task_creation import create_upload_task
-                task=create_upload_task(db,run_id,db.get(User,owner_id))
+                task=create_upload_task(db,run_id,db.get(User,owner_id),**(task_input or {}))
             request=_service().accept_execution(db,owner_id=owner_id,stage='parse',batch_id=batch,
                 input_version=material_version(manifest),execution_id=run_id,
                 task_id=task.id if task is not None else None,
