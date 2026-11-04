@@ -196,6 +196,16 @@ export function businessEvidenceCatalog(payload: ObjectValue, prepared: Prepared
         suggested_value: field.suggested_value, verification_status: field.verification_status,
         reason: field.reason, scope: field.scope,
       })) : doc.fields,
+      field_decisions: doc.field_decisions,
+      // Keep current rule-facing values and known conflicts in the first view.
+      // Full provenance stays available through the authorized evidence tools.
+      _rule_fields: object(doc._rule_fields) ? Object.fromEntries(
+        Object.entries(doc._rule_fields).filter(([, field]) => object(field)).map(([key, field]) => {
+          const row = field as ObjectValue
+          return [key, { value: row.value, status: row.status, issues: row.issues,
+            source_field_keys: row.source_field_keys, mapping_method: row.mapping_method }]
+        }),
+      ) : doc._rule_fields,
     })),
     evidence_directory: prepared.visible_directory,
   }

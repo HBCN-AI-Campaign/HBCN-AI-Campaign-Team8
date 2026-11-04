@@ -3,6 +3,32 @@ import { businessEvidenceCatalog, prepareBusinessEvidence, queryBusinessEvidence
 import { businessInputInfo, businessPrompt, readBusinessEvidence } from "./business-mode"
 
 describe("authorized business evidence model view", () => {
+  test("catalog retains current field uncertainty and rule projection without duplicating full sources", () => {
+    const source = { page: 1, text: "Original ambiguous rate evidence " + "Z".repeat(130_000) }
+    const doc = { doc_code: "DD", fields: { interest_rate: "1Y LPR minus 3%" },
+      field_decisions: { interest_rate: { working_value: "1Y LPR minus 3%",
+        verification_status: "needs_review", reason: "Selection mark is ambiguous",
+        reminder: "Check the original rate checkbox" } },
+      _rule_fields: { interest_rate: { value: "1Y LPR plus 3%", status: "conflict",
+        issues: ["Original candidate differs"], source_field_keys: ["interest_rate"],
+        mapping_method: "direct", sources: [source] } }, sources: [source] }
+    const payload = { visible_document_codes: ["DD"],
+      authorized_evidence: { documents: [doc, { doc_code: "PAY", fields: { account: "private-other-account" } }] } }
+    const original = JSON.stringify(payload)
+    const prepared = prepareBusinessEvidence(payload)
+    expect(businessInputInfo(payload, prepared).model_input_delivery).toBe("catalog")
+    const prompt = businessPrompt("rule_review", payload, "schema", prepared)
+    expect(prompt).toContain("needs_review")
+    expect(prompt).toContain("Selection mark is ambiguous")
+    expect(prompt).toContain("Check the original rate checkbox")
+    expect(prompt).toContain("1Y LPR plus 3%")
+    expect(prompt).toContain("Original candidate differs")
+    expect(prompt).not.toContain("private-other-account")
+    expect(prompt).not.toContain("Z".repeat(1000))
+    expect(queryBusinessEvidence(prepared, { doc_code: "DD", query: "ambiguous rate" }).evidence[0].source).toEqual(source)
+    expect(JSON.stringify(payload)).toBe(original)
+  })
+
   test("batch prompt is scoped while authorized queries and zero-hit receipts remain complete", () => {
     const local = { page: 1, text: "Drawdown instruction synthetic date" }
     const other = { page: 2, text: "Payment instruction private synthetic marker" }
