@@ -216,7 +216,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const canSupplement = canEdit && detail?.status === 'need_supplement'
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
   const actionableFindings = reviewVerified
-    ? reviewFindings.filter(findingNeedsAction)
+    ? reviewFindings.filter(finding => findingNeedsAction({ ...finding, resolution: null }))
     : []
   const resolvedFindings = actionableFindings.filter((finding) => Boolean(finding.resolution)).length
   const resolutionProgress = actionableFindings.length
