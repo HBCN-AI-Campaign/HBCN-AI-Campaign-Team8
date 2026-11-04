@@ -1232,16 +1232,26 @@ class R17S01_PaymentTotalGteDrawdownSameCurrency(Rule):
         total = sum((_dec(p.get("amount")) for p in pis), Decimal(0))
         # 币种相等才走本明细
         if all(_currency(p.get("currency")) == dd_ccy for p in pis):
+            flag = "" if total >= amt else "bad"
+            details = [["提款金额", f"{amt:,.2f}", flag, docs.locate("DRAWDOWN_INSTRUCTION", "amount")],
+                       ["支付加总", f"{total:,.2f}", flag, None]]
+            metas = docs.meta_by_type.get("PAYMENT_INSTRUCTION") or []
+            for idx, pi in enumerate(pis):
+                meta = metas[idx] if idx < len(metas) else {}
+                label = meta.get("doc_code") or f"支付指令第{idx + 1}份"
+                source = docs.locate("PAYMENT_INSTRUCTION", "amount", idx)
+                if source is None:
+                    source = dict(doc_id=meta.get("doc_id"), doc_code=meta.get("doc_code"),
+                                  type_code="PAYMENT_INSTRUCTION", field_key="amount", pdf_file=meta.get("pdf_file"))
+                details.append([f"{label} 支付金额", f"{_dec(pi.get('amount')):,.2f}", "", source])
             if total >= amt:
                 return RuleResult(self.id, self.name, self.dimension, Status.PASS,
                                   why=f"支付加总 {total:,.2f} ≥ 提款金额 {amt:,.2f}（币种均为 {dd_ccy}）。",
-                                  detail=[["提款金额", f"{amt:,.2f}", "", docs.locate("DRAWDOWN_INSTRUCTION", "amount")],
-                                          ["支付加总", f"{total:,.2f}", "", docs.locate("PAYMENT_INSTRUCTION", "amount")]])
+                                  detail=details)
             return RuleResult(self.id, self.name, self.dimension, Status.FAIL,
                               why=f"支付加总 {total:,.2f} < 提款金额 {amt:,.2f}（币种均为 {dd_ccy}）。",
                               suggestion="核实支付金额，加总应不小于提款金额。",
-                              detail=[["提款金额", f"{amt:,.2f}", "bad", docs.locate("DRAWDOWN_INSTRUCTION", "amount")],
-                                      ["支付加总", f"{total:,.2f}", "bad", docs.locate("PAYMENT_INSTRUCTION", "amount")]])
+                              detail=details)
         return _skip(self.id, self.name, self.dimension, "币种不相等，改由明细 2 按汇率折算后比对。")
 
 

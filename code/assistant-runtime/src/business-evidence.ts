@@ -189,6 +189,7 @@ export function businessEvidenceCatalog(payload: ObjectValue, prepared: Prepared
   return {
     ...Object.fromEntries(Object.entries(visible).filter(([key]) => key !== "documents")),
     documents: docs.filter(object).map(doc => ({
+      doc_id: doc.doc_id,
       doc_code: doc.doc_code ?? doc.source_scope, type_code: doc.type_code,
       source_filename: doc.source_filename, page_count: doc.page_count,
       fields: Array.isArray(doc.fields) ? doc.fields.filter(object).map(field => ({

@@ -3,6 +3,23 @@ import { businessEvidenceCatalog, prepareBusinessEvidence, queryBusinessEvidence
 import { businessInputInfo, businessPrompt, readBusinessEvidence } from "./business-mode"
 
 describe("authorized business evidence model view", () => {
+  test("catalog retains numeric document identity for relationship endpoints", () => {
+    const documents = [
+      { doc_id: 8, doc_code: "PAY-01", type_code: "PAYMENT_INSTRUCTION" },
+      { doc_id: 4, doc_code: "CONTRACT-01", type_code: "COMMERCIAL_CONTRACT" },
+      { doc_id: 5, doc_code: "INVOICE-01", type_code: "PROFORMA_INVOICE" },
+    ].map(doc => ({ ...doc, sources: [{ page: 1, text: doc.doc_code + "x".repeat(130_000) }] }))
+    const payload = { documents, items: [{ id: "PAY-01" }] }
+    const before = JSON.stringify(payload)
+    const prepared = prepareBusinessEvidence(payload)
+    expect(businessInputInfo(payload, prepared).model_input_delivery).toBe("catalog")
+    const catalog = businessEvidenceCatalog(payload, prepared)
+    expect(catalog.documents.map(doc => [doc.doc_id, doc.doc_code])).toEqual([
+      [8, "PAY-01"], [4, "CONTRACT-01"], [5, "INVOICE-01"],
+    ])
+    expect(JSON.stringify(payload)).toBe(before)
+  })
+
   test("catalog retains current field uncertainty and rule projection without duplicating full sources", () => {
     const source = { page: 1, text: "Original ambiguous rate evidence " + "Z".repeat(130_000) }
     const doc = { doc_code: "DD", fields: { interest_rate: "1Y LPR minus 3%" },

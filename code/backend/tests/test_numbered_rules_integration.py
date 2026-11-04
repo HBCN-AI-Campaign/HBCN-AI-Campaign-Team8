@@ -21,6 +21,24 @@ from app.business_review.service import _finding
 
 
 class NumberedRulesTests(unittest.TestCase):
+    def test_payment_total_does_not_point_its_aggregate_at_the_first_original(self):
+        bundle = DocBundle({'DRAWDOWN_INSTRUCTION': [{'currency': 'CNY', 'amount': '200'}],
+                            'PAYMENT_INSTRUCTION': [{'currency': 'CNY', 'amount': '150'},
+                                                    {'currency': 'CNY', 'amount': '50'}]},
+                           meta_by_type={'PAYMENT_INSTRUCTION': [
+                               {'doc_id': index, 'doc_code': f'PI-{index}',
+                                'field_sources': {'amount': {'page': index, 'bbox': [0.1, 0.2, 0.4, 0.5]}}}
+                               for index in (1, 2)]})
+        for amount, expected in (('200', Status.PASS), ('201', Status.FAIL)):
+            with self.subTest(amount=amount):
+                bundle.by_type['DRAWDOWN_INSTRUCTION'][0]['amount'] = amount
+                result = R17S01_PaymentTotalGteDrawdownSameCurrency().evaluate(bundle)
+                self.assertEqual(result.status, expected)
+                aggregate = next(row for row in result.detail if row[0] == '支付加总')
+                self.assertIsNone(aggregate[3])
+                sources = [row[3] for row in result.detail if row[3] and row[3].get('type_code') == 'PAYMENT_INSTRUCTION']
+                self.assertEqual([(source['doc_code'], source['page']) for source in sources], [('PI-1', 1), ('PI-2', 2)])
+
     def test_remitter_comparison_reads_later_payments_and_keeps_their_own_sources(self):
         for names, expected in ((['Borrower Ltd', 'Other Ltd'], Status.WARN),
                                 (['Borrower Ltd', None], Status.WARN),
