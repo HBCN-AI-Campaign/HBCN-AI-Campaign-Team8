@@ -242,8 +242,13 @@ class SelectiveRefreshTests(unittest.TestCase):
     def test_render_failure_keeps_work_other_field_continues_and_retry_is_possible(self):
         self.fail_page=1;old=deepcopy(self.task.documents[0].fields['borrowers'])
         result=self.execute();self.assertEqual(self.wires,[])
-        self.assertEqual([i['id'] for i in self.sdk[0]['items']],['FOL:borrowers','FOL:facility_terms'])
-        self.assertIn('VISUAL_SOURCE_RENDER_FAILED',self.sdk[0]['items'][0]['gaps'])
+        # Legacy currency decisions also need the current semantic definition.
+        # Identify the failing field by ID, independently of SDK item order.
+        items={item['id']:item for item in self.sdk[0]['items']}
+        self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency',
+                                    'FOL:borrowers','FOL:facility_terms'})
+        self.assertEqual({key for key,item in items.items()
+                          if 'VISUAL_SOURCE_RENDER_FAILED' in item['gaps']},{'FOL:borrowers'})
         self.assertEqual(result['field_resolution']['errors'],[])
         sent=next(f for f in self.sdk[0]['documents'][0]['fields'] if f['key']=='borrowers')
         self.assertIn('selective_visual_attempt',sent)
@@ -269,9 +274,11 @@ class SelectiveRefreshTests(unittest.TestCase):
         result=self.execute();self.apply(result)
         self.assertEqual(self.task.documents[0].fields['borrowers'],[{'name':'Synthetic Legal Company'}])
         payload=next(p for p in self.sdk if p['source_scope']['doc_code']=='FOL')
-        self.assertIn('SELECTIVE_VISUAL_FAILED',payload['items'][0]['gaps'])
+        self.assertEqual({item['id'] for item in payload['items']
+                          if 'SELECTIVE_VISUAL_FAILED' in item['gaps']},{'FOL:borrowers'})
         self.assertIn('FOL:borrowers',result['field_resolution']['attempted_ids'])
-        self.assertTrue(any(i['id']=='DRAW:commitment' for p in self.sdk for i in p['items']))
+        independent=next(i for p in self.sdk for i in p['items'] if i['id']=='DRAW:commitment')
+        self.assertNotIn('SELECTIVE_VISUAL_FAILED',independent['gaps'])
 
     def test_human_null_and_successful_ai_null_do_no_image_work(self):
         self.task.documents[0].fields['_field_edits']=[dict(field_key='borrowers')]
@@ -326,8 +333,11 @@ class SelectiveRefreshTests(unittest.TestCase):
         self.cfg.max_structure_calls=0
         result=self.execute()
         self.assertEqual(self.wires,[]);self.assertEqual(self.render_calls,[])
-        self.assertEqual([i['id'] for i in self.sdk[0]['items']],['FOL:borrowers','FOL:facility_terms'])
-        self.assertIn('VISUAL_SOURCE_CALL_BUDGET_EXCEEDED',self.sdk[0]['items'][0]['gaps'])
+        items={item['id']:item for item in self.sdk[0]['items']}
+        self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency',
+                                    'FOL:borrowers','FOL:facility_terms'})
+        self.assertEqual({key for key,item in items.items()
+                          if 'VISUAL_SOURCE_CALL_BUDGET_EXCEEDED' in item['gaps']},{'FOL:borrowers'})
         task,receipt=self.commitment()
         machine=task.documents[0].fields['_parsing']['fields']['commitment']['machine']
         machine['candidates'][0]['evidence'][0]['method']='vision_image'
