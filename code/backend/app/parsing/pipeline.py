@@ -970,9 +970,10 @@ def field_resolution_definitions(type_code):
                  '只保留输入原文能支持的内容，不将条款名称扩写为未提供的详细承诺，不以其他文件或预设标准文本补齐。'
                  '来源仅覆盖部分条款时，保留有依据的片段并说明覆盖缺口；文字来源核实不等于承诺履行或业务合规已核实。')
         definitions['interest_period'].update(label='利息期',
-            semantic_revision='interest-period-not-loan-tenor-20261104',
+            semantic_revision='interest-period-adjacent-exceptions-20261104-v2',
             note='识别本件利息期的确定方式与起止条件，按实际适用品种保留初始期间、双方另行约定及附表/申请书的关系。'
                  '区分计息期间、贷款期限或最长展期、付息日；原件明确建立关系时可引用贷款期限，但不得仅罗列各品种最长贷款期限替代利息期条款。'
+                 '一并读取相邻编号子项、覆盖一般规则的例外与跨页续文，保留对起止及付息安排有实质影响的条件；来源已有而摘要未覆盖的内容不能称为完整。'
                  '只按输入原文说明适用条件，不将概括性定义冒充本笔已选期间，不计算未确定的起止日。'
                  '来源未覆盖或实际适用关系不明确时保留有依据的工作说明与具体缺口，不猜造固定期间。')
         from .structured import STRUCTURED_FIELDS
