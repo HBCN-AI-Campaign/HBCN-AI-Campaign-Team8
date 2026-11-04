@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { findingReferencesDocument, aiExecutionError } from './reviewRisk'
 import { reviewEvidenceRows, validReviewLocation } from './reviewEvidence'
@@ -22,8 +23,16 @@ function reminders(finding: BusinessReviewFinding): string[] {
     .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
 }
 function hasNotice(finding: BusinessReviewFinding) {
-  return finding.status !== 'pass' && finding.status !== 'not_applicable'
-    || reminders(finding).length > 0 || Boolean(finding.completion_blocked_reason || aiExecutionError(finding))
+  return finding.status === 'fail' || finding.status === 'needs_review' || reminders(finding).length > 0
+}
+function noticePriority(finding: BusinessReviewFinding) {
+  return finding.status === 'fail' ? 0 : finding.status === 'needs_review' ? 1 : 2
+}
+function noticeText(finding: BusinessReviewFinding) {
+  const notes = reminders(finding)
+  const conclusion = finding.status === 'pass' || finding.status === 'not_applicable'
+    ? '' : finding.reason || finding.why || '尚无具体判断说明'
+  return `${finding.rule_name || finding.rule_id || '检查项'}：${[conclusion, ...notes].filter(Boolean).join('；')}`
 }
 
 /** Presentation only: explicit instance identity first; ambiguous legacy items remain case-wide. */
@@ -48,6 +57,7 @@ export function partitionReview(findings: BusinessReviewFinding[], documents: Do
 
 export default function PaymentReviewSummary({ documents, review, checks, selectedDocumentId,
   onViewDocument, onSelectDocument, onLocateEvidence, onSelectFinding }: Props) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const findings = review?.findings ?? []
   const { byPayment, general, compliance } = partitionReview(findings, documents)
   const payments = documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION')
@@ -102,21 +112,25 @@ export default function PaymentReviewSummary({ documents, review, checks, select
     </details>
   }
   function section(title: string, rows: BusinessReviewFinding[], payment?: DocumentOut) {
-    const notices = rows.filter(hasNotice)
-    // Merge only identical supplied statements. Every finding remains in the details below.
-    const merged = new Map<string, string[]>()
-    for (const finding of notices) {
-      const reason = finding.reason || finding.why || '尚无具体判断说明'
-      const statement = `${reason}${reminders(finding).length ? `；提醒：${reminders(finding).join('；')}` : ''}`
-      merged.set(statement, [...(merged.get(statement) ?? []), finding.rule_name || finding.rule_id || '检查项'])
-    }
-    const statements = [...merged].map(([statement, names]) => `${[...new Set(names)].join('、')}：${statement}`)
+    const notices = rows.filter(hasNotice).sort((left, right) => noticePriority(left) - noticePriority(right))
+    const statements = notices.map(noticeText)
+    const remaining = Math.max(0, statements.length - 3)
+    const sectionKey = `${review?.run_id ?? 'none'}:${review?.input_hash ?? ''}:${payment?.id ?? title}`
     return <article className="prs-card" key={payment?.id ?? title}>
       <header><h3>{title}</h3><span className="prs-muted">{rows.length} 项检查</span>
         {payment && <button type="button" disabled={!payment.pdf_file} onClick={() => onViewDocument(payment.id)}>查看支付原件</button>}</header>
       <p className="prs-comment">{!rows.length ? '暂无对应审核结果，不能据此认定通过。'
-        : statements.length ? statements.join('；') : '当前返回的检查未列出异常或提醒，可展开查看各项结论。'}</p>
-      <details className="prs-details"><summary>查看审核详情 · 全部 {rows.length} 项</summary>
+        : statements.length ? statements.slice(0, 3).join('；') : '当前返回的检查未列出异常或提醒，可展开查看各项结论。'}</p>
+      {remaining > 0 && <button type="button" className="prs-more" onClick={() => setExpanded(value => ({ ...value, [sectionKey]: true }))}>
+        另 {remaining} 项，展开完整要点与全部规则
+      </button>}
+      <details className="prs-details" open={Boolean(expanded[sectionKey])} onToggle={event => {
+        const open = event.currentTarget.open
+        setExpanded(value => value[sectionKey] === open ? value : { ...value, [sectionKey]: open })
+      }}><summary>查看审核详情 · 全部 {rows.length} 项</summary>
+        {statements.length > 0 && <div className="prs-full-notices"><strong>完整审核要点 · {statements.length} 项</strong>
+          <ol>{statements.map((statement, index) => <li key={index}>{statement}</li>)}</ol>
+        </div>}
         {rows.map(findingDetail)}
       </details>
     </article>

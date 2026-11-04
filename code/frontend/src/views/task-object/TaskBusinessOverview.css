@@ -100,6 +100,10 @@
 .prs-evidence { padding: 6px 0; border-bottom: 1px solid #edf0f5; }
 .prs-evidence button { margin-left: 8px; }
 .prs-action { margin-top: 10px; }
+.prs-more { margin: 0 0 10px; }
+.prs-full-notices { margin: 12px 0; padding: 10px 12px; background: #f7f9fc; border-radius: 6px; font-size: 12px; }
+.prs-full-notices ol { margin: 6px 0 0; padding-left: 20px; }
+.prs-full-notices li { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .tbo-fields { grid-template-columns: 1fr; }
   .tbo-body { padding: 10px 10px 15px; }
