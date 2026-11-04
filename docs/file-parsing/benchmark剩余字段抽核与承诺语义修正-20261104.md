@@ -26,7 +26,8 @@
 - 实际输入是同 SHA 原 PDF 本次 pdfplumber 直接提取的第 **5、6、9、10、11、12、13、28、29、30、31、32、33、34、35 页**，不是全 45 页。没有传 benchmark 预期、参考摘要或人工转录。输入项格式为 `{page,text,method:pdf_native_text,source_sha256,bbox:null,block_id:null,field_keys:[commitment]}`。
 - 模型返回 2038 字工作内容，涵盖有来源的借款人声明、承诺及持续义务，状态 `needs_review`，明确 uncommitted 仅是授信性质，并说明缺页完整性与履行未核实。证据引用页为 9、10、11、12、30、32、33（含重复引用），不编造定位坐标。
 - 真实响应通过现有 `resolve_parse_fields` 技术 DTO 校验，再由原生产 `apply_document` 在内存写入工作值和规则投影。原 `_parsing` 未改变，其他工作值未变，新的定义/输入指纹可复用。没有写入站点数据库或宣称业务规则全部通过。
-- 原缓存对 commitment 没有可信候选页，生产 `_native_source_pages` 原实现无法为它补原文。根会话负责该独立接缝的最小修改；本笔显式 15 页调用不自动证明补源后的全 45 页 SDK 识别通过。后续可将原响应在生产补源函数中做离线回放，必须标明真实调用范围与回放输入差异，不重复收费调用。
+- 原缓存对 commitment 没有可信候选页，生产 `_native_source_pages` 原实现无法为它补原文。根会话已完成独立接缝修改：同 SHA 原件没有可信候选页时读取原生文本全页，不进行 OCR、不按旧模型答案选页；明确的候选页仍限定其范围。
+- 补源后实际调用生产 `_native_source_pages`，本件 **45/45 页均取得原生文本，issues=[]**；原真实 SDK 的 15 页与新生产函数输出逐页 text 精确一致。将本笔真实原响应送入现有 `resolve_parse_fields`/`apply_document` 做禁止网络的离线回放，工作值与规则投影落值成功，其他工作值及 immutable receipt 保持原样。证据为 `full-native-replay-{input,result,applied,summary}.private.json`。该验证粒度是生产补源函数及目标字段 resolver/apply；没有伪造其他字段确认标记，不冒充整任务刷新。**15 页真实模型识别与 45 页来源消费回放分开成立，回放不能证明额外 30 页经过新模型识别；没有重复 API 调用。**
 
 ## 局部测试
 
