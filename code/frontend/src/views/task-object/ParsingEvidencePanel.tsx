@@ -5,6 +5,8 @@ import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
 import { FieldRowsEditor, hasRowEditor } from '@/parsing/FieldRowsEditor'
 import { fieldValueText } from '@/parsing/fieldRowsText'
+import { reviewEvidenceRows, validReviewLocation } from './reviewEvidence'
+import './ParsingEvidencePanel.css'
 
 interface FieldAudit {
   value?: unknown
@@ -137,6 +139,37 @@ function locateTarget(row: FieldRow, source: FieldSource) {
   }
 }
 
+type CandidateWithEvidence = ParsedCandidate & { evidence?: unknown; evidence_refs?: unknown }
+
+function candidateEvidence(candidate: CandidateWithEvidence, row: FieldRow, documents: DocumentOut[]) {
+  const value = candidate.raw_value?.trim() || (candidate.value == null ? '' : textValue(candidate.value))
+  const refs = candidate.evidence ?? candidate.evidence_refs ?? []
+  const referenceRows = Array.isArray(refs) ? refs : []
+  const evidence = reviewEvidenceRows(referenceRows, documents).map((evidenceRow, index) => {
+    const reference = referenceRows[index]
+    const record = reference && typeof reference === 'object' ? reference as Record<string, unknown> : null
+    const rawSource = record?.source && typeof record.source === 'object'
+      ? record.source as Record<string, unknown> : record
+    const docCode = typeof record?.doc_code === 'string' ? record.doc_code
+      : typeof rawSource?.doc_code === 'string' ? rawSource.doc_code : evidenceRow.source?.doc_code
+    const document = docCode ? documents.find(item => item.doc_code === docCode) : row.document
+    const source = evidenceRow.source ? {
+      ...evidenceRow.source,
+      doc_code: docCode,
+      pdf_file: document?.pdf_file,
+      page: typeof rawSource?.page === 'number' ? rawSource.page
+        : typeof record?.page === 'number' ? record.page : undefined,
+      bbox: Array.isArray(rawSource?.bbox) ? rawSource.bbox as number[]
+        : Array.isArray(record?.bbox) ? record.bbox as number[] : undefined,
+      citation_status: record?.citation_status,
+      citation_note: record?.citation_note,
+    } as FieldSource & { citation_status?: string; citation_note?: string } : null
+    return { ...evidenceRow, source, text: typeof record?.text === 'string' ? record.text
+      : typeof record?.quote === 'string' ? record.quote : evidenceRow.text }
+  })
+  return { value, evidence }
+}
+
 /** 状态标签：谁核对的、到什么程度。待核查与已核对共用一套措辞，
  *  免得同一份材料在两个位置给出两种说法（尤其是别把 AI 核对说成人工确认）。
  *
@@ -252,10 +285,9 @@ function FieldValueEditor({ row, value, onChange }: {
  *   2. 值框右边一小块「定位原文」，不写页码，点开了自然看到；
  *   3. 框下面一段判定说明（AI 为什么这么判），右下角一个确认。
  *
- * 建议值、候选原文、问题码标签、证据引用 JSON 都不在这里出现：前两个和落表框说的是同一件事，
- * 后两个是给排障看的，业务员核对时只需要"值对不对"和"为什么让我看"。
+ * 候选原文单独只读展示；选择候选不会直接改字段，确认仍通过原有保存动作。
  */
-function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelatedReview }: {
+function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelatedReview, documents }: {
   row: FieldRow
   value: unknown
   dirty: boolean
@@ -263,6 +295,7 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
   onCommit: () => void
   onLocate: (source: FieldSource) => void
   onRelatedReview?: (document: DocumentOut, row: FieldRow) => void
+  documents: DocumentOut[]
 }) {
   const [open, setOpen] = useState(false)
   const pending = needsReview(row)
@@ -279,6 +312,7 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
   const explain = [reason, reminder].filter(Boolean).join(' ')
     || row.issues.map(issue => issueLabels[issue] ?? '').filter(Boolean).join('；')
   const source = rowSource(row)
+  const candidates = (row.machine.candidates ?? []) as CandidateWithEvidence[]
   return (
     <div className={`field-row${pending ? ' field-row-pending' : ''}`}>
       <button type="button" className="field-row-head" aria-expanded={open}
@@ -314,6 +348,60 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
                 && <span className="field-row-locate-note">无原件</span>}
             </div>
           </div>
+          {candidates.length > 0 && <Collapse size="small" items={[{
+            key: 'candidates',
+            label: `候选原文与来源（${candidates.length}）`,
+            children: <div className="field-row-candidates">
+              {candidates.map((candidate, index) => {
+                const detail = candidateEvidence(candidate, row, documents)
+                return <div className="field-row-candidate" key={`${row.key}-${index}`}>
+                  <div className="field-row-candidate-head">
+                    <Typography.Text strong>候选 {index + 1}</Typography.Text>
+                    {candidate.method && <Typography.Text type="secondary">{candidate.method}</Typography.Text>}
+                    {candidate.verification && <Tag>{candidate.verification}</Tag>}
+                  </div>
+                  {detail.value && <Typography.Paragraph copyable={{ text: detail.value }} style={{ whiteSpace: 'pre-wrap', marginBottom: 6 }}>
+                    {detail.value}
+                  </Typography.Paragraph>}
+                  {candidate.reason && <Typography.Text type="secondary">{candidate.reason}</Typography.Text>}
+                  {detail.evidence.length > 0 ? detail.evidence.map((evidence, evidenceIndex) => {
+                    const evidenceSource = evidence.source
+                    const doc = evidenceSource?.doc_code
+                      ? documents.find(item => item.doc_code === evidenceSource.doc_code)
+                      : row.document
+                    const verified = (evidenceSource as (FieldSource & { citation_status?: string; citation_note?: string }) | null)?.citation_status === 'verified'
+                    const page = verified ? evidenceSource?.page : undefined
+                    const bbox = verified ? evidenceSource?.bbox : undefined
+                    const location: FieldSource = {
+                      doc_code: doc?.doc_code,
+                      type_code: doc?.type_code,
+                      pdf_file: doc?.pdf_file ?? evidenceSource?.pdf_file,
+                      page,
+                      bbox,
+                    }
+                    const canOpen = Boolean(location.pdf_file)
+                    const citationNote = (evidenceSource as (FieldSource & { citation_note?: string }) | null)?.citation_note
+                    return <div className="field-row-candidate-evidence" key={`${row.key}-${index}-evidence-${evidenceIndex}`}>
+                      <Typography.Paragraph copyable={{ text: evidence.text }} style={{ whiteSpace: 'pre-wrap', marginBottom: 4 }}>
+                        {evidence.text || '没有保存可复制的引用文字'}
+                      </Typography.Paragraph>
+                      <div className="field-row-candidate-source">
+                        <Typography.Text type="secondary">
+                          {doc ? `${doc.doc_code}${page ? ` · 第 ${page} 页` : ''}` : '未能对应到本任务原件'}
+                          {verified && bbox && !validReviewLocation(location) ? ' · 坐标无效，无法画框' : ''}
+                          {!verified && ' · 引用位置未核实'}
+                        </Typography.Text>
+                        {canOpen && <Button size="small" type="link" onClick={() => onLocate(location)}>
+                          {verified && validReviewLocation(location) ? '定位原文' : '查看原件'}
+                        </Button>}
+                      </div>
+                      {citationNote && <Typography.Text type="secondary">{citationNote}</Typography.Text>}
+                    </div>
+                  }) : <Typography.Text type="secondary">此候选没有独立保存的原文引用位置。</Typography.Text>}
+                </div>
+              })}
+            </div>,
+          }]} />}
           {explain && <div className="field-row-reason">{explain}</div>}
           <div className="field-row-actions">
             {onRelatedReview && <Button size="small" onClick={() => onRelatedReview(row.document, row)}>查看相关核对</Button>}
@@ -537,12 +625,12 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             {pendingRows.length > 0 && <div className="field-group">
               <div className="field-group-title">待核查 {pendingRows.length} 项（点开核对，改完点确认）</div>
               {pendingRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} />)}
+                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
             </div>}
             {doneRows.length > 0 && <div className="field-group">
               <div className="field-group-title">已核对 {doneRows.length} 项（点开可看完整值、原件位置，也能直接改）</div>
               {doneRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} />)}
+                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
             </div>}
           </div>}
         </section>

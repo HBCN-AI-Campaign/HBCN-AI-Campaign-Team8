@@ -1,17 +1,17 @@
-.mt-sidebar { min-width: 0; }
+.mt-sidebar { min-width:0; min-height:0; display:flex; flex-direction:column; }
 .mt-toolbar { display:flex; align-items:center; gap:6px; padding:4px 8px 8px; border-bottom:1px solid var(--border,#e8e8e8); }
-.mt-toolbar strong { margin-right:auto; font-size:12px; }
-.mt-tree { overflow:auto; max-height:100%; }
-.mt-group { padding:6px 4px; border-bottom:1px solid var(--border,#eee); }
-.mt-caption { padding:3px 8px; color:var(--muted,#777); font-size:11px; }
-.mt-nested { margin-left:13px; padding-left:8px; border-left:1px solid #d9dee7; }
-.mt-branch { margin-left:10px; padding-left:8px; border-left:1px solid #d9dee7; }
-.mt-row { min-width:0; }
-.mt-risks { display:flex; gap:4px; padding:0 8px 4px 14px; }
-.mt-risk { border:0; border-radius:3px; padding:1px 5px; font-size:10px; cursor:pointer; background:#f1f2f4; color:#4b5563; }
-.mt-risk.high { background:#fde8e7; color:#b42318; }
-.mt-risk.medium { background:#fff1d6; color:#8a4b08; }
-.mt-risk.low { background:#e5f3ea; color:#17663a; }
-.mt-sidebar .msidebar-item { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-height:30px; height:auto; padding:5px 8px; text-align:left; white-space:normal; overflow-wrap:anywhere; }
-.mt-sidebar .msidebar-item > span { font-size:11px; }
-.mt-sidebar .msidebar-item.selected { background:#edf3ff; box-shadow:inset 3px 0 #2457a7; }
+.mt-toolbar strong { flex:0 0 auto; font-size:12px; }
+.mt-toolbar .ant-input-search { flex:1 1 90px; min-width:60px; }
+.mt-tree { min-height:0; overflow:auto; }
+.mt-tree-row { display:flex; align-items:center; gap:5px; min-width:0; min-height:32px; padding:3px 5px 3px 8px; border-bottom:1px solid #f0f1f3; outline:none; cursor:pointer; }
+.mt-tree-row:hover { background:#f5f7fa; }
+.mt-tree-row:focus-visible { box-shadow:inset 0 0 0 2px #3985c6; }
+.mt-tree-row.selected { background:#eaf2fa; box-shadow:inset 3px 0 #176b87; }
+.mt-tree-row.group { color:#5d6870; font-size:12px; font-weight:600; cursor:default; }
+.mt-caret, .mt-caret-placeholder { display:inline-flex; align-items:center; justify-content:center; flex:0 0 18px; width:18px; height:22px; }
+.mt-caret { padding:0; border:0; background:transparent; color:#53636d; cursor:pointer; }
+.mt-caret .anticon { font-size:10px; }
+.mt-tree-label { min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.mt-no-original { flex:0 0 auto; color:#78838b; font-size:10px; }
+.mt-open-original { flex:0 0 26px; width:26px; height:26px; padding:0; color:#526670; }
+.mt-open-original:disabled { color:#a8b0b5; }
