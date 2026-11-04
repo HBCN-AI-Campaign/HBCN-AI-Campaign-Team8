@@ -14,7 +14,7 @@ from html import unescape
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-VERSION = "c1-material-groups-v3-20261104-payment-scopes"
+VERSION = "c1-material-groups-v3-20261104-fol-special-scope"
 
 ANALYSIS_ISSUE_MESSAGES = {
     "incomplete_group_result": "SDK子规则结果缺失或格式不完整",

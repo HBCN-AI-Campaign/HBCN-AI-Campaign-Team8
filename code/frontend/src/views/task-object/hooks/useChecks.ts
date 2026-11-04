@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
 import { api } from '@/api'
-import type { BusinessReviewFinding, BusinessReviewVersion, CheckResult, FieldSource, TaskDetail } from '@/types'
+import type { CheckResult, FieldSource, TaskDetail } from '@/types'
 import { documentUrl } from '@/utils'
 import { useAuthStore } from '@/stores/auth'
-import { createFeedbackMail, mailText, mailEml, type FeedbackMail, type MailLanguage } from '../feedbackMail'
 
 export type RowData = {
   key: number
@@ -25,20 +24,8 @@ export function toRows(detail: (string | FieldSource | null)[][]): RowData[] {
   }))
 }
 
-/**
- * 规则核对 + 任务详情 + 回复邮件草稿。
- */
-export function useChecks(
-  code: string,
-  displayName: string,
-  message: MessageInstance,
-  reviewPending = 0,
-  reviewFindings: BusinessReviewFinding[] = [],
-  reviewVerified = false,
-  reviewVersion = '',
-  reviewLoaded = false,
-  reviewBinding?: BusinessReviewVersion | null,
-) {
+/** Task reads, original downloads and the existing task commands. */
+export function useChecks(code: string, message: MessageInstance) {
   const [detail, setDetailState] = useState<TaskDetail | null>(null)
   const [results, setResults] = useState<CheckResult[]>([])
   const [loading, setLoading] = useState(false)
@@ -65,20 +52,6 @@ export function useChecks(
   }, [code])
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
-  const [comment, setComment] = useState('')
-
-  // 回复邮件草稿
-  const [mail, setMail] = useState<FeedbackMail>({ to: '', subject: '', body: '' })
-  const generatedDraft = useRef<{ code: string; subject: string; body: string } | null>(null)
-  const [mailVersion, setMailVersion] = useState<string | null>(null)
-  const [includeAttachments, setIncludeAttachments] = useState(true)
-  const [mailLanguage, setMailLanguage] = useState<MailLanguage>('en')
-  const currentMailVersion = JSON.stringify([code, reviewVerified ? reviewVersion : 'unverified', reviewBinding,
-    detail?.status, detail?.review_comment, comment, mailLanguage, includeAttachments])
-  const mailEdited = generatedDraft.current?.code === code
-    ? mail.subject !== generatedDraft.current.subject || mail.body !== generatedDraft.current.body
-    : !generatedDraft.current && Boolean(mail.subject || mail.body)
-  const mailStale = Boolean(mail.subject || mail.body) && (mailVersion !== currentMailVersion || !reviewLoaded)
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { pass: 0, fail: 0, warn: 0 }
@@ -124,49 +97,6 @@ export function useChecks(
     },
     [docUrl, message],
   )
-
-  // Only explicit regeneration replaces an edited draft; recipients are never guessed.
-  const genMail = useCallback(() => {
-    const draft = createFeedbackMail({ code, detail, results, reviewPending,
-      reviewFindings, reviewVerified, comment, displayName, language: mailLanguage,
-      attachments: includeAttachments ? attachableDocs : [],
-      reviewVersion: reviewBinding,
-    })
-    const sameCase = generatedDraft.current?.code === code
-    generatedDraft.current = { code, subject: draft.subject, body: draft.body }
-    setMail((previous) => ({ ...draft, to: sameCase ? previous.to : '' }))
-    setMailVersion(currentMailVersion)
-  }, [code, detail, results, reviewPending, reviewFindings, reviewVerified, comment,
-    displayName, mailLanguage, includeAttachments, attachableDocs, currentMailVersion, reviewBinding])
-
-  useEffect(() => {
-    if (!reviewLoaded || !detail || detail.task_code !== code) return
-    if ((generatedDraft.current && generatedDraft.current.code !== code)
-      || (mailVersion !== currentMailVersion && !mailEdited)) genMail()
-  }, [code, detail, reviewLoaded, mailVersion, currentMailVersion, mailEdited, genMail])
-
-  const copyMail = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(mailText(mail))
-      message.success('邮件草稿已复制；附件需手动添加')
-    } catch { message.error('复制失败，请手动选择复制') }
-  }, [mail, message])
-
-  const downloadMail = useCallback(() => {
-    const url = URL.createObjectURL(new Blob([mailEml(mail)], { type: 'message/rfc822' }))
-    const a = document.createElement('a')
-    try {
-      a.href = url; a.download = `feedback-${code}.eml`
-      document.body.appendChild(a)
-      a.click()
-      message.info('已触发邮件草稿下载，未发送；附件需手动添加')
-    } catch {
-      message.error('邮件草稿下载未能触发，请重试')
-    } finally {
-      a.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-    }
-  }, [mail, code, message])
 
   // 初始化：并行拉取详情 + 结果
   const load = useCallback(async (onSettled?: () => void) => {
@@ -224,9 +154,7 @@ export function useChecks(
   }, [code])
 
   useEffect(() => {
-    setDetailState(null); setResults([]); setComment(''); setRunning(false); setActing(false); setLoading(false)
-    setMail({ to: '', subject: '', body: '' }); setMailVersion(null)
-    generatedDraft.current = null
+    setDetailState(null); setResults([]); setRunning(false); setActing(false); setLoading(false)
     setLoadError(false)
     setResultsError(false)
     command.current = null
@@ -300,27 +228,6 @@ export function useChecks(
     }
   }, [code, load, message])
 
-  const doReturn = useCallback(async () => {
-    if (command.current || currentCode.current !== code) return
-    const operation = Symbol()
-    command.current = operation
-    const current = generation.current
-    loadVersion.current += 1
-    setActing(true)
-    pendingRead.current = null
-    try {
-      const t = await api.returnTask(code, comment)
-      if (current !== generation.current) return
-      setDetail((prev) => (prev ? { ...prev, ...t } : prev))
-      message.warning('已退回待补件，请通过邮件草稿通知经办人')
-    } catch {
-      if (current === generation.current) await load().catch(() => {})
-    } finally {
-      if (command.current === operation) command.current = null
-      if (current === generation.current) setActing(false)
-    }
-  }, [code, comment, load, message])
-
   const doComplete = useCallback(async () => {
     if (currentCode.current !== code) throw new Error('TASK_CHANGED')
     if (command.current) throw new Error('TASK_ACTION_IN_PROGRESS')
@@ -331,10 +238,10 @@ export function useChecks(
     setActing(true)
     pendingRead.current = null
     try {
-      const t = await api.completeTask(code, comment)
+      const t = await api.completeTask(code, '')
       if (current !== generation.current) return
       setDetail((prev) => (prev ? { ...prev, ...t } : prev))
-      message.success('任务已审核通过并归档')
+      message.success('任务已关闭归档')
     } catch (error) {
       if (current === generation.current) await load().catch(() => {})
       // Modal.confirm keeps its confirmation open when onOk rejects.
@@ -343,7 +250,7 @@ export function useChecks(
       if (command.current === operation) command.current = null
       if (current === generation.current) setActing(false)
     }
-  }, [code, comment, load, message])
+  }, [code, load, message])
 
   return {
     detail,
@@ -354,28 +261,15 @@ export function useChecks(
     resultsError,
     running,
     acting,
-    comment,
-    setComment,
-    mail,
-    setMail,
-    mailStale,
-    includeAttachments,
-    setIncludeAttachments,
     counts,
     flagged,
     attachableDocs,
     docUrl,
     downloadDoc,
-    genMail,
-    mailLanguage,
-    setMailLanguage,
-    downloadMail,
-    copyMail,
     load,
     refreshResults,
     patchFieldValue,
     run,
-    doReturn,
     doComplete,
   }
 }

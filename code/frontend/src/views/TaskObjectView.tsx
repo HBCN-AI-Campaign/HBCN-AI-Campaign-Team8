@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -7,8 +7,6 @@ import {
   Badge,
   Button,
   Card,
-  Checkbox,
-  Col,
   Collapse,
   Drawer,
   Dropdown,
@@ -16,8 +14,6 @@ import {
   Form,
   Input,
   Modal,
-  Result,
-  Row,
   Space,
   Spin,
   Splitter,
@@ -36,7 +32,6 @@ import {
   FileDoneOutlined,
   MailOutlined,
   PaperClipOutlined,
-  ReloadOutlined,
   RollbackOutlined,
   SendOutlined,
   RobotOutlined,
@@ -44,9 +39,11 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import { useAuthStore } from '@/stores/auth'
 import { api, apiErrorMessage } from '@/api'
+import { downloadSupportingMaterialsExcel } from '@/supportingExport'
+import { http } from '@/api'
 import { checkText, checkType, DIMENSION_NAME, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
-import type { BusinessReviewFinding, CheckResult, DocumentOut, ExecutionInfo, FieldSource } from '@/types'
+import type { BusinessReviewFinding, CheckResult, DocumentOut, ExecutionInfo, FieldSource, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
 import { useBusinessReview } from './task-object/hooks/useBusinessReview'
 import { usePdfLocator } from './task-object/hooks/usePdfLocator'
@@ -55,13 +52,15 @@ import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import MaterialSidebar from './task-object/MaterialSidebar'
 import TaskBusinessOverview from './task-object/TaskBusinessOverview'
 import WorkbenchAssistant from './task-object/WorkbenchAssistant'
+import TaskMailPanel from './task-object/TaskMailPanel'
+import TaskAssociationPanel from './task-object/TaskAssociationPanel'
 import './task-object/TaskReviewWorkspace.css'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
 import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
 import FieldResolutionNotice from './task-object/FieldResolutionNotice'
-import { findingNeedsAction, reviewVersionKey, summarizeReview } from './task-object/reviewSnapshot'
+import { findingNeedsAction, summarizeReview } from './task-object/reviewSnapshot'
 import { aiExecutionError, countRisks, findingRisk, findingsForRisk, findingsForScopeWithChecks, highestRisk, riskLabels, type RiskFilter } from './task-object/reviewRisk'
 import { validReviewLocation } from './task-object/reviewEvidence'
 import GlossaryText from './task-object/glossary/GlossaryText'
@@ -92,14 +91,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const requestedTab = searchParams.get('tab')
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
-  const displayName = useAuthStore((s) => s.displayName)
   const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview } = useBusinessReview(code, false)
   const reviewLoaded = !reviewLoading && review !== null
   const reviewVerified = reviewLoaded && review.is_current
   const processReportAvailable = Boolean(review?.run_id) && !reviewReadError
   const reviewFindings = review?.findings ?? []
   const reviewPending = reviewFindings.filter(findingNeedsAction).length
-  const reviewVersion = useMemo(() => review ? reviewVersionKey(review) : '', [review])
   const ruleSnapshot = review?.decision_model?.rule_settings_snapshot
   const ruleSnapshotHash = ruleSnapshot?.status === 'recorded' ? ruleSnapshot.snapshot_hash : null
   const [refreshingParsing, setRefreshingParsing] = useState(false)
@@ -122,7 +119,26 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [assistantCollapsed, setAssistantCollapsed] = useState(false)
   const [assistantExpanded, setAssistantExpanded] = useState(false)
   const [allRulesOpen, setAllRulesOpen] = useState(false)
+  const [exportingExcel, setExportingExcel] = useState(false)
   const [associationOpen, setAssociationOpen] = useState(false)
+  const [association, setAssociation] = useState<TaskAssociationOut | null>(null)
+  const [associationLoading, setAssociationLoading] = useState(false)
+  const [associationError, setAssociationError] = useState('')
+  const associationRequest = useRef(0)
+  useEffect(() => {
+    setAssociation(null); setAssociationError(''); associationRequest.current += 1
+  }, [code])
+  useEffect(() => {
+    if (!associationOpen) return
+    const request = ++associationRequest.current
+    setAssociationLoading(true); setAssociationError('')
+    void http.get<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`).then(response => {
+      if (request === associationRequest.current) setAssociation(response.data)
+    }).catch(error => {
+      if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
+    }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
+    return () => { associationRequest.current += 1 }
+  }, [associationOpen, code, review?.run_id])
   const [assistantWidth, setAssistantWidth] = useState<number | string>('27%')
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 1180px)')
@@ -158,7 +174,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   // 术语解释：命中索引用于规则说明文字的就地高亮；仅审核人员用到（卡片在右栏按 canReview 渲染）。
   const glossary = useGlossary()
 
-  const checks = useChecks(code, displayName, message, reviewPending, reviewFindings, reviewVerified, reviewVersion, reviewLoaded, review?.review_version)
+  const checks = useChecks(code, message)
   const {
     detail,
     setDetail,
@@ -167,23 +183,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     loadError,
     resultsError,
     acting,
-    comment,
-    setComment,
-    mail,
-    setMail,
-    mailStale,
-    includeAttachments,
-    setIncludeAttachments,
     attachableDocs,
     downloadDoc,
-    genMail,
-    mailLanguage,
-    setMailLanguage,
-    downloadMail,
-    copyMail,
     load,
     refreshResults,
-    doReturn,
     doComplete,
   } = checks
   const taskReady = detail?.task_code === code && !loadError
@@ -209,9 +212,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results)
 
-  const canSupplement = !canReview && detail?.status === 'need_supplement'
+  const canSupplement = canEdit && detail?.status === 'need_supplement'
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
-  const decisionHint = reviewSummary.hint
   const actionableFindings = reviewVerified
     ? reviewFindings.filter((finding) => finding.requires_resolution)
     : []
@@ -766,7 +768,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         loading={reviewLoading}
         onRefresh={loadReview}
         documents={detail?.documents ?? []}
-        canReview={canReview && taskReady && detail?.status !== 'completed'}
+        canReview={canEdit && taskReady && detail?.status !== 'completed'}
         onLocate={pdf.locateRow}
         onReviewChanged={applyReview}
       />}
@@ -883,7 +885,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             loading={reviewLoading}
             onRefresh={loadReview}
             documents={detail?.documents ?? []}
-            canReview={canReview && taskReady && detail?.status !== 'completed'}
+            canReview={canEdit && taskReady && detail?.status !== 'completed'}
             onProcessingFinished={async () => { await load() }}
             onLocate={pdf.locateRow}
             onReviewChanged={applyReview}
@@ -927,135 +929,25 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const finalTab = (
     <>
-    <p className="muted">整案回复邮件 · 材料选择不改变邮件范围</p>
-    <Row gutter={16}>
-        <Col span={24}>
-          <Card size="small" title="回复邮件草稿">
-            <Alert type="info" showIcon style={{ marginBottom: 16 }} message="草稿预览 · 不自动发送"
-              description="当前为本页草稿预览，尚未接入正式邮件的共享保存和复核。经办人可编辑，复核人只读；未修改的草稿随审核版本更新。" />
-            {mailStale && <Alert type="warning" showIcon style={{ marginBottom: 16 }}
-              message="审核版本已变化，当前草稿未对应最新结果"
-              description="已保留人工编辑内容；请对照当前审核结果，保存需要的修改后重新生成草稿。" />}
-            <p className="muted">草稿依据：{mail.reviewVersion?.status === 'recorded'
-              ? `审核记录 #${mail.reviewVersion.run_id}；${mail.reviewVersion.rule_snapshot_status === 'recorded' ? '已记录规则版本' : '规则版本未记录或无效'}`
-              : '审核版本未记录'}</p>
-            {canEdit && <Space wrap style={{ marginBottom: 16 }}>
-              <span>邮件形式</span>
-              <Select aria-label="邮件形式" value={mailLanguage} style={{ width: 180 }}
-                options={[{ value: 'en', label: '英文客户澄清邮件' }, { value: 'zh', label: '中文内部反馈' }]}
-                onChange={setMailLanguage} />
-              <span className="muted">切换后点击重新生成草稿</span>
-            </Space>}
-            <Form labelCol={{ flex: '72px' }} labelAlign="left">
-              <Form.Item label="收件人">
-                <Input readOnly={!canEdit} aria-label="邮件收件人" placeholder="请填写并核对实际收件人" value={mail.to} onChange={(e) => setMail({ ...mail, to: e.target.value })} />
-              </Form.Item>
-              <Form.Item label="主题">
-                <Input readOnly={!canEdit} aria-label="邮件主题" value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} />
-              </Form.Item>
-              <Form.Item label="正文">
-                <Input.TextArea
-                  aria-label="邮件正文"
-                  readOnly={!canEdit}
-                  value={mail.body}
-                  rows={14}
-                  onChange={(e) => setMail({ ...mail, body: e.target.value })}
-                />
-              </Form.Item>
-            </Form>
-            <div style={{ textAlign: 'right' }}>
-              <Space wrap>
-                <Button icon={<DownloadOutlined />} onClick={downloadMail}>下载邮件草稿 .eml</Button>
-                {canEdit && <Button icon={<ReloadOutlined />} onClick={() => Modal.confirm({
-                  title: '重新生成将替换当前主题和正文', content: '收件人会保留；请先保存需要保留的手工修改。',
-                  okText: '替换草稿', cancelText: '取消', onOk: genMail,
-                })}>
-                  重新生成草稿
-                </Button>}
-                <Button type="primary" icon={<SendOutlined />} onClick={() => void copyMail()}>
-                  复制邮件内容
-                </Button>
-              </Space>
-            </div>
-          </Card>
-
-          <Card
-            size="small"
-            style={{ marginTop: 16 }}
-            title={
-              <div className="attach-head">
-                <span>
-                  <PaperClipOutlined style={{ verticalAlign: -2 }} /> 附件原文（手动添加）
-                </span>
-                <Checkbox
-                  checked={includeAttachments}
-                  disabled={!canEdit}
-                  onChange={(e) => setIncludeAttachments(e.target.checked)}
-                >
-                  生成时列出拟附材料清单
-                </Checkbox>
-              </div>
-            }
-          >
-            {!detail?.documents?.length ? (
-              <Empty description="本任务暂无单据" imageStyle={{ height: 60 }} />
-            ) : (
-              <Table
-                rowKey="id"
-                columns={attachColumns}
-                dataSource={detail.documents}
-                size="small"
-                bordered
-                pagination={false}
-              />
-            )}
-            <p className="attach-tip">
-              共 {attachableDocs.length} 份可随附原件。回复邮件时请将上述 PDF 作为附件一并发送给经办人。
-            </p>
-          </Card>
-        </Col>
-
-      <Col span={24} style={{ marginTop: 16 }}>
-        <Card size="small" title="审核决定">
-          {canReview ? (
-            <>
-              <Alert
-                type={decisionHint.type}
-                showIcon
-                style={{ marginBottom: 14 }}
-                message={decisionHint.message}
-              />
-              <Input.TextArea
-                value={comment}
-                rows={4}
-                placeholder="审核意见 / 补件说明（将同步给经办人）"
-                style={{ marginBottom: 12 }}
-                onChange={(e) => setComment(e.target.value)}
-              />
-              <Button
-                danger
-                type="primary"
-                style={{ width: '100%', marginBottom: 10 }}
-                icon={<RollbackOutlined />}
-                loading={acting}
-                disabled={acting || !taskReady || detail?.status === 'completed' || detail?.status === 'need_supplement'}
-                onClick={() => void doReturn()}
-              >
-                退回补件（催促经办人）
-              </Button>
-              <Button
-                type="primary"
-                style={{ width: '100%', background: 'var(--green)', borderColor: 'var(--green)' }}
-                icon={<CheckOutlined />}
-                loading={acting}
-                disabled={acting || !taskReady || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
-                onClick={() => Modal.confirm({ title: '提交审核通过并归档', content: '后端将再次校验权限、审核版本、硬规则和必需证据，并留下审核记录。', okText: '确认提交', cancelText: '取消', onOk: doComplete })}
-              >
-                审核通过，归档
-              </Button>
-            </>
-          ) : canSupplement ? (
-            <>
+      <p className="muted">整案回复邮件 · 材料选择不改变邮件范围</p>
+      <TaskMailPanel key={code} code={code} review={review}
+        onReviewRecorded={() => { void load().catch(() => {}) }} />
+      {canEdit && detail?.status !== 'completed' && !canSupplement && <Button
+        style={{ marginTop: 12 }} icon={<PaperClipOutlined />} disabled={serverProcessing || acting || !taskReady}
+        onClick={async () => {
+          try { const task = await api.returnTask(code, ''); setDetail(previous => previous ? { ...previous, ...task } : previous); await loadReview(false, true) }
+          catch (error) { message.error(apiErrorMessage(error, '补件入口暂不可用，请重试。')) }
+        }}>补充或更正材料</Button>}
+      <Collapse style={{ marginTop: 16 }} items={[{
+        key: 'mail-attachments', label: `附件原文（${attachableDocs.length} 份）`,
+        children: <>
+          <Table rowKey="id" columns={attachColumns} dataSource={detail?.documents ?? []}
+            size="small" bordered pagination={false} />
+          <p className="attach-tip">下载原件后按需要手动添加到邮件，系统不自动发送。</p>
+        </>,
+      }]} />
+      {canSupplement && <Card size="small" title="补充材料" style={{ marginTop: 16 }}>
+        <>
               <Alert
                 type="warning"
                 showIcon
@@ -1130,18 +1022,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 确认提交并开始审核
               </Button>
             </>
-          ) : (
-            <Result
-              status={detail?.status === 'completed' ? 'success' : 'info'}
-              title={statusText(detail?.status || '', role)}
-              subTitle={
-                detail?.status === 'completed' ? '任务已审核通过并归档' : '审核进行中，请等待审核人处理'
-              }
-            />
-          )}
-        </Card>
-      </Col>
-    </Row>
+      </Card>}
     </>
   )
 
@@ -1191,7 +1072,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           style={{ marginBottom: 12 }}
           message="字段识别存在技术失败"
           description="已有结果与原文证据保留；可重新识别失败材料。"
-          action={<Button size="small" type="primary" loading={resolvingFieldsWithAi}
+          action={canEdit && <Button size="small" type="primary" loading={resolvingFieldsWithAi}
             disabled={refreshingParsing || serverProcessing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
         />}
         {!!persistedFieldErrors.length && <Collapse size="small" items={[{
@@ -1275,11 +1156,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               { key: 'preview', label: '查看审核过程报告', disabled: !processReportAvailable },
               { key: 'process', label: '下载审核过程报告', disabled: !processReportAvailable },
               { key: 'final', label: '下载最终审核报告', disabled: detail?.status !== 'completed' },
-              { key: 'excel', label: '支持性材料明细 Excel（待接通）', disabled: true },
+              { key: 'excel', label: exportingExcel ? '正在导出材料明细…' : '支持性材料明细 Excel', disabled: exportingExcel || !taskReady },
             ], onClick: ({ key }) => {
               if (key === 'preview') void previewBusinessProcessReport()
               if (key === 'process') void downloadBusinessProcessReport()
               if (key === 'final') void downloadBusinessReport()
+              if (key === 'excel') {
+                setExportingExcel(true)
+                void downloadSupportingMaterialsExcel(code)
+                  .catch(error => message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')))
+                  .finally(() => setExportingExcel(false))
+              }
             } }}>
               <Button icon={<DownloadOutlined />}>导出</Button>
             </Dropdown>
@@ -1360,15 +1247,23 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         </Splitter.Panel>
       </Splitter>
       <Drawer title="当前材料关联" width={560} open={associationOpen} onClose={() => setAssociationOpen(false)}>
-        <Alert type="info" showIcon message="当前展示已有材料关系"
-          description="人工调整关联与审核前确认开关尚未接通。这里的展示不会保存修改或启动重审。" />
-        <div className="workbench-association-list">{graph.nodes.filter(node => node.kind === 'payment').map(node =>
-          <section key={node.key}><h4>{node.title}</h4>
-            {node.matchedSupports?.length ? node.matchedSupports.map(item => <Button type="link" key={item.doc.id}
-              onClick={() => pdf.viewDoc(item.doc.id)}>{item.title}</Button>) : <p className="muted">暂无已展示的关联材料</p>}
-          </section>)}
-          {!graph.nodes.some(node => node.kind === 'payment') && <Empty description="暂无支付材料关系" />}
-        </div>
+        {associationError && <Alert type="error" showIcon message={associationError} />}
+        <Spin spinning={associationLoading}>
+          {association && <TaskAssociationPanel association={association}
+            canEdit={canEdit && taskReady && detail?.status !== 'completed'} loading={serverProcessing}
+            onSave={async (payload: TaskAssociationUpdate) => {
+              const request = ++associationRequest.current
+              try {
+                const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`, payload)
+                if (request !== associationRequest.current) return
+                setAssociation(response.data); setAssociationError('')
+                await Promise.all([load(), loadReview(false, true)])
+                message.success('材料关联已保存，已提交审核。')
+              } catch (error) {
+                if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联保存未完成，请重试。'))
+              }
+            }} />}
+        </Spin>
       </Drawer>
       <Drawer title="任务事项" width={480} open={taskDrawerOpen} onClose={() => setTaskDrawerOpen(false)}>
         <div className="task-pending-navigation">

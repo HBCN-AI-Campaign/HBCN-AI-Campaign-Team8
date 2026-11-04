@@ -119,6 +119,22 @@ def _pdf_content_fingerprint(pdf_file: str | None) -> str | None:
     return digest.hexdigest()
 
 
+CASE_CUSTOMER_KEYS = ('case_customer_no', 'customer_name_zh', 'customer_name_en')
+
+
+def case_customer_identity(task) -> dict:
+    """Operator-entered case facts, independent of names extracted from originals."""
+    return {key: getattr(task, key) for key in CASE_CUSTOMER_KEYS if getattr(task, key, None)}
+
+
+def saved_association_inputs(task):
+    """Actual working groups only; workflow status and audit do not change facts."""
+    receipt = (getattr(task, 'association_data', None) or {}).get('receipt')
+    if not isinstance(receipt, dict):
+        return None
+    return {key: receipt.get(key) for key in ('groups', 'unassigned_document_ids')}
+
+
 def input_fingerprint(task: models.ReviewTask) -> str:
     from .verifications import effective_statuses
     from ..rule_engine.runner import preload_verifications
@@ -144,6 +160,10 @@ def input_fingerprint(task: models.ReviewTask) -> str:
         "drawdown_amount": _canonical_decimal(task.drawdown_amount),
         "documents": documents,
     }
+    if identity := case_customer_identity(task):
+        payload['case_customer_identity'] = identity
+    if associations := saved_association_inputs(task):
+        payload['associations'] = associations
     encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -697,6 +717,8 @@ def archive_review_task(
         ids = "、".join(item["finding_id"] for item in unresolved[:8])
         raise ValueError(f"仍有未处置的审核项，不能归档：{ids}")
 
+    from ..workbench_mail_service import assert_mail_reviewed
+    mail_review = assert_mail_reviewed(db, task, run)
     task.status = models.TaskStatus.COMPLETED
     db.add(models.BusinessReviewEvent(
         run_id=run.id,
@@ -704,5 +726,6 @@ def archive_review_task(
         actor_id=actor.id,
         action="complete",
         reason=comment.strip(),
-        detail={"input_hash": run.input_hash},
+        detail={"input_hash": run.input_hash, "mail_version_id": mail_review.version_id,
+                "mail_review_id": mail_review.id},
     ))

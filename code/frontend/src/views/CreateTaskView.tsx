@@ -13,6 +13,7 @@ import {
   InputNumber,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Tooltip,
@@ -26,7 +27,6 @@ import {
   CheckOutlined,
   InboxOutlined,
   SendOutlined,
-  ThunderboltOutlined,
   WarningFilled,
   EyeOutlined,
 } from '@ant-design/icons'
@@ -46,6 +46,10 @@ interface TaskForm {
   borrower: string
   drawdown_currency: string
   drawdown_amount: string | null
+}
+
+const emptyCaseInput = {
+  customer_no: '', customer_name_zh: '', customer_name_en: '', association_confirmation_required: false,
 }
 
 function fieldNeedsReview(field: ParsedField): boolean {
@@ -217,6 +221,10 @@ export default function CreateTaskView() {
   const [parseError, setParseError] = useState('')
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
+  const [caseInput, setCaseInput] = useState(emptyCaseInput)
+  const caseReady = Boolean(caseInput.customer_no.trim() && caseInput.customer_name_zh.trim() && caseInput.customer_name_en.trim())
+  const currentCaseInput = () => ({ ...caseInput, customer_no: caseInput.customer_no.trim(),
+    customer_name_zh: caseInput.customer_name_zh.trim(), customer_name_en: caseInput.customer_name_en.trim() })
 
   const [activeDocs, setActiveDocs] = useState<string[]>([])
   const [taskForm, setTaskForm] = useState<TaskForm>({
@@ -251,6 +259,7 @@ export default function CreateTaskView() {
     setParsing(false)
     setCreating(false)
     setParseError('')
+    setCaseInput(emptyCaseInput)
     customerSearch.current += 1
     setCustOptions([])
     setCustSearching(false)
@@ -288,38 +297,6 @@ export default function CreateTaskView() {
     }
     setActiveDocs(res.documents.map((_, i) => String(i)))
     setStep(1)
-  }
-
-  // 开始智能识别
-  const doParse = async () => {
-    if (!sessionIsCurrent(token) || !files.length || parsing || creating
-      || activeRequest.current === waiting.current.signal) return
-    const signal = waiting.current.signal
-    activeRequest.current = signal
-    setParseError('')
-    setParseProgress('')
-    setParsing(true)
-    try {
-      const res = await api.parseFiles(files, setParseProgress, keepParseRun, undefined, signal)
-      if (signal.aborted || !sessionIsCurrent(token)) return
-      ensureParsedDocuments(res)
-      openFieldReview(res)
-      const quality = summarizeParse(res)
-      const custHint = res.suggested_customer_no
-        ? `，已匹配客户 ${res.suggested_customer_no}`
-        : '，客户暂未关联'
-      const qualityHint = quality.unresolved
-        ? `；${quality.unresolved} 项字段待核实，${quality.noLocator} 项无法定位`
-        : ''
-      message.success(`解析完成：共 ${res.documents.length} 份单据${custHint}${qualityHint}`)
-    } catch (error) {
-      if (signal.aborted || !sessionIsCurrent(token)) return
-      const detail = parseErrorMessage(error)
-      setParseError(detail)
-    } finally {
-      if (activeRequest.current === signal) activeRequest.current = null
-      if (!signal.aborted && sessionIsCurrent(token)) setParsing(false)
-    }
   }
 
   // 从待办的处理记录打开时自动读取结果，无需用户填写技术编号。
@@ -433,6 +410,7 @@ export default function CreateTaskView() {
   const uploadAndCreate = async () => {
     if (!sessionIsCurrent(token) || !files.length || creating || parsing
       || activeRequest.current === waiting.current.signal) return
+    if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
     const signal = waiting.current.signal
     activeRequest.current = signal
     setParseError('')
@@ -444,7 +422,7 @@ export default function CreateTaskView() {
         || files.some((file, index) => file !== uploadSubmission.current!.files[index])) {
         uploadSubmission.current = { files: [...files], id: createUploadId() }
       }
-      const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id)
+      const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id, currentCaseInput())
       if (signal.aborted || !sessionIsCurrent(token)) return
       if (!isParseRunId(accepted.run_id)) throw new Error('未取得服务端处理编号，请先刷新我的待办核对提交结果')
       keepParseRun(accepted.run_id)
@@ -465,6 +443,7 @@ export default function CreateTaskView() {
   const confirmCreate = async () => {
     if (!sessionIsCurrent(token) || !parsed || creating || parsing
       || activeRequest.current === waiting.current.signal) return
+    if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
     if (!parsed.parse_run_id) {
       message.error('解析结果缺少服务端凭据，请重新上传并解析')
       setStep(0)
@@ -477,7 +456,7 @@ export default function CreateTaskView() {
       const documents = toDocumentInputs(parsed)
       const created = await api.createTask({
         submission_run_id: parsed.parse_run_id,
-        customer_no: taskForm.customer_no,
+        ...currentCaseInput(),
         borrower: taskForm.borrower,
         drawdown_currency: taskForm.drawdown_currency,
         drawdown_amount: taskForm.drawdown_amount,
@@ -665,7 +644,7 @@ export default function CreateTaskView() {
       >
         <div>
           <h2>发起审核任务</h2>
-          <p>上传材料 → 系统自动识别并完成首次初审 → 进入审核工作台处理未决项</p>
+          <p>填写本次客户信息 → 上传材料 → 自动识别与审核 → 进入审核工作台</p>
         </div>
         <Button icon={<ArrowLeftOutlined />} onClick={goBack}>
           返回工作台
@@ -703,6 +682,30 @@ export default function CreateTaskView() {
         />
       )}
 
+      <Card title="本次客户信息" className="create-task-customer" style={{ marginBottom: 16 }}>
+        <Form layout="vertical" className="create-task-customer-fields">
+          <Form.Item label="客户号" required>
+            <Input aria-label="本次客户号" maxLength={32} value={caseInput.customer_no} disabled={parsing || creating}
+              onChange={event => setCaseInput(previous => ({ ...previous, customer_no: event.target.value }))} />
+          </Form.Item>
+          <Form.Item label="客户中文名称" required>
+            <Input aria-label="本次客户中文名称" maxLength={256} value={caseInput.customer_name_zh} disabled={parsing || creating}
+              onChange={event => setCaseInput(previous => ({ ...previous, customer_name_zh: event.target.value }))} />
+          </Form.Item>
+          <Form.Item label="客户英文名称" required>
+            <Input aria-label="本次客户英文名称" maxLength={256} value={caseInput.customer_name_en} disabled={parsing || creating}
+              onChange={event => setCaseInput(previous => ({ ...previous, customer_name_en: event.target.value }))} />
+          </Form.Item>
+        </Form>
+        <Space wrap>
+          <Switch aria-label="审核前确认材料关联" checked={caseInput.association_confirmation_required} disabled={parsing || creating}
+            onChange={checked => setCaseInput(previous => ({ ...previous, association_confirmation_required: checked }))} />
+          <span>审核前确认材料关联</span>
+          <Typography.Text type="secondary">开启后，识别关联完成时等待经办人确认，再开始审核。</Typography.Text>
+        </Space>
+        <p className="muted">本次输入随任务保存，并与授信函借款人独立核对；识别结果不会覆盖这里的名称。</p>
+      </Card>
+
       {/* 步骤 1：上传 */}
       {step === 0 && (
         <Card
@@ -711,7 +714,7 @@ export default function CreateTaskView() {
         >
           <Upload.Dragger
             multiple
-            disabled={parsing || creating}
+            disabled={!caseReady || parsing || creating}
             fileList={fileList}
             accept=".pdf,.png,.jpg,.jpeg,.webp"
             beforeUpload={() => false}
@@ -733,21 +736,13 @@ export default function CreateTaskView() {
 
           <div className="create-task-upload-actions">
               <Button
-                icon={<ThunderboltOutlined />}
-                loading={parsing}
-                disabled={!files.length || creating}
-                onClick={doParse}
-              >
-                解析后查看（可选）
-              </Button>
-              <Button
                 type="primary"
                 icon={<SendOutlined />}
                 loading={creating || parsing}
-                disabled={!files.length}
+                disabled={!caseReady || !files.length}
                 onClick={uploadAndCreate}
               >
-                上传并自动初审（{files.length}份）
+                {caseInput.association_confirmation_required ? '上传并识别材料关联' : '上传并自动初审'}（{files.length}份）
               </Button>
           </div>
         </Card>
@@ -789,6 +784,7 @@ export default function CreateTaskView() {
                   </Tag>
                 </Tooltip>
               </Form.Item>
+              {!caseReady && <>
               <Form.Item
                 label="客户"
                 required
@@ -822,6 +818,7 @@ export default function CreateTaskView() {
                   onChange={(e) => setTaskForm((s) => ({ ...s, borrower: e.target.value }))}
                 />
               </Form.Item>
+              </>}
               <Form.Item label="提款币种">
                 <Input
                   style={{ width: 110 }}

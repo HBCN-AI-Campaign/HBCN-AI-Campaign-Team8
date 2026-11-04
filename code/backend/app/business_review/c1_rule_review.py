@@ -390,12 +390,21 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             'facility_context': parsing.get('facility_context'), 'document_errors': parsing.get('document_errors')})
         if isinstance(parsing.get('source_context'), dict):
             documents[-1]['source_context'] = deepcopy(parsing['source_context'])
-    from .service import input_fingerprint
+    from .service import case_customer_identity, input_fingerprint
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task),
+            'case_customer_identity': case_customer_identity(task),
+            'case_customer_context': 'case_customer_identity是经办人建单填写的本次客户号与中英文名称，独立于OCR及FOL原件。'
+                '在适用的主体/名称比对项中，将已填写的客户名称与FOL借款人原文独立核对，保留中英文同一主体的语义判断；'
+                '不得用FOL识别值反填建单输入后自己与自己比对，也不能把经办人填写当作原件引文。'
+                '未填写的历史case不虚构该输入，其余原有主体比对照常执行。',
             'document_index': [{'doc_code': doc['doc_code'], 'doc_id': doc['doc_id'],
                                 'type_code': doc['type_code']} for doc in documents],
             'shared_facility_context': [{'doc_code': doc['doc_code'], 'context': doc['facility_context']}
                                         for doc in documents if doc.get('facility_context')],
+            'fol_special_terms_scope': '本版FOL特殊条款专项比对仅包括本次提款适用的循环贷款、透支贷款相关内容。'
+                '结合提款及完整授信上下文判断品种和条款适用性，不按章节关键词截断。'
+                '其他品种特殊条款保留原文来源，不混入本项；此范围不删除或豁免授信、主体、额度、币种、用途、利率、期限及合规等常规检查。'
+                '各规则仍按当前生效定义执行，不用专项范围覆盖用户已编辑生效的检查条件。',
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
                 '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}

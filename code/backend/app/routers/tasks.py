@@ -43,6 +43,7 @@ from ..schemas import (
     TaskCreate,
     TaskDetail,
     TaskOut,
+    TaskAssociationUpdateIn,
 )
 from ..security import get_current_user, require_role
 
@@ -64,11 +65,16 @@ def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None) -> TaskO
     from sqlalchemy.orm import object_session
     from ..business_review.execution import latest_execution
     db = object_session(task)
+    association = task.association_data or {}
     return TaskOut(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
         loan_contract_numbers=_loan_contract_numbers(task) if loan_contract_numbers is None else loan_contract_numbers,
-        customer_no=task.customer.customer_no if task.customer else None,
-        customer_name=task.customer.name if task.customer else None,
+        customer_no=task.case_customer_no or (task.customer.customer_no if task.customer else None),
+        customer_name=task.customer_name_en or (task.customer.name if task.customer else None),
+        customer_name_zh=task.customer_name_zh,
+        customer_name_en=task.customer_name_en,
+        association_confirmation_required=bool(task.association_confirmation_required),
+        association_status=association.get('status') or ('not_required' if not task.association_confirmation_required else 'queued'),
         drawdown_currency=task.drawdown_currency,
         drawdown_amount=task.drawdown_amount, status=task.status.value,
         needs_recheck=bool(task.needs_recheck),
@@ -156,11 +162,13 @@ def list_tasks(
 ):
     q = db.query(models.ReviewTask).options(selectinload(models.ReviewTask.customer))
     # mine=true：仅返回当前经办人提交的任务（工作台 tab 筛选用）
-    if mine:
+    if mine or user.role != Role.REVIEWER:
         q = q.filter_by(submitted_by=user.id)
     # 按客户号筛选任务
     if customer_no:
-        q = q.join(models.Customer).filter(models.Customer.customer_no == customer_no)
+        from sqlalchemy import or_
+        q = q.filter(or_(models.ReviewTask.case_customer_no == customer_no,
+                         models.ReviewTask.customer.has(customer_no=customer_no)))
     tasks = q.order_by(models.ReviewTask.id.desc()).all()
     numbers = {}
     if tasks:
@@ -180,6 +188,16 @@ def _get_task(db: Session, task_code: str) -> models.ReviewTask:
     return task
 
 
+def _require_task_read(task: models.ReviewTask, user: User) -> None:
+    if user.role != Role.REVIEWER and task.submitted_by != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权查看其他经办人提交的任务")
+
+
+def _require_maker_owner(task: models.ReviewTask, user: User) -> None:
+    if user.role != Role.OPERATOR or task.submitted_by != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅任务创建经办人可修改业务内容")
+
+
 @router.get("/{task_code}", response_model=TaskDetail)
 def get_task_detail(
     task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user),
@@ -187,6 +205,7 @@ def get_task_detail(
 ):
     """Current page data; include_audit=true reads the complete stored snapshots."""
     task = _get_task(db, task_code)
+    _require_task_read(task, user)
     from ..business_review.read_projection import documents_for_display
     documents = documents_for_display(db, task.id, include_audit=include_audit)
     counts = {"pass": 0, "fail": 0, "warn": 0}
@@ -199,8 +218,12 @@ def get_task_detail(
     return TaskDetail(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
         loan_contract_numbers=_loan_contract_numbers(task, documents),
-        customer_no=task.customer.customer_no if task.customer else None,
-        customer_name=task.customer.name if task.customer else None,
+        customer_no=task.case_customer_no or (task.customer.customer_no if task.customer else None),
+        customer_name=task.customer_name_en or (task.customer.name if task.customer else None),
+        customer_name_zh=task.customer_name_zh,
+        customer_name_en=task.customer_name_en,
+        association_confirmation_required=bool(task.association_confirmation_required),
+        association_status=(task.association_data or {}).get('status') or ('not_required' if not task.association_confirmation_required else 'queued'),
         drawdown_currency=task.drawdown_currency,
         drawdown_amount=task.drawdown_amount, status=task.status.value,
         needs_recheck=bool(task.needs_recheck),
@@ -223,14 +246,56 @@ def get_task_detail(
     )
 
 
+@router.get("/{task_code}/associations")
+def get_task_associations(
+    task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_code)
+    _require_task_read(task, user)
+    from ..business_review.associations import association_out
+    return association_out(task, latest_review_run(db, task.id),
+                          __import__("app.business_review.execution", fromlist=["latest_execution"]).latest_execution(db, task.id))
+
+
+@router.put("/{task_code}/associations")
+def update_task_associations(
+    task_code: str, payload: TaskAssociationUpdateIn, db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能修改材料关联")
+    from ..business_review.associations import update_receipt, association_out
+    should_confirm = bool(payload.confirm or not task.association_confirmation_required)
+    task.association_data = update_receipt(task, payload.groups, user.id, confirm=should_confirm,
+                                          latest_run=latest_review_run(db, task.id))
+    if task.association_confirmation_required and not payload.confirm:
+        db.commit()
+        return association_out(task, latest_review_run(db, task.id))
+    if settings.BUSINESS_EXECUTION_MODE == 'postgres':
+        from ..business_review.execution import enqueue_review, latest_execution
+        enqueue_review(db, task, user.id, advance_stage=True)
+        task.association_data = {**task.association_data, 'status': 'reviewing'}
+        db.commit()
+        return association_out(task, latest_review_run(db, task.id), latest_execution(db, task.id))
+    orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True)
+    task.needs_recheck = False
+    task.status = models.TaskStatus.TO_RECHECK
+    db.commit()
+    return association_out(task, latest_review_run(db, task.id))
+
+
 @router.post("/{task_code}/run", response_model=RunSummary)
 def run_checks(
     task_code: str,
     db: Session = Depends(get_db),
     # 审核人员触发核对
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(require_role(Role.OPERATOR)),
 ):
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能重跑核对")
 
@@ -269,6 +334,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     """Refresh unfinished cached fields and continue the existing rule/C1 chain."""
     from ..business_review.parsing_refresh import refresh_task_documents
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
         raise HTTPException(403, detail="无权修改其他经办人提交的任务")
     if document_id is not None and not any(doc.id == document_id for doc in task.documents):
@@ -339,6 +405,7 @@ def update_document_fields(
     - 返回最新 TaskDetail（含刷新后的核对结果）。
     """
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权修改其他经办人提交的任务")
     task = lock_task_inputs(db, task)
@@ -430,6 +497,7 @@ def create_field_verifications(
     - 写入后自动重跑核对（与更正字段值同一行为）。
     """
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="无权修改其他经办人提交的任务")
     task = lock_task_inputs(db, task)
@@ -478,6 +546,7 @@ def list_field_verifications(
 ):
     """当前有效态（每 (单据, 字段) 取 id 最大的一条），含操作人与出处。只读。"""
     task = _get_task(db, task_code)
+    _require_task_read(task, user)
     latest = verifications.latest_by_field(db, task.id)
     eager_load_verifications(db, task)
     effective = {d.id: verifications.effective_statuses(d) for d in task.documents}
@@ -499,9 +568,10 @@ def return_for_supplement(
     payload: StatusAction,
     db: Session = Depends(get_db),
     # 审核人退回，催促经办人补件
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(require_role(Role.OPERATOR)),
 ):
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可退回补件")
@@ -545,6 +615,7 @@ def supplement_task(
 ):
     """经办人提交当前版本的真实补件，自动完成字段与 C1 初审并留痕。"""
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
     from ..business_review.supplements import apply_supplement_locked
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
@@ -596,6 +667,7 @@ def get_results(
     task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
     task = _get_task(db, task_code)
+    _require_task_read(task, user)
     rows = db.query(models.CheckResult).filter_by(task_id=task.id).all()
     out = []
     for r in rows:
@@ -629,6 +701,7 @@ def get_business_review(
 ):
     """Page conclusions and evidence; include_audit=true reads full stored traces."""
     task = _get_task(db, task_code)
+    _require_task_read(task, user)
     from ..business_review.read_projection import review_for_display
     from ..business_review.read_digest import input_digest_for_display
     from ..business_review.supplements import supplement_input_digest
@@ -699,10 +772,11 @@ def export_business_review_process_report(
 def export_business_review_report(
     task_code: str,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(get_current_user),
 ):
     """最终报告：仅在**归档且无未处置项**时可导出（与"不得绕过未核验阻断"一致）。"""
     task = _get_task(db, task_code)
+    _require_task_read(task, user)
     review_run = _current_business_run(db, task)
     if task.status != models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="审核归档后才能导出最终报告")
@@ -717,9 +791,10 @@ def export_business_review_report(
 def run_business_review(
     task_code: str,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(require_role(Role.OPERATOR)),
 ):
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
@@ -743,9 +818,10 @@ def resolve_business_review(
     task_code: str,
     payload: BusinessReviewResolutionIn,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(require_role(Role.OPERATOR)),
 ):
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     # record_resolution rechecks freshness after locking task inputs and the run.
     # A pre-lock fingerprint repeats a full document/PDF read without protecting
     # the write from concurrent changes.
@@ -784,9 +860,10 @@ async def business_review_advice(
     task_code: str,
     payload: BusinessReviewAdviceIn,
     db: Session = Depends(get_db),
-    user: User = Depends(require_role(Role.REVIEWER)),
+    user: User = Depends(require_role(Role.OPERATOR)),
 ):
     task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可追加 AI 参考")
     review_run = _current_business_run(db, task)

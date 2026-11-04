@@ -15,13 +15,13 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import selectinload
 
 from .. import models
-from .service import _json_safe, _pdf_content_fingerprint, input_fingerprint
+from .service import CASE_CUSTOMER_KEYS, _json_safe, _pdf_content_fingerprint, input_fingerprint
 
 
 _CACHE = OrderedDict()
 _LOCK = Lock()
 _LIMIT = 32
-_HEADER = ('task_code', 'borrower', 'drawdown_currency', 'drawdown_amount')
+_HEADER = ('task_code', 'borrower', 'drawdown_currency', 'drawdown_amount', *CASE_CUSTOMER_KEYS, 'association_data')
 _ROWS_SQL = """
 SELECT d.id, d.pdf_file,
        encode(sha256(convert_to(jsonb_build_array(

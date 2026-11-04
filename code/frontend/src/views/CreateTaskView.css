@@ -3,6 +3,16 @@
   gap: 12px;
 }
 
+.create-task-customer-fields {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(200px, 2fr) minmax(220px, 2fr);
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .create-task-customer-fields { grid-template-columns: 1fr; gap: 0; }
+}
+
 .create-task-upload .ant-card-extra {
   max-width: 100%;
 }

@@ -110,7 +110,7 @@ def batch_rule_dependencies(findings, snapshot):
 
 def basis(task, finding, version, document_cache, *, rule_snapshot=None, batch_dependencies=None):
     from .c1_rule_review import _source_rule
-    from .service import _pdf_content_fingerprint
+    from .service import _pdf_content_fingerprint, case_customer_identity
     from ..parsing.current import current_parsing
 
     definition = _source_rule(finding['rule_id'])
@@ -160,6 +160,8 @@ def basis(task, finding, version, document_cache, *, rule_snapshot=None, batch_d
                         'raw_status', 'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')})
     if rule_snapshot is not None:
         payload['rule_settings'] = _rule_revisions(finding, rule_snapshot, definition)
+    if identity := case_customer_identity(task):
+        payload['case_customer_identity'] = identity
     if batch_dependencies is not None:
         payload['batch_dependencies'] = batch_dependencies
     return dict(hash=_digest(payload), policy=3, code_version=version,

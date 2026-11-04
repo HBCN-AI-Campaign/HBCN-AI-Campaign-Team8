@@ -276,11 +276,19 @@ export const api = {
     return data
   },
 
-  async submitTaskFiles(files: File[], uploadId?: string): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
+  async submitTaskFiles(files: File[], uploadId?: string, caseInput?: {
+    customer_no: string; customer_name_zh: string; customer_name_en: string; association_confirmation_required: boolean
+  }): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
     const form = new FormData()
     files.forEach(file => form.append('files', file))
     form.append('create_task', 'true')
     if (uploadId) form.append('upload_id', uploadId)
+    if (caseInput) {
+      form.append('customer_no', caseInput.customer_no)
+      form.append('customer_name_zh', caseInput.customer_name_zh)
+      form.append('customer_name_en', caseInput.customer_name_en)
+      form.append('association_confirmation_required', String(caseInput.association_confirmation_required))
+    }
     const { data } = await http.post<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }>('/api/parsing/runs', form, { timeout: 120000 })
     return data
   },

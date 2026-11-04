@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Select, Space, Tag, Typography } from 'antd'
 import type { TaskAssociationOut, TaskAssociationUpdate } from '@/types'
+import { typeLabel } from '@/utils'
 
 type Props = {
   association: TaskAssociationOut
@@ -45,7 +46,8 @@ export default function TaskAssociationPanel({ association, canEdit, loading = f
       <Space align="center" style={{ marginBottom: 12 }}>
         <Typography.Title level={5} style={{ margin: 0 }}>材料关联</Typography.Title>
         <Tag color={association.confirmed ? 'green' : association.status === 'failed' ? 'red' : 'blue'}>
-          {association.confirmed ? '已确认' : association.status === 'reviewing' ? '复审中' : association.status === 'failed' ? '处理失败' : '待确认'}
+          {association.confirmed ? '已确认' : association.status === 'reviewing' ? '复审中' : association.status === 'failed' ? '处理失败'
+            : association.status === 'queued' ? '正在识别关联' : association.required ? '待确认' : '当前工作关联'}
         </Tag>
       </Space>
 
@@ -76,10 +78,15 @@ export default function TaskAssociationPanel({ association, canEdit, loading = f
                 disabled={!canEdit || loading || saving}
                 options={association.materials.map(material => ({
                   value: material.doc_id,
-                  label: `${material.doc_code} · ${material.type_code}`,
+                  label: `${material.doc_code} · ${typeLabel(material.type_code)}`,
                 }))}
                 onChange={ids => setSelected(previous => ({ ...previous, [group.payment_doc_id]: ids }))}
               />
+              {group.reason && <Typography.Paragraph type="secondary" style={{ marginTop: 6 }}>{group.reason}</Typography.Paragraph>}
+              {dirty && <Typography.Paragraph type="secondary" style={{ marginTop: 6 }}>
+                保存前：{group.material_doc_ids.map(id => materialById.get(id)?.doc_code).join('、') || '未关联'}
+                {' → '}{(selected[group.payment_doc_id] ?? []).map(id => materialById.get(id)?.doc_code).join('、') || '未关联'}
+              </Typography.Paragraph>}
             </div>
           ))}
         </Space>
