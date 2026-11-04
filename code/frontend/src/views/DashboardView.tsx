@@ -18,7 +18,7 @@ import {
   Space,
   type TableColumnsType,
 } from 'antd'
-import { PlusOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons'
+import { DownloadOutlined, PlusOutlined, SearchOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
 import { api, apiErrorMessage } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +26,7 @@ import type { TaskOut, ParseRunSummary } from '@/types'
 import { fmt, statusText, statusType } from '@/utils'
 import UploadRunsPanel from '@/components/UploadRunsPanel'
 import { uploadExecutionState } from '@/parsing/progress'
+import { downloadFilteredTaskList } from '@/supportingExport'
 
 // ---- 搜索条件下拉（底层状态值，label 在组件内按角色渲染）----
 const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'need_supplement', 'completed']
@@ -351,6 +352,9 @@ export default function DashboardView() {
           <p className="muted">查看任务进度，继续处理审核与补件事项。</p>
         </div>
         <Space>
+          <Button icon={<DownloadOutlined />} disabled={loading || loadError || !filteredTasks.length}
+            title="导出当前筛选的全部任务行（跨分页），不包含材料明细或原件"
+            onClick={() => downloadFilteredTaskList(filteredTasks)}>导出清单</Button>
           <Button icon={<ReloadOutlined />} loading={loading || runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
           {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
         </Space>

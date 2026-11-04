@@ -1,0 +1,139 @@
+"""Isolated synthetic records; no parsing/model/cloud/production database calls."""
+from io import BytesIO
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import models
+from app.business_review.service import input_fingerprint
+from app.database import Base, get_db
+from app.routers.supporting_export import router
+from app.security import create_access_token
+
+
+class SupportingExportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.engine=create_engine('sqlite:///'+(Path(self.tmp.name)/'export.db').as_posix(),connect_args={'check_same_thread':False})
+        Base.metadata.create_all(self.engine)
+        self.factory=sessionmaker(bind=self.engine,expire_on_commit=False)
+        with self.factory() as db:
+            users=[models.User(username=name,display_name=name,hashed_password='unused',role=role)
+                   for name,role in [('owner',models.Role.OPERATOR),('other',models.Role.OPERATOR),('checker',models.Role.REVIEWER)]]
+            db.add_all(users);db.flush()
+            self.owner=users[0].id
+            task=models.ReviewTask(task_code='ISOLATED-EXPORT',borrower='隔离合成样张（非业务材料）',
+                drawdown_currency='USD',drawdown_amount=100,submitted_by=self.owner)
+            db.add(task);db.flush();self.task_id=task.id
+            definitions=[('DD','DRAWDOWN_INSTRUCTION',{'drawdown_date':'2026-11-04','currency':'USD','amount':100}),
+                ('PI','PAYMENT_INSTRUCTION',{'payment_date':'2026-11-04','payee':'测试收款人','currency':'USD','amount':'100.00'}),
+                ('C1','COMMERCIAL_CONTRACT',{'contract_no':'C-01','date':'2026-10-01','goods_or_service':'测试货物','amount':500,'currency':'USD'}),
+                ('O1','COMMERCIAL_ORDER',{'order_no':'O-01','currency':'USD','amount':100,'unit_price':10,'quantity':10,'used_amount':0}),
+                ('I1','PROFORMA_INVOICE',{'invoice_no':'INV-01','date':'2026-10-02','currency':'USD','amount':100,
+                    'line_items':[{'description':'商品甲','quantity':'4','unit':'件','unit_price':'10','amount':'40'},
+                                  {'description':'=HYPERLINK("https://invalid","商品乙")','quantity':'6','unit':'件','unit_price':'10','amount':'60'}]}),
+                ('C2','COMMERCIAL_CONTRACT',{'contract_no':'UNASSIGNED','amount':999,'currency':'USD'})]
+            docs=[models.Document(task_id=task.id,doc_code=code,type_code=models.DocumentType(kind),fields=fields) for code,kind,fields in definitions]
+            db.add_all(docs);db.flush();self.ids={d.doc_code:d.id for d in docs}
+            task.documents=docs
+            digest=input_fingerprint(task)
+            self.digest=digest
+            group={'payment_doc_id':self.ids['PI'],'relations':[
+                {'from_doc_id':self.ids['PI'],'to_doc_id':self.ids[code],'association_status':'supported','kind':rel}
+                for code,rel in [('DD','payment_drawdown'),('C1','payment_contract'),('O1','payment_support'),('I1','payment_support')]]}
+            finding={'finding_id':'f1','rule_id':'R1','rule_name':'主体核对','status':'needs_review','reason':'请核实收款主体',
+                'dimension':'C','reminder':['补充说明'], 'transaction_scope':{'payment_doc_id':self.ids['PI']}}
+            run=models.BusinessReviewRun(task_id=task.id,input_hash=digest,status='needs_review',findings=[finding],
+                decision_model={'transaction_groups':{'groups':[group]}})
+            db.add(run);db.commit();self.run_id=run.id
+        app=FastAPI();app.include_router(router)
+        def isolated_db():
+            with self.factory() as db:yield db
+        app.dependency_overrides[get_db]=isolated_db
+        self.client=TestClient(app)
+        self.url='/api/tasks/ISOLATED-EXPORT/supporting-materials.xlsx'
+        self.headers={name:{'Authorization':'Bearer '+create_access_token(name,role)}
+            for name,role in [('owner','operator'),('other','operator'),('checker','reviewer')]}
+
+    def tearDown(self):
+        self.client.close();self.engine.dispose();self.tmp.cleanup()
+
+    def workbook(self,headers=None):
+        response=self.client.get(self.url,headers=headers or self.headers['owner'])
+        self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else '')
+        return load_workbook(BytesIO(response.content)),response
+
+    def test_template_columns_independent_goods_rows_no_allocations_or_formula_injection(self):
+        workbook,response=self.workbook()
+        s=workbook.active
+        self.assertEqual([s.cell(6,c).value for c in (21,22,23)],['币种','单价','总额'])
+        self.assertEqual([s.cell(r,1).value for r in range(7,12)],['PI / C1','PI / O1','PI / I1','PI / I1','未归属 / C2'])
+        self.assertEqual(s['X8'].value,0)
+        self.assertIsNone(s['P7'].value)
+        self.assertIsNone(s['AG9'].value)
+        self.assertEqual([s['AE9'].value,s['AE10'].value],[40,60])
+        self.assertEqual(s['AA10'].data_type,'s')
+        self.assertEqual(s['D7'].value,100)
+        self.assertIsNone(s['D8'].value)
+        self.assertEqual(s['B7'].data_type,'d')
+        self.assertEqual(s['AH7'].value,'主体核对：请核实收款主体；补充说明')
+        self.assertTrue(all(s.cell(r,34).value is None for r in range(8,12)))
+        self.assertIn(self.digest,s['B3'].value)
+        self.assertEqual(response.headers['X-Review-Is-Current'],'true')
+        if os.environ.get('SUPPORTING_EXPORT_SAMPLE'):
+            Path(os.environ['SUPPORTING_EXPORT_SAMPLE']).write_bytes(response.content)
+
+    def test_stale_review_does_not_mix_old_comments_or_associations_with_current_materials(self):
+        with self.factory() as db:
+            run=db.get(models.BusinessReviewRun,self.run_id);run.input_hash='old-input';db.commit()
+        book,response=self.workbook()
+        s=book.active
+        self.assertEqual(response.headers['X-Review-Is-Current'],'false')
+        self.assertIn('历史审核',s['B2'].value)
+        self.assertIn('未采用历史评论或关联',s['AH7'].value)
+        self.assertNotIn('请核实收款主体',s['AH7'].value)
+        self.assertTrue(any(s.cell(r,1).value=='未归属 / I1' for r in range(7,s.max_row+1)))
+
+    def test_access_is_owner_or_reviewer_and_download_is_not_a_business_write(self):
+        self.assertEqual(self.client.get(self.url).status_code,401)
+        self.assertEqual(self.client.get(self.url,headers=self.headers['other']).status_code,404)
+        self.workbook(self.headers['checker'])
+        with self.factory() as db:
+            self.assertEqual(db.query(models.BusinessReviewRun).count(),1)
+            self.assertEqual(db.get(models.ReviewTask,self.task_id).status,models.TaskStatus.PENDING)
+            self.assertEqual(db.query(models.BusinessReviewEvent).count(),0)
+
+    def test_not_run_exports_current_materials_without_inventing_payment_links(self):
+        with self.factory() as db:
+            db.query(models.BusinessReviewRun).delete();db.commit()
+        s=self.workbook()[0].active
+        self.assertIn('尚无审核结果',s['B2'].value)
+        self.assertIsNone(s['I7'].value)
+        self.assertTrue(any(s.cell(r,1).value=='未归属 / C1' for r in range(7,s.max_row+1)))
+
+    def test_explicit_shared_reference_is_marked_without_summing_or_allocating(self):
+        with self.factory() as db:
+            task=db.get(models.ReviewTask,self.task_id)
+            payment=models.Document(task_id=task.id,doc_code='PI2',type_code=models.DocumentType.PAYMENT_INSTRUCTION,
+                fields={'amount':20,'currency':'USD','payee':'另笔测试收款人'})
+            db.add(payment);db.flush();db.refresh(task)
+            run=db.get(models.BusinessReviewRun,self.run_id)
+            group={'payment_doc_id':payment.id,'relations':[{'from_doc_id':payment.id,'to_doc_id':self.ids['I1'],
+                'kind':'payment_support','association_status':'uncertain','reason':'共享归属待核实'}]}
+            groups=run.decision_model['transaction_groups']['groups']+[group]
+            run.decision_model={'transaction_groups':{'groups':groups}}
+            run.input_hash=input_fingerprint(task);db.commit()
+        s=self.workbook()[0].active
+        for row in (7,11):
+            self.assertIn('共享材料 I1',s.cell(row,34).value)
+        self.assertIn('共享归属待核实',s['AH11'].value)
+        self.assertIsNone(s['AG11'].value)
+        self.assertFalse(any(cell.data_type=='f' for row in s for cell in row))
+
