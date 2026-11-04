@@ -1,0 +1,71 @@
+"""Read-only projection examples; no model calls or business database writes."""
+from copy import deepcopy
+import unittest
+
+from app.business_review.c1 import ANALYSIS_ISSUE_MESSAGES
+from app.business_review.read_projection import display_review
+from app.business_review.review_summary import build_review_summary
+
+
+def legacy_finding(code='unsupported_evidence', *, subrules=None):
+    original = {'id': 'SYNTHETIC', 'status': 'pass', 'reason': '独立业务初判通过',
+                'reminder': '', 'risk_level': 'low', 'subrule_results': []}
+    reason = original['reason'] + '；待核实：' + ANALYSIS_ISSUE_MESSAGES[code]
+    finding = {'finding_id': 'SYNTHETIC', 'rule_id': 'SYNTHETIC', 'status': 'needs_review',
+        'reason': reason, 'why': reason, 'reminder': [ANALYSIS_ISSUE_MESSAGES[code]],
+        'c1_review': {'status': 'needs_review', 'reason': reason,
+            'reminder': [ANALYSIS_ISSUE_MESSAGES[code]],
+            'trace': [{'analysis_issue': code, 'original_result': original}]}}
+    if subrules is not None:
+        finding['rule_revision'] = {'rule_id': 'SYNTHETIC', 'sub_no': 7,
+            'source_mapping': {'mapping_kind': 'numbered_workbook_detail',
+                'source_definition': {'sub_rules': subrules}}}
+    return finding
+
+
+class ReviewSummaryTests(unittest.TestCase):
+    def test_citation_only_recovers_saved_model_verdict_without_mutating_history(self):
+        original = legacy_finding()
+        snapshot = deepcopy(original)
+        row = display_review([original], {})[0][0]
+        self.assertEqual(row['status'], 'pass')
+        self.assertEqual(row['stored_status'], 'needs_review')
+        self.assertEqual(row['risk_level'], 'low')
+        self.assertEqual(original, snapshot)
+        self.assertEqual(row['c1_review']['analysis_diagnostics'][0]['code'], 'unsupported_evidence')
+        original['reason'] = '人工已更新判断，不能覆盖'
+        self.assertEqual(display_review([original], {})[0][0]['status'], 'needs_review')
+
+    def test_single_independent_subrule_empty_array_is_only_format_diagnostic(self):
+        row = legacy_finding('incomplete_group_result', subrules=[{'seq': 7}])
+        self.assertEqual(display_review([row], {})[0][0]['status'], 'pass')
+        for subs in ([{'seq': 7}, {'seq': 8}], [{'seq': 8}]):
+            row = legacy_finding('incomplete_group_result', subrules=subs)
+            self.assertEqual(display_review([row], {})[0][0]['status'], 'needs_review')
+
+    def test_summary_keeps_business_actions_and_real_risk_not_normal_reminders(self):
+        rows = [
+            {'finding_id': 'normal', 'status': 'pass', 'reminder': ['一般提示']},
+            {'finding_id': 'na', 'status': 'not_applicable', 'reminder': ['一般提示']},
+            {'finding_id': 'medium', 'rule_name': '外部核验', 'status': 'needs_review',
+                'reason': '核验记录缺失', 'reminder': ['补核验记录'], 'risk_level': 'medium'},
+            {'finding_id': 'high', 'rule_name': '金额核对', 'status': 'fail',
+                'reason': '金额不一致', 'risk_level': 'high'},
+            legacy_finding(),
+        ]
+        summary = build_review_summary(rows, [])['sections'][0]
+        self.assertEqual([item['key'] for item in summary['items']], ['high', 'medium'])
+        self.assertNotIn('一般提示', summary['message'])
+        self.assertEqual(summary['status_counts']['pass'], 2)
+
+    def test_exact_same_statement_merges_and_unrated_stays_unrated(self):
+        rows = [{'finding_id': str(i), 'status': 'needs_review', 'reason': '同一具体疑点',
+                 'reminder': ['同一步处理']} for i in range(2)]
+        summary = build_review_summary(rows, [])['sections'][0]
+        self.assertEqual(len(summary['items']), 1)
+        self.assertEqual(summary['items'][0]['finding_ids'], ['0', '1'])
+        self.assertIsNone(summary['items'][0]['risk_level'])
+
+
+if __name__ == '__main__':
+    unittest.main()

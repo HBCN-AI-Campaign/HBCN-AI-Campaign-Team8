@@ -85,7 +85,8 @@ class SupportingExportTests(unittest.TestCase):
         self.assertEqual(s['B7'].data_type,'d')
         self.assertEqual(s['AH7'].value,'主体核对：请核实收款主体；补充说明')
         self.assertTrue(all(s.cell(r,34).value is None for r in range(8,12)))
-        self.assertIn(self.digest,s['B3'].value)
+        self.assertEqual(s['B3'].value, '材料与审核版本：一致')
+        self.assertNotIn(self.digest, s['B3'].value)
         self.assertEqual(response.headers['X-Review-Is-Current'],'true')
         if os.environ.get('SUPPORTING_EXPORT_SAMPLE'):
             Path(os.environ['SUPPORTING_EXPORT_SAMPLE']).write_bytes(response.content)
@@ -132,8 +133,8 @@ class SupportingExportTests(unittest.TestCase):
             run.input_hash=input_fingerprint(task);db.commit()
         s=self.workbook()[0].active
         for row in (7,11):
-            self.assertIn('共享材料 I1',s.cell(row,34).value)
-        self.assertIn('共享归属待核实',s['AH11'].value)
+            self.assertIn('共享材料 I1',s.cell(row,34).comment.text)
+        self.assertIn('共享归属待核实',s['AH11'].comment.text)
         self.assertIsNone(s['AG11'].value)
         self.assertFalse(any(cell.data_type=='f' for row in s for cell in row))
 

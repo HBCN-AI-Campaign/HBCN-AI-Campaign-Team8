@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
-import { findingReferencesDocument, aiExecutionError } from './reviewRisk'
+import { findingReferencesDocument, aiExecutionError, findingRisk, riskLabels, type RiskLevel } from './reviewRisk'
 import { reviewEvidenceRows, validReviewLocation } from './reviewEvidence'
+import './PaymentReviewSummary.css'
 
 type ScopedFinding = BusinessReviewFinding & {
   transaction_scope?: { payment_doc_id?: number; document_ids?: number[] }
@@ -22,18 +23,9 @@ function reminders(finding: BusinessReviewFinding): string[] {
   return (Array.isArray(finding.reminder) ? finding.reminder : [finding.reminder])
     .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
 }
-function hasNotice(finding: BusinessReviewFinding) {
-  return finding.status === 'fail' || finding.status === 'needs_review' || reminders(finding).length > 0
-}
-function noticePriority(finding: BusinessReviewFinding) {
-  return finding.status === 'fail' ? 0 : finding.status === 'needs_review' ? 1 : 2
-}
-function noticeText(finding: BusinessReviewFinding) {
-  const notes = reminders(finding)
-  const conclusion = finding.status === 'pass' || finding.status === 'not_applicable'
-    ? '' : finding.reason || finding.why || '尚无具体判断说明'
-  return `${finding.rule_name || finding.rule_id || '检查项'}：${[conclusion, ...notes].filter(Boolean).join('；')}`
-}
+interface SummaryItem { key: string; title: string; reason: string; actions: string[]; finding_ids: string[]; status: string; risk_level: RiskLevel | null }
+interface SummarySection { key: string; items: SummaryItem[]; technical_count: number; message: string; status_counts: Record<string, number> }
+interface SummaryProjection { schema: string; sections: SummarySection[] }
 
 /** Presentation only: explicit instance identity first; ambiguous legacy items remain case-wide. */
 export function partitionReview(findings: BusinessReviewFinding[], documents: DocumentOut[]) {
@@ -59,6 +51,7 @@ export default function PaymentReviewSummary({ documents, review, checks, select
   onViewDocument, onSelectDocument, onLocateEvidence, onSelectFinding }: Props) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const findings = review?.findings ?? []
+  const projection = (review as (BusinessReviewRun & { review_summary?: SummaryProjection }) | null)?.review_summary
   const { byPayment, general, compliance } = partitionReview(findings, documents)
   const payments = documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION')
   const selected = documents.find(doc => doc.id === selectedDocumentId)
@@ -75,13 +68,21 @@ export default function PaymentReviewSummary({ documents, review, checks, select
     // Legacy checks have no instance ID: don't attach a possibly different payment's comparison.
     const check = relatedChecks.length === 1 && findings.filter(row => row.rule_id === finding.rule_id).length === 1
       ? relatedChecks[0] : null
+    const risk = findingRisk(finding)
+    const diagnostics = finding.c1_review?.analysis_diagnostics ?? []
+    const storedStatus = (finding as BusinessReviewFinding & { stored_status?: string }).stored_status
     return <details className="prs-finding" key={`${finding.finding_id}-${index}`}>
       <summary><span className={`prs-status prs-status-${finding.status}`}>{statusNames[finding.status] ?? '状态未知'}</span>
         <span>{finding.rule_name || finding.rule_id || '未命名检查'}</span>
+        {risk && <span className={`prs-risk prs-risk-${risk}`}>{riskLabels[risk]}</span>}
         {finding.resolution && <span className="prs-muted">已登记处置</span>}</summary>
       <div className="prs-finding-body">
         {(finding as ScopedFinding).transaction_scope?.payment_doc_id != null && <p className="prs-muted">支付上下文：{documents.find(doc => doc.id === (finding as ScopedFinding).transaction_scope?.payment_doc_id)?.doc_code ?? '原支付材料已不可用'}</p>}
         <p>{finding.reason || finding.why || '本项尚未提供判断说明。'}</p>
+        {storedStatus && <p className="prs-muted">显示已保存的模型初判；历史记录为{statusNames[storedStatus] ?? storedStatus}，引用定位问题单独保留。</p>}
+        {!!diagnostics.length && <details className="prs-diagnostics"><summary>执行与引用说明 · {diagnostics.length} 项</summary>
+          {diagnostics.map((item, i) => <p key={i}>{item.message}</p>)}
+        </details>}
         {aiExecutionError(finding) && <p>本项执行未完成，技术失败不代表材料缺失或不通过。</p>}
         {reminders(finding).map((text, i) => <p key={i}>提醒：{text}</p>)}
         {finding.suggestion && <p>原规则建议：{finding.suggestion}</p>}
@@ -112,25 +113,26 @@ export default function PaymentReviewSummary({ documents, review, checks, select
     </details>
   }
   function section(title: string, rows: BusinessReviewFinding[], payment?: DocumentOut) {
-    const notices = rows.filter(hasNotice).sort((left, right) => noticePriority(left) - noticePriority(right))
-    const statements = notices.map(noticeText)
-    const remaining = Math.max(0, statements.length - 3)
+    const key = payment ? `payment:${payment.id}` : title === '合规分析' ? 'compliance' : 'general'
+    const summary = projection?.sections.find(item => item.key === key)
+    const notices = summary?.items ?? []
+    const remaining = Math.max(0, notices.length - 3)
     const sectionKey = `${review?.run_id ?? 'none'}:${review?.input_hash ?? ''}:${payment?.id ?? title}`
     return <article className="prs-card" key={payment?.id ?? title}>
       <header><h3>{title}</h3><span className="prs-muted">{rows.length} 项检查</span>
         {payment && <button type="button" disabled={!payment.pdf_file} onClick={() => onViewDocument(payment.id)}>查看支付原件</button>}</header>
-      <p className="prs-comment">{!rows.length ? '暂无对应审核结果，不能据此认定通过。'
-        : statements.length ? statements.slice(0, 3).join('；') : '当前返回的检查未列出异常或提醒，可展开查看各项结论。'}</p>
-      {remaining > 0 && <button type="button" className="prs-more" onClick={() => setExpanded(value => ({ ...value, [sectionKey]: true }))}>
-        另 {remaining} 项，展开完整要点与全部规则
+      {!!notices.length && <ol className="prs-notices">{(expanded[sectionKey] ? notices : notices.slice(0, 3)).map(item => <li key={item.key}>
+        <div className="prs-notice-heading">{item.risk_level && <span className={`prs-risk prs-risk-${item.risk_level}`}>{riskLabels[item.risk_level]}</span>}
+          <span className={`prs-status prs-status-${item.status}`}>{statusNames[item.status] ?? '待核实'}</span><strong>{item.title}</strong>
+        </div><p>{item.reason}</p>
+        {!!item.actions.length && <p className="prs-next-step">需处理：{item.actions.join('；')}</p>}
+      </li>)}</ol>}
+      {!notices.length && <p className="prs-comment">{summary?.message ?? (!rows.length ? '暂无对应审核结果。' : '业务摘要尚未返回，可展开查看已有规则结果。')}</p>}
+      {!!summary?.technical_count && !!notices.length && <p className="prs-muted">另有 {summary.technical_count} 项执行或结果格式待补全，可在详情查看。</p>}
+      {remaining > 0 && <button type="button" className="prs-more" onClick={() => setExpanded(value => ({ ...value, [sectionKey]: !value[sectionKey] }))}>
+        {expanded[sectionKey] ? '收起更多待办' : `另 ${remaining} 项待办，展开查看`}
       </button>}
-      <details className="prs-details" open={Boolean(expanded[sectionKey])} onToggle={event => {
-        const open = event.currentTarget.open
-        setExpanded(value => value[sectionKey] === open ? value : { ...value, [sectionKey]: open })
-      }}><summary>查看审核详情 · 全部 {rows.length} 项</summary>
-        {statements.length > 0 && <div className="prs-full-notices"><strong>完整审核要点 · {statements.length} 项</strong>
-          <ol>{statements.map((statement, index) => <li key={index}>{statement}</li>)}</ol>
-        </div>}
+      <details className="prs-details"><summary>查看审核详情 · 全部 {rows.length} 项</summary>
         {rows.map(findingDetail)}
       </details>
     </article>

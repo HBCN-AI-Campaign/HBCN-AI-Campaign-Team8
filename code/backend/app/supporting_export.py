@@ -8,10 +8,12 @@ import re
 import unicodedata
 
 from openpyxl import Workbook
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .business_review.verifications import field_decisions
+from .business_review.review_summary import build_review_summary
 
 SUPPORT = {'COMMERCIAL_CONTRACT', 'COMMERCIAL_ORDER', 'PROFORMA_INVOICE', 'WAYBILL', 'CUSTOMS_DECLARATION'}
 HEADERS = ['提款日期', '提款币种', '提款金额', '支付日期', '收款人名称', '支付币种', '支付金额',
@@ -59,60 +61,6 @@ def value_cell(value):
     if len(result) > 32767:
         raise ValueError('单元格内容超过 Excel 上限，请先在页面核对该字段；本次未截断导出。')
     return result or None
-
-
-def doc_ids(value):
-    if isinstance(value, dict):
-        result = {value['doc_id']} if type(value.get('doc_id')) is int else set()
-        for child in value.values():
-            result |= doc_ids(child)
-        return result
-    if isinstance(value, list):
-        return set().union(*(doc_ids(child) for child in value)) if value else set()
-    return set()
-
-
-def payment_findings(findings, payments):
-    scoped = {p.id: [] for p in payments}
-    general = []
-    for finding in findings:
-        scope = finding.get('transaction_scope') or {}
-        payment = scope.get('payment_doc_id')
-        if finding.get('dimension') == 'E':
-            general.append(finding)
-            continue
-        if payment is not None:
-            if payment in scoped:
-                scoped[payment].append(finding)
-            else:
-                general.append(finding)
-            continue
-        refs = doc_ids(finding.get('related_fields')) | doc_ids(finding.get('evidence')) | doc_ids(finding.get('evidence_refs'))
-        matches = [p.id for p in payments if p.id in refs]
-        if len(matches) == 1:
-            scoped[matches[0]].append(finding)
-        else:
-            general.append(finding)
-    return scoped, general
-
-
-def comment(findings):
-    # Identical content/priority to PaymentReviewSummary's complete notice list.
-    notices = []
-    for finding in findings:
-        reminders = finding.get('reminder') or []
-        reminders = reminders if isinstance(reminders, list) else [reminders]
-        reminders = [v for v in reminders if isinstance(v, str) and v.strip()]
-        status = finding.get('status')
-        if status not in {'fail', 'needs_review'} and not reminders:
-            continue
-        reason = '' if status in {'pass', 'not_applicable'} else finding.get('reason') or finding.get('why') or '尚无具体判断说明'
-        name = finding.get('rule_name') or finding.get('rule_id') or '检查项'
-        notices.append((0 if status == 'fail' else 1 if status == 'needs_review' else 2,
-                        f"{name}：" + '；'.join(v for v in [reason, *reminders] if v)))
-    if notices:
-        return '；'.join(value for _, value in sorted(notices, key=lambda item: item[0]))
-    return '当前返回的检查未列出异常或提醒，可在页面展开查看各项结论。' if findings else '暂无对应审核结果，不能据此认定通过。'
 
 
 def group_documents(group, available):
@@ -179,7 +127,8 @@ def build_supporting_workbook(task, run, current_digest):
     fields = {key: business_fields(doc) for key, doc in docs.items()}
     payments = [d for d in docs.values() if kind(d) == 'PAYMENT_INSTRUCTION']
     findings = (run.findings or []) if current else []
-    scoped, general = payment_findings(findings, payments)
+    summary = build_review_summary(findings, list(docs.values()))
+    summaries = {section['key']: section for section in summary['sections']}
     groups = (((run.decision_model or {}).get('transaction_groups') or {}).get('groups') or []) if current else []
     groups = {g.get('payment_doc_id'): g for g in groups if isinstance(g, dict)}
     selected = {}
@@ -197,8 +146,8 @@ def build_supporting_workbook(task, run, current_digest):
         cell.alignment = Alignment(vertical='top', wrap_text=True)
     merged(1, f'支持性材料明细 · {task.task_code} · {task.borrower}')
     merged(2, f"{state} · 审核批次 {run.id if run else '无'} · 审核状态 {run.status if run else '未运行'} · 导出时间 {datetime.now().astimezone().isoformat(timespec='seconds')}")
-    merged(3, f"当前材料版本 {current_digest}；审核材料版本 {run.input_hash if run else '无'}")
-    merged(4, '按支付分组，各材料独立逐行列示，横向空白不表示缺件或一一对应。使用金额仅取明确字段，不计算分摊或汇总；旧审核不混入当前材料明细。')
+    merged(3, f"材料与审核版本：{'一致' if current else '尚未完成当前版本审核'}")
+    merged(4, '按支付列示相关材料；AI Comment 与审核工作台要点一致。')
     for start, end, label, color in [(2,4,'提款','FFF1B8'),(5,8,'支付','D9F7BE'),(9,16,'合同','E6F4FF'),(17,24,'订单','E6F4FF'),(25,33,'发票','E6F4FF'),(34,34,'AI Comment','F0F0F0')]:
         if end > start:
             sheet.merge_cells(start_row=5,start_column=start,end_row=5,end_column=end)
@@ -265,10 +214,12 @@ def build_supporting_workbook(task, run, current_digest):
             notes.append('关联多份提款指令，未合并提款金额；详见页面。')
         pf=fields[payment.id]
         rows[0][0][4:8]=[first(pf,'payment_date','debit_date','date'),first(pf,'payee'),first(pf,'currency'),first(pf,'amount')]
-        message=comment(scoped[payment.id]) if current else state+'；本次仅列当前材料，未采用历史评论或关联。'
+        message=summaries[f'payment:{payment.id}']['message'] if current else state+'；本次仅列当前材料，未采用历史评论或关联。'
         if payment.id not in groups:
             notes.append('尚无本支付的已保存材料关联；未归属材料在下方独立列出。')
-        rows[0][0][33]='；'.join([message,*notes])
+        rows[0][0][33]=message
+        if notes:
+            sheet.cell(at,34).comment=Comment('材料关联说明：\n'+'\n'.join(notes), '材料关联')
         for row,qcol,unit in rows:
             row[0]=payment.doc_code+' / '+(row[0] or '支付')
             write_row(row,qcol,unit)
@@ -281,8 +232,10 @@ def build_supporting_workbook(task, run, current_digest):
         merged(at,'暂无支付指令。材料仅按未归属列示，未推断支付关系。');at+=1
     if unassigned:
         merged(at,'未归属材料：'+'、'.join(d.doc_code for d in unassigned)+'。运单/报关单不另加列组，原件和详细证据请从页面查阅。');at+=1
-    if general:
-        merged(at,'提款、授信、全案及合规要点：'+comment(general));sheet.row_dimensions[at].height=90;at+=1
+    for key in ('general', 'compliance'):
+        section = summaries[key]
+        if section['finding_ids']:
+            merged(at,section['title']+'：'+section['message']);sheet.row_dimensions[at].height=90;at+=1
     if at==7:
         merged(at,'暂无材料明细');at+=1
     sheet.freeze_panes='I7'

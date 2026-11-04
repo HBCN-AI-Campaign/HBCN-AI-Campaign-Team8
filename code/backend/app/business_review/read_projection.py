@@ -82,7 +82,9 @@ def _trace_issue_summaries(trace):
         summary = {'analysis_issue': entry['analysis_issue']}
         original = entry.get('original_result')
         if isinstance(original, dict):
-            summary['original_result'] = {key: original[key] for key in ('status', 'reason', 'reminder') if key in original}
+            summary['original_result'] = {key: original[key] for key in ('id', 'status', 'reason', 'reminder', 'risk_level', 'risk_reason') if key in original}
+            if original.get('subrule_results') == []:
+                summary['original_result']['subrule_results'] = []
         summaries.append(summary)
     return summaries
 
@@ -133,12 +135,27 @@ def display_reference_provenance(finding):
 def _separate_analysis_diagnostics(item, issues):
     """Undo only the exact historical C1 append, with its stored original proof.
 
-    This detached display object never changes verdicts, persisted results or
-    the full audit. Model-written doubts and actionable reminders stay intact.
+    This detached display object preserves the model's exact verdict when an
+    old citation-only check replaced it. Persisted results and the full audit
+    stay intact; structural gaps and model-written doubts are not cleared.
     """
     from .c1 import ANALYSIS_ISSUE_MESSAGES
     review = item['c1_review']
     diagnostics = list(review.get('analysis_diagnostics') or [])
+    def format_only(entry):
+        # The saved execution snapshot proves this numbered rule is already
+        # one independent subrule. Never restore an actually incomplete group.
+        original = entry.get('original_result') or {}
+        revision = item.get('rule_revision') or {}
+        mapping = revision.get('source_mapping') or {}
+        subrules = (mapping.get('source_definition') or {}).get('sub_rules')
+        return (entry.get('analysis_issue') == 'incomplete_group_result'
+            and original.get('id') == item.get('rule_id') == revision.get('rule_id')
+            and mapping.get('mapping_kind') == 'numbered_workbook_detail'
+            and type(revision.get('sub_no')) is int and isinstance(subrules, list)
+            and len(subrules) == 1 and isinstance(subrules[0], dict)
+            and subrules[0].get('seq') == revision['sub_no']
+            and original.get('subrule_results') == [])
     for entry in issues:
         code = entry['analysis_issue']
         message = ANALYSIS_ISSUE_MESSAGES.get(code)
@@ -153,7 +170,7 @@ def _separate_analysis_diagnostics(item, issues):
             continue
         appended = reason + '；待核实：' + message
         # Never remove similar words written by the model or a reviewer.
-        if review.get('reason') != appended:
+        if review.get('reason') not in (appended, reason):
             continue
         review['reason'] = reason
         for key in ('why', 'reason'):
@@ -169,6 +186,20 @@ def _separate_analysis_diagnostics(item, issues):
                     review['reminder'] = list(reminder)
                 if item.get('reminder') == old_reminder:
                     item['reminder'] = list(reminder)
+        if ((code in {'unsupported_evidence', 'unsupported_subrule_evidence'} or format_only(entry))
+                and all(entry.get('analysis_issue') in {'unsupported_evidence', 'unsupported_subrule_evidence'} or format_only(entry) for entry in issues)
+                and original.get('status') in {'pass', 'fail', 'not_applicable'}
+                and item.get('status') == 'needs_review' and review.get('status') == 'needs_review'
+                and item.get('reason', item.get('why')) == reason
+                and not item.get('resolution') and not review.get('service_error')):
+            item['stored_status'] = item['status']
+            review['stored_status'] = review['status']
+            item['status'] = review['status'] = original['status']
+            review['value'] = {'pass': True, 'fail': False}.get(original['status'])
+            for key in ('risk_level', 'risk_reason'):
+                if original.get(key) is not None:
+                    item[key] = review[key] = original[key]
+            item['status_basis'] = 'stored_model_result_before_technical_diagnostic'
     if diagnostics:
         review['analysis_diagnostics'] = diagnostics
 
@@ -210,8 +241,12 @@ SELECT r.id, r.task_id, r.input_hash, r.status, r.created_at, r.advisories,
                    CASE WHEN jsonb_typeof(t.value -> 'original_result') = 'object'
                      THEN jsonb_build_object('original_result', jsonb_strip_nulls(jsonb_build_object(
                        'status', t.value -> 'original_result' -> 'status',
+                       'id', t.value -> 'original_result' -> 'id',
                        'reason', t.value -> 'original_result' -> 'reason',
-                       'reminder', t.value -> 'original_result' -> 'reminder')))
+                       'reminder', t.value -> 'original_result' -> 'reminder',
+                       'risk_level', t.value -> 'original_result' -> 'risk_level',
+                       'risk_reason', t.value -> 'original_result' -> 'risk_reason',
+                       'subrule_results', CASE WHEN t.value -> 'original_result' -> 'subrule_results' = '[]'::jsonb THEN '[]'::jsonb ELSE NULL END)))
                      ELSE '{}'::jsonb END)
                   FROM jsonb_array_elements(CASE
                     WHEN jsonb_typeof(f.value -> 'c1_review' -> 'trace') = 'array'
