@@ -65,7 +65,13 @@ FIELDS = {
     "FACILITY_LETTER": [B, spec("lender_branch", "贷款人分行", aliases=("贷款人", "Lender")),
         spec("facility", "授信品种", required=True,
              note="区分原文总称与具体授信品种；保留真实适用范围及多个品种关系，不为缩短展示将具体品种改成笼统总称。"), spec("facility_amount", "授信额度", "money", required=True),
-        spec("allowed_currencies", "允许币种", "list", required=True), spec("utilization_currency", "可提用币种"),
+        spec("allowed_currencies", "允许币种", "list", required=True,
+             note="识别对应授信品种实际允许提用的币种，结合Utilization等使用条款，不把Facility/Amount额度计价币种或折算上限当作唯一允许币种。"
+                  "各品种、子段的适用范围分别保留在证据及reason/reminder，并与utilization_currency、tranches的原件来源核对；不将其他品种的许可跨范围套用。"
+                  "本次适用品种或币种条款不明确时说明具体缺口，不依据额度币种猜测许可范围。"),
+        spec("utilization_currency", "可提用币种",
+             note="按原件逐授信品种、子段保留可提用币种及适用条件，引用真实使用条款及标题上下文；区分可提用币种与授信额度的计价/折算币种。"
+                  "不同品种分别说明，不把某一品种的币种范围当作整函通用许可，也不从额度币种反推未写明的提用许可。"),
         spec("term", "授信期限"), spec("purpose", "资金用途范围"), spec("date", "授信函日期", "date"),
         spec("tranches", "授信段明细", "rows", visual=True,
              note="按授信段保留额度/币种/用途/期限/利率/受托支付门槛及block_ids；有多个适用段时汇总标量置空，不跨段拼接。"

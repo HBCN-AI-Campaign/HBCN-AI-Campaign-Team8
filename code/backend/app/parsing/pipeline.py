@@ -955,7 +955,12 @@ def field_resolution_definitions(type_code):
     catalog=rule_field_catalog(type_code)
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
+    if type_code=='PAYMENT_INSTRUCTION':
+        for key in ('application_date','debit_date'):
+            definitions[key]['semantic_revision']='date-order-source-20261104'
     if type_code=='FACILITY_LETTER':
+        for key in ('allowed_currencies','utilization_currency'):
+            definitions[key]['semantic_revision']='utilization-currency-scope-20261104'
         from .structured import STRUCTURED_FIELDS
         from .records import row_schema
         definitions.update({d['key']:{**deepcopy(d),'data_type':'rows',
