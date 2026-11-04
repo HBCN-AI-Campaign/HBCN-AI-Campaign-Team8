@@ -201,6 +201,20 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
                 for candidate in generated:
                     if candidate not in candidates:candidates.append(candidate)
                 field['candidates']=candidates
+                # The model that actually saw the selection supplies its own
+                # field decision; a text-only model need not re-judge pixels.
+                field.pop('visual_field_resolution',None)
+                if selection_group and len(generated)==1:
+                    reading=generated[0]
+                    if reading.get('verification_status') in {'verified','needs_review','missing','conflict','unreadable'}:
+                        field['visual_field_resolution']=dict(
+                            input_sha256=basis,source_sha256=receipt['source_sha256'],
+                            model=cfg.vision_model,usage=deepcopy(getattr(provider,'last_usage',None)),
+                            item=dict(id=identity,value=deepcopy(reading.get('value')),value_origin='ai',
+                                verification_status=reading['verification_status'],confidence=reading.get('confidence'),
+                                reason=reading.get('reason',''),reminder=reading.get('reminder',''),
+                                evidence_refs=[dict(doc_code=document['doc_code'],page=e.get('page'),
+                                    text=e.get('text',''),bbox=e.get('bbox')) for e in reading.get('evidence') or []]))
             field['selective_visual']=dict(status='completed',input_sha256=basis,
                 source_sha256=receipt['source_sha256'],focus_pages=anchors,attempts=attempts,
                 images=[dict(page=p.number,image_sha256=hashlib.sha256(p.image).hexdigest()) for p in pages],

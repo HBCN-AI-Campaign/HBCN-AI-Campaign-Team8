@@ -956,7 +956,7 @@ def field_resolution_definitions(type_code):
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
     if type_code=='DRAWDOWN_INSTRUCTION':
-        definitions['interest_rate']['semantic_revision']='selection-group-reading-not-pricing-20261104-v2'
+        definitions['interest_rate']['semantic_revision']='selection-visual-model-owns-reading-20261104-v4'
     if type_code=='PAYMENT_INSTRUCTION':
         for key in ('application_date','debit_date'):
             definitions[key]['semantic_revision']='date-order-source-20261104'
@@ -1060,8 +1060,14 @@ def _field_source_input(field):
                 (candidate.get('pixel_evidence') or {}).get('page',candidate.get('page')) not in refreshed_regions or
                 (candidate.get('pixel_evidence') or {}).get('image_sha256') in
                     refreshed_regions[(candidate.get('pixel_evidence') or {}).get('page',candidate.get('page'))]]
+    # Parser diagnostics describe the old extraction/source checks, not a new
+    # verdict on this reading. Keep them available without pre-labelling the
+    # field the model is being asked to decide.
+    for candidate in source.get('candidates') or []:
+        if 'issues' in candidate:
+            candidate['parser_diagnostics']=candidate.pop('issues')
     source.update(value=None,effective_value=None,suggested_value=None,
-                  status='needs_review',value_origin='unknown')
+                  value_origin='unknown')
     return source
 
 
@@ -1160,7 +1166,7 @@ def resolve_parse_fields(result, runner=None):
     from .rule_fields import rule_field_catalog
     from .source_context import field_source_context
     output=deepcopy(result or {})
-    traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[]
+    traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[];visual_decisions=[]
     prior_fields={}
     for document in output.get('documents') or []:
         catalog=rule_field_catalog(document['type_code'])
@@ -1223,6 +1229,7 @@ def resolve_parse_fields(result, runner=None):
             # Old SDK values/reasons, including projected rule values and failed
             # attempts, are history. Only original parser evidence enters anew.
             request_document.pop('rule_fields',None)
+            request_document.pop('field_diagnostics',None)
             request_document['fields']=[_field_source_input(f) if f.get('value_origin')!='human' and
                 (f.get('ai_resolution') or f.get('ai_resolution_applied') or f.get('resolution_error'))
                 else f for f in request_document.get('fields') or []]
@@ -1243,12 +1250,28 @@ def resolve_parse_fields(result, runner=None):
             error={'id':identity,'code':code}
             errors.append(error)
             field['resolution_error']=deepcopy(error)
+        visual_items=[];visual_ids=set()
         try:
             execute=runner
             if execute is None:
                 from ..assistant_business import run_business_analysis
                 execute=run_business_analysis
-            response=execute('field_resolution',payload)
+            for identity,(field,definition) in pending.items():
+                visual=field.get('selective_visual') or {}
+                decision=field.get('visual_field_resolution') or {}
+                if (definition.get('visual_context')=='selection_group' and visual.get('status')=='completed'
+                    and decision.get('input_sha256')==visual.get('input_sha256')
+                    and decision.get('source_sha256')==document.get('source_sha256')
+                    and (decision.get('item') or {}).get('id')==identity):
+                    visual_items.append(deepcopy(decision['item']))
+                    traces.append(dict(operation='field_resolution',route='vision',
+                        model=decision.get('model'),usage=deepcopy(decision.get('usage')),
+                        source_sha256=decision['source_sha256'],input_sha256=decision['input_sha256']))
+            visual_ids={item['id'] for item in visual_items}
+            visual_decisions.extend(visual_ids)
+            payload['items']=[item for item in payload['items'] if item['id'] not in visual_ids]
+            response=execute('field_resolution',payload) if payload['items'] else {'items':[],'model_trace':[]}
+            response={**response,'items':[*response.get('items',[]),*visual_items]}
             if not isinstance(response,dict) or not isinstance(response.get('items'),list):
                 raise ValueError('INVALID_FIELD_RESOLUTION_RESPONSE')
             if not isinstance(response.get('model_trace') or [], list):
@@ -1260,9 +1283,13 @@ def resolve_parse_fields(result, runner=None):
                            'failure_kind':'dependency_missing' if isinstance(exc,ImportError) else 'execution_failed',
                            'exception_type':type(exc).__name__})
             for identity,(field,_) in pending.items():
-                failed(identity,field,'SDK_FIELD_RESOLUTION_UNAVAILABLE')
-            _project_document_fields(document)
-            continue
+                if identity not in visual_ids:
+                    failed(identity,field,'SDK_FIELD_RESOLUTION_UNAVAILABLE')
+            if visual_items:
+                response={'items':visual_items}
+            else:
+                _project_document_fields(document)
+                continue
         ids=[item.get('id') for item in response['items'] if isinstance(item,dict)]
         if any(not isinstance(item,dict) or not isinstance(item.get('id'),str) or
                item['id'] not in pending for item in response['items']):
@@ -1319,7 +1346,7 @@ def resolve_parse_fields(result, runner=None):
     # prefilled as an unverified working value so review can continue downstream.
     for document in output.get('documents') or []:
         _prefill_unresolved_candidates(document,prior_fields)
-    output['field_resolution']={'model_trace':traces,'errors':errors}
+    output['field_resolution']={'model_trace':traces,'errors':errors,'visual_decision_ids':visual_decisions}
     return output
 
 

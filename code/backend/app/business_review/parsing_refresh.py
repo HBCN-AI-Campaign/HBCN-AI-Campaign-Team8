@@ -149,13 +149,13 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
             visual_source = attempt if attempt.get('selective_visual') or attempt.get('selective_visual_attempt') else completed
             if visual_source.get('selective_visual') or visual_source.get('selective_visual_attempt'):
                 completed = {**completed, **{name: deepcopy(visual_source[name]) for name in
-                    ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt') if name in visual_source}}
+                    ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt', 'visual_field_resolution') if name in visual_source}}
             if completed.get('ai_resolution') or completed.get('ai_resolution_applied'):
                 source = {name: deepcopy(machine[name]) for name in
                           ('candidates', 'row_results', 'table_scope') if name in machine}
                 if completed.get('selective_visual') or completed.get('selective_visual_attempt'):
                     source.update({name: deepcopy(completed[name]) for name in
-                        ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt') if name in completed})
+                        ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt', 'visual_field_resolution') if name in completed})
                 reusable = has_field_resolution({**completed, **source}, definitions.get(key), document)
                 machine.clear()
                 machine.update(deepcopy(completed), key=key)
@@ -167,7 +167,7 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
                 machine.update(value=fields.get(key), effective_value=fields.get(key), value_origin="human")
             elif completed.get('selective_visual') or completed.get('selective_visual_attempt'):
                 machine.update({name: deepcopy(completed[name]) for name in
-                    ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt') if name in completed})
+                    ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt', 'visual_field_resolution') if name in completed})
         failures = refresh_visual_sources(bound, document, definitions, protected)
         fatal = [error for error in failures.values() if error['code'] == 'SOURCE_BINDING_MISMATCH']
         if fatal:
@@ -220,6 +220,11 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
     resolved = resolve_parse_fields(output, runner=tracked_runner)
     resolved['field_resolution']['errors'].extend(source_errors)
     resolution = resolved.setdefault('field_resolution', {})
+    # Completed image-model decisions use the same apply/audit seam without a
+    # redundant text-model call. They are new results, not cached-only fields.
+    visual_ids = resolution.get('visual_decision_ids') or []
+    attempted.extend(visual_ids)
+    returned.update(visual_ids)
     failed = {item.get('id') for item in resolution.get('errors') or []}
     resolution['attempted_ids'] = list(dict.fromkeys(attempted))
     resolution['applied_ids'] = [f"{document['doc_code']}:{field['key']}"

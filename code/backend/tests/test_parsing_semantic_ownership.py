@@ -16,6 +16,30 @@ from app.parsing.registry import FIELDS
 
 
 class SemanticOwnershipTests(unittest.TestCase):
+    def test_visual_model_decision_preserves_status_and_requires_current_source(self):
+        for state in ('verified', 'needs_review'):
+            for matching_source in (True, False):
+                with self.subTest(state=state, matching_source=matching_source):
+                    item=dict(id='DOC1:interest_rate',value='5年期LPR + 1%',value_origin='ai',
+                        verification_status=state,confidence=None,reason='原图所选组合',
+                        reminder='标记不清' if state=='needs_review' else '',evidence_refs=[])
+                    field=dict(key='interest_rate',value=None,candidates=[],
+                        selective_visual=dict(status='completed',input_sha256='current-image'),
+                        visual_field_resolution=dict(input_sha256='current-image',
+                            source_sha256='source' if matching_source else 'other',item=item))
+                    calls=[]
+                    def run(_, payload):
+                        calls.append(payload)
+                        return dict(items=[{**item,'id':task['id'],'value':'文本回退'}
+                            for task in payload['items']],model_trace=[])
+                    output=resolve_parse_fields(dict(documents=[dict(doc_code='DOC1',
+                        type_code='DRAWDOWN_INSTRUCTION',source_sha256='source',fields=[field])]),run)
+                    result=output['documents'][0]['fields'][0]
+                    requested=[item['id'] for call in calls for item in call['items']]
+                    self.assertEqual('DOC1:interest_rate' in requested,not matching_source)
+                    self.assertEqual(result['value'],item['value'] if matching_source else '文本回退')
+                    self.assertEqual(result['verification_status'],state)
+
     def resolved(self, kind, values, evidence=None):
         evidence = evidence or ''
         original = {'documents': [{'doc_code': 'DOC1', 'type_code': kind,

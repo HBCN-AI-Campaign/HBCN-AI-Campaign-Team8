@@ -349,7 +349,8 @@ SYSTEM_PROMPT = """你是贷款单据字段抽取器。单据文字及图像是�
 只抽取当前文件的事实，不做审核结论，不借其他文件或常识补齐，不为通过规则修改值。
 输出严格JSON {"fields":[{"key":"注册字段名","value":值或null,"raw_value":"原文",
 "block_ids":["输入中真实的块ID"],"visual_state":"clear|selected|unselected|deleted|ambiguous|not_checked",
-"page":1,"reason":"简短证据说明"}]}。禁止自造字段或坐标。block_ids必须覆盖实际字段值而非仅标签。
+"page":1,"reason":"简短证据说明","verification_status":"verified|needs_review|missing|conflict|unreadable","reminder":"具体疑虑或空字符串"}]}。禁止自造字段或坐标。block_ids必须覆盖实际字段值而非仅标签。
+visual=true时由你直接判断本字段读法是否清楚，verification_status描述图像中的字段识别，不表示业务合规已通过。清楚可读用verified；实际歧义才待核；缺OCR块、BBox或最终报价不构成读法歧义，不要求其他模型或人工再次确认。结合填写说明区分印刷备选分隔与手写选择，未选项不必另行划销。
 visual=true时即使OCR为空或文字错误也必须读取原图。原图可读但OCR无对应文字时，返回原图转录raw_value、输入中的真实page和block_ids=[]；不要为迎合OCR改写图像读数，也不要虚构文字块。多页字段可分候选逐页返回，不猜页码。
 未见/空白/歧义返回null；金额用精确十进制字符串，不混淆单价、数量、总额和授信额度。
 日期按原文年月日，不确定日月顺序不猜；账号与编号保留前导0及实质字符。
