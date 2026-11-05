@@ -26,9 +26,28 @@
 }
 
 .create-task-upload-actions {
-  margin-top: 18px;
+  margin-top: 12px;
   justify-content: flex-end;
 }
+
+.create-task-customer .ant-card-head,
+.create-task-upload .ant-card-head {
+  min-height: 48px;
+  padding-inline: 20px;
+}
+
+.create-task-customer .ant-card-body,
+.create-task-upload .ant-card-body {
+  padding: 16px 20px;
+}
+
+.create-task-customer .ant-form-item { margin-bottom: 14px; }
+.create-task-customer .muted { margin: 10px 0 0; }
+.create-task-upload .ant-upload.ant-upload-drag .ant-upload { padding: 12px; }
+.create-task-upload .ant-upload-drag p.ant-upload-drag-icon { margin: 0 0 8px; }
+.create-task-upload .ant-upload-drag p.ant-upload-drag-icon .anticon { font-size: 32px; }
+.create-task-upload .ant-upload-drag p.ant-upload-text { margin: 0 0 4px; }
+.create-task-upload .ant-upload-drag p.ant-upload-hint { margin: 0; }
 
 @media (max-width: 600px) {
   .create-task-upload .ant-card-head-wrapper {
@@ -46,3 +65,5 @@
     align-items: flex-start;
   }
 }
+
+.create-task-processing-note { color: #718095; font-size: 12px; margin-top: 12px; }

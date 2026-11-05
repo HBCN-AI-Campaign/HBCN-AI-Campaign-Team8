@@ -1,7 +1,7 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
 from copy import deepcopy
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only, selectinload
@@ -31,6 +31,7 @@ from ..rule_engine.rule_meta import get_rule_meta, get_rule_no_meta
 from ..schemas import (
     BusinessReviewAdviceIn,
     BusinessReviewResolutionIn,
+    BusinessReviewRunIn,
     CheckResultOut,
     DashboardStats,
     DocFieldsUpdateIn,
@@ -665,7 +666,7 @@ def supplement_task(
     from sqlalchemy import func
     latest_seq = db.query(func.max(models.Supplement.seq)).filter_by(task_id=task.id).scalar() or 0
     supplement = models.Supplement(task=task, seq=latest_seq + 1,
-        supplement_type='file' if payload.documents else 'field',
+        supplement_type='file' if payload.documents else ('field' if payload.field_updates else 'note'),
         require_note=task.review_comment, supply_note=payload.note.strip() or None,
         status='supplied', supplied_by=user.id, supply_time=models._now())
     db.add(supplement)
@@ -685,16 +686,29 @@ def supplement_task(
     audit = models.BusinessReviewEvent(run_id=anchor.id, task_id=task.id, actor_id=user.id,
         action="supplement", reason=payload.note.strip() or "未填写理由", detail=deepcopy(supplement_detail))
     db.add(audit)
-    orchestration.run_and_persist(db, task, actor_id=user.id,
-        advance_stage=True,
-        change_scope={'kind': 'supplement', 'changes': [
-            {key: change.get(key) for key in ('doc_code', 'field', 'replaces')}
-            for change in supplement_detail['changes']],
-            'parse_document_ids': [doc.id for doc in task.documents if any(
-                change['doc_code'] == doc.doc_code and 'pdf_file' in change
-                for change in supplement_detail['changes'])]})
-    review = latest_review_run(db, task.id)
+    unchanged = False
+    if not supplement_detail['changes'] and anchor.input_hash == supplement_detail['current_digest']:
+        from ..rule_management.service import capture_snapshot
+        prior_rules = (anchor.decision_model or {}).get('rule_settings_snapshot') or {}
+        unchanged = bool(prior_rules.get('snapshot_hash')) and (
+            prior_rules['snapshot_hash'] == capture_snapshot(db)['snapshot_hash'])
+    if unchanged:
+        # A note changes the supplement history, not the reviewed facts or mail.
+        supplement_detail.update(review_pending=False, review_run_id=anchor.id, reused_run_id=anchor.id)
+        audit.detail = deepcopy(supplement_detail)
+        task.needs_recheck = False
+        task.status = models.TaskStatus.TO_RECHECK
+    else:
+        orchestration.run_and_persist(db, task, actor_id=user.id,
+            advance_stage=True,
+            change_scope={'kind': 'supplement', 'changes': [
+                {key: change.get(key) for key in ('doc_code', 'field', 'replaces')}
+                for change in supplement_detail['changes']],
+                'parse_document_ids': [doc.id for doc in task.documents if any(
+                    change['doc_code'] == doc.doc_code and 'pdf_file' in change
+                    for change in supplement_detail['changes'])]})
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+        review = anchor if unchanged else latest_review_run(db, task.id)
         supplement_detail.update(current_digest=review.input_hash, review_run_id=review.id, review_pending=False)
         audit.run_id, audit.detail = review.id, supplement_detail
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
@@ -750,11 +764,20 @@ def get_business_review(
     from ..business_review.supplements import supplement_input_digest
     from ..business_review.execution import latest_execution
     from ..business_review.review_summary import build_review_summary
-    result = run_response(review_for_display(db, task.id, include_audit=include_audit), task,
+    saved_run = review_for_display(db, task.id, include_audit=include_audit)
+    result = run_response(saved_run, task,
                           current_input_digest=input_digest_for_display(db, task))
+    from ..rule_management.service import capture_snapshot, CatalogUnavailable
+    from ..business_review.scoped_review import changed_rule_ids
+    try:
+        snapshot = capture_snapshot(db)
+        changed_rules = sorted(changed_rule_ids(saved_run, snapshot)) if saved_run is not None else []
+    except CatalogUnavailable:
+        changed_rules = []
     documents = [dict(row) for row in db.execute(select(models.Document.id, models.Document.doc_code,
         models.Document.type_code).where(models.Document.task_id == task.id)).mappings()]
-    return {**result, 'review_summary': build_review_summary(result['findings'], documents),
+    return {**result, 'updated_rule_ids': changed_rules,
+        'review_summary': build_review_summary(result['findings'], documents),
         'execution': latest_execution(db, task.id),
         'current_supplement_digest': supplement_input_digest(task, input_digest=result['current_input_digest'])}
 
@@ -837,6 +860,7 @@ def export_business_review_report(
 @router.post("/{task_code}/business-review/run")
 def run_business_review(
     task_code: str,
+    payload: BusinessReviewRunIn = Body(default=BusinessReviewRunIn()),
     db: Session = Depends(get_db),
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
@@ -845,7 +869,23 @@ def run_business_review(
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可重新运行审核")
-    orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True)
+    from ..business_review.resume_failed import resume_scope
+    previous = latest_review_run(db, task.id)
+    from ..rule_management.service import capture_snapshot
+    from ..business_review.scoped_review import review_scope
+    snapshot = capture_snapshot(db)
+    unknown = set(payload.rule_ids) - set(snapshot['rules'])
+    if unknown:
+        raise HTTPException(422, detail='所选规则不存在：' + '、'.join(sorted(unknown)))
+    try:
+        scope = review_scope(previous, task, snapshot, payload.rule_ids, payload.finding_ids)
+    except LookupError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
+    if scope is None:
+        scope = resume_scope(previous, task)
+    orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True, change_scope=scope)
     # A real review run, rather than a client-side playback event, advances the
     # task into the reviewer decision stage.
     from ..business_review.execution import latest_execution
@@ -857,7 +897,8 @@ def run_business_review(
         task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)
-    return {**run_response(review_run, task), 'execution': latest_execution(db, task.id)}
+    from ..business_review.read_projection import compact_run_response
+    return {**compact_run_response(review_run, task), 'execution': latest_execution(db, task.id)}
 
 
 @router.post("/{task_code}/business-review/resolve")
@@ -897,7 +938,8 @@ def resolve_business_review(
     # The locked currentness check already matched the run hash to its inputs.
     # Reuse that digest, and build the response before commit expires the ORM
     # rows and triggers a full refetch.
-    response = run_response(review_run, task, current_input_digest=review_run.input_hash)
+    from ..business_review.read_projection import compact_run_response
+    response = compact_run_response(review_run, task, current_input_digest=review_run.input_hash)
     db.commit()
     return response
 

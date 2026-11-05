@@ -23,6 +23,8 @@ class SubmissionSessionReuseTests(unittest.TestCase):
                 pool_size=1, max_overflow=0, pool_timeout=.05)
         with patch('tests.test_execution_state_contract.create_engine', single_connection_engine):
             ExecutionStateContractTests.setUp(self)
+        from app.rule_management.migrate import migrate
+        migrate(self.engine, isolated_test=True)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.uploads = Path(self.temp.name) / 'uploads'
@@ -149,6 +151,33 @@ class SubmissionSessionReuseTests(unittest.TestCase):
             (self.uploads / 'DD.pdf').write_bytes(b'changed original')
             with self.assertRaisesRegex(ValueError, '原件已变化'):
                 jobs.verified_document(document, 101, db=db)
+
+    def test_creation_reads_shared_receipt_once_and_cached_verification_rechecks_source(self):
+        from app import models
+        from app.business_review.task_creation import create_task
+        from app.parsing import jobs
+        from app.schemas import TaskCreate
+        with self.sessions() as db:
+            run_id, _ = self.receipt(db)
+            with patch('app.parsing.jobs.read_run', wraps=jobs.read_run) as reads, \
+                    patch('app.config.settings.BUSINESS_EXECUTION_MODE', 'postgres'):
+                task = create_task(db, TaskCreate(submission_run_id=run_id,
+                    borrower='Synthetic borrower', drawdown_currency='USD',
+                    documents=[self.document(run_id, original) for original in self.originals]),
+                    db.get(models.User, 101))
+                self.assertEqual(len(task.documents), 2)
+                reads.assert_called_once_with(run_id, 101, db=db)
+            cache = {}
+            document = self.document(run_id)
+            jobs.verified_document(document, 101, db=db, receipt_cache=cache)
+            with self.assertRaises(FileNotFoundError):
+                jobs.verified_document(document, 102, db=db, receipt_cache=cache)
+            with self.assertRaisesRegex(ValueError, '原件不匹配'):
+                jobs.verified_document(document.model_copy(update={'type_code': 'FACILITY_LETTER'}),
+                    101, db=db, receipt_cache=cache)
+            (self.uploads / 'DD.pdf').write_bytes(b'changed after cached verification')
+            with self.assertRaisesRegex(ValueError, '原件已变化'):
+                jobs.verified_document(document, 101, db=db, receipt_cache=cache)
 
     def test_standalone_receipt_reader_still_opens_and_releases_own_session(self):
         from app.parsing import jobs

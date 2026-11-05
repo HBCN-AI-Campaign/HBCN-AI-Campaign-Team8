@@ -8,4 +8,27 @@
 .prs-risk-high { color: #a52d29; background: #fff0ee; }
 .prs-risk-medium { color: #9a651c; background: #fff7e7; }
 .prs-risk-low { color: #397254; background: #edf7f1; }
+.prs-risk-unrated { color: #737f90; background: #f2f4f7; }
 .prs-diagnostics { color: #737f90; font-size: 12px; }
+.workbench-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 4px 0 10px; }
+.workbench-section-heading h3 { margin: 0; font-size: 14px; font-weight: 600; color: #26384d; }
+.workbench-section-heading > span { font-size: 11px; color: #8993a2; }
+.prs-compact { padding: 2px 0 14px; }
+.prs-brief-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.prs-brief-list > li + li { border-top: 1px solid #eef1f5; }
+.prs .prs-brief-link { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 4px; border: 0; border-radius: 4px; text-align: left; color: #344156; background: transparent; cursor: pointer; font: inherit; }
+.prs .prs-brief-link:hover { background: #f5f8fc; }
+.prs-brief-text { flex: 1; min-width: 120px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
+.prs-group-heading { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
+.prs-other-points { margin: 0 4px 10px; }
+.prs-other-points > summary { cursor: pointer; color: #64758a; font-size: 12px; padding: 4px 0; }
+.prs-brief-scope { color: #8a94a3; font-size: 11px; }
+.prs-brief-arrow { color: #8296ad; font-size: 18px; }
+.prs-more { border: 0; border-radius: 4px; padding: 5px 0; background: transparent; color: #3567a2; font: inherit; cursor: pointer; }
+.prs-more:hover { text-decoration: underline; }
+.prs-brief-link:focus-visible, .prs-more:focus-visible { outline: 2px solid #6495d6; outline-offset: 2px; }
+.workbench-unified-details { padding-top: 16px; border-top: 1px solid #e5eaf1; }
+.workbench-unified-details .comparison-group h3 { font-size: 12px; font-weight: 500; color: #758296; }
+.review-content-actions { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+.review-content-actions .prs-more { font-size: 12px; }
+.review-content-actions .prs-more:disabled { color: #8993a2; cursor: default; }

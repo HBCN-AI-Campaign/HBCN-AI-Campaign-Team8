@@ -11,7 +11,6 @@ import {
   Select,
   Input,
   DatePicker,
-  Radio,
   Table,
   Tag,
   Empty,
@@ -65,14 +64,6 @@ function fmtDate(iso?: string | null): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-function matchTab(status: string, t: string): boolean {
-  if (t === 'all') return true
-  // 经办人「进行中」= 待处理 + 智能审核中 + 待复核
-  if (t === 'progress')
-    return status === 'pending' || status === 'ai_reviewing' || status === 'to_recheck'
-  return status === t
-}
-
 export default function DashboardView() {
   const navigate = useNavigate()
   const { message } = App.useApp()
@@ -86,7 +77,7 @@ export default function DashboardView() {
   const taskCodes = new Set(tasks.map(task => task.task_code))
   const runs = snapshot.token === token ? snapshot.runs.filter(run => !run.task_code || !taskCodes.has(run.task_code)
     || uploadExecutionState(run) !== 'completed') : []
-  const [tab, setTab] = useState('all')
+  const [moreFilters, setMoreFilters] = useState(false)
   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [appliedSearch, setAppliedSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [loading, setLoading] = useState(true)
@@ -109,24 +100,7 @@ export default function DashboardView() {
     setContinueError('')
   }, [token])
 
-  // 列表右上角状态 tab（经办人 / 审核人 视角不同）
-  const tabs = isOperator
-    ? [
-        { value: 'all', label: '所有任务' },
-        { value: 'progress', label: '进行中' },
-        { value: 'need_supplement', label: '待我补件' },
-        { value: 'completed', label: '已完成' },
-      ]
-    : [
-        { value: 'all', label: '全部' },
-        { value: 'pending', label: '待处理' },
-        { value: 'ai_reviewing', label: '智能审核中' },
-        { value: 'to_recheck', label: '待复核' },
-        { value: 'need_supplement', label: '退回待补件' },
-        { value: 'completed', label: '已完成' },
-      ]
-
-  const tabCount = (t: string) => tasks.filter((x) => matchTab(x.status, t)).length
+  const tabCount = (status: string) => tasks.filter(task => task.status === status).length
 
   // 单条任务是否命中搜索条件
   const matchSearch = (x: TaskOut): boolean => {
@@ -157,18 +131,17 @@ export default function DashboardView() {
 
   // 列表 = 状态 tab + 搜索条件 叠加
   const filteredTasks = useMemo(
-    () => tasks.filter((x) => matchTab(x.status, tab) && matchSearch(x)),
+    () => tasks.filter(matchSearch),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, tab, appliedSearch],
+    [tasks, appliedSearch],
   )
-  const hasFilters = tab !== 'all' || !!(appliedSearch.status || appliedSearch.customerNo
+  const hasFilters = !!(appliedSearch.status || appliedSearch.customerNo
     || appliedSearch.borrower || appliedSearch.taskCode || appliedSearch.loanContract || appliedSearch.dateRange)
 
   const goTask = (code: string) => navigate(`/tasks/${encodeURIComponent(code)}`)
   const resetSearch = () => {
     setSearch(EMPTY_SEARCH)
     setAppliedSearch(EMPTY_SEARCH)
-    setTab('all')
   }
 
   useEffect(() => {
@@ -351,7 +324,7 @@ export default function DashboardView() {
           <h2>我的待办</h2>
           <p className="muted">查看任务进度，继续处理审核与补件事项。</p>
         </div>
-        <Space>
+        <Space wrap>
           <Button icon={<DownloadOutlined />} disabled={loading || loadError || !filteredTasks.length}
             title="导出当前筛选的全部任务行（跨分页），不包含材料明细或原件"
             onClick={() => downloadFilteredTaskList(filteredTasks)}>导出清单</Button>
@@ -368,13 +341,17 @@ export default function DashboardView() {
           { value: 'completed', label: '已完成' },
         ].map((item) => (
           <button key={item.value} type="button"
-            className={`todo-stat${tab === item.value ? ' active' : ''}`}
-            aria-pressed={tab === item.value} onClick={() => setTab(item.value)}>
+            className={`todo-stat${appliedSearch.status === item.value ? ' active' : ''}`}
+            aria-pressed={appliedSearch.status === item.value} onClick={() => {
+              const status = appliedSearch.status === item.value ? '' : item.value
+              setSearch(current => ({ ...current, status }))
+              setAppliedSearch(current => ({ ...current, status }))
+            }}>
             <Statistic title={item.label} value={loading || loadError ? '—' : tabCount(item.value)} suffix="件" />
           </button>
         ))}
       </div>
-      <p className="muted">数量仅统计已保存的审核任务；上传解析进度在下方单独显示。退回待补件 {loading || loadError ? '—' : tabCount('need_supplement')} 件。</p>
+      <p className="muted" title="数量统计已保存的审核任务；材料上传后的处理进度在下方显示。">退回待补件 {loading || loadError ? '—' : tabCount('need_supplement')} 件。</p>
       {loadError && <Alert type="error" showIcon message="任务列表加载失败"
         description="暂时无法取得任务数据，请重试。" style={{ marginBottom: 12 }}
         action={<Button size="small" onClick={() => setRefreshKey(value => value + 1)}>重新加载</Button>} />}
@@ -425,18 +402,18 @@ export default function DashboardView() {
               onChange={(e) => setSearch((s) => ({ ...s, taskCode: e.target.value }))}
             />
           </Form.Item>
-          <Form.Item label="贷款合同" style={{ marginBottom: 12 }}>
+          {(moreFilters || !!search.loanContract) && <Form.Item label="贷款合同" tooltip="仅检索授信函中实际提取的合同号" style={{ marginBottom: 12 }}>
             <Input value={search.loanContract} placeholder="贷款合同号" allowClear style={{ width: 220 }}
               onChange={(e) => setSearch((s) => ({ ...s, loanContract: e.target.value }))} />
-          </Form.Item>
-          <Form.Item label="提交时间" style={{ marginBottom: 12 }}>
+          </Form.Item>}
+          {(moreFilters || !!search.dateRange) && <Form.Item label="提交时间" style={{ marginBottom: 12 }}>
             <DatePicker.RangePicker
               value={search.dateRange}
               style={{ width: 240 }}
               placeholder={['开始日期', '结束日期']}
               onChange={(v) => setSearch((s) => ({ ...s, dateRange: v as [Dayjs, Dayjs] | null }))}
             />
-          </Form.Item>
+          </Form.Item>}
           <Form.Item style={{ marginBottom: 12, marginInlineEnd: 0 }}>
             <Space>
               <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
@@ -445,10 +422,10 @@ export default function DashboardView() {
               <Button icon={<ReloadOutlined />} onClick={resetSearch}>
                 重置
               </Button>
+              <Button type="link" onClick={() => setMoreFilters(value => !value)}>{moreFilters ? '收起筛选' : '更多筛选'}</Button>
             </Space>
           </Form.Item>
         </Form>
-        <p className="muted">贷款合同仅检索授信函中实际提取的合同号；未提取到合同号的任务不会命中此条件。</p>
       </Card>
 
       {/* 任务列表 */}
@@ -457,23 +434,9 @@ export default function DashboardView() {
         style={{ marginTop: 16 }}
         title={
           <span>
-            我的待办
+            任务列表
             <Tag style={{ marginLeft: 8 }}>{loading || loadError ? '—' : `共 ${filteredTasks.length} 条`}</Tag>
           </span>
-        }
-        extra={
-          <Radio.Group
-            size="small"
-            value={tab}
-            onChange={(e) => setTab(e.target.value)}
-            optionType="button"
-          >
-            {tabs.map((t) => (
-              <Radio.Button key={t.value} value={t.value}>
-                {t.label}（{loading || loadError ? '—' : tabCount(t.value)}）
-              </Radio.Button>
-            ))}
-          </Radio.Group>
         }
       >
         <Table<TaskOut>

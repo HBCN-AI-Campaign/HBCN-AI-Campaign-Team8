@@ -37,6 +37,10 @@
 .hy-assistant-message .ant-bubble-content { padding: 0; min-width: 0; }
 .hy-assistant-message .ant-bubble-content-wrapper { min-width: 0; max-width: calc(100% - 46px); }
 .hy-user-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.hy-consultation-action { display: block; color: #728198; font-size: 12px; margin-bottom: 5px; }
+.hy-sent-references { margin-top: 9px; font-size: 12px; color: #65758b; white-space: normal; }
+.hy-sent-references summary { cursor: pointer; }
+.hy-sent-references p { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 12px; }
 .hy-reply { min-width: 0; line-height: 1.8; }
 .hy-execution { background: #f7f9fd; border: 1px solid #edf1f8; border-radius: 10px; margin-bottom: 16px; }
 .hy-execution .ant-collapse-header { font-size: 12px; color: #6f7e95 !important; }

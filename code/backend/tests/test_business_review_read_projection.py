@@ -102,6 +102,24 @@ class BusinessReviewReadProjectionTests(unittest.TestCase):
         self.assertEqual(fingerprint.call_count, 1)
         self.assertEqual(response.json()['current_supplement_digest'], expected)
 
+    def test_write_response_uses_existing_projection_without_changing_full_audit(self):
+        code, doc_id, run_id, findings, model = self.install_review(service_error=True)
+        with self.sessions() as db:
+            task = db.get(models.Document, doc_id).task
+            run = db.get(models.BusinessReviewRun, run_id)
+            full = service.run_response(run, task, current_input_digest=run.input_hash)
+            from app.business_review.read_projection import compact_run_response
+            compact = compact_run_response(run, task, current_input_digest=run.input_hash)
+            expected_findings, expected_model = display_review(full['findings'], full['decision_model'])
+            self.assertEqual(compact, {**full, 'findings': expected_findings, 'decision_model': expected_model})
+            self.assertTrue(compact['retryable'])
+            self.assertEqual(compact['findings'][0]['c1_review']['service_error'], 'synthetic_unavailable')
+            self.assertEqual(compact['findings'][0]['evidence'], findings[0]['evidence'])
+            self.assertNotIn('calls', compact['decision_model'])
+            self.assertNotIn('trace', compact['findings'][0]['c1_review'])
+            self.assertEqual(run.findings, findings)
+            self.assertEqual(run.decision_model, model)
+
     def test_resolution_reuses_the_locked_input_digest_and_persists_event(self):
         code, doc_id, run_id, _, _ = self.install_review()
         with patch.object(service, 'input_fingerprint', wraps=service.input_fingerprint) as fingerprint:

@@ -1,6 +1,6 @@
 """Read-only supporting list projection. No inference, allocation, or model calls."""
 from collections import Counter
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from io import BytesIO
 import math
@@ -8,7 +8,6 @@ import re
 import unicodedata
 
 from openpyxl import Workbook
-from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -96,7 +95,6 @@ def supporting_rows(doc, fields):
         currency = first(item, 'currency') or first(fields, 'currency')
         unit = text(first(item, 'unit') or first(fields, 'quantity_unit'))
         row = [None] * 34
-        row[0] = doc.doc_code
         if kind(doc) == 'COMMERCIAL_CONTRACT':
             start, number = 8, first(fields, 'contract_no')
         elif kind(doc) == 'COMMERCIAL_ORDER':
@@ -105,7 +103,7 @@ def supporting_rows(doc, fields):
             start, number = 24, first(fields, 'invoice_no', 'proforma_invoice_no')
         else:
             continue
-        # Real identifiers repeat for goods lines; doc_code is shown separately in A.
+        # Real business identifiers repeat for goods lines; A remains a gutter.
         values = [number, base('date'), description, quantity, currency, price, total]
         # Only an explicit extracted field is eligible; no total-minus-payment math.
         usage = base('used_amount', 'usage_amount')
@@ -139,30 +137,27 @@ def build_supporting_workbook(task, run, current_digest):
     book = Workbook()
     sheet = book.active
     sheet.title = '支持性材料明细'
-    def merged(row, message):
-        sheet.merge_cells(start_row=row, start_column=2, end_row=row, end_column=34)
-        cell = sheet.cell(row, 2, value_cell(message))
-        cell.data_type = 's'
-        cell.alignment = Alignment(vertical='top', wrap_text=True)
-    merged(1, f'支持性材料明细 · {task.task_code} · {task.borrower}')
-    merged(2, f"{state} · 审核批次 {run.id if run else '无'} · 审核状态 {run.status if run else '未运行'} · 导出时间 {datetime.now().astimezone().isoformat(timespec='seconds')}")
-    merged(3, f"材料与审核版本：{'一致' if current else '尚未完成当前版本审核'}")
-    merged(4, '按支付列示相关材料；AI Comment 与审核工作台要点一致。')
     for start, end, label, color in [(2,4,'提款','FFF1B8'),(5,8,'支付','D9F7BE'),(9,16,'合同','E6F4FF'),(17,24,'订单','E6F4FF'),(25,33,'发票','E6F4FF'),(34,34,'AI Comment','F0F0F0')]:
-        if end > start:
-            sheet.merge_cells(start_row=5,start_column=start,end_row=5,end_column=end)
-        sheet.cell(5,start,label)
+        if start >= 9 and end > start:
+            sheet.merge_cells(start_row=1,start_column=start,end_row=1,end_column=end)
+            sheet.cell(1,start,label)
         for col in range(start,end+1):
-            for row in (5,6):
+            for row in (1,2):
                 sheet.cell(row,col).fill=PatternFill('solid',fgColor=color)
-    sheet.cell(6,1,'支付组 / 材料标识')
     for col,label in enumerate(HEADERS,2):
-        sheet.cell(6,col,label)
-    at = 7
+        if col < 9 or col == 34:
+            sheet.merge_cells(start_row=1,start_column=col,end_row=2,end_column=col)
+            sheet.cell(1,col,label)
+        else:
+            sheet.cell(2,col,label)
+    at = 3
     assigned = set()
+    assigned_drawdowns = set()
     def write_row(row, quantity_col=None, unit=''):
         nonlocal at
         for col,value in enumerate(row,1):
+            if col == 1:
+                continue
             if col in {4,8,12,14,15,16,20,22,23,24,28,30,31,33} and isinstance(value,str) and re.fullmatch(r'-?\d+(?:\.\d+)?',value.strip()):
                 number=Decimal(value.strip())
                 if len(number.as_tuple().digits)<=15:
@@ -208,6 +203,7 @@ def build_supporting_workbook(task, run, current_digest):
         if len(drawdowns)==1:
             draw=fields[drawdowns[0].id]
             rows[0][0][1:4]=[first(draw,'drawdown_date','date'),first(draw,'currency'),first(draw,'amount')]
+            assigned_drawdowns.add(drawdowns[0].id)
         elif not drawdowns:
             notes.append('未有明确的提款材料关联。')
         else:
@@ -217,49 +213,70 @@ def build_supporting_workbook(task, run, current_digest):
         message=summaries[f'payment:{payment.id}']['message'] if current else state+'；本次仅列当前材料，未采用历史评论或关联。'
         if payment.id not in groups:
             notes.append('尚无本支付的已保存材料关联；未归属材料在下方独立列出。')
-        rows[0][0][33]=message
-        if notes:
-            sheet.cell(at,34).comment=Comment('材料关联说明：\n'+'\n'.join(notes), '材料关联')
+        comment=value_cell('；'.join([message, *dict.fromkeys(notes)]))
+        # One comment per payment, spanning its goods rows like the HSBC sample.
+        # Distribute height rather than clipping long real summaries at Excel's
+        # per-row height limit. No comment text is shortened or regenerated.
+        comment_lines=sum(max(1, math.ceil(sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1
+            for c in line)/80)) for line in comment.split('\n'))
+        required_height=comment_lines*16+8
+        while len(rows)<math.ceil(required_height/409):
+            rows.append(([None]*34,None,''))
+        start_row=at
         for row,qcol,unit in rows:
-            row[0]=payment.doc_code+' / '+(row[0] or '支付')
             write_row(row,qcol,unit)
+        if at-start_row>1:
+            sheet.merge_cells(start_row=start_row,start_column=34,end_row=at-1,end_column=34)
+        cell=sheet.cell(start_row,34,comment)
+        cell.data_type='s'
+        cell.font=Font(name='Microsoft YaHei',size=10)
+        cell.alignment=Alignment(vertical='top',wrap_text=True)
+        for row_number in range(start_row,at):
+            sheet.row_dimensions[row_number].height=max(sheet.row_dimensions[row_number].height,
+                math.ceil(required_height/(at-start_row)))
+    # Keep unlinked current materials visible, without inventing payment ownership.
+    for doc in docs.values():
+        if kind(doc) == 'DRAWDOWN_INSTRUCTION' and doc.id not in assigned_drawdowns:
+            draw=fields[doc.id]
+            row=[None]*34
+            row[1:4]=[first(draw,'drawdown_date','date'),first(draw,'currency'),first(draw,'amount')]
+            row[33]='提款材料尚未明确对应支付。'
+            write_row(row)
     unassigned=[d for d in docs.values() if kind(d) in SUPPORT and d.id not in assigned]
     for doc in unassigned:
-        for row,qcol,unit in supporting_rows(doc,fields[doc.id]):
-            row[0]='未归属 / '+doc.doc_code
+        for index,(row,qcol,unit) in enumerate(supporting_rows(doc,fields[doc.id])):
+            if index == 0:
+                row[33]='本材料尚未明确对应支付。'
             write_row(row,qcol,unit)
-    if not payments:
-        merged(at,'暂无支付指令。材料仅按未归属列示，未推断支付关系。');at+=1
-    if unassigned:
-        merged(at,'未归属材料：'+'、'.join(d.doc_code for d in unassigned)+'。运单/报关单不另加列组，原件和详细证据请从页面查阅。');at+=1
-    for key in ('general', 'compliance'):
-        section = summaries[key]
-        if section['finding_ids']:
-            merged(at,section['title']+'：'+section['message']);sheet.row_dimensions[at].height=90;at+=1
-    if at==7:
-        merged(at,'暂无材料明细');at+=1
-    sheet.freeze_panes='I7'
-    sheet.auto_filter.ref=f'A6:AH{at-1}'
-    for row in sheet.iter_rows(min_row=1,max_row=6):
+    other_unassigned=[d.doc_code for d in unassigned if kind(d) in {'WAYBILL','CUSTOMS_DECLARATION'}]
+    if other_unassigned or not payments:
+        row=[None]*34
+        row[33]=('暂无支付指令。' if not payments else '')+('尚未明确对应支付的运单/报关材料：'+'、'.join(other_unassigned) if other_unassigned else '')
+        write_row(row)
+    if at==3:
+        row=[None]*34;row[33]='暂无材料明细。';write_row(row)
+    sheet.freeze_panes='I3'
+    sheet.auto_filter.ref=f'B2:AH{at-1}'
+    for row in sheet.iter_rows(min_row=1,max_row=2):
         for cell in row:
             cell.font=Font(name='Microsoft YaHei',size=10,bold=True)
-            cell.alignment=Alignment(vertical='center',wrap_text=True)
-    for row in (1,2,3,4,5,6):
-        sheet.row_dimensions[row].height=30 if row<5 else 24
+            cell.alignment=Alignment(horizontal='center',vertical='center',wrap_text=True)
+    for row in (1,2):
+        sheet.row_dimensions[row].height=26
     for col in range(1,35):
         sheet.column_dimensions[get_column_letter(col)].width=18
     for col in ('F','K','S','AA'):
         sheet.column_dimensions[col].width=32
-    sheet.column_dimensions['A'].width=27
+    sheet.column_dimensions['A'].width=3
     sheet.column_dimensions['AH'].width=80
     sheet.sheet_properties.pageSetUpPr.fitToPage=True
     sheet.page_setup.orientation='landscape'
     sheet.page_setup.paperSize=sheet.PAPERSIZE_A3
     sheet.page_setup.fitToWidth=1
     sheet.page_setup.fitToHeight=0
-    sheet.print_title_rows='5:6'
+    sheet.print_title_rows='1:2'
     sheet.print_options.horizontalCentered=True
-    sheet.print_area=f'A1:AH{at-1}'
+    sheet.print_area=f'B1:AH{at-1}'
     sheet.oddFooter.center.text=f'{task.task_code} · {state} · &P / &N'
     stream=BytesIO();book.save(stream)
     return stream.getvalue(), {'state':state,'is_current':current,'run_id':run.id if run else None}

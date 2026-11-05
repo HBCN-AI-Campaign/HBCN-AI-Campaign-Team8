@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { CheckResult, DocumentOut, TaskDetail, FieldSource, TaskAssociationOut } from '@/types'
+import type { CheckResult, DocumentOut, TaskDetail, FieldSource, TaskAssociationOut, BusinessReviewRun } from '@/types'
 
 // 单据在链路里的角色
 export type NodeKind =
@@ -60,14 +60,28 @@ const SUPPORT_TYPES = new Set([
   'CUSTOMS_DECLARATION',
 ])
 
-// 名称归一化：去空格/大小写/常见公司后缀，便于「收款人 VS 供应商」宽松匹配
-function normName(v: unknown): string {
-  if (v == null) return ''
-  return String(v)
-    .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/(co\.?,?ltd\.?|inc\.?|ab|oy|gmbh|有限公司|股份有限公司|公司)$/g, '')
-    .trim()
+interface RelationGroup { payment_doc_id?: number | string; material_doc_ids?: (number | string)[]; relations?: { from_doc_id?: number | string; to_doc_id?: number | string; association_status?: string }[] }
+
+/** Read only server-recorded identities, never infer associations from names. */
+export function relatedMaterialIds(group?: RelationGroup): Set<number> {
+  const ids = new Set((group?.material_doc_ids ?? []).map(Number).filter(value => Number.isInteger(value) && value > 0))
+  if (group?.material_doc_ids) return ids
+  const paymentId = Number(group?.payment_doc_id)
+  if (!Number.isInteger(paymentId) || paymentId <= 0) return ids
+  ids.add(paymentId)
+  let changed = true
+  while (changed) {
+    const previousSize = ids.size
+    for (const edge of group?.relations ?? []) {
+      const from = Number(edge.from_doc_id), to = Number(edge.to_doc_id)
+      if (edge.association_status === 'supported' && (ids.has(from) || ids.has(to))
+        && Number.isInteger(from) && from > 0 && Number.isInteger(to) && to > 0) {
+        ids.add(from); ids.add(to)
+      }
+    }
+    changed = ids.size !== previousSize
+  }
+  return ids
 }
 
 function fieldOf(doc: DocumentOut | undefined, key: string): string | undefined {
@@ -90,14 +104,14 @@ function fmtAmount(v: string | undefined): string | undefined {
  *
  * - 链路：客户 → 贷款合同(FACILITY) → 提款指令(DRAWDOWN) → 支付指令(PAYMENT)
  * - 支持性材料：采购/商务合同、发票、运单、报关单等
- * - 匹配：支付指令 payee（收款人）VS 材料 seller（供应商/卖方），名称归一化后比对
- *   —— payee / seller 字段由 parse_agent 识别后写入各单据 fields
+ * - 关联只读取服务端当前关联回执；接口暂不可用时复用当前审核的同源回执。
  * - 状态灯：扫描规则结果 detail 里 source.doc_code 命中该单据的规则，fail>warn>pass
  */
 export function useObjectGraph(
   detail: TaskDetail | null,
   results: CheckResult[],
   association?: TaskAssociationOut | null,
+  review?: BusinessReviewRun | null,
 ) {
   // doc_code → 聚合状态（根据规则结果 detail 中出现的 source.doc_code）
   const docStatus = useMemo(() => {
@@ -189,29 +203,22 @@ export function useObjectGraph(
     }
 
     // L3 支付指令（匹配支持性材料，材料作为子节点挂在收款人下）
-    const savedAssociation = association?.task_code === detail?.task_code
-      && ['awaiting_confirmation', 'confirmed', 'saved', 'reviewing'].includes(association?.status ?? '')
-      ? association : null
+    const savedAssociation = association?.task_code === detail?.task_code ? association : null
+    const receipt = review?.is_current && review.task_code === detail?.task_code
+      ? (review.decision_model as typeof review.decision_model & { transaction_groups?: { groups?: RelationGroup[] } }).transaction_groups : null
+    const relationGroups: RelationGroup[] = savedAssociation?.groups ?? receipt?.groups ?? []
     for (const support of supports) support.matchedPaymentCodes = []
     for (const d of byType['PAYMENT_INSTRUCTION'] ?? []) {
       const payee = fieldOf(d, 'payee')
-      const payeeNorm = normName(payee)
       const matched: string[] = []
       const matchedDocs: SupportNode[] = []
-      if (savedAssociation) {
-        const ids = new Set(savedAssociation.groups.find(group => group.payment_doc_id === d.id)?.material_doc_ids ?? [])
+      const group = relationGroups.find(group => Number(group.payment_doc_id) === d.id)
+      if (group) {
+        const ids = relatedMaterialIds(group)
         for (const support of supports) if (ids.has(support.doc.id)) {
           matched.push(support.doc.doc_code)
           matchedDocs.push(support)
           support.matchedPaymentCodes.push(d.doc_code)
-        }
-      } else if (payeeNorm) {
-        for (const s of supports) {
-          if (s.seller && normName(s.seller) === payeeNorm) {
-            matched.push(s.doc.doc_code)
-            matchedDocs.push(s)
-            s.matchedPaymentCodes.push(d.doc_code) // 反向登记
-          }
         }
       }
       out.push({
@@ -224,7 +231,7 @@ export function useObjectGraph(
         status: statusOf(d),
         matchedSupportCodes: matched,
         matchedSupports: matchedDocs,
-        associationSaved: Boolean(savedAssociation),
+        associationSaved: Boolean(group),
       })
     }
 
@@ -237,7 +244,7 @@ export function useObjectGraph(
 
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [byType, detail, supports, docStatus, association])
+  }, [byType, detail, supports, docStatus, association, review])
 
   // 表头结构化字段（图一）：从授信函 + 提款指令 + 商务合同字段汇总
   const headerFacts: HeaderFacts = useMemo(() => {

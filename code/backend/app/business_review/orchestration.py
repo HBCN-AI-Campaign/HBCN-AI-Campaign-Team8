@@ -49,22 +49,54 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
                       rule_snapshot=None):
     """No ORM objects enter this phase; AI failures cannot undo saved inputs."""
     try:
+        outdated = []
+        if run_models and field_resolution is None and change_scope is not None:
+            from .parsing_refresh import outdated_definition_document_ids
+            outdated = outdated_definition_document_ids(task)
+        if outdated and (change_scope or {}).get('kind') == 'resume_failed':
+            # An old result's successful items cannot hide revised field inputs.
+            change_scope = {'kind': 'rules', 'rule_ids': [], 'parse_document_ids': outdated}
+        if run_models and (change_scope or {}).get('kind') == 'resume_failed':
+            from .resume_failed import evaluate_failed
+            results = run_all(task.documents)
+            evaluation = evaluate_failed(task, previous, change_scope, rule_snapshot)
+            evaluation[1]['change_scope'] = deepcopy(change_scope)
+            if hasattr(task, 'workbench_mail'):
+                from ..workbench_mail_service import plan_mail_update
+                evaluation[1]['workbench_mail_update'] = plan_mail_update(task.workbench_mail, evaluation[0])
+            return results, evaluation, None
         # Relationship load order is not a business input. Match the existing
         # input_fingerprint order before refresh, rules, C1 and reuse hashing.
         # This task is detached: do not reorder ORM collections or nested rows.
         task.documents = sorted(task.documents,
                                 key=lambda item: (str(item.type_code), item.doc_code))
+        parse_ids = None if change_scope is None else sorted(set(
+            (change_scope.get('parse_document_ids') or []) + outdated))
         if (run_models and field_resolution is None and
-                (change_scope is None or change_scope.get('parse_document_ids')) and any((doc.fields or {}).get('_parsing', {}).get('run_id')
+                (change_scope is None or parse_ids) and any((doc.fields or {}).get('_parsing', {}).get('run_id')
                                                           for doc in task.documents)):
             from .parsing_refresh import refresh_task_documents
-            field_resolution = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True,
-                document_ids=(change_scope or {}).get('parse_document_ids'))['field_resolution']
+            from ..parsing.current import current_parsing
+            shared_before = {doc.doc_code: deepcopy(current_parsing(doc.fields or {}).get('facility_context'))
+                             for doc in task.documents}
+            refreshed = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True,
+                document_ids=parse_ids)
+            field_resolution = refreshed['field_resolution']
+            changed_codes = refreshed['changed_documents']
+            if previous is not None and change_scope is not None and changed_codes:
+                change_scope = deepcopy(change_scope)
+                if change_scope.get('kind') != 'rules':
+                    change_scope.update(kind='rules', rule_ids=[])
+                change_scope['changed_document_codes'] = sorted(set(
+                    (change_scope.get('changed_document_codes') or []) + changed_codes))
+                if any(shared_before[doc.doc_code] != current_parsing(doc.fields or {}).get('facility_context')
+                       for doc in task.documents):
+                    change_scope['shared_facility_context_changed'] = True
         from .service import persist_working_values
         persist_working_values(task, actor_id)
         results = run_all(task.documents)
         evaluation = evaluate_review(task, results, run_models=run_models, previous_run=previous,
-                                     rule_snapshot=rule_snapshot)
+                                     rule_snapshot=rule_snapshot, change_scope=change_scope)
         evaluation[1]['change_scope'] = deepcopy(change_scope)
         if run_models and hasattr(task, 'workbench_mail'):
             from ..workbench_mail_service import plan_mail_update

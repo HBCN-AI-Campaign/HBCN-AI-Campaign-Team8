@@ -5,11 +5,11 @@ import CreateTaskView from '@/views/CreateTaskView'
 import { api } from '@/api'
 import type { ParseResult } from '@/types'
 
-const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
+const { navigate, pdfViewer } = vi.hoisted(() => ({ navigate: vi.fn(), pdfViewer: vi.fn((_: unknown) => null) }))
 vi.mock('react-router-dom', async importOriginal => ({ ...await importOriginal<object>(), useNavigate: () => navigate }))
 vi.mock('@/api', () => ({ api: { resumeParseRun: vi.fn(), parseFiles: vi.fn(), submitTaskFiles: vi.fn(), createTask: vi.fn(), searchCustomers: vi.fn(), materialSets: vi.fn().mockResolvedValue({ sets: [] }) } }))
-vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+vi.mock('@/components/PdfSourceViewer', () => ({ default: (props: unknown) => pdfViewer(props) }))
+afterEach(() => { cleanup(); vi.clearAllMocks(); window.history.replaceState({}, '', '/') })
 
 const runId = '4a1b94290edf4c82b1d5fd2cf030f2e8'
 const result: ParseResult = {
@@ -25,6 +25,16 @@ const result: ParseResult = {
 }
 
 describe('可选解析后的字段核实', () => {
+  it('恢复解析记录中缺少BBox仍可从字段行打开真实原件', async () => {
+    window.history.replaceState({}, '', `/?run=${runId}`)
+    vi.mocked(api.resumeParseRun).mockResolvedValue({ ...result, documents: [{ ...result.documents[0], fields: [result.documents[0].fields[0]] }] })
+    render(<App><CreateTaskView /></App>)
+    const open = await screen.findByRole('button', { name: /看原文/ })
+    fireEvent.click(open)
+    await waitFor(() => expect(pdfViewer).toHaveBeenLastCalledWith(expect.objectContaining({
+      visible: true, source: expect.objectContaining({ pdf_file: 'uploads/test/test.pdf', doc_code: 'WAYBILL-01', page: undefined, bbox: undefined }),
+    })))
+  })
   it('更正已识别字段允许空说明提交并保留原始值', async () => {
     const accepted: ParseResult = { ...result, documents: [{ ...result.documents[0], fields: [
       { key: 'net_weight', label: '净重', kind: 'number', confidence: .99, value: '89.85', status: 'accepted' },

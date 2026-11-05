@@ -105,13 +105,7 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
             if type(page_count) is not int or page_count<max(anchors):
                 fail('VISUAL_SOURCE_PAGE_OUT_OF_RANGE');continue
             budget=cfg.max_structure_calls if key=='borrowers' else cfg.regional_retry_pages
-            if len(anchors)>budget:
-                fail('VISUAL_SOURCE_CALL_BUDGET_EXCEEDED',pages=anchors);continue
             contexts={n:_context(n,page_count,cfg.max_vision_pages_per_call) for n in anchors}
-            numbers=sorted({n for values in contexts.values() for n in values})
-            # Reconstruct genuine source blocks only. Image bytes arrive later.
-            skeleton=[Page(n,1,1,b'',blocks=[Block(b['block_id'],b['text'],deepcopy(b['bbox']),
-                b['score'],b['method']) for b in blocks if b['page']==n]) for n in numbers]
             if key=='borrowers':
                 definition=next(d for d in STRUCTURED_FIELDS if d['key']==key)
                 spec=structure_spec(definition,'STRUCTURE_SECTION_NOT_UNIQUE')
@@ -125,7 +119,14 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
                 # an unrelated following page adds no option-group context.
                 size=cfg.max_vision_pages_per_call
                 contexts={anchors[i]:anchors[i:i+size] for i in range(0,len(anchors),size)}
-                numbers=anchors
+            # Each context is one request; structure extraction calls once per focus page.
+            calls=len(anchors) if key=='borrowers' else len(contexts)
+            if calls>budget:
+                fail('VISUAL_SOURCE_CALL_BUDGET_EXCEEDED',pages=anchors);continue
+            numbers=sorted({n for values in contexts.values() for n in values})
+            # Reconstruct genuine source blocks only. Image bytes arrive later.
+            skeleton=[Page(n,1,1,b'',blocks=[Block(b['block_id'],b['text'],deepcopy(b['bbox']),
+                b['score'],b['method']) for b in blocks if b['page']==n]) for n in numbers]
             basis=_digest(dict(source_sha256=receipt['source_sha256'],doc_code=document['doc_code'],
                 type_code=document['type_code'],definition=definitions[key],visual_spec=spec,
                 prompts=prompts,blocks=blocks,focus_pages=anchors,context_pages=contexts,

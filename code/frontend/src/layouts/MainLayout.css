@@ -7,6 +7,8 @@
 }
 
 .main-header-settings { flex-shrink: 0; }
+.main-header-brand { color: inherit; }
+.main-header-brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 
 @media (max-width: 600px) {
   .main-header {

@@ -22,6 +22,26 @@ def _protected_keys(doc):
     return protected
 
 
+def outdated_definition_document_ids(task):
+    """Find stale saved AI definitions without SQL, PDF reads, OCR or model calls."""
+    from ..parsing.pipeline import field_definition_is_current, field_resolution_definitions
+    outdated = []
+    for doc in task.documents:
+        fields = doc.fields or {}
+        if not (fields.get('_parsing') or {}).get('run_id'):
+            continue
+        protected = _protected_keys(doc)
+        definitions = field_resolution_definitions(getattr(doc.type_code, 'value', doc.type_code))
+        for key, audit in (current_parsing(fields).get('fields') or {}).items():
+            machine = audit.get('machine') or {}
+            if key in protected or key not in definitions or not machine:
+                continue
+            if not field_definition_is_current(machine, definitions[key]):
+                outdated.append(doc.id)
+                break
+    return outdated
+
+
 def _native_source_pages(bound, document, pending):
     """Read referenced pages, or native document text when no field scope exists.
 

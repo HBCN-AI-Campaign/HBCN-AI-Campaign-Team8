@@ -58,6 +58,11 @@ def task_association_receipt(task, latest_run=None):
         receipt = resolve_groups(task, run_models=False)
         data = {**data, 'status': data.get('status', 'not_run'),
                 'input_basis': receipt.get('input_basis'), 'receipt': receipt}
+    if isinstance(receipt, dict):
+        from .transaction_groups import restore_legacy_relation_ids
+        receipt = restore_legacy_relation_ids(receipt, [
+            {'doc_id': doc.id, 'doc_code': doc.doc_code,
+             'type_code': getattr(doc.type_code, 'value', doc.type_code)} for doc in task.documents])
     return data, receipt if isinstance(receipt, dict) else None
 
 

@@ -18,29 +18,23 @@ export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>v
  useEffect(()=>{
    let current=true,objectUrl=''
    const controllers=[new AbortController(),new AbortController()]
-   const timers:Array<ReturnType<typeof setTimeout>>=[]
    setLoading(true);setSourceLoading(true);setContent(null);setError('');setSourceError('');setUrl('');setIsPdf(false)
    const supplied=[source.reader_url,source.source_url].find(isRagLocator)
    const root=supplied?supplied.replace(/\/(?:content|source)(?:\?.*)?$/,''):source.document_id?'/api/assistant/v1/rag/documents/'+encodeURIComponent(source.document_id):null
    const reader=source.reader_url||(root?root+'/content'+(source.chunk_id?'?chunk_id='+encodeURIComponent(source.chunk_id):''):null)
    const original=source.source_url||(root?root+'/source':null)
-   async function bounded<T>(index:number,label:string,read:()=>Promise<T>):Promise<T>{
-     let timer:ReturnType<typeof setTimeout>|undefined
-     try{return await Promise.race([Promise.resolve().then(read),new Promise<never>((_,reject)=>{
-       timer=setTimeout(()=>{reject(new Error(label+'读取超时（30 秒），请重试；这不会重新入库或改变文件状态。'));controllers[index].abort()},30000)
-       timers.push(timer)
-     })])}finally{if(timer)clearTimeout(timer)}
-   }
    void (async()=>{
      try{
-       const result=await bounded(0,'解析内容',()=>reader?ragApi.readLocator(reader,controllers[0].signal):Promise.reject(new Error('引用未提供可读取的来源地址')))
+       if(!reader)throw new Error('引用未提供可读取的来源地址')
+       const result=await ragApi.readLocator(reader,controllers[0].signal)
        if(current)setContent(result)
      }catch(cause){if(current)setError(failure(cause))}
      finally{if(current)setLoading(false)}
    })()
    void (async()=>{
      try{
-       const blob=await bounded(1,'原件',()=>original?ragApi.sourceLocator(original,controllers[1].signal):Promise.reject(new Error('引用未提供原件地址')))
+       if(!original)throw new Error('引用未提供原件地址')
+       const blob=await ragApi.sourceLocator(original,controllers[1].signal)
        if(!current)return
        if(!(blob instanceof Blob)||blob.size===0)throw new Error('服务未返回有效的原件文件，请重试读取。')
        objectUrl=URL.createObjectURL(blob)
@@ -48,7 +42,7 @@ export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>v
      }catch(cause){if(current)setSourceError(failure(cause))}
      finally{if(current)setSourceLoading(false)}
    })()
-   return()=>{current=false;controllers.forEach(controller=>controller.abort());timers.forEach(clearTimeout);if(objectUrl)URL.revokeObjectURL(objectUrl)}
+   return()=>{current=false;controllers.forEach(controller=>controller.abort());if(objectUrl)URL.revokeObjectURL(objectUrl)}
  },[source.document_id,source.reader_url,source.source_url,source.chunk_id,version])
  return <Modal open title={source.document_name||content?.document?.name||'知识库来源'} footer={null} width={1100} onCancel={onClose} className="hy-knowledge-source">
    <div>
@@ -102,10 +96,10 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        <h3>团队共享资料</h3>
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
        <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'共享知识库已连接':sharedAvailable===false?'共享知识库暂不可用':'共享知识库连接状态待确认'}/>
-       <p className="hy-muted">这里的文件列表和入库操作属于个人知识库；共享资料目前通过「问 AI」查询。</p>
+       <p className="hy-muted">任务及协作会话查询共享资料；个人会话查询个人资料。实际范围会在输入区显示。</p>
        {onQueryShared&&<Button type="primary" onClick={onQueryShared}>向助手查询共享资料</Button>}
      </section>:<>
-     {!selected&&<p className="kl-library-description">管理你上传的个人资料；「查知识库」查询此库，结果仅你可见。</p>}
+     {!selected&&<p className="kl-library-description">管理你上传的个人资料。查询范围及会话成员可见性请查看助手输入区。</p>}
      {loadError&&<Alert type="error" message={loadError} action={<Button size="small" loading={loading} onClick={()=>void refresh()}>重新加载</Button>}/>}
      {actionError&&<Alert type="error" message={actionError} description="操作结果以同步后的服务状态为准；未自动重复执行。"/>}
      {!uploadOpen&&uploadFeedback}

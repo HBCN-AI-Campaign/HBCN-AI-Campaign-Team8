@@ -222,6 +222,7 @@ export interface BusinessReviewVersion {
 }
 
 export interface BusinessReviewRun {
+  updated_rule_ids?: string[]
   review_summary?: unknown
   run_id?: number
   task_code?: string

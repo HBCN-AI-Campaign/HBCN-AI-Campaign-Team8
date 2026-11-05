@@ -215,15 +215,21 @@ def _name_cache_origin(result,run_id):
         pass  # Cache provenance is auxiliary; execution/result persistence is not.
 
 
-def verified_document(document,owner_id,*,db=None):
+def verified_document(document,owner_id,*,db=None,receipt_cache=None):
     """Bind editable task input to an immutable, server-owned parsing receipt."""
     if not document.parse_run_id:
         # Legacy/manual entry stays possible, with explicit unverified quality.
         fields={k:v for k,v in document.fields.items() if not k.startswith("_")}
         fields["_parsing"]=dict(document_errors=["NO_SERVER_PARSING_RECEIPT"],fields={})
         return fields,document.field_sources
-    run=(read_run(document.parse_run_id,owner_id) if db is None
-         else read_run(document.parse_run_id,owner_id,db=db))
+    # The caller may reuse an owner-authorized immutable receipt within this
+    # request. Original identity and bytes are still checked for every document.
+    cache_key=(owner_id,document.parse_run_id)
+    run=receipt_cache.get(cache_key) if receipt_cache is not None else None
+    if run is None:
+        run=(read_run(document.parse_run_id,owner_id) if db is None
+             else read_run(document.parse_run_id,owner_id,db=db))
+        if receipt_cache is not None:receipt_cache[cache_key]=run
     if run["state"]!="completed": raise ValueError("解析尚未完成")
     matches=[d for d in run["result"]["documents"] if d["doc_code"]==document.doc_code]
     if len(matches)!=1: raise ValueError("识别凭据与单据不匹配")

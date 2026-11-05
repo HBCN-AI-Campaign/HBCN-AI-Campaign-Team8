@@ -35,7 +35,7 @@ import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } 
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import { useAuthStore } from '@/stores/auth'
 import { isParseRunId, rememberParseRun } from '@/parsing/runStorage'
-import { rowsText } from '@/parsing/fieldRowsText'
+import { fieldValueText, rowsText } from '@/parsing/fieldRowsText'
 import { ValueText } from '@/parsing/ValueText'
 import { createUploadId } from '@/parsing/uploadId'
 import './CreateTaskView.css'
@@ -49,7 +49,7 @@ interface TaskForm {
 }
 
 const emptyCaseInput = {
-  customer_no: '', customer_name_zh: '', customer_name_en: '', association_confirmation_required: false,
+  customer_no: '', customer_name_zh: '', customer_name_en: '', association_confirmation_required: true,
 }
 
 function fieldNeedsReview(field: ParsedField): boolean {
@@ -140,15 +140,16 @@ function issueLabel(code: string): string {
   return FIELD_ISSUE_LABELS[code] ?? '需要人工核对'
 }
 
-function candidateDisplay(candidate: NonNullable<ParsedField['candidates']>[number]): string {
+function candidateDisplay(candidate: NonNullable<ParsedField['candidates']>[number], fieldKey: string) {
   const value = candidate.raw_value ?? candidate.value ?? candidate.normalized_value
-  if (typeof value === 'string' || typeof value === 'number') return String(value)
   if (value == null) return '无候选值'
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return '复杂候选值'
-  }
+  return <>
+    <ValueText text={fieldValueText(fieldKey, value)} />
+    {typeof value === 'object' && <details>
+      <summary>高级详情</summary>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(value, null, 2)}</pre>
+    </details>}
+  </>
 }
 
 function parseErrorMessage(error: unknown): string {
@@ -391,16 +392,16 @@ export default function CreateTaskView() {
 
   const locateParsed = (doc: ParsedDocument, row: ParsedField) => {
     const source = row.source
-    if (!doc.pdf_file || !hasValidSource(source)) {
-      message.info('该字段没有有效页码和坐标，无法定位原文')
+    if (!doc.pdf_file) {
+      message.info('该字段未保存原件，无法查看原文')
       return
     }
     setPdfSource({
       doc_code: doc.doc_code,
       type_code: doc.type_code,
       pdf_file: doc.pdf_file,
-      page: source.page,
-      bbox: source.bbox,
+      page: hasValidSource(source) ? source.page : undefined,
+      bbox: hasValidSource(source) ? source.bbox : undefined,
     })
     setPdfVisible(true)
   }
@@ -554,31 +555,21 @@ export default function CreateTaskView() {
         const issues = row.issues ?? []
         return (
           <Space direction="vertical" size={2}>
-            <Tag color={fieldWasChanged(row) ? 'warning' : fieldStatusColor(row.verification_status ?? row.status)}>{fieldWasChanged(row) ? '已更正（说明可空，保存留痕）' : fieldStatusLabel(row.verification_status ?? row.status)}</Tag>
-            {row.value_origin && <Tag>{({ code: '代码', ai: 'AI', human: '人工', unknown: '来源未知' })[row.value_origin]}</Tag>}
-            {row.reason && <span>{row.reason}</span>}
-            {row.reminder && <Typography.Text type="warning">提醒：{Array.isArray(row.reminder) ? row.reminder.join('；') : row.reminder}</Typography.Text>}
-            {issues.length > 0 && (
-              <Tooltip title={issues.map((code) => `${issueLabel(code)} (${code})`).join('；')}>
-                <span style={{ color: 'var(--muted)', fontSize: 12 }}>
-                  {issueLabel(issues[0])}{issues.length > 1 ? ` +${issues.length - 1}` : ''}
-                </span>
-              </Tooltip>
-            )}
+            <Tag color={fieldWasChanged(row) ? 'warning' : fieldStatusColor(row.verification_status ?? row.status)}>{fieldWasChanged(row) ? '已更正' : fieldStatusLabel(row.verification_status ?? row.status)}</Tag>
+            {fieldNeedsReview(row) && <span>{row.reason || (issues.length ? issueLabel(issues[0]) : '可对照原件核实')}</span>}
           </Space>
         )
       },
     },
     {
-      title: '候选原文',
-      width: 240,
-      render: (_, row) => {
+      title: '识别详情',
+      width: 200,
+      render: (_, row, fieldIdx) => {
         const candidates = row.candidates ?? []
         const active = candidates.filter((candidate) => !candidate.superseded)
-        const values = active.slice(0, 3).map((candidate, index) => (
+        const values = active.map((candidate, index) => (
           <div key={`${candidate.method ?? 'candidate'}-${index}`} style={{ marginBottom: 3 }}>
-            <span>{candidateDisplay(candidate)}</span>
-            {candidate.method && <Tag style={{ marginLeft: 4 }}>{candidate.method}</Tag>}
+            {candidateDisplay(candidate, row.key)}
             {(candidate.issues?.length ?? 0) > 0 && (
               <Tooltip title={candidate.issues?.map(issueLabel).join('；')}>
                 <WarningFilled style={{ color: 'var(--amber)', marginLeft: 4 }} />
@@ -586,19 +577,19 @@ export default function CreateTaskView() {
             )}
           </div>
         ))
-        return candidates.length > 0 || row.raw_value ? (
-          <div style={{ fontSize: 12, wordBreak: 'break-word' }}>
+        return <div style={{ fontSize: 12, wordBreak: 'break-word' }}>
+          <details><summary>依据与候选{active.length ? `（${active.length}）` : ''}</summary>
+            {!fieldNeedsReview(row) && row.reason && <p>{row.reason}</p>}
+            {row.reminder && <p>{Array.isArray(row.reminder) ? row.reminder.join('；') : row.reminder}</p>}
+            {(row.issues?.length ?? 0) > 1 && <p>{row.issues?.map(issueLabel).join('；')}</p>}
             {row.raw_value && <div>选中原文：{row.raw_value}</div>}
             {values}
-            {active.length > 3 && <span style={{ color: 'var(--muted)' }}>另有 {active.length - 3} 个候选</span>}
-          </div>
-        ) : <span style={{ color: 'var(--muted)' }}>无候选证据</span>
-      },
-    },
-    {
-      title: '更正说明',
-      width: 230,
-      render: (_, row, fieldIdx) => fieldWasChanged(row) ? (
+            {!values.length && !row.raw_value && <span>无候选证据</span>}
+            <div>识别置信度：{typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
+              ? `${(row.confidence * 100).toFixed(0)}%` : '未知'}</div>
+            {row.value_origin && <div>识别来源：{({ code: '自动提取', ai: 'AI', human: '人工', unknown: '来源未知' })[row.value_origin]}</div>}
+          </details>
+          {fieldWasChanged(row) && <div style={{ marginTop: 8 }}>
         <Input.TextArea
           aria-label={`${row.label}核实说明`}
           rows={2}
@@ -606,33 +597,25 @@ export default function CreateTaskView() {
           placeholder="核实说明可空，保存会记录修改"
           onChange={(event) => updateConfirmation(docIdx, fieldIdx, event.target.value)}
         />
-      ) : <span style={{ color: 'var(--muted)' }}>—</span>,
+          </div>}
+        </div>
+      },
     },
     {
-      title: '置信度',
-      width: 110,
-      render: (_, row) => (
-        <Tag>
-          {typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
-            ? `${(row.confidence * 100).toFixed(0)}%` : '未知'}
-        </Tag>
-      ),
-    },
-    {
-      title: '原文定位',
-      width: 180,
+      title: '看原文',
+      width: 140,
       align: 'center',
-      render: (_, row) => hasValidSource(row.source) && doc.pdf_file ? (
+      render: (_, row) => doc.pdf_file ? (
         <Space direction="vertical" size={0}>
           <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-            第 {row.source!.page} 页 · [{row.source!.bbox!.map((value) => Number(value.toFixed(4))).join(', ')}]
+            {hasValidSource(row.source) ? `第 ${row.source.page} 页` : '无法定位到具体位置'}
           </span>
           <Button type="link" size="small" onClick={() => locateParsed(doc, row)}>
             <EyeOutlined style={{ marginRight: 2 }} />
-            查看原文
+            看原文
           </Button>
         </Space>
-      ) : <Tag color="warning">无法定位</Tag>,
+      ) : <Typography.Text type="secondary">未保存原件</Typography.Text>,
     },
   ]
 
@@ -698,10 +681,10 @@ export default function CreateTaskView() {
           </Form.Item>
         </Form>
         <Space wrap>
-          <Switch aria-label="审核前确认材料关联" checked={caseInput.association_confirmation_required} disabled={parsing || creating}
-            onChange={checked => setCaseInput(previous => ({ ...previous, association_confirmation_required: checked }))} />
-          <span>审核前确认材料关联</span>
-          <Typography.Text type="secondary">开启后，识别关联完成时等待经办人确认，再开始审核。</Typography.Text>
+          <Switch aria-label="关联完成后自动继续审核" checked={!caseInput.association_confirmation_required} disabled={parsing || creating}
+            onChange={checked => setCaseInput(previous => ({ ...previous, association_confirmation_required: !checked }))} />
+          <span>关联完成后自动继续审核</span>
+          <Typography.Text type="secondary">默认先查看材料树，确认关联后继续；开启则自动继续。</Typography.Text>
         </Space>
         <p className="muted">本次输入随任务保存，并与授信函借款人独立核对；识别结果不会覆盖这里的名称。</p>
       </Card>
@@ -724,15 +707,12 @@ export default function CreateTaskView() {
               <InboxOutlined />
             </p>
             <p className="ant-upload-text">点击或拖拽上传材料</p>
-            <p className="ant-upload-hint">支持 PDF 或图片，可多选；原始文件名会保留用于材料类型推断</p>
+            <p className="ant-upload-hint">支持 PDF 或图片，可多选</p>
           </Upload.Dragger>
 
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginTop: 14 }}
-            message="默认自动解析并进入审核工作台。缺失、低置信度或无法定位的内容会保留为待核实，不会被假设为通过。"
-          />
+          <details className="create-task-processing-note"><summary>材料处理说明</summary>
+            <p>上传后自动解析并进入审核工作台；未识别或无法定位的内容会保留提示。</p>
+          </details>
 
           <div className="create-task-upload-actions">
               <Button
@@ -847,7 +827,7 @@ export default function CreateTaskView() {
             type="warning"
             showIcon
             style={{ marginBottom: 14 }}
-            message="黄色高亮字段为识别置信度较低项，请经办人重点复核；所有字段均可直接修改。"
+            message="黄色高亮表示有待核实状态或解析问题，可按需对照原件查改；结构化明细可在工作台逐行核对。"
           />
 
           <Collapse
@@ -870,7 +850,7 @@ export default function CreateTaskView() {
                   {(doc.issues?.length ?? 0) > 0 && (
                     <Tooltip title={(doc.issues ?? []).map((issue) =>
                       typeof issue === 'object' && issue !== null && 'code' in issue
-                        ? String((issue as { code: unknown }).code)
+                        ? issueLabel(String((issue as { code: unknown }).code))
                         : '单据解析存在问题',
                     ).join('；')}>
                       <Tag color="warning" style={{ marginLeft: 4 }}>{doc.issues?.length} 个解析问题</Tag>
@@ -886,6 +866,7 @@ export default function CreateTaskView() {
                   dataSource={doc.fields}
                   columns={fieldColumns(doc, di)}
                   pagination={false}
+                  scroll={{ x: 960 }}
                 />
               ),
             }))}

@@ -38,6 +38,7 @@ class RuleResult:
     completion_cause: str | None = None
     rule_no: int = 0
     sub_no: int = 0
+    field_verification_only: bool = False
 
 
 @dataclass

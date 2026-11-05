@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 from uuid import uuid4
 from urllib.parse import urlsplit
 from typing import Any, Literal
@@ -160,6 +161,11 @@ def _business_instructions(operation: str) -> str:
         "For an external RAG or Pkulaw source use {external_source_ref: the server-returned ID, page: the returned page or null, "
         "text: a verbatim excerpt}; do not use a local doc_code for it. A retrieved passage or law article is not the full document. "
         "Provider metadata about legal validity does not itself verify current applicability. "
+        "A completed lookup is not proof that the required policy, list or verification basis was obtained. "
+        "Assess whether the returned content supports this specific requirement and its applicable scope; "
+        "document country fields alone do not establish sanctions clearance. Use the existing authorized tools "
+        "autonomously when further evidence is needed, sharing lookups across related items. If the actual basis "
+        "remains unavailable or irrelevant, state that specific gap rather than claiming verification succeeded. "
         "Do not narrate how the original judgment was corrected or repeat the same explanation in reminder; "
         "keep unrelated concerns in their own rule. Independently assess applicability and the rule using authorized source evidence; "
         "the original rule result is a reference, not a required conclusion. "
@@ -181,6 +187,13 @@ def _business_instructions(operation: str) -> str:
         "hypothetical exceptions without evidence cannot negate an established violation. "
         "If applicability or calculation inputs are genuinely missing, identify the specific missing facts. "
         "Use not_applicable only with an explicit rule-and-fact basis for inapplicability. "
+        "First distinguish an untriggered conditional comparison from missing evidence required by an applicable rule. "
+        "Interpret each document's role and the current rule's scope; a list of document types or fields does not "
+        "by itself require every document to exist or carry an order number, cross-reference, bank country or goods value. "
+        "Compare references and values actually applicable to the transaction, keeping genuine conflicting or unresolved "
+        "references visible. Do not turn absence of an inapplicable comparison field into a universal missing-document "
+        "requirement. If the current rule explicitly requires that document or value, preserve the requirement and "
+        "state the real gap; do not waive it or choose not_applicable merely because the evidence is absent. "
         "For a rule requiring all mandatory conditions, an established violation of an applicable mandatory condition "
         "makes the rule fail; other pending checks belong in reminder and cannot erase that violation. "
         "When no violation is established and missing evidence or required external verification prevents a conclusion, "
@@ -408,7 +421,8 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
             ready = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
             if not ready.get("ready"):
                 return _error_result(f"OpenCode runtime is not ready: {ready.get('code', 'unknown')}")
-            response = await client.post(
+            request = client.build_request(
+                'POST',
                 f"{settings.ASSISTANT_RUNTIME_URL.rstrip('/')}/runs",
                 headers={"Authorization": f"Bearer {settings.ASSISTANT_RUNTIME_TOKEN}"},
                 json={
@@ -425,6 +439,26 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
                 },
                 timeout=httpx.Timeout(None, connect=5.0, write=10.0, pool=10.0),
             )
+            capacity_rejections = 0
+            capacity_wait_seconds = 0.0
+            while True:
+                admission_started = time.perf_counter()
+                response = await client.send(request)
+                # This exact runtime response occurs before session creation.
+                # Unknown errors/disconnections keep the original single-send
+                # failure behavior; they must not cause a duplicate paid run.
+                busy = (response.status_code == 429
+                        and response.content == b'{"detail":"Assistant runtime is busy"}')
+                if not busy:
+                    break
+                capacity_rejections += 1
+                await response.aclose()
+                await asyncio.sleep(2)
+                capacity_wait_seconds += time.perf_counter() - admission_started
+            if capacity_rejections:
+                trace.append({'operation': operation, 'runtime_event': 'capacity_wait',
+                    'rejections': capacity_rejections,
+                    'seconds': round(capacity_wait_seconds, 6)})
             response.raise_for_status()
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):

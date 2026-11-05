@@ -27,15 +27,16 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
   const [progress, setProgress] = useState('')
   const [runId, setRunId] = useState('')
   const [error, setError] = useState('')
+  const [invalidFields, setInvalidFields] = useState<Set<string>>(new Set())
   const generation = useRef(0)
   const inFlight = useRef(false)
   const realFiles=useMemo(() => files.map(f => f.originFileObj).filter((f): f is NonNullable<typeof f> => !!f), [files])
   const changeTypes=useCallback((choices: TypeSelections) => {
-    generation.current++; setTypeSelections(choices); setParsed(null); setReplacements({}); setProgress(''); setRunId(''); setError('')
+    generation.current++; setTypeSelections(choices); setParsed(null); setInvalidFields(new Set()); setReplacements({}); setProgress(''); setRunId(''); setError('')
   }, [])
   const notify = useRef(onChange); notify.current = onChange
   useEffect(() => {
-    generation.current++; inFlight.current = false; setFiles([]); setTypeSelections(new Map()); setParsed(null); setMachineParsed(null); setReplacements({}); setBusy(false); setProgress(''); setRunId(''); setError('')
+    generation.current++; inFlight.current = false; setFiles([]); setTypeSelections(new Map()); setParsed(null); setMachineParsed(null); setInvalidFields(new Set()); setReplacements({}); setBusy(false); setProgress(''); setRunId(''); setError('')
     return () => { generation.current++ }
   }, [code])
   useEffect(() => {
@@ -49,13 +50,13 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
       field_sources: Object.fromEntries(d.fields.filter(f => f.source).map(f => [f.key, f.source!])),
     })) ?? [])
   }, [parsed, replacements, machineParsed])
-  useEffect(() => { onBusy(busy || files.length > 0 && !parsed) }, [busy, files.length, parsed, onBusy])
+  useEffect(() => { onBusy(busy || files.length > 0 && !parsed || invalidFields.size > 0) }, [busy, files.length, parsed, invalidFields, onBusy])
   const parse = async () => {
     if (!typeSelectionsValid(typeSelections)) return
     const current = generation.current
     if (!realFiles.length || inFlight.current) return
     inFlight.current = true
-    setBusy(true); setParsed(null); setMachineParsed(null); setError('')
+    setBusy(true); setParsed(null); setMachineParsed(null); setInvalidFields(new Set()); setError('')
     try {
       const result = await api.parseFiles(realFiles, text => { if (current === generation.current) setProgress(text) }, id => { if (current === generation.current) setRunId(id) }, typeSelectionPayload(realFiles, typeSelections))
       if (current !== generation.current) return
@@ -81,7 +82,7 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
   }
   return <Space direction="vertical" style={{ width: '100%' }}>
     <Upload.Dragger multiple accept=".pdf,.png,.jpg,.jpeg,.webp" beforeUpload={() => false} fileList={files} disabled={disabled || busy}
-      onChange={info => { generation.current++; setFiles(info.fileList); setParsed(null); setReplacements({}); setProgress(''); setRunId(''); setError('')
+      onChange={info => { generation.current++; setFiles(info.fileList); setParsed(null); setInvalidFields(new Set()); setReplacements({}); setProgress(''); setRunId(''); setError('')
         const next = info.fileList.map(f => f.originFileObj)
         setTypeSelections(previous => new Map([...previous].filter(([file]) => next.includes(file as NonNullable<typeof next[number]>))))
       }}>
@@ -99,6 +100,7 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
       description={runId ? `解析任务编号：${runId}` : undefined} />}
     {parsed && <Alert type="success" showIcon message={`识别完成，共 ${parsed.documents.length} 份补件单据，尚未提交审核`} />}
     {error && <Alert type="error" message="补件文件识别未完成，本次补件尚未提交" description={error} showIcon />}
+    {invalidFields.size > 0 && <Alert type="warning" showIcon message="有未完成的结构化编辑，请修正或放弃该编辑后提交；原值已保留。" />}
     <Typography.Text type="secondary">默认追加材料；需要时展开下方识别结果，可查改或选择替换旧件。确认提交前不会启动业务审核。</Typography.Text>
     {parsed && <Collapse key={parsed.parse_run_id} items={parsed.documents.map((d, di) => ({
       key: d.doc_code, label: `${d.source_filename} · ${d.type_label}`,
@@ -112,6 +114,11 @@ export default function SupplementDocuments({ code, existing, disabled, onChange
           <Typography.Text strong>{field.label}</Typography.Text>
           <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <FieldEvidenceEditor field={field} onChange={value => changeField(di, fi, { value })}
+              onValidityChange={valid => setInvalidFields(previous => {
+                const next = new Set(previous); const key = `${di}:${fi}`
+                if (valid) next.delete(key); else next.add(key)
+                return next
+              })}
               machineField={machineParsed?.documents[di]?.fields[fi]}
               onConfirm={reason => changeField(di, fi, { confirmation_reason: reason })}
               onLocate={source => onSource({ ...source, doc_code: d.doc_code, pdf_file: d.pdf_file })} />

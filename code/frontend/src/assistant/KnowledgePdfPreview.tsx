@@ -15,15 +15,13 @@ export function KnowledgePdfPreview({url,initialPage=1}:{url:string;initialPage?
    let active=true
    setDocument(null);setError('');setBusy(true)
    const task=pdfjs.getDocument({url})
-   const timer=setTimeout(()=>{if(active){setError('PDF 读取超时，请重试预览或下载原件。');setBusy(false);void task.destroy()}},30000)
-   void task.promise.then(doc=>{if(active){clearTimeout(timer);setPage(Math.max(1,Math.min(initialPage,doc.numPages)));setDocument(doc)}},cause=>{if(active){clearTimeout(timer);setError(cause instanceof Error?cause.message:'PDF 无法读取，请下载原件查看。');setBusy(false)}})
-   return()=>{active=false;clearTimeout(timer);void task.destroy()}
+   void task.promise.then(doc=>{if(active){setPage(Math.max(1,Math.min(initialPage,doc.numPages)));setDocument(doc)}},cause=>{if(active){setError(cause instanceof Error?cause.message:'PDF 无法读取，请下载原件查看。');setBusy(false)}})
+   return()=>{active=false;void task.destroy()}
  },[url,initialPage,version])
  useEffect(()=>{
    if(!document)return
    let active=true,render:RenderTask|undefined
    setBusy(true);setError('')
-   const timer=setTimeout(()=>{if(active){setError('PDF 页面渲染超时，请重试预览或下载原件。');setBusy(false);render?.cancel();active=false}},30000)
    void (async()=>{
      try{
        const pdfPage=await document.getPage(page)
@@ -35,9 +33,9 @@ export function KnowledgePdfPreview({url,initialPage=1}:{url:string;initialPage?
        render=pdfPage.render({canvasContext:context,viewport})
        await render.promise
      }catch(cause){if(active)setError(cause instanceof Error?cause.message:'PDF 页面渲染失败')}
-     finally{clearTimeout(timer);if(active)setBusy(false)}
+     finally{if(active)setBusy(false)}
    })()
-   return()=>{active=false;clearTimeout(timer);render?.cancel()}
+   return()=>{active=false;render?.cancel()}
  },[document,page])
  return <div aria-label="PDF 原件预览">
    <Space wrap style={{padding:8}}>

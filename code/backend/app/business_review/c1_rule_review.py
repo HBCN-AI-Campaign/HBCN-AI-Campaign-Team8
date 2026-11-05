@@ -1,11 +1,13 @@
 """Bounded all-rule C1 review; schema/ID checks only on result application."""
 import json
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
-from .c1 import VERSION, Question, ReviewInputMismatch, decide, review_batch_key, review_batches
+from .c1 import C1Client, VERSION, Question, ReviewInputMismatch, decide, review_batch_key, review_batches
 from .verifications import effective_rule_projection, field_decisions
 from .risk_baseline import rule_risk_baseline
 from ..parsing.current import current_parsing
@@ -362,6 +364,9 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 'source_definition_original': original_definition} if binding else {}),
             **({"source_definition_original": original_definition,
                 "source_execution_transfers": transfers} if transfers else {})})
+        assignment = (finding.get('reuse_basis') or {}).get('batch_dependencies') or {}
+        if assignment.get('group_id'):
+            rules[-1]['_review_group_id'] = assignment['group_id']
     documents = []
     for doc in sorted(task.documents, key=lambda item: item.doc_code):
         parsing = current_parsing(doc.fields or {})
@@ -423,11 +428,14 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
     reused_rows = set(all_rows)
     reused_ids = [rid for rid in all_rows if rid not in disabled or rid in reused_disabled]
     pending = [(q, rule) for q, rule in zip(questions, rules) if q.id not in all_rows]
-    # The state (also used by deterministic routing) contains only associated
-    # documents. The SDK evidence tool retains every authorized document.
-    for batch, payload in review_batches(base, pending):
+    planned = list(review_batches(base, pending))
+    review_started = time.perf_counter()
+
+    def execute_group(index, batch, payload):
+        # Only detached DTOs enter a worker; all finding/ORM mutation stays below.
+        payload = deepcopy(payload)
         batch_questions = [q for q, _ in batch]
-        associated_types = set(review_batch_key(batch[0][1]))
+        associated_types = set().union(*(set(review_batch_key(rule)) for _, rule in batch))
         scoped_ids = (payload.get('transaction_scope') or {}).get('document_ids')
         payload['documents'] = [doc for doc in documents
                                 if (not associated_types or doc['type_code'] in associated_types)
@@ -438,17 +446,39 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         payload['visible_document_codes'] = ([doc['doc_code'] for doc in payload['documents']]
                                              if associated_types else [])
         state = json.dumps(payload, ensure_ascii=False, default=str)
+        group_client = C1Client(authorized_documents=deepcopy(documents))
+        started = time.perf_counter()
         try:
-            output = decide(state, batch_questions, client)
+            output = decide(state, batch_questions, group_client)
         except ReviewInputMismatch:
-            raise
+            output = {'items': {q.id: {'status': 'needs_review', 'stage': 'sdk',
+                'reason': '本组AI回执与本轮输入不匹配，未应用', 'trace': [],
+                'service_error': 'c1_input_mismatch'} for q in batch_questions}}
         except Exception as exc:
             output = {'items': {q.id: {'value': None, 'status': 'needs_review', 'stage': 'sdk',
                 'reason': 'C1批次失败：' + type(exc).__name__, 'trace': [], 'route': 'deepseek',
                 'service_error': 'c1_batch_failed'} for q in batch_questions}}
         output['request_chars'] = len(state)
         output['sdk_request_chars'] = output.get('sdk_request_chars', len(state))
+        output['group_execution'] = {'index': index,
+            'finding_ids': [q.id for q in batch_questions],
+            'started_offset_seconds': round(started - review_started, 6),
+            'finished_offset_seconds': round(time.perf_counter() - review_started, 6),
+            'seconds': round(time.perf_counter() - started, 6)}
+        return output, group_client.calls
+
+    completed = {}
+    if planned:
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix='c1-review') as pool:
+            futures = {pool.submit(execute_group, index, batch, payload): index
+                       for index, (batch, payload) in enumerate(planned)}
+            for future in as_completed(futures):
+                completed[futures[future]] = future.result()
+    for index in range(len(planned)):
+        output, calls = completed[index]
         outputs.append(output)
+        if client is not None:
+            client.calls.extend(calls)
         all_rows.update(output['items'])
     current_version = input_fingerprint(task)
     for rule in rules:
@@ -498,4 +528,6 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             metadata['field_association_source'] = 'versioned_rule_dependencies_and_c1'
             finding.update(metadata)
     return {'items': all_rows, 'batches': outputs, 'reused_rule_ids': reused_ids,
+            'execution': {'max_workers': 4, 'groups': len(planned),
+                          'seconds': round(time.perf_counter() - review_started, 6)},
             'request_chars': sum(o['request_chars'] for o in outputs)}

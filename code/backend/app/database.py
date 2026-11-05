@@ -25,6 +25,7 @@ def make_business_engine(url=None, *, schema=None, mode=None):
         echo=False, future=True,
         pool_size=settings.DB_POOL_SIZE,
         max_overflow=settings.DB_MAX_OVERFLOW,
+        pool_timeout=settings.DB_POOL_TIMEOUT,
         pool_pre_ping=settings.DB_POOL_PRE_PING,
     )
 

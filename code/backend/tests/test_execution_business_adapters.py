@@ -13,6 +13,7 @@ from tests import test_execution_state_contract as state_fixtures
 
 class ExecutionAdapterTests(unittest.TestCase):
     def setUp(self):
+        from app import workbench_mail_models  # Register the tables before isolated create_all.
         state_fixtures.ExecutionStateContractTests.setUp(self)
         from app.rule_management.migrate import migrate
         migrate(self.engine, isolated_test=True)
@@ -252,13 +253,10 @@ class ExecutionAdapterTests(unittest.TestCase):
         with patch.object(execution, 'SessionLocal', self.sessions), \
              patch('app.business_review.orchestration.evaluate_snapshot',
                    return_value=([raw], evaluation, {'errors': []})):
-            if retryable:
-                with self.assertRaisesRegex(execution.IncompleteExecution, 'AI_EXECUTION_INCOMPLETE'):
-                    execution._execute(request)
-            else:
-                execution._execute(request)
+            completed = execution._execute(request)
         with self.sessions() as db:
             saved = get_execution(db, request['id'], 101)['result']
+            self.assertEqual(completed, saved)
             self.assertIsNotNone(saved['review_run_id'])
             review = db.get(models.BusinessReviewRun, saved['review_run_id'])
             self.assertEqual(review.status, 'needs_review')
@@ -269,7 +267,7 @@ class ExecutionAdapterTests(unittest.TestCase):
     def test_worker_completes_analysis_with_business_doubt_and_keeps_review_unapproved(self):
         self._review_worker_with_doubt(retryable=False)
 
-    def test_worker_retains_partial_result_and_raises_for_true_technical_failure(self):
+    def test_worker_returns_saved_partial_result_without_repeating_the_whole_review(self):
         self._review_worker_with_doubt(retryable=True)
 
 

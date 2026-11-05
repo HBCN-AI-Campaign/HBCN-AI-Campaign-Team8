@@ -17,7 +17,9 @@ function download(blob: Blob, filename: string) {
 export async function downloadSupportingMaterialsExcel(taskCode: string): Promise<void> {
   try {
     const response = await http.get<Blob>(`/api/tasks/${encodeURIComponent(taskCode)}/supporting-materials.xlsx`, {
-      responseType: 'blob', timeout: 60000,
+      // Match the existing report download contract: wait for the requested
+      // server export instead of reporting failure while it is still producing it.
+      responseType: 'blob', timeout: 0,
     })
     if (!response.data.size || !String(response.headers['content-type']).includes('spreadsheetml.sheet')) {
       throw new Error('接口未返回材料明细 Excel，请检查导出服务是否已加载。')

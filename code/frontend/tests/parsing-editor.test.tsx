@@ -11,6 +11,33 @@ const amount: ParsedField = { key: 'amount', label: '金额', value: '9007199254
   candidates: [{ raw_value: '123.45', reason: '与另一页金额不同' }] }
 
 describe('字段核实', () => {
+  it('高级结构化编辑格式错误保留原值，并在修正或放弃后解除草稿错误', () => {
+    const change = vi.fn(), valid = vi.fn()
+    const value = [{ custom: '原值' }]
+    render(<FieldEvidenceEditor field={{ ...amount, key: 'custom_rows', label: '补充明细', kind: 'json', value }}
+      onChange={change} onConfirm={vi.fn()} onValidityChange={valid} />)
+    fireEvent.change(screen.getByLabelText('补充明细明细'), { target: { value: '[{' } })
+    expect(change).not.toHaveBeenCalled()
+    expect(valid).toHaveBeenLastCalledWith(false)
+    expect(value).toEqual([{ custom: '原值' }])
+    fireEvent.change(screen.getByLabelText('补充明细明细'), { target: { value: '[{"custom":"新值"}]' } })
+    expect(change).toHaveBeenLastCalledWith([{ custom: '新值' }])
+    expect(valid).toHaveBeenLastCalledWith(true)
+    fireEvent.change(screen.getByLabelText('补充明细明细'), { target: { value: '[' } })
+    fireEvent.click(screen.getByRole('button', { name: '放弃未完成编辑' }))
+    expect(valid).toHaveBeenLastCalledWith(true)
+    expect(change).toHaveBeenCalledTimes(1)
+  })
+  it('行字段更正保留未知对象与来源，不把内部键或JSON变成可编辑列', () => {
+    const change = vi.fn()
+    const row = { description: '商品', quantity: '2', metadata: { flag: true }, source_pages: [1, 2] }
+    render(<FieldRowsEditor fieldKey="line_items" label="货物明细" value={[row]} onChange={change} />)
+    expect(screen.queryByRole('columnheader', { name: 'metadata' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'source_pages' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('货物明细第1行货物描述'), { target: { value: '更正商品' } })
+    expect(change).toHaveBeenLastCalledWith([{ ...row, description: '更正商品' }])
+    expect(change.mock.lastCall?.[0][0].metadata).toBe(row.metadata)
+  })
   it('恢复原识别值保留金额原串并清除未提交说明', () => {
     const change = vi.fn(), confirm = vi.fn()
     const machine: ParsedField = { ...amount, value: '90071992547409.90', status: 'accepted' }
@@ -100,11 +127,12 @@ describe('字段核实', () => {
     expect(confirm).toHaveBeenCalledWith('已核实原件第1页')
   })
 
-  it('表格输入损坏时清空提交值，不能沿用上一次有效结果', () => {
-    const change = vi.fn()
-    render(<FieldEvidenceEditor field={{ ...amount, kind: 'json', label: '货物明细', value: [{ amount: '123.45' }] }} onChange={change} onConfirm={vi.fn()} />)
+  it('表格输入损坏时保留原值并反馈无效草稿', () => {
+    const change = vi.fn(), valid = vi.fn()
+    render(<FieldEvidenceEditor field={{ ...amount, kind: 'json', label: '货物明细', value: [{ amount: '123.45' }] }} onChange={change} onConfirm={vi.fn()} onValidityChange={valid} />)
     fireEvent.change(screen.getByLabelText('货物明细明细'), { target: { value: '[broken' } })
-    expect(change).toHaveBeenLastCalledWith(null)
+    expect(change).not.toHaveBeenCalled()
+    expect(valid).toHaveBeenLastCalledWith(false)
     expect(screen.getByText(/明细格式有误/)).toBeTruthy()
   })
 

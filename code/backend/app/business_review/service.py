@@ -204,6 +204,9 @@ def _finding(result: RuleResult) -> dict:
     }
     if result.rule_id == "SUPPORTING__BUYER":
         finding["business_conflict"] = "BUYER_BORROWER_RULE_CONFLICT"
+    if result.rule_id == 'PARSING_READY' and getattr(result, 'field_verification_only', False):
+        finding['field_verification_only'] = True
+        finding['requires_resolution'] = False
     if finding["node_type"] == "semantic" and raw_status == "warn" and not result.automation_blocked:
         finding["tier"] = "semantic_rule"
     if getattr(result, 'document_ids', None) is not None:
@@ -381,7 +384,8 @@ def persist_working_values(task, actor_id=None):
             doc.fields, doc.field_sources = fields, sources
 
 
-def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_snapshot=None):
+def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_snapshot=None,
+                    change_scope=None):
     """Compute on a loaded snapshot; no database work or transaction required."""
     from .c1 import VERSION
     from .c1_workflow import run_c1
@@ -405,7 +409,12 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
         for n in findings)] if (previous_run and
         (previous_run.decision_model or {}).get('version') == VERSION) else []
     options = {'previous_findings': previous_findings, 'rule_snapshot': rule_snapshot}
-    decision = (run_c1(task, findings, _has_complete_source_location, review_all=True, **options) if run_models else
+    if run_models and previous_run and (change_scope or {}).get('kind') == 'rules':
+        from .scoped_review import evaluate_selected
+        decision = evaluate_selected(task, findings, previous_run, change_scope, rule_snapshot,
+                                     _has_complete_source_location)
+    else:
+        decision = (run_c1(task, findings, _has_complete_source_location, review_all=True, **options) if run_models else
                 {"status": "pending", "runs": [], "calls": [], "skipped": [],
                  "reason": "当前字段已刷新；待通过现有重新审核入口执行本轮C1，未沿用旧AI结论。"})
     reused = set(decision.get('reused_rule_ids') or [])
@@ -416,6 +425,8 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
                 finding['reused_from_run_id'] = previous_run.id
                 finding['reused_from_input_hash'] = previous_run.input_hash
                 finding['reused_from_task_version'] = (old[finding['finding_id']].get('initial_review_basis') or {}).get('task_version')
+                if (change_scope or {}).get('kind') == 'rules':
+                    continue  # Already retained the complete saved row, including its basis and audit.
                 finding['risk_level'] = old[finding['finding_id']].get('risk_level')
                 finding['risk_reason'] = old[finding['finding_id']].get('risk_reason')
                 finding['related_fields'] = deepcopy(old[finding['finding_id']].get('related_fields') or [])

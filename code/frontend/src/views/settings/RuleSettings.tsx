@@ -118,7 +118,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
       setSelected(row)
       setVersions(previous => [row, ...previous])
       form.setFieldsValue(editorValues(row))
-      message.success(`已保存 v${row.version}；未重审任何任务`)
+      message.success(`已保存 v${row.version}；可在案件明细中重新审核本项`)
     } catch (error) {
       if (request === editorRequest.current) setEditorError(apiErrorMessage(error, '保存尚未确认，请重新读取版本后核对'))
     } finally { if (request === editorRequest.current) setSaving(false) }
@@ -135,7 +135,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   return <section className="rule-settings" aria-label="规则维护">
     <div className="rule-settings-heading">
       <div><Typography.Title level={4}>规则维护</Typography.Title>
-        <Typography.Text type="secondary">保存生成新版本，旧审核不变；需要应用新规则时，请在任务中显式重审。</Typography.Text></div>
+        <Typography.Text type="secondary">保存后，在案件审核明细中选择“重新审核本项”即可应用；历史记录保留。</Typography.Text></div>
       <Button onClick={() => void load()} loading={loading} disabled={saving}>刷新目录</Button>
     </div>
     {!reviewBindingConnected && <Alert type="warning" showIcon

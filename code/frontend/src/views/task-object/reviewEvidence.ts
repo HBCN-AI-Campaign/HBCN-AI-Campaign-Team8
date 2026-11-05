@@ -2,23 +2,78 @@ import type { FieldSource } from '@/types'
 
 export type EvidenceDocument = { doc_code: string; pdf_file?: string | null }
 
+export function reviewDisplayText(value: string): string {
+  const text = value.replace(/(?:<|&lt;)br\s*\/?(?:>|&gt;)/gi, '\n')
+    .replace(/(?:<|&lt;)\/?(?:strong|b|em|i)(?:>|&gt;)/gi, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+  let hasTable = false
+  const plain = text.replace(/(?:<|&lt;)(\/?)(table|thead|tbody|tfoot|tr|td|th)\b[^>]*?(?:>|&gt;)/gi,
+    (_, closing: string, tag: string) => {
+      hasTable = true
+      if (!closing) return ''
+      return /^(td|th)$/i.test(tag) ? '\t' : '\n'
+    })
+  return hasTable ? plain.replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{2,}/g, '\n').trim()
+    .replace(/\t[ \t]*/g, ' | ') : plain
+}
+
+function evidenceRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+// Business content is explicit; provenance and verification metadata stay on source.
+function evidenceText(value: unknown, seen = new Set<object>()): string {
+  if (value == null) return ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (typeof value !== 'object' || seen.has(value)) return ''
+  seen.add(value)
+  let text = ''
+  if (Array.isArray(value)) {
+    text = value.map(cell => evidenceText(cell, seen)).filter(cell => cell !== '').join('；')
+  } else {
+    const record = value as Record<string, unknown>
+    const firstContent = (keys: string[]) => {
+      for (const key of keys) {
+        const cell = evidenceText(record[key], seen)
+        if (cell !== '') return cell
+      }
+      return ''
+    }
+    const excerpt = firstContent(['text', 'quote', 'excerpt', 'content'])
+    if (excerpt) text = excerpt
+    else {
+      const businessValue = firstContent(['value', 'working_value', 'display_value', 'normalized_value'])
+      const label = firstContent(['label', 'field_label', 'field_name', 'name'])
+      text = businessValue !== '' ? [label, businessValue].filter(cell => cell !== '').join('：')
+        : firstContent(['rows', 'items', 'fields', 'values', 'evidence', 'evidence_refs']) || label
+    }
+  }
+  seen.delete(value)
+  return text
+}
+
 // Use coordinates recorded on this review, never coordinates from newer field extraction.
 export function reviewEvidenceRows(value: unknown, documents: EvidenceDocument[] = []) {
-  if (!Array.isArray(value)) return value == null ? [] : [{ text: String(value), source: null }]
-  return value.map(row => {
-    const record = row && typeof row === 'object' && !Array.isArray(row) ? row as Record<string, unknown> : null
+  const rows = Array.isArray(value) ? value : value == null ? [] : [value]
+  return rows.map(row => {
+    const record = evidenceRecord(row)
     const rawSource = Array.isArray(row) ? row[3] : record?.source ?? record
-    let source: FieldSource | null = rawSource && typeof rawSource === 'object' ? { ...rawSource } : null
+    const sourceRecord = evidenceRecord(rawSource)
+    const source: FieldSource | null = sourceRecord ? { ...sourceRecord } : null
     if (source && !source.pdf_file && source.doc_code) {
       const matches = documents.filter(doc => doc.doc_code === source!.doc_code)
       if (matches.length === 1) source.pdf_file = matches[0].pdf_file
     }
-    const text = Array.isArray(row)
-      ? row.slice(0, 3).filter(cell => cell != null && cell !== '' && typeof cell !== 'object').join('：')
-      : record ? Object.entries(record)
-        .filter(([key, cell]) => !['page', 'bbox', 'pdf_file'].includes(key) && (cell == null || typeof cell !== 'object'))
-        .map(([key, cell]) => `${key}：${String(cell ?? '')}`).join('；') : String(row ?? '')
-    return { text, source }
+    const content = Array.isArray(row)
+      ? row.slice(0, 3).map(cell => evidenceText(cell)).filter(cell => cell !== '').join('：')
+      : evidenceText(row)
+    const text = content || (source ? '原文引用' : '')
+    const verification = record?.verification_status ?? sourceRecord?.verification_status
+    const note = record?.verification_note ?? sourceRecord?.verification_note
+    const sourceNote = verification === 'unknown'
+      ? '原文引用尚未核验，请以原件为准；本引用不提供可靠定位。'
+      : typeof note === 'string' ? note : ''
+    return { text: reviewDisplayText(text), source, sourceNote }
   }).filter(row => row.text || row.source?.doc_code || row.source?.pdf_file)
 }
 

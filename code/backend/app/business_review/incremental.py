@@ -71,11 +71,11 @@ def _rule_revisions(finding, snapshot, source_mapping):
 
 def batch_rule_dependencies(findings, snapshot):
     """Match C1 material batches and bind every prompt actually shared with a finding."""
-    from .c1 import review_batch_key
+    from .c1 import Question, review_batch_key, review_batches
     from .c1_rule_review import _source_rule
     from .c1_workflow import node_type
 
-    groups = {}
+    pending, sources = [], {}
     for finding in findings:
         if (finding.get('tier') == 'parse_quality'
                 or node_type(finding['rule_id']) != 'business_c1'
@@ -89,11 +89,16 @@ def batch_rule_dependencies(findings, snapshot):
             # editable prompt and inherit only the source group's docs.
             docs = definition.get('docs') or []
             definition = {'docs': docs, 'sub_rules': [{'docs': docs}]}
-        key = (review_batch_key({'source_definition': definition}),
-               (finding.get('transaction_scope') or {}).get('scope_id'))
-        groups.setdefault(key, []).append((finding, mapping))
+        sources[finding['finding_id']] = (finding, mapping)
+        revision = (snapshot or {}).get('rules', {}).get(rule_id) or {}
+        pending.append((Question(finding['finding_id'], ''), {
+            'source_definition': definition, 'transaction_scope': finding.get('transaction_scope'),
+            'rule_settings': {'dependencies': revision.get('dependencies') or []}}))
     dependencies = {}
-    for key, members in groups.items():
+    for batch, _ in review_batches({}, pending):
+        members = [sources[q.id] for q, _ in batch]
+        types = sorted(set().union(*(set(review_batch_key(rule)) for _, rule in batch)))
+        group_id = _digest([q.id for q, _ in batch])
         peers = [[finding['finding_id'], {
             'revision': _rule_revisions(finding, snapshot, mapping) if snapshot is not None else None,
             'definition_hash': _digest(mapping.get('source_definition')),
@@ -103,7 +108,8 @@ def batch_rule_dependencies(findings, snapshot):
         }]
                  for finding, mapping in members]
         for finding, _ in members:
-            dependencies[finding['finding_id']] = {'document_types': list(key[0]), 'peers': peers,
+            dependencies[finding['finding_id']] = {'group_id': group_id,
+                'document_types': types, 'peers': peers,
                 'transaction_scope': finding.get('transaction_scope')}
     return dependencies
 

@@ -29,7 +29,8 @@ INSTRUCTION = (
     '字段读数、工作推断与原件独立核实分开，不把候选解释升级为已证实事实。'
     'value返回{relations:[{kind,from_doc_id,to_doc_id,association_status,reason,evidence_refs}],'
     'unmatched_references:[字符串]}。kind为payment_drawdown/payment_contract/payment_support/'
-    'material_contract/material_reference；端点只能是本任务真实doc_id。association_status为supported（有依据的工作关联）'
+    'material_contract/material_reference；from_doc_id/to_doc_id必须填documents[].doc_id的整数，'
+    '不要填doc_code字符串。端点只能是本任务真实doc_id。association_status为supported（有依据的工作关联）'
     '或uncertain（不能消歧的候选），无依据不强连。先列本PI直接关系，支持材料可用material_contract串联。'
     '角色严格为：payment_drawdown=本PI→提款指令；payment_contract=本PI→商业合同；'
     'payment_support=本PI→订单/发票/运单/报关单；material_contract=订单/发票/运单/报关单→商业合同。'
@@ -131,6 +132,70 @@ def _unassigned_document_ids(documents, groups):
                   if d['type_code'] in SUPPORT and d['doc_id'] not in assigned)
 
 
+def _relation_document_ids(raw_relation, documents):
+    """Resolve exact authorized document codes without inferring a relationship."""
+    if not isinstance(raw_relation, dict):
+        return raw_relation, None
+    normalized = deepcopy(raw_relation)
+    resolved = {}
+    for key in ('from_doc_id', 'to_doc_id'):
+        reported = normalized.get(key)
+        if not isinstance(reported, str):
+            continue
+        matches = [doc for doc in documents if doc['doc_code'] == reported]
+        if len(matches) == 1:
+            normalized[key] = matches[0]['doc_id']
+            resolved[key] = {'reported': reported, 'doc_id': matches[0]['doc_id']}
+    return normalized, resolved or None
+
+
+def restore_legacy_relation_ids(receipt, documents):
+    """Recover exact document-code identities rejected by the old numeric DTO.
+
+    Preserve model status and all original rejected input; never infer an edge.
+    """
+    output = deepcopy(receipt)
+    by_id = {doc['doc_id']: doc for doc in documents}
+    by_code = {doc['doc_code']: doc for doc in documents}
+    roles = {'payment_drawdown': ({'PAYMENT_INSTRUCTION'}, {'DRAWDOWN_INSTRUCTION'}),
+             'payment_contract': ({'PAYMENT_INSTRUCTION'}, {'COMMERCIAL_CONTRACT'}),
+             'payment_support': ({'PAYMENT_INSTRUCTION'}, SUPPORT - {'COMMERCIAL_CONTRACT'}),
+             'material_contract': (SUPPORT - {'COMMERCIAL_CONTRACT'}, {'COMMERCIAL_CONTRACT'}),
+             'material_reference': (SUPPORT, SUPPORT)}
+    for group in output.get('groups') or []:
+        if group.get('association_source') == 'maker':
+            continue
+        for rejected in group.get('invalid_relations') or []:
+            if rejected.get('error') != 'invalid_relation_schema':
+                continue
+            raw = rejected.get('raw_relation')
+            normalized, resolved = _relation_document_ids(raw, documents)
+            if not resolved:
+                continue
+            try:
+                relation = Relation.model_validate(normalized)
+            except (ValueError, TypeError):
+                continue
+            left, right = by_id.get(relation.from_doc_id), by_id.get(relation.to_doc_id)
+            allowed_left, allowed_right = roles[relation.kind]
+            if (not left or not right or left['doc_id'] == right['doc_id']
+                    or left['type_code'] not in allowed_left or right['type_code'] not in allowed_right
+                    or (relation.kind.startswith('payment_') and left['doc_id'] != group.get('payment_doc_id'))):
+                continue
+            if any(ref.get('doc_code') not in by_code or
+                   ('doc_id' in ref and ref['doc_id'] != by_code[ref['doc_code']]['doc_id'])
+                   for ref in relation.evidence_refs):
+                continue
+            edge = relation.model_dump()
+            if edge not in group.setdefault('relations', []):
+                group['relations'].append(edge)
+                group.setdefault('relation_identity_resolutions', []).append({
+                    'method': 'exact_authorized_doc_code', 'raw_relation': deepcopy(raw),
+                    'resolved_endpoints': resolved})
+    output['unassigned_document_ids'] = _unassigned_document_ids(documents, output.get('groups') or [])
+    return output
+
+
 def resolve_groups(task, *, run_models, previous_run=None):
     from ..assistant_business import run_business_analysis
     payload = association_payload(task)
@@ -143,7 +208,7 @@ def resolve_groups(task, *, run_models, previous_run=None):
     if (isinstance(saved, dict) and saved.get('input_basis') == basis
             and isinstance(saved.get('receipt'), dict)
             and saved.get('status') in {'awaiting_confirmation', 'confirmed', 'saved', 'reviewing'}):
-        return deepcopy(saved['receipt'])
+        return restore_legacy_relation_ids(saved['receipt'], payload['documents'])
     if not payload['items']:
         if any(d['type_code'] in SUPPORT for d in payload['documents']):
             receipt['groups'] = [{'scope_id': 'unassigned:trade-materials',
@@ -154,7 +219,7 @@ def resolve_groups(task, *, run_models, previous_run=None):
         return receipt
     old = ((getattr(previous_run, 'decision_model', None) or {}).get('transaction_groups') or {})
     if old.get('version') == VERSION and old.get('input_basis') == basis and old.get('execution_status') == 'completed':
-        return {**deepcopy(old), 'reused_from_run_id': previous_run.id}
+        return {**restore_legacy_relation_ids(old, payload['documents']), 'reused_from_run_id': previous_run.id}
     if not run_models:
         receipt['groups'] = [{'scope_id': 'payment:' + d['doc_code'],
             'payment_doc_id': d['doc_id'], 'relations': [], 'unmatched_references': [],
@@ -182,8 +247,9 @@ def resolve_groups(task, *, run_models, previous_run=None):
         try:
             value = GroupValue.model_validate(row.get('value'))
             for raw_relation in value.relations:
+                relation_input, identity_resolution = _relation_document_ids(raw_relation, payload['documents'])
                 try:
-                    relation = Relation.model_validate(raw_relation)
+                    relation = Relation.model_validate(relation_input)
                 except (ValueError, TypeError):
                     group.setdefault('invalid_relations', []).append({
                         'error': 'invalid_relation_schema', 'raw_relation': deepcopy(raw_relation)})
@@ -212,6 +278,11 @@ def resolve_groups(task, *, run_models, previous_run=None):
                         'raw_relation': relation.model_dump()})
                 else:
                     group['relations'].append(relation.model_dump())
+                    if identity_resolution:
+                        group.setdefault('relation_identity_resolutions', []).append({
+                            'method': 'exact_authorized_doc_code',
+                            'raw_relation': deepcopy(raw_relation),
+                            'resolved_endpoints': identity_resolution})
             group['unmatched_references'] = value.unmatched_references
             if group.get('invalid_relations'):
                 receipt['execution_status'] = 'incomplete'

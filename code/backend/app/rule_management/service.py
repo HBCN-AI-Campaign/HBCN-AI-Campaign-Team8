@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from sqlalchemy import inspect, select, update
+from sqlalchemy.exc import DBAPIError
 
 from ..models import Role
 from .catalog import digest, field_catalog, initial_catalog
@@ -73,9 +74,16 @@ def get_revision(db, rule_id, version=None):
 
 
 def list_rules(db):
-    require_ready(db)
-    rows = db.scalars(select(RuleRevision).join(RuleHead,
-        (RuleRevision.rule_id == RuleHead.rule_id) & (RuleRevision.version == RuleHead.current_version))).all()
+    # Read the actual revisions once; no schema/existence probes on this path.
+    try:
+        rows = db.scalars(select(RuleRevision).join(RuleHead,
+            (RuleRevision.rule_id == RuleHead.rule_id) & (RuleRevision.version == RuleHead.current_version))).all()
+    except DBAPIError as exc:
+        if getattr(exc.orig, 'sqlstate', None) == '42P01' or 'no such table' in str(exc.orig):
+            raise CatalogUnavailable("规则维护尚未迁移；请由 QA 执行显式模块迁移，保存未发生") from exc
+        raise
+    if not rows:
+        raise CatalogUnavailable("规则目录尚未初始化；请由 QA 执行显式模块迁移，保存未发生")
     return sorted([serialize(row) for row in rows], key=lambda row: (row["rule_no"], row["sub_no"]))
 
 

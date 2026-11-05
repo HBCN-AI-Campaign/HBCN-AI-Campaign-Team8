@@ -10,7 +10,7 @@ export function useSupplement(
   code: string,
   onDetailRefresh: (d: TaskDetail, supplemented?: boolean) => void,
   message: MessageInstance,
-  onSubmitted?: (task: TaskOut) => void,
+  onSubmitted?: (task: TaskOut, hasMaterialChanges: boolean) => void,
   currentInputDigest = '',
 ) {
   const [supping, setSupping] = useState(false)
@@ -68,6 +68,8 @@ export function useSupplement(
     }
     if (!inputDigest || parsing) { message.info('请等待材料版本读取及文件识别完成'); return }
     const current = generation.current
+    const submittedDocuments = documents ?? suppDocuments
+    const hasMaterialChanges = field_updates.length > 0 || submittedDocuments.length > 0
     submitting.current = true
     setSupping(true)
     let accepted = false
@@ -76,7 +78,7 @@ export function useSupplement(
         note: suppNote,
         field_updates,
         input_digest: inputDigest,
-        documents: documents ?? suppDocuments,
+        documents: submittedDocuments,
       })
       if (current !== generation.current || currentCode.current !== code) return
       accepted = true
@@ -86,8 +88,10 @@ export function useSupplement(
       setSuppDocuments([])
       setSuppNote('')
       setInputDigest('')
-      message.success('补件已保存并提交审核，请查看后台处理进度')
-      submitted.current?.(receipt)
+      message.success(['queued', 'running'].includes(receipt.execution?.status ?? '')
+        ? '补充内容已保存，审核正在后台处理'
+        : '补充内容已保存，请查看当前审核结果')
+      submitted.current?.(receipt, hasMaterialChanges)
       const fresh = await api.taskDetail(code)
       if (current !== generation.current || currentCode.current !== code) return
       onDetailRefresh(fresh, true)

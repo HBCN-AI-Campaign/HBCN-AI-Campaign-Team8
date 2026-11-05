@@ -4,18 +4,14 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   App as AntdApp,
   Alert,
-  Badge,
   Button,
   Card,
   Collapse,
-  Drawer,
-  Dropdown,
   Empty,
   Form,
   Input,
   Modal,
   Space,
-  Spin,
   Splitter,
   Select,
   Table,
@@ -41,7 +37,7 @@ import { useAuthStore } from '@/stores/auth'
 import { api, apiErrorMessage } from '@/api'
 import { downloadSupportingMaterialsExcel } from '@/supportingExport'
 import { http } from '@/api'
-import { checkText, checkType, DIMENSION_NAME, statusText, statusType, typeLabel } from '@/utils'
+import { DIMENSION_NAME, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import type { BusinessReviewFinding, CheckResult, DocumentOut, ExecutionInfo, FieldSource, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
@@ -49,11 +45,11 @@ import { useBusinessReview } from './task-object/hooks/useBusinessReview'
 import { usePdfLocator } from './task-object/hooks/usePdfLocator'
 import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
-import MaterialSidebar from './task-object/MaterialSidebar'
-import TaskBusinessOverview from './task-object/TaskBusinessOverview'
+import MaterialSidebar, { materialDisplayName } from './task-object/MaterialSidebar'
+import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
+import PaymentReviewSummary from './task-object/PaymentReviewSummary'
 import WorkbenchAssistant from './task-object/WorkbenchAssistant'
 import TaskMailPanel from './task-object/TaskMailPanel'
-import TaskAssociationPanel from './task-object/TaskAssociationPanel'
 import './task-object/TaskReviewWorkspace.css'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
@@ -61,23 +57,10 @@ import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEviden
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
 import FieldResolutionNotice from './task-object/FieldResolutionNotice'
 import { findingNeedsAction, summarizeReview } from './task-object/reviewSnapshot'
-import { aiExecutionError, countRisks, findingRisk, findingsForRisk, findingsForScopeWithChecks, highestRisk, riskLabels, type RiskFilter } from './task-object/reviewRisk'
-import { validReviewLocation } from './task-object/reviewEvidence'
+import { countRisks, findingNotApplicable, findingRisk, findingsForRisk, findingsForScopeWithChecks, highestRisk, isParsingDiagnostic, riskLabels, type RiskFilter } from './task-object/reviewRisk'
+import { reviewDisplayText } from './task-object/reviewEvidence'
 import GlossaryText from './task-object/glossary/GlossaryText'
 import { useGlossary } from './task-object/glossary/useGlossary'
-
-async function processReportErrorMessage(error: unknown): Promise<string> {
-  if (axios.isAxiosError(error) && error.response?.status === 409) {
-    let data = error.response.data
-    if (data instanceof Blob) {
-      try { data = JSON.parse(await data.text()) } catch { /* Keep the state-specific fallback. */ }
-    }
-    const detail = typeof data?.detail === 'string' ? data.detail.trim() : ''
-    if (detail === '尚无审核记录可导出过程报告') return '审核过程报告尚未生成，请等待首轮审核结果。'
-    return detail || '当前任务状态暂不支持查看或下载审核过程报告。'
-  }
-  return apiErrorMessage(error, '审核过程报告暂时无法查看或下载。')
-}
 
 export default function TaskObjectView({ taskCode }: { taskCode?: string } = {}) {
   const { code: routeCode = '' } = useParams<{ code: string }>()
@@ -94,11 +77,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview } = useBusinessReview(code, false)
   const reviewLoaded = !reviewLoading && review !== null
   const reviewVerified = reviewLoaded && review.is_current
-  const processReportAvailable = Boolean(review?.run_id) && !reviewReadError
   const reviewFindings = review?.findings ?? []
   const reviewPending = reviewFindings.filter(findingNeedsAction).length
-  const ruleSnapshot = review?.decision_model?.rule_settings_snapshot
-  const ruleSnapshotHash = ruleSnapshot?.status === 'recorded' ? ruleSnapshot.snapshot_hash : null
   const [refreshingParsing, setRefreshingParsing] = useState(false)
   const [resolvingFieldsWithAi, setResolvingFieldsWithAi] = useState(false)
   const [fieldResolutionError, setFieldResolutionError] = useState<string | null>(null)
@@ -113,14 +93,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
   const [selectedField, setSelectedField] = useState<{ docId: number; fieldKey: string; label: string } | null>(null)
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all')
-  const [reviewActionsOpen, setReviewActionsOpen] = useState(false)
-  const [taskDrawerOpen, setTaskDrawerOpen] = useState(false)
+  const [focusRequest, setFocusRequest] = useState(0)
   const [focusedFindingId, setFocusedFindingId] = useState<string | null>(null)
+  const [linkedFindingIds, setLinkedFindingIds] = useState<string[]>([])
   const [assistantCollapsed, setAssistantCollapsed] = useState(false)
   const [assistantExpanded, setAssistantExpanded] = useState(false)
-  const [allRulesOpen, setAllRulesOpen] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
-  const [associationOpen, setAssociationOpen] = useState(false)
   const [association, setAssociation] = useState<TaskAssociationOut | null>(null)
   const [associationLoading, setAssociationLoading] = useState(false)
   const [associationError, setAssociationError] = useState('')
@@ -142,22 +120,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setSelectedField(null)
     setRiskFilter('all')
     setFocusedFindingId(null)
-    setTaskDrawerOpen(false)
-    setReviewActionsOpen(false)
-    setAssociationOpen(false)
-    setAllRulesOpen(false)
-  }, [code])
-  useEffect(() => {
-    if (reviewReadError) setReviewActionsOpen(true)
-  }, [reviewReadError])
-  const [processReportPreviewHtml, setProcessReportPreviewHtml] = useState<string | null>(null)
-  const [processReportPreviewError, setProcessReportPreviewError] = useState<string | null>(null)
-  const [processReportPreviewLoading, setProcessReportPreviewLoading] = useState(false)
-  const reportRequest = useRef(0)
-  const reportController = useRef<AbortController | null>(null)
-  useEffect(() => () => {
-    reportRequest.current += 1
-    reportController.current?.abort()
   }, [code])
   const canReview = role === 'reviewer'
   const canEdit = role === 'operator'
@@ -181,6 +143,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   } = checks
   const taskReady = detail?.task_code === code && !loadError
   const reviewExecution = review?.execution ?? (detail?.task_code === code ? detail.execution : null) ?? null
+  const incompleteExecutionLabel = taskReady && detail?.status !== 'completed'
+    ? reviewExecution?.status === 'failed' ? '审核未完成'
+      : reviewExecution?.status === 'interrupted' ? '审核已中断' : null
+    : null
   useEffect(() => {
     if (!code) return
     const request = ++associationRequest.current
@@ -191,7 +157,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
     }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
     return () => { associationRequest.current += 1 }
-  }, [associationOpen, code, review?.run_id, detail?.association_status, reviewExecution?.status])
+  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status])
   const reviewFailureCount = review?.is_current
     ? review.findings.filter(finding => finding.c1_review?.service_error).length : 0
   const serverProcessing = ['queued', 'running'].includes(reviewExecution?.status ?? '')
@@ -201,104 +167,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setDetail(d)
     void refreshResults().catch(() => {})
     if (!supplemented) void loadReview(false, true)
-    // 补件确认提交后查看材料；审核完成与否由 execution 展示。
-    if (supplemented) setActiveTab('parsing-evidence')
-  }, message, (accepted) => {
+  }, message, (accepted, hasMaterialChanges) => {
     setDetail(previous => previous?.task_code === code ? { ...previous, ...accepted } : previous)
-    setActiveTab('parsing-evidence')
+    setActiveTab(hasMaterialChanges ? 'parsing-evidence' : 'review')
     void loadReview(false, true)
   }, reviewLoaded && detail?.status === 'need_supplement'
     ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '')
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
-  const graph = useObjectGraph(detail, results, association)
+  const graph = useObjectGraph(detail, results, association, review)
 
   const canSupplement = canEdit && detail?.status === 'need_supplement'
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
-  const actionableFindings = reviewVerified
-    ? reviewFindings.filter(finding => findingNeedsAction({ ...finding, resolution: null }))
-    : []
-  const resolvedFindings = actionableFindings.filter((finding) => Boolean(finding.resolution)).length
-  const resolutionProgress = actionableFindings.length
-    ? Math.round((resolvedFindings / actionableFindings.length) * 100)
-    : 0
-
-  const downloadBusinessReport = async () => {
-    const generation = pageGeneration.current
-    try {
-      const blob = await api.downloadBusinessReviewReport(code)
-      if (!isCurrentPage(generation)) return
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `business-review-${code}.html`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      message.success('审核报告已下载')
-    } catch {
-      // The shared API interceptor displays the server error.
-    }
-  }
-
-  const downloadBusinessProcessReport = async () => {
-    if (!processReportAvailable) return
-    const generation = pageGeneration.current
-    try {
-      const blob = await api.downloadBusinessReviewProcessReport(code, { silent: true })
-      if (!isCurrentPage(generation)) return
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `business-review-process-${code}.html`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
-      message.success('审核过程报告已下载；报告含未决项，不构成审批结论')
-    } catch (error) {
-      const reason = await processReportErrorMessage(error)
-      if (isCurrentPage(generation)) message.error(reason)
-    }
-  }
-
-  const closeProcessReportPreview = () => {
-    reportRequest.current += 1
-    reportController.current?.abort()
-    reportController.current = null
-    setProcessReportPreviewHtml(null)
-    setProcessReportPreviewError(null)
-    setProcessReportPreviewLoading(false)
-  }
-
-  const previewBusinessProcessReport = async () => {
-    const generation = pageGeneration.current
-    if (!isCurrentPage(generation) || !processReportAvailable) return
-    const request = ++reportRequest.current
-    reportController.current?.abort()
-    const controller = new AbortController()
-    reportController.current = controller
-    setProcessReportPreviewLoading(true)
-    setProcessReportPreviewHtml(null)
-    setProcessReportPreviewError(null)
-    try {
-      const blob = await api.downloadBusinessReviewProcessReport(code, { silent: true, signal: controller.signal })
-      if (controller.signal.aborted || !isCurrentPage(generation) || request !== reportRequest.current) return
-      const html = await blob.text()
-      if (isCurrentPage(generation) && request === reportRequest.current) setProcessReportPreviewHtml(html)
-    } catch (error) {
-      if (controller.signal.aborted) return
-      const reason = await processReportErrorMessage(error)
-      if (isCurrentPage(generation) && request === reportRequest.current) {
-        setProcessReportPreviewError(reason)
-      }
-    } finally {
-      if (reportController.current === controller) reportController.current = null
-      if (isCurrentPage(generation) && request === reportRequest.current) setProcessReportPreviewLoading(false)
-    }
-  }
-
   // 初始加载：详情和结果先并行，两路结束后自动读取业务审核。
   useEffect(() => {
     setSelectedDocumentId(null)
@@ -331,8 +211,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     inlineCommand.current = null
     setRefreshingParsing(false); setResolvingFieldsWithAi(false)
     setFieldResolutionError(null); setFieldResolutionNotice(null)
-    reportRequest.current += 1
-    setProcessReportPreviewHtml(null); setProcessReportPreviewError(null); setProcessReportPreviewLoading(false)
   }, [code])
 
   const openEdit = (row: RowData) => {
@@ -531,7 +409,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }
 
   const detailColumns: ColumnsType<RowData> = [
-    { title: '项目', dataIndex: 'label', width: 180 },
+    { title: '项目', dataIndex: 'label', width: 180, render: (label: string) =>
+      (detail?.documents ?? []).reduce((text, doc) => doc.doc_code
+        ? text.split(doc.doc_code).join(materialDisplayName(doc, detail?.documents ?? [])) : text, label) },
     {
       title: '值',
       dataIndex: 'value',
@@ -539,7 +419,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         const editable = canEdit && !!(row.source?.doc_id && row.source?.field_key)
         return (
           <span className="rule-value-cell">
-            <span className={row.flag === 'bad' ? 'badvalue' : undefined}>{v}</span>
+            <span className={row.flag === 'bad' ? 'badvalue' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{reviewDisplayText(v)}</span>
             {editable && (
               <Tooltip title="更正该字段抓取值">
                 <Button
@@ -556,13 +436,13 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       },
     },
     {
-      title: '原文定位',
+      title: '看原文',
       width: 120,
       align: 'center',
       render: (_, row) =>
         row.source?.pdf_file ? (
           <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => pdf.locateRow(row.source)}>
-            定位原文
+            看原文
           </Button>
         ) : (
           <span className="muted">—</span>
@@ -653,15 +533,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }
 
   const currentRiskFindings = reviewVerified
-    ? findingsInScope.filter(finding => finding.rule_id !== 'PARSING_READY')
+    ? findingsInScope.filter(finding => !isParsingDiagnostic(finding))
     : []
+  const parsingFindings = findingsInScope.filter(isParsingDiagnostic)
+  const businessChecks = fieldRelatedChecks.filter(check => !isParsingDiagnostic({ tier: '', rule_id: check.rule_id }))
   const riskCounts = countRisks(currentRiskFindings)
-  const visibleRiskFindings = findingsForRisk(findingsInScope, riskFilter, reviewVerified)
-  const riskFilteredChecks = riskFilter === 'all' ? fieldRelatedChecks
-    : fieldRelatedChecks.filter(check => {
+  const visibleRiskFindings = findingsForRisk(findingsInScope.filter(finding => !isParsingDiagnostic(finding)), riskFilter, reviewVerified)
+  const riskFilteredChecks = riskFilter === 'all' ? businessChecks
+    : businessChecks.filter(check => {
       const findings = currentRiskFindings.filter(finding => finding.rule_id === check.rule_id)
       return riskFilter === 'unrated' ? !findings.length || findings.some(finding => !findingRisk(finding))
-        : findings.some(finding => findingRisk(finding) === riskFilter)
+        : findingsForRisk(findings, riskFilter, reviewVerified).length > 0
     })
   const ruleGroups = groupByRuleNo(riskFilteredChecks)
   const relatedFindings = visibleRiskFindings
@@ -676,35 +558,29 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const numberedGroups = ruleGroups.filter((g) => g.no > 0)
   const countedGroups = numberedGroups
   const findingsForRule = (ruleIds: string[]) => currentRiskFindings.filter(finding => ruleIds.includes(finding.rule_id))
-  const renderRuleVerdict = (ruleIds: string[], fallbackStatus: string) => {
+  const renderRuleVerdict = (ruleIds: string[]) => {
     const findings = findingsForRule(ruleIds)
     const risk = highestRisk(findings)
-    const statuses = findings.map(finding => ({ pass: 'pass', fail: 'fail', needs_review: 'warn', not_applicable: 'skip' } as const)[finding.status])
-    const status = statuses.length
-      ? statuses.reduce((highest, next) => STATUS_RANK[next] > STATUS_RANK[highest] ? next : highest)
-      : fallbackStatus
-    const hasExecutionError = findings.some(finding => Boolean(aiExecutionError(finding)))
-    const label = hasExecutionError && status !== 'fail' ? 'AI执行失败'
-      : status === 'warn' ? '待核实' : checkText(status)
-    return <Tag className={risk ? `rule-risk-tag risk-${risk}` : undefined}
-      color={checkType(hasExecutionError && status !== 'fail' ? 'warn' : status)}>
-      {label}{risk ? ` · ${riskLabels[risk]}` : ''}
-    </Tag>
+    return risk ? <Tag className={`rule-risk-tag risk-${risk}`}>{riskLabels[risk]}</Tag>
+      : findings.length > 0 && findings.every(findingNotApplicable) ? <Tag>不适用</Tag> : null
   }
   const selectMaterial = (document: DocumentOut | null) => {
     setSelectedDocumentId(document?.id ?? null)
     setSelectedField(null)
     setFocusedFindingId(null)
+    setLinkedFindingIds([])
   }
   const showReview = (finding?: BusinessReviewFinding) => {
-    selectMaterial(null)
-    setRiskFilter('all')
+    if (finding && !findingsInScope.some(item => item.finding_id === finding.finding_id)) {
+      setSelectedDocumentId(null)
+      setSelectedField(null)
+    }
+    if (finding && !findingsForRisk([finding], riskFilter, reviewVerified).length) setRiskFilter('all')
     setActiveTab('review')
-    setReviewActionsOpen(true)
     setFocusedFindingId(finding?.finding_id ?? null)
-    setTaskDrawerOpen(false)
+    setFocusRequest(value => value + 1)
     window.setTimeout(() => document.getElementById(finding
-      ? `business-finding-${finding.finding_id}` : 'task-review-actions')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0)
+      ? `business-finding-${finding.finding_id}` : 'task-review-actions')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 180)
   }
   const selectField = (document: DocumentOut, fieldKey: string, label: string) => {
     setSelectedDocumentId(document.id)
@@ -731,13 +607,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }
   }
 
-  const renderSubRule = (r: CheckResult, index: number, count: number) => (
-    <div className="sub-rule" key={r.rule_id}>
+  const renderSubRule = (r: CheckResult, index: number, count: number, groupName: string) => {
+    const findings = findingsForRule([r.rule_id])
+    const expanded = findings.some(finding => finding.finding_id === focusedFindingId
+      || ['high', 'medium'].includes(findingRisk(finding) ?? ''))
+    const content = <div className="sub-rule" key={r.rule_id}>
+      {count === 1 && r.rule_name.trim() !== groupName.trim() &&
       <div className="sub-rule-head">
-        {count > 1 && <span className="sub-rule-number">（{index + 1}）</span>}
         <span className="rname">{r.rule_name}</span>
-        {renderRuleVerdict([r.rule_id], r.status)}
-      </div>
+      </div>}
+      <details className="review-rule-basis"><summary>适用规则</summary>
+        <p>{r.rule_text || '本项未提供规则正文。'}</p>
+      </details>
       {r.why && !(reviewVerified && relatedFindings.some(finding => finding.rule_id === r.rule_id)) && (
         <div className="why">
           <strong>判定说明：</strong>
@@ -745,7 +626,29 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           {canReview ? <GlossaryText as="span" text={r.why} index={glossary} /> : r.why}
         </div>
       )}
-      {r.detail?.length > 0 && (
+      {r.suggestion && !(reviewVerified && relatedFindings.some(finding => finding.rule_id === r.rule_id)) && (
+        <details className="review-finding-details">
+          <summary>完整分析与提醒</summary>
+          {canReview ? <GlossaryText as="span" text={r.suggestion} index={glossary} /> : r.suggestion}
+        </details>
+      )}
+      {review && relatedFindings.some(finding => finding.rule_id === r.rule_id) && <BusinessReviewPanel
+        inline
+        hasComparisonTable={Boolean(r.detail?.length)}
+        comparisonTable={r.detail?.length > 0 ? <Table<RowData> columns={detailColumns}
+          dataSource={toRows(r.detail)} size="small" bordered pagination={false} style={{ margin: '8px 0' }} /> : undefined}
+        existingSources={toRows(r.detail).map(row => row.source).filter((source): source is FieldSource => Boolean(source?.pdf_file))}
+        code={code}
+        review={{ ...review, findings: relatedFindings.filter(finding => finding.rule_id === r.rule_id) }}
+        loading={reviewLoading}
+        onRefresh={loadReview}
+        documents={detail?.documents ?? []}
+        canReview={canEdit && taskReady && detail?.status !== 'completed'}
+        onLocate={pdf.locateRow}
+        onReviewChanged={applyReview}
+        onProcessingFinished={async () => { await load() }}
+      />}
+      {r.detail?.length > 0 && !(review && relatedFindings.some(finding => finding.rule_id === r.rule_id)) && (
         <Table<RowData>
           columns={detailColumns}
           dataSource={toRows(r.detail)}
@@ -755,36 +658,24 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           style={{ margin: '8px 0' }}
         />
       )}
-      {r.suggestion && !(reviewVerified && relatedFindings.some(finding => finding.rule_id === r.rule_id)) && (
-        <div className="sug">
-          <strong>处理建议：</strong>
-          {canReview ? <GlossaryText as="span" text={r.suggestion} index={glossary} /> : r.suggestion}
-        </div>
-      )}
-      {review && relatedFindings.some(finding => finding.rule_id === r.rule_id) && <BusinessReviewPanel
-        inline
-        existingSources={toRows(r.detail).map(row => row.source).filter((source): source is FieldSource => validReviewLocation(source))}
-        code={code}
-        review={{ ...review, findings: relatedFindings.filter(finding => finding.rule_id === r.rule_id) }}
-        loading={reviewLoading}
-        onRefresh={loadReview}
-        documents={detail?.documents ?? []}
-        canReview={canEdit && taskReady && detail?.status !== 'completed'}
-        onLocate={pdf.locateRow}
-        onReviewChanged={applyReview}
-      />}
     </div>
-  )
+    return count > 1 ? <details className="sub-rule-disclosure" key={r.rule_id} open={expanded}>
+      <summary className="sub-rule-head"><span className="sub-rule-number">（{index + 1}）</span>
+        <span className="rname">{r.rule_name}</span>{renderRuleVerdict([r.rule_id])}</summary>
+      {content}
+    </details> : content
+  }
 
   const renderRuleChecks = (groups: RuleNoGroup[]) => groups.length ? (
-    <Collapse accordion className="task-numbered-rules" key={focusedFindingId ?? 'rules'}
+    <Collapse className="task-numbered-rules" key={`${review?.run_id}:${reviewVerified}:${relatedFindings.map(finding => `${finding.finding_id}:${findingRisk(finding)}`).join('|')}:${selectedDocumentId}:${selectedField?.fieldKey}:${riskFilter}:${focusedFindingId ?? 'rules'}:${focusRequest}`}
       defaultActiveKey={groups.filter(group => group.items.some(item => relatedFindings.some(finding =>
-        finding.finding_id === focusedFindingId && finding.rule_id === item.rule_id))).map(group => group.key)}
+        finding.rule_id === item.rule_id && (finding.finding_id === focusedFindingId
+          || reviewVerified && ['high', 'medium'].includes(findingRisk(finding) ?? ''))))).map(group => group.key)}
       items={groups.map((g) => ({
         key: g.key,
         label: (
           <span>
-            {renderRuleVerdict(g.items.map(item => item.rule_id), g.status)}
+            {renderRuleVerdict(g.items.map(item => item.rule_id))}
             <span className="rname">{g.name}</span>
             <span className="rule-dimension">
               {DIMENSION_NAME[g.dimension]}
@@ -793,11 +684,37 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           </span>
         ),
         children: <div className="sub-rules">
-          {g.items.map((item, index) => renderSubRule(item, index, g.items.length))}
+          {g.items.map((item, index) => renderSubRule(item, index, g.items.length, g.name))}
         </div>,
       }))}
     />
   ) : <Empty description="暂无对应检查结果" />
+
+  async function changeAssociationMode(required: boolean) {
+    const request = ++associationRequest.current
+    try {
+      const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations/mode`, { required })
+      if (request !== associationRequest.current) return
+      setAssociation(response.data); setAssociationError('')
+      await load()
+      message.success(required ? '后续审核将在材料关联完成后等待确认。' : '后续审核自动继续；如正在等待确认，已提交继续审核。')
+    } catch (error) {
+      if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联确认方式保存失败，请重试。'))
+    }
+  }
+
+  async function saveAssociation(payload: TaskAssociationUpdate) {
+    const request = ++associationRequest.current
+    try {
+      const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`, payload)
+      if (request !== associationRequest.current) return
+      setAssociation(response.data); setAssociationError('')
+      await Promise.all([load(), loadReview(false, true)])
+      message.success(response.data.status === 'awaiting_confirmation' ? '材料关联已保存，等待确认。' : '材料关联已保存，已提交审核。')
+    } catch (error) {
+      if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联保存未完成，请重试。'))
+    }
+  }
 
   const materialTree = (
         <aside className="task-reference-materials" aria-label="客户与材料">
@@ -806,6 +723,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             {detail?.customer_name_en && <p className="muted">{detail.customer_name_en}</p>}
             <p className="muted">客户号：{detail?.customer_no || '未提供'}</p>
             <MaterialSidebar documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
+              association={association} associationError={associationError}
+              canEditAssociation={canEdit && taskReady && detail?.status !== 'completed'}
+              associationLoading={associationLoading || serverProcessing}
+              onSaveAssociation={saveAssociation} onAssociationModeChange={changeAssociationMode}
               selectedId={selectedDocumentId} onSelect={selectMaterial}
               onOpenOriginal={(document: DocumentOut) => pdf.viewDoc(document.id)}
               findings={reviewVerified ? reviewFindings : []} current={reviewVerified}
@@ -817,28 +738,36 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const rulesTab = (
     <>
-      <div className="workbench-review-overview">
-        <div className="task-reference-overview">
-          <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId}
-            selectedField={selectedField} review={review} checks={currentChecks} loading={loading}
-            onSelectField={selectField} onSelectDocument={selectMaterial} onViewDocument={pdf.viewDoc}
-            onLocateEvidence={pdf.locateRow}
-            onSelectFinding={(id) => { setAllRulesOpen(true); showReview(reviewFindings.find(item => item.finding_id === id)) }} />
-        </div>
-      </div>
-      <Collapse className="workbench-rule-details" activeKey={allRulesOpen ? ['all-rules'] : []}
-        onChange={(keys) => setAllRulesOpen(keys.includes('all-rules'))}
-        items={[{ key: 'all-rules', label: '全部规则与字段比较', children: <>
+      <BusinessReviewPanel compact statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
+        onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
+        onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }} />
+      <PaymentReviewSummary documents={detail?.documents ?? []} review={review}
+        onRefresh={() => { void loadReview() }} refreshing={reviewLoading}
+        paymentMaterialIds={new Map(graph.nodes.filter(node => node.kind === 'payment' && node.doc)
+          .map(node => [node.doc!.id, (node.matchedSupports ?? []).map(support => support.doc.id)]))}
+        selectedDocumentId={selectedDocumentId} onSelectFindings={ids => {
+          setLinkedFindingIds(ids)
+          showReview(reviewFindings.find(item => item.finding_id === ids[0]))
+        }} />
+      <section className="workbench-unified-details" id="task-review-actions" aria-label="审核明细">
+      <header className="workbench-section-heading"><h3>审核明细</h3><span>展开查看比对、依据与处置</span></header>
       {(selectedMaterial || selectedField) && <div className="selected-material-head">
         <Tag color="blue" className="selected-material-tag">{selectedField
           ? `关联字段：${selectedField.label}`
-          : `正在审核：${typeLabel(selectedMaterial!.type_code)} · ${selectedMaterial!.doc_code}`}</Tag>
+          : `正在审核：${materialDisplayName(selectedMaterial!, detail?.documents ?? [])}`}</Tag>
         {selectedField && <Button size="small" onClick={() => setSelectedField(null)}>返回当前材料核对</Button>}
         {selectedMaterial && <Button size="small" onClick={() => { setSelectedDocumentId(null); setSelectedField(null) }}>显示全案核对</Button>}
       </div>}
-      <div className="risk-filter-bar review-risk-tools" role="group" aria-label="按 AI 风险筛选规则">
+      {linkedFindingIds.length > 1 && <details className="review-finding-details review-linked-findings">
+        <summary>相关审核明细 · {linkedFindingIds.length} 项</summary><Space wrap>{linkedFindingIds.map((id, index) => {
+          const finding = reviewFindings.find(item => item.finding_id === id)
+          return finding && <Button key={id} size="small" type={focusedFindingId === id ? 'primary' : 'default'}
+            onClick={() => showReview(finding)}>{index + 1}. {finding.rule_name}</Button>
+        })}
+      </Space></details>}
+      <div className="risk-filter-bar review-risk-tools" role="group" aria-label="按风险筛选规则">
         {([{ key: 'all', label: '全部' }, { key: 'high', label: '高风险' }, { key: 'medium', label: '中风险' },
-          { key: 'low', label: '低风险' }, { key: 'unrated', label: '待判定' }] as const).map(option => (
+          { key: 'low', label: '低风险' }, { key: 'not_applicable', label: '不适用' }] as const).map(option => (
           <Button key={option.key} size="small" type={riskFilter === option.key ? 'primary' : 'default'}
             disabled={option.key !== 'all' && !reviewVerified}
             aria-pressed={riskFilter === option.key}
@@ -864,51 +793,39 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         <h3>其他核对 <Tag>{orphanGroups.length} 项</Tag></h3>
         {renderRuleChecks(orphanGroups)}
       </section>}
-      </> }]} />
+      <BusinessReviewPanel
+        compact
+        hideExecution
+        code={code}
+        review={visibleReview}
+        findingIds={relatedFindings.filter(finding => !riskFilteredChecks.some(check => check.rule_id === finding.rule_id))
+          .map(finding => finding.finding_id)}
+        loading={reviewLoading}
+        onRefresh={loadReview}
+        documents={detail?.documents ?? []}
+        canReview={canEdit && taskReady && detail?.status !== 'completed'}
+        onProcessingFinished={async () => { await load() }}
+        onLocate={pdf.locateRow}
+        onReviewChanged={applyReview}
+        focusFindingId={focusedFindingId}
+        focusRequest={focusRequest}
+      />
+      {parsingFindings.length > 0 && <details className="review-execution-details">
+        <summary>识别与定位说明 · {parsingFindings.length}项</summary>
+        <p>这些是识别或来源提示；字段、候选及原件可在“识别与证据”中查看。</p>
+        <BusinessReviewPanel compact hideExecution code={code} review={review ? { ...review, findings: parsingFindings } : null}
+          loading={reviewLoading} onRefresh={loadReview} documents={detail?.documents ?? []}
+          canReview={canEdit && taskReady && detail?.status !== 'completed'} onLocate={pdf.locateRow} onReviewChanged={applyReview} />
+      </details>}
+      </section>
     </>
   )
 
-  const reviewTab = (
-    <section className="review-rules-column" aria-label="规则核对">
-      {rulesTab}
-      <div id="task-review-actions">
-      <Collapse className="review-actions-summary" activeKey={reviewActionsOpen ? ['review-actions'] : []}
-        onChange={(keys) => setReviewActionsOpen(Array.isArray(keys) ? keys.includes('review-actions') : keys === 'review-actions')}
-        items={[{
-        key: 'review-actions',
-        label: <span>审核结论、证据与处置{reviewReadError ? ' · 读取失败'
-          : relatedFindings.some(findingNeedsAction) ? ` · 当前范围 ${relatedFindings.filter(findingNeedsAction).length} 项待处置` : ''}</span>,
-        children: <>
-          <BusinessReviewPanel
-            code={code}
-            review={visibleReview}
-            findingIds={relatedFindings.filter(finding => !riskFilteredChecks.some(check => check.rule_id === finding.rule_id))
-              .map(finding => finding.finding_id)}
-            loading={reviewLoading}
-            onRefresh={loadReview}
-            documents={detail?.documents ?? []}
-            canReview={canEdit && taskReady && detail?.status !== 'completed'}
-            onProcessingFinished={async () => { await load() }}
-            onLocate={pdf.locateRow}
-            onReviewChanged={applyReview}
-            focusFindingId={focusedFindingId}
-          />
-        </>,
-      }]} />
-      </div>
-    </section>
-  )
+  const reviewTab = <section className="review-rules-column" aria-label="规则核对">{rulesTab}</section>
 
   // ======= Tab 3：最终结果 =======
   const attachColumns: ColumnsType<DocumentOut> = [
-    { title: '单据号', dataIndex: 'doc_code', width: 150 },
-    { title: '类型', render: (_, row) => typeLabel(row.type_code), width: 120 },
-    {
-      title: '原件',
-      width: 90,
-      align: 'center',
-      render: (_, row) => (row.pdf_file ? <Tag color="success">PDF</Tag> : <Tag>无</Tag>),
-    },
+    { title: '材料', render: (_, row) => materialDisplayName(row, detail?.documents ?? []), width: 220 },
     {
       title: '操作',
       width: 170,
@@ -917,7 +834,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         row.pdf_file ? (
           <Space size={4}>
             <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => pdf.viewDoc(row.id)}>
-              查看
+              看原文
             </Button>
             <Button type="link" size="small" icon={<DownloadOutlined />} onClick={() => downloadDoc(row)}>
               下载
@@ -948,13 +865,13 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <p className="attach-tip">下载原件后按需要手动添加到邮件，系统不自动发送。</p>
         </>,
       }]} />
-      {canSupplement && <Card size="small" title="补充材料" style={{ marginTop: 16 }}>
+      {canSupplement && <Card size="small" title="补充材料或说明" style={{ marginTop: 16 }}>
         <>
               <Alert
                 type="warning"
                 showIcon
                 style={{ marginBottom: 14 }}
-                message="请根据退回意见准备补件。上传只识别材料，点击“确认提交并开始审核”后才启动审核。"
+                message="请根据退回意见补充材料或说明。材料变更后重新审核，仅补说明会保留已有结果。"
               />
 
               {detail?.review_comment && (
@@ -991,10 +908,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               <Collapse style={{ marginBottom: 12 }} items={[{
                 key: 'existing-fields', label: '可选：更正已有材料字段',
                 children: detail!.documents.map(d => <div key={d.id}>
-                  <Tag>{d.doc_code}</Tag>
+                  <Tag>{materialDisplayName(d, detail?.documents ?? [])}</Tag>
                   {Object.entries(d.fields).filter(([key, value]) => !key.startsWith('_')
                     && (value == null || typeof value !== 'object')).map(([key, value]) =>
-                    <Form.Item key={key} label={key}>
+                    <Form.Item key={key} label={savedFieldLabel(d, key) || '其他识别值'}>
                       {typeof value === 'boolean' ? <Select disabled={supp.supping}
                         value={supp.fieldVal(d.doc_code, key, value)}
                         options={[{ value: 'true', label: '是' }, { value: 'false', label: '否' }]}
@@ -1021,25 +938,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                 disabled={!supp.inputDigest || supp.supping || supp.parsing}
                 onClick={() => void supp.doSupplement()}
               >
-                确认提交并开始审核
+                确认提交补充
               </Button>
             </>
       </Card>}
     </>
-  )
-
-  const processReportPreview = (
-    <Modal title="审核过程报告（含未决项）" open={processReportPreviewLoading || !!processReportPreviewHtml || !!processReportPreviewError}
-      onCancel={closeProcessReportPreview} footer={null} width="min(1200px, 92vw)" destroyOnHidden>
-      {processReportPreviewLoading
-        ? <Spin tip="正在读取审核过程报告，可关闭停止等待"><div style={{ minHeight: 160 }} /></Spin>
-        : processReportPreviewError
-        ? <Alert type="error" showIcon message={processReportPreviewError} />
-        : processReportPreviewHtml
-          ? <iframe title="审核过程报告预览" srcDoc={processReportPreviewHtml} sandbox=""
-              style={{ width: '100%', height: '70vh', border: 0 }} />
-          : <Alert type="info" showIcon message="正在加载审核过程报告……" />}
-    </Modal>
   )
 
   const tabItems = [
@@ -1048,8 +951,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       label: (
         <span className="tab-label">
           <FileDoneOutlined /> 智能审核
-          {ruleGroups.some((item) => item.status === 'fail') &&
-            <Badge count={ruleGroups.filter((item) => item.status === 'fail').length} />}
         </span>
       ),
       children: reviewTab,
@@ -1064,7 +965,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           showIcon
           style={{ marginBottom: 12 }}
           message="原件字段识别与审核结果"
-          description="系统自动从已上传原件识别、消歧并填入字段，疑点和依据供查阅修改。原件缺失或无法确定的内容如实提示，不补造材料。"
           action={<Button size="small" loading={refreshingParsing} disabled={resolvingFieldsWithAi}
             onClick={() => void refreshSnapshot()}>刷新状态</Button>}
         />
@@ -1113,12 +1013,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const citedFinding = reviewFindings.find(item => item.finding_id === focusedFindingId)
   const assistantContext = citedFinding ? {
     key: `finding:${citedFinding.finding_id}`,
-    label: `${citedFinding.rule_id} · ${citedFinding.rule_name}`,
+    label: citedFinding.rule_name,
     text: [citedFinding.reason, citedFinding.why].filter(Boolean).join('\n'),
   } : selectedMaterial ? {
     key: `document:${selectedMaterial.id}:${selectedField?.fieldKey ?? 'all'}`,
-    label: selectedField ? `${selectedMaterial.doc_code} · ${selectedField.label}`
-      : `${typeLabel(selectedMaterial.type_code)} · ${selectedMaterial.doc_code}`,
+    label: selectedField ? `${materialDisplayName(selectedMaterial, detail?.documents ?? [])} · ${selectedField.label}`
+      : materialDisplayName(selectedMaterial, detail?.documents ?? []),
     text: selectedField ? `${selectedField.label}：${serializeFieldValue(selectedMaterial.fields[selectedField.fieldKey])}`
       : `当前选择材料：${selectedMaterial.doc_code}；类别：${typeLabel(selectedMaterial.type_code)}。请从当前任务获授权原件读取内容。`,
     docId: String(selectedMaterial.id),
@@ -1131,7 +1031,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   return (
     <div className="task-review-page">
-      <Splitter className="workbench-frame" onResizeEnd={(sizes) => {
+      <Splitter className="workbench-frame" onResize={(sizes) => {
         if (!assistantCollapsed && sizes[1]) setAssistantWidth(sizes[1])
       }}>
         <Splitter.Panel min="52%">
@@ -1158,34 +1058,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               </span>
             )}
             {detail && !detail.customer_name && !detail.customer_name_zh && !detail.customer_no && <Tag color="warning">客户信息未提供</Tag>}
-            {detail && <Tag color={statusType(detail.status)}>{statusText(detail.status, role)}</Tag>}
-            <Button className="task-heading-pending" onClick={() => setTaskDrawerOpen(true)}>
-              任务事项{reviewVerified ? ` ${reviewPending}` : ''}
-            </Button>
-            <Dropdown menu={{ items: [
-              { key: 'preview', label: '查看审核过程报告', disabled: !processReportAvailable },
-              { key: 'process', label: '下载审核过程报告', disabled: !processReportAvailable },
-              { key: 'final', label: '下载最终审核报告', disabled: detail?.status !== 'completed' },
-              { key: 'excel', label: exportingExcel ? '正在导出材料明细…' : '支持性材料明细 Excel', disabled: exportingExcel || !taskReady },
-            ], onClick: ({ key }) => {
-              if (key === 'preview') void previewBusinessProcessReport()
-              if (key === 'process') void downloadBusinessProcessReport()
-              if (key === 'final') void downloadBusinessReport()
-              if (key === 'excel') {
-                setExportingExcel(true)
-                void downloadSupportingMaterialsExcel(code)
-                  .catch(error => message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')))
-                  .finally(() => setExportingExcel(false))
-              }
-            } }}>
-              <Button icon={<DownloadOutlined />}>导出</Button>
-            </Dropdown>
-            {canReview && <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
-              loading={acting} icon={<CheckOutlined />} onClick={() => Modal.confirm({
-                title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',
-                okText: '确认归档', cancelText: '取消', onOk: doComplete,
-              })}>关闭归档</Button>}
-            {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
+            {detail && <Tag color={incompleteExecutionLabel ? 'warning' : statusType(detail.status)}>
+              {incompleteExecutionLabel || statusText(detail.status, role)}</Tag>}
+
           </div>
           {detail && (
             <div className="hdr-facts">
@@ -1197,6 +1072,21 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             </div>
           )}
         </div>
+        <Space wrap className="workbench-case-actions">
+              <Button icon={<DownloadOutlined />} loading={exportingExcel} disabled={exportingExcel || !taskReady}
+                onClick={() => {
+                  setExportingExcel(true)
+                  void downloadSupportingMaterialsExcel(code)
+                    .catch(error => message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')))
+                    .finally(() => setExportingExcel(false))
+                }}>导出 Excel</Button>
+            {canReview && <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
+              loading={acting} icon={<CheckOutlined />} onClick={() => Modal.confirm({
+                title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',
+                okText: '确认归档', cancelText: '取消', onOk: doComplete,
+              })}>关闭归档</Button>}
+            {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
+        </Space>
       </div>
 
       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
@@ -1209,36 +1099,24 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           : reviewExecution.status === 'failed' && reviewExecution.stage === 'review' && reviewFailureCount > 0
           ? `服务端执行状态：${reviewFailureCount} 项 AI 执行失败，已有审核结果已保存`
           : `服务端执行状态：${{ queued: '排队中', running: '处理中', failed: '失败', interrupted: '已中断', completed: '已结束' }[reviewExecution.status]}`}
-        description={`${{ parse: '材料解析', submit: '保存解析结果', review: '业务初审', refresh: '更新解析' }[reviewExecution.stage]} · ${reviewExecution.detail || '状态来自服务器队列；现有材料和历史结果仍保留。'}`} />}
+        description={<>
+          <span>{['failed', 'interrupted'].includes(reviewExecution.status)
+            ? '已保存材料和已有结果保留，请查看下方已完成结果与未完成项。'
+            : `${{ parse: '材料解析', submit: '保存解析结果', review: '业务初审', refresh: '更新解析' }[reviewExecution.stage]}处理中，完成后自动更新。`}</span>
+          {reviewExecution.detail && <details><summary>查看执行说明</summary>{reviewExecution.detail}</details>}
+        </>} />}
       {!reviewVerified && !reviewReadError && <Alert style={{ marginBottom: 12 }} type="warning"
-        message={processReportAvailable
-          ? '当前材料尚无有效业务审核结论。可查看或下载含未决项的过程报告；最终审批仍须依据有效审核版本。'
-          : reviewLoading ? '正在读取审核状态，报告可用性待确认。'
-          : '审核过程报告尚未生成，请等待首轮审核结果。'} />}
+        message={reviewLoading ? '正在读取审核状态。'
+          : review?.run_id ? '当前材料尚未完成本轮审核，导出Excel将说明评论缺口。'
+          : '尚无审核结果，可导出当前材料明细。'} />}
         </div>
       <Splitter className="workbench-columns">
         <Splitter.Panel defaultSize={220} min={170} max="30%" collapsible>
           {materialTree}
-          <div className="workbench-association-entry">
-            <Button block onClick={() => setAssociationOpen(true)}>材料关联</Button>
-          </div>
         </Splitter.Panel>
         <Splitter.Panel min="50%">
       <section id="task-review-panel" className="task-reference-review workbench-center" aria-label="材料比对与复核">
         <Card loading={loading}>
-          <div className="task-review-runbar">
-            <span className="task-review-current-status">{reviewSummary.label}</span>
-            <span>审核批次：{review?.run_id ?? '暂无'} · {reviewVerified ? '当前材料版本' : '待确认当前版本'} · <span title={ruleSnapshotHash || undefined}>{ruleSnapshotHash ? `规则快照：${ruleSnapshotHash.slice(0, 12)}` : '规则版本未记录'}</span></span>
-            <div className="review-resolution-progress">
-              <span>人工处置</span>
-              <div className="review-resolution-track" role="progressbar" aria-label="人工处置进度"
-                aria-valuemin={0} aria-valuemax={Math.max(actionableFindings.length, 1)} aria-valuenow={resolvedFindings}>
-                <span style={{ width: `${resolutionProgress}%` }} />
-              </div>
-              <b>{reviewVerified ? `${resolvedFindings} / ${actionableFindings.length}` : '等待当前审核结果'}</b>
-            </div>
-            <Button size="small" loading={reviewLoading} onClick={() => void loadReview()}>刷新审核状态</Button>
-          </div>
           <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
         </Card>
       </section>
@@ -1257,66 +1135,18 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </Splitter>
       {assistantExpanded && <button type="button" className="workbench-assistant-backdrop"
         aria-label="收回慧眼助手" onClick={() => setAssistantExpanded(false)} />}
-      <Drawer title="当前材料关联" width={560} open={associationOpen} onClose={() => setAssociationOpen(false)}>
-        {associationError && <Alert type="error" showIcon message={associationError} />}
-        <Spin spinning={associationLoading}>
-          {association && <TaskAssociationPanel association={association}
-            canEdit={canEdit && taskReady && detail?.status !== 'completed'} loading={serverProcessing}
-            onModeChange={async required => {
-              const request = ++associationRequest.current
-              try {
-                const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations/mode`, { required })
-                if (request !== associationRequest.current) return
-                setAssociation(response.data); setAssociationError('')
-                await load()
-                message.success(required ? '后续审核将在材料关联完成后等待确认。' : '后续审核自动继续；如正在等待确认，已提交继续审核。')
-              } catch (error) {
-                if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联确认方式保存失败，请重试。'))
-              }
-            }}
-            onSave={async (payload: TaskAssociationUpdate) => {
-              const request = ++associationRequest.current
-              try {
-                const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`, payload)
-                if (request !== associationRequest.current) return
-                setAssociation(response.data); setAssociationError('')
-                await Promise.all([load(), loadReview(false, true)])
-                message.success(response.data.status === 'awaiting_confirmation' ? '材料关联已保存，等待确认。' : '材料关联已保存，已提交审核。')
-              } catch (error) {
-                if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联保存未完成，请重试。'))
-              }
-            }} />}
-        </Spin>
-      </Drawer>
-      <Drawer title="任务事项" width={480} open={taskDrawerOpen} onClose={() => setTaskDrawerOpen(false)}>
-        <div className="task-pending-navigation">
-          <Button onClick={() => { setTaskDrawerOpen(false); setActiveTab('parsing-evidence') }}>识别与证据</Button>
-          <Button onClick={() => { setTaskDrawerOpen(false); setActiveTab('final') }}>报告与回复</Button>
-        </div>
-        {!reviewVerified ? <Alert type="info" showIcon message="尚无当前有效审核结论，请刷新审核状态后查看待处理事项。" /> : <>
-          <p className="muted">审核批次 {review?.run_id} · 待处置 {reviewPending} 项</p>
-          <div className="task-pending-list">
-            {reviewFindings.filter(findingNeedsAction).map(finding => <div className="task-pending-item" key={finding.finding_id}>
-              <Tag className={findingRisk(finding) ? `rule-risk-tag risk-${findingRisk(finding)}` : 'rule-risk-pending'}>
-                {findingRisk(finding) ? riskLabels[findingRisk(finding)!] : '未评定'}
-              </Tag>
-              <span><b>{finding.rule_id} · {finding.rule_name}</b><small>{finding.reason ?? finding.why}</small></span>
-              <Button type="link" size="small" onClick={() => showReview(finding)}>查看处理</Button>
-            </div>)}
-            {!reviewPending && <Empty description="当前无待处置事项" />}
-          </div>
-        </>}
-      </Drawer>
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
-        mode={pdf.pdfMode} documents={pdf.pdfDocuments} onSelectDocument={pdf.selectDocument}
+        mode={pdf.pdfMode} documents={pdf.pdfDocuments.map(item => {
+          const document = detail?.documents.find(doc => doc.doc_code === item.doc_code)
+          return { ...item, label: document ? materialDisplayName(document, detail?.documents ?? []) : item.label }
+        })} onSelectDocument={pdf.selectDocument}
         onDownload={() => { const doc = detail?.documents.find(item => item.doc_code === pdf.pdfSource?.doc_code); if (doc) void downloadDoc(doc) }}
         sidePanel={<ParsingEvidencePanel key={pdf.pdfSource?.doc_code ?? 'none'} documents={(detail?.documents ?? []).filter(item => item.doc_code === pdf.pdfSource?.doc_code)}
           onLocate={pdf.locateRow} onBrowseDocument={pdf.browseDocument}
           onSaveField={canEdit ? saveFieldAndConfirm : undefined}
           onConfirmField={canEdit ? (document, row) => void confirmParsedField(document, row) : undefined} />} />
 
-      {processReportPreview}
 
       {/* 经办人字段更正弹窗 */}
       <Modal

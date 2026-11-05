@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Input, Select, Space, Spin, Typography } from 'antd'
+import { Alert, Button, Card, Empty, Input, Select, Space, Spin, Typography } from 'antd'
 import type { BusinessReviewRun } from '@/types'
 import { reviewVersionKey } from './reviewSnapshot'
 import { mailEml, mailText } from './feedbackMail'
@@ -21,13 +21,14 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
   const { snapshot, loading, busy, error, refresh, command } = useTaskMail(code, review ? reviewVersionKey(review) : '')
   const [draft, setDraft] = useState<TaskMailContent>(empty)
   const [dirty, setDirty] = useState(false)
+  const [writing, setWriting] = useState(false)
   const [base, setBase] = useState<TaskMailExpected | null>(null)
   const [history, setHistory] = useState<TaskMailVersion | null>(null)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
   const historyRequest = useRef(0)
   useEffect(() => {
-    setDirty(false); setDraft(empty); setBase(null); setHistory(null); setHistoryError(''); historyRequest.current += 1
+    setDirty(false); setWriting(false); setDraft(empty); setBase(null); setHistory(null); setHistoryError(''); historyRequest.current += 1
     return () => { historyRequest.current += 1 }
   }, [code])
   useEffect(() => {
@@ -53,6 +54,7 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
   const displayed = history ?? draft
   const readOnly = !snapshot?.can_edit || Boolean(history) || busy || historyLoading
   const localConflict = Boolean(dirty && snapshot && base?.expected_version_id !== (snapshot.current?.id ?? null))
+  const showEditor = Boolean(snapshot?.current || history || writing)
   const download = () => {
     const version = history ?? snapshot?.current
     if (!version) return
@@ -67,28 +69,41 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
     <Spin spinning={loading || historyLoading}>
       {error && <Alert type="error" showIcon message={error} />}
       {snapshot && <>
-        <div className="task-mail-version"><span>{snapshot.current ? `当前邮件 v${snapshot.current.id} · 审核 #${snapshot.current.review_run_id ?? '未绑定'}` : '尚无正式保存的邮件'}</span>
-          <span>{snapshot.reviewed ? '当前版本已由checker复核' : '当前版本尚未复核'}</span></div>
-        {snapshot.sync_status !== 'synced' && <Alert type="warning" showIcon message="邮件尚未同步本轮结果"
-          description={snapshot.sync_error || '当前稿保留，可由maker在原入口同步；无当前有效审核时先完成审核。'} />}
-        {snapshot.current?.changes_summary && <p className="task-mail-changes">{snapshot.current.changes_summary}</p>}
+        {snapshot.current && <div className="task-mail-version"><span>{snapshot.sync_status === 'synced' ? '已同步本轮审核结果' : '尚未同步本轮审核结果'}</span>
+          <span>{snapshot.reviewed ? '当前邮件已复核' : '当前邮件尚未复核'}</span></div>}
+        {snapshot.current && snapshot.sync_status !== 'synced' && <Alert type="warning" showIcon message="邮件尚未同步本轮结果"
+          description={<>原稿已保留。{snapshot.can_edit ? '请在下方同步本轮变化。' : '请由经办人同步本轮变化。'}{snapshot.sync_error && <details><summary>查看原因</summary>{snapshot.sync_error}</details>}</>} />}
         {dirty && <Alert type="info" showIcon message={localConflict ? '服务器已有新稿；本地编辑已保留，旧版本保存会被拒绝，请先核对。' : '有未保存的编辑；保存后才成为共享正式版本。'} />}
+        {(snapshot.versions.length > 0 || snapshot.review_record) && <details className="task-mail-audit"><summary>版本与复核记录</summary>
         <Space wrap className="task-mail-history"><span>版本回看</span><Select aria-label="查看邮件旧版本" allowClear placeholder="当前稿" style={{ minWidth: 240 }}
           value={history?.id} onChange={id => void selectHistory(id)}
           options={snapshot.versions.map(version => ({ value: version.id, label: `v${version.id} · ${version.origin === 'maker' ? '经办人编辑' : '流程AI同步'} · ${version.created_at}` }))} />
         </Space>
+        {snapshot.current && <p>当前邮件 v{snapshot.current.id} · 审核 #{snapshot.current.review_run_id ?? '未绑定'}</p>}
+        {snapshot.current?.changes_summary && <p className="task-mail-changes">{snapshot.current.changes_summary}</p>}
+        {snapshot.review_record && !history && <Typography.Paragraph type="secondary">复核记录：邮件 v{snapshot.review_record.version_id} · 审核 #{snapshot.review_record.review_run_id} · 复核人ID {snapshot.review_record.actor_id} · {snapshot.review_record.created_at}</Typography.Paragraph>}
+        </details>}
         {historyError && <Alert type="error" message={historyError} />}
         {history && <Alert type="info" message={`正在查看历史 v${history.id} · 审核 #${history.review_run_id ?? '未绑定'}（只读）`}
           description={history.reviews?.length ? history.reviews.map(record => `复核人ID ${record.actor_id} · ${record.created_at}`).join('；') : '此历史版本无复核记录。'} />}
-        <label className="task-mail-label">收件人<Input aria-label="正式邮件收件人" readOnly={readOnly} value={displayed.recipient} onChange={event => edit('recipient', event.target.value)} /></label>
+        {!showEditor && <Empty className="task-mail-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description={snapshot.current_review.is_current ? '尚未生成回复邮件' : '请先完成本轮审核，再生成回复邮件'}>
+          {snapshot.can_edit ? <Space wrap>
+            <Button type="primary" loading={busy} disabled={!snapshot.current_review.is_current}
+              onClick={async () => accept(await command(() => taskMailApi.sync(code, taskMailExpected(snapshot))))}>按当前审核生成邮件</Button>
+            <Button disabled={busy} onClick={() => setWriting(true)}>自行编写</Button>
+          </Space> : <span className="task-mail-note">等待经办人生成或保存邮件。</span>}
+          {snapshot.sync_status === 'failed' && <Alert type="warning" showIcon message="邮件生成未完成，可重试"
+            description={snapshot.sync_error && <details><summary>查看原因</summary>{snapshot.sync_error}</details>} />}
+        </Empty>}
+        {showEditor && <><label className="task-mail-label">收件人<Input aria-label="正式邮件收件人" readOnly={readOnly} value={displayed.recipient} onChange={event => edit('recipient', event.target.value)} /></label>
         <label className="task-mail-label">主题<Input aria-label="正式邮件主题" readOnly={readOnly} value={displayed.subject} onChange={event => edit('subject', event.target.value)} /></label>
         <label className="task-mail-label">正文<Input.TextArea aria-label="正式邮件正文" readOnly={readOnly} value={displayed.body}
-          rows={14} onChange={event => edit('body', event.target.value)} placeholder="暂无正式稿；可按当前审核结果生成，或由maker填写保存。" /></label>
+          autoSize={{ minRows: 10, maxRows: 24 }} onChange={event => edit('body', event.target.value)} placeholder="填写回复邮件正文…" /></label>
         <Space wrap className="task-mail-actions">
           {snapshot.can_edit && !history && <>
-            <Button type="primary" loading={busy} disabled={!dirty || !base || !draft.subject.trim() || !draft.body.trim()}
+            <Button type={dirty ? 'primary' : 'default'} loading={busy} disabled={!dirty || !base || !draft.subject.trim() || !draft.body.trim()}
               onClick={async () => { if (base) accept(await command(() => taskMailApi.save(code, { ...base, ...draft }))) }}>保存正式稿</Button>
-            <Button loading={busy} disabled={dirty || !snapshot.current_review.is_current}
+            <Button type={!dirty && snapshot.sync_status !== 'synced' ? 'primary' : 'default'} loading={busy} disabled={dirty || !snapshot.current_review.is_current}
               onClick={async () => accept(await command(() => taskMailApi.sync(code, taskMailExpected(snapshot))))}>
               {snapshot.current ? '同步本轮变化／重试' : '按当前审核生成邮件'}</Button>
           </>}
@@ -105,8 +120,8 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
             void navigator.clipboard.writeText(mailText({ to: displayed.recipient, subject: displayed.subject, body: displayed.body })).catch(() => setHistoryError('复制失败，请选择正文手动复制。'))
           }}>复制邮件</Button>
         </Space>
-        {snapshot.review_record && !history && <Typography.Paragraph type="secondary">复核记录：邮件 v{snapshot.review_record.version_id} · 审核 #{snapshot.review_record.review_run_id} · 复核人ID {snapshot.review_record.actor_id} · {snapshot.review_record.created_at}</Typography.Paragraph>}
-        <p className="task-mail-note">{snapshot.can_review ? 'checker正文只读；浏览不等同复核。' : snapshot.can_edit ? 'maker可编辑；同步只更新本轮变化，失败保留原稿。' : '已归档邮件只读。'} 本入口不发送邮件，不改变业务审核结论或实际放款状态。</p>
+        </>}
+        <p className="task-mail-note">{!snapshot.can_review && !snapshot.can_edit ? '已归档邮件只读。' : ''} 邮件需另行发送。</p>
       </>}
     </Spin>
   </Card>

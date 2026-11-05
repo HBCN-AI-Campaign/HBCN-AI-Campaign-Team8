@@ -241,6 +241,15 @@ def display_review(findings, decision_model):
     return displayed, model
 
 
+def compact_run_response(run, task, *, current_input_digest=None):
+    """Use the same read projection for write receipts, retaining full DB audits."""
+    from .service import run_response
+    response = run_response(run, task, current_input_digest=current_input_digest)
+    response['findings'], response['decision_model'] = display_review(
+        response['findings'], response['decision_model'])
+    return response
+
+
 _REVIEW_FIELDS_SQL = """
 SELECT r.id, r.task_id, r.input_hash, r.status, r.created_at, r.advisories,
        (SELECT COALESCE(jsonb_agg(

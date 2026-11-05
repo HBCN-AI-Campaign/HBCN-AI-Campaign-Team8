@@ -14,7 +14,7 @@ from html import unescape
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-VERSION = "c1-material-groups-v3-20261104-fol-special-scope"
+VERSION = "c1-material-groups-v4-four-workers-20261105"
 
 ANALYSIS_ISSUE_MESSAGES = {
     "incomplete_group_result": "SDK子规则结果缺失或格式不完整",
@@ -49,7 +49,8 @@ def run_business_analysis(operation, payload, *, model):
 def review_payload(context, batch, route):
     # One group belongs to one batch; avoid repeating every relationship quote
     # twice for every rule. Full association audit stays on each saved finding.
-    rules = [{k: v for k, v in (rule or {}).items() if k != 'transaction_scope'}
+    rules = [{k: v for k, v in (rule or {}).items()
+              if k not in {'transaction_scope', '_review_group_id'}}
              for _, rule in batch]
     payload = {**context, "rules": rules, "items": [
         {"id": q.id, "definition": q.proposition, "rule_result": rule, "route": route}
@@ -64,25 +65,51 @@ def review_batch_key(rule):
     documents = set()
     for subrule in definition.get("sub_rules") or [definition]:
         documents.update(subrule.get("docs") or definition.get("docs") or [])
+    for dependency in ((rule or {}).get('rule_settings') or {}).get('dependencies') or []:
+        if dependency.get('document_type'):
+            documents.add(dependency['document_type'])
     return tuple(sorted(documents))
 
 
 def review_batches(context, pending, route="deepseek"):
-    """Share one review for rules declaring the same material association.
+    """One stable plan: payment scope, overlapping materials, at most 12 items.
 
-    Associations organize questions; the caller scopes visible documents while
-    the existing SDK evidence tool retains the complete authorized case.
-    Undeclared associations share a whole-case batch and still execute.
+    A saved full-plan assignment keeps a selected/reused subset in its original
+    group, so its actual prompt remains covered by the recorded reuse basis.
     """
     groups = {}
     for pair in pending:
-        scope = ((pair[1] or {}).get('transaction_scope') or {}).get('scope_id')
-        groups.setdefault((review_batch_key(pair[1]), scope), []).append(pair)
+        rule = pair[1] or {}
+        scope = (rule.get('transaction_scope') or {}).get('scope_id')
+        assignment = rule.get('_review_group_id')
+        key = (scope, assignment) if assignment is not None else (scope, review_batch_key(rule))
+        groups.setdefault(key, []).append(pair)
+    planned = []
     for batch in groups.values():
-        payload = review_payload(context, batch, route)
-        if (batch[0][1] or {}).get('transaction_scope'):
-            payload['transaction_scope'] = deepcopy(batch[0][1]['transaction_scope'])
-        yield batch, payload
+        scope = ((batch[0][1] or {}).get('transaction_scope') or {}).get('scope_id')
+        types = set().union(*(set(review_batch_key(rule)) for _, rule in batch))
+        candidates = []
+        if (batch[0][1] or {}).get('_review_group_id') is None:
+            for index, (other_scope, other_types, other_batch) in enumerate(planned):
+                if other_scope != scope or (other_batch[0][1] or {}).get('_review_group_id') is not None:
+                    continue
+                union = types | other_types
+                overlap = len(types & other_types)
+                if (not union) or (overlap and 2 * overlap >= len(union)):
+                    candidates.append((overlap / len(union) if union else 1, -index, index))
+        if candidates:
+            index = max(candidates)[2]
+            planned[index][1].update(types)
+            planned[index][2].extend(batch)
+        else:
+            planned.append((scope, types, batch))
+    positions = {q.id: index for index, (q, _) in enumerate(pending)}
+    planned.sort(key=lambda group: min(positions[q.id] for q, _ in group[2]))
+    for _, _, members in planned:
+        members = sorted(members, key=lambda pair: positions[pair[0].id])
+        for start in range(0, len(members), 12):
+            batch = members[start:start + 12]
+            yield batch, review_payload(context, batch, route)
 
 
 def _normalise_quote(value):
@@ -313,6 +340,7 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
 
     def execute(review_questions, payload, model):
         start = time.perf_counter()
+        started_at = time.time()
         authorized_documents = client.authorized_documents
         if authorized_documents is None:
             # Direct/legacy callers retain their existing inline document contract.
@@ -335,6 +363,7 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
         if any(name in result and result[name] != sdk_context.get(name) for name in ("task_id", "task_version")):
             raise ReviewInputMismatch('SDK_IDENTITY_OR_VERSION_MISMATCH')
         sdk_trace = {"model_requested": model, "operation": "rule_review",
+            "started_at_unix": started_at, "finished_at_unix": time.time(),
             "seconds": round(time.perf_counter() - start, 6),
             "request_chars": len(json.dumps(sdk_context, ensure_ascii=False, default=str)),
             "error": result.get("error"), "model_trace": result.get("model_trace") or []}
@@ -444,7 +473,9 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
         if rows[q.id].get("status") == "needs_review"
         and rows[q.id].get("review_issue") == "complex_reasoning"
         and not rows[q.id].get("service_error")]
-    for batch, payload in review_batches(context, complex_items, "glm_escalation"):
+    if complex_items:
+        batch = complex_items
+        payload = review_payload(context, batch, 'glm_escalation')
         previous = {q.id: deepcopy(rows[q.id]) for q, _ in batch}
         payload["first_review"] = [{"id": q.id, "status": previous[q.id]["status"],
             "reason": previous[q.id]["reason"], "evidence_refs": previous[q.id]["evidence_refs"]}

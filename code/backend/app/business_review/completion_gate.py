@@ -30,7 +30,12 @@ def blocking_reason(finding):
         return "依赖字段尚未核验，须核实后重新审核"
     if finding.get("rule_id") in EVIDENCE_RULES:
         if finding.get("status") not in {"pass", "not_applicable"}:
-            return "材料解析或授信适用依据尚未满足，须重新审核"
+            diagnostic_only = (finding.get('rule_id') == 'PARSING_READY'
+                and finding.get('field_verification_only') is True
+                and finding.get('status') == 'needs_review'
+                and finding.get('completion_cause') is None)
+            if not diagnostic_only:
+                return "材料解析或授信适用依据尚未满足，须重新审核"
     if finding.get("tier") == "parse_quality" and finding.get("status") != "pass":
         # A current field doubt is visible context, not a new hard approval gate.
         # A missing location or vision-source diagnostic never gets this marker.

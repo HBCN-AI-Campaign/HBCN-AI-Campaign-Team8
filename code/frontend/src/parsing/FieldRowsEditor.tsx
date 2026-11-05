@@ -20,7 +20,6 @@ export const rowColumns: Record<string, string[]> = {
   facility_terms: ['facility_name', 'clause_heading', 'clause_text'],
 }
 export const numericRowColumns = new Set(['quantity', 'unit_price', 'amount', 'facility_amount', 'payment_threshold'])
-const provenance = new Set(['block_ids', 'raw_values', 'cell_sources', '__uiRowKey'])
 
 export function hasRowEditor(key: string) { return key in rowColumns }
 
@@ -34,7 +33,15 @@ export function FieldRowsEditor({ fieldKey, label, value, onChange, pagination =
   hint?: boolean
 }) {
   const rows = value ?? []
-  const keys = [...new Set([...rowColumns[fieldKey], ...rows.flatMap(row => Object.keys(row))])].filter(key => !provenance.has(key))
+  const knownColumns = rowColumns[fieldKey] ?? []
+  // Unknown keys and structured cells remain in the original row. They are never
+  // turned into ordinary text inputs, which would silently change their type.
+  const keys = [...new Set([...knownColumns, ...rows.flatMap(row => Object.keys(row))
+    .filter(key => key in rowLabels)])]
+  const extraDetails = rows.map((row, index) => ({ row: index + 1,
+    details: Object.fromEntries(Object.entries(row).filter(([key, cell]) => !keys.includes(key)
+      || (cell !== null && typeof cell === 'object'))),
+  })).filter(item => Object.keys(item.details).length > 0)
   const update = (index: number, key: string, cell: unknown) =>
     onChange(rows.map((row, i) => i === index ? { ...row, [key]: cell } : row))
   const columns = keys.map(key => ({
@@ -43,13 +50,14 @@ export function FieldRowsEditor({ fieldKey, label, value, onChange, pagination =
       const index = Number(row.__uiRowKey)
       const cell = row[key]
       const name = `${label}第${index + 1}行${rowLabels[key] ?? key}`
+      if (cell !== null && typeof cell === 'object') return <Typography.Text type="secondary">结构化内容，见只读详情</Typography.Text>
       return numericRowColumns.has(key)
         ? <InputNumber<string> stringMode controls={false} aria-label={name} style={{ width: '100%' }}
           value={cell == null ? null : String(cell)} onChange={v => update(index, key, v)} />
         : key === 'clause_text'
           ? <Input.TextArea aria-label={name} autoSize={{ minRows: 4, maxRows: 16 }}
             value={cell == null ? '' : String(cell)} onChange={e => update(index, key, e.target.value)} />
-        : <Input aria-label={name} value={cell == null ? '' : typeof cell === 'object' ? JSON.stringify(cell) : String(cell)}
+        : <Input aria-label={name} value={cell == null ? '' : String(cell)}
           onChange={e => update(index, key, e.target.value)} />
     },
   }))
@@ -61,6 +69,9 @@ export function FieldRowsEditor({ fieldKey, label, value, onChange, pagination =
           <Button size="small" onClick={() => onChange(rows.filter((_, i) => i !== Number(row.__uiRowKey)))}>移除此行</Button>,
       }]} scroll={{ x: 'max-content' }} />
     <Button size="small" onClick={() => onChange([...rows, {}])}>增加一行</Button>
+    {extraDetails.length > 0 && <details><summary>原始结构与来源（只读）</summary>
+      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(extraDetails, null, 2)}</pre>
+    </details>}
     {hint && <Typography.Text type="secondary">{fieldKey === 'facility_terms'
       ? '请核对每项授信的完整条款，包括跨页续文及限制条件。修改后填写核实说明；条款原文不能替代本次提款适用性核实。'
       : '请逐行核对名称、金额及币种；共享额度不能加总。修改后填写本字段核实说明，原始识别与来源会保留。'}</Typography.Text>}

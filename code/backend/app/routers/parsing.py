@@ -75,7 +75,7 @@ async def create_run(
     customer_no: str | None = Form(default=None),
     customer_name_zh: str | None = Form(default=None),
     customer_name_en: str | None = Form(default=None),
-    association_confirmation_required: bool = Form(default=False),
+    association_confirmation_required: bool = Form(default=True),
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
     from ..parsing.classification import parse_selections

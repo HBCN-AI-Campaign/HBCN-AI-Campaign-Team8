@@ -253,9 +253,11 @@ def run_all(documents: list) -> list[RuleResult]:
     pending: list[str] = []
     trackers: dict[int, _DocTracker] = {}
     without_receipt = 0
+    document_errors = False
     for idx, d in enumerate(documents):
         fields = d.fields or {}
         parsing = current_parsing(fields)
+        document_errors = document_errors or bool(parsing.get('document_errors'))
         if _NO_RECEIPT_MARKER in (parsing.get("document_errors") or []):
             without_receipt += 1
         doc_code = getattr(d, "doc_code", None) or "未命名单据"
@@ -272,7 +274,9 @@ def run_all(documents: list) -> list[RuleResult]:
 
     results: list[RuleResult] = []
     if pending:
-        results.append(_parsing_ready(pending))
+        diagnostic = _parsing_ready(pending)
+        diagnostic.field_verification_only = not document_errors
+        results.append(diagnostic)
 
     # 授信关联（门禁②）：不再整体早退，未 ready 时降为一条 WARN，规则照跑；
     # 且 FOL 的字段按不得判 PASS 处理，使"依赖授信关联结果的规则"落到 WARN。

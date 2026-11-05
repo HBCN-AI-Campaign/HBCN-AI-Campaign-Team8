@@ -36,6 +36,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('dashboard independent reads and command boundaries (isolated)', () => {
+  it('uses the same status condition for overview and search rather than intersecting hidden tabs', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([
+      { ...task, task_code: 'REVIEW-TASK', status: 'to_recheck' },
+      { ...task, id: 2, task_code: 'COMPLETED-TASK', status: 'completed' },
+    ])
+    mount()
+    await screen.findByText('REVIEW-TASK')
+    fireEvent.click(within(screen.getByLabelText('流程数量总览')).getByRole('button', { name: /待复核/ }))
+    expect(screen.queryByText('COMPLETED-TASK')).toBeNull()
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.click(await screen.findByText('已完成', { selector: '.ant-select-item-option-content' }))
+    fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }))
+    expect(await screen.findByText('COMPLETED-TASK')).toBeTruthy()
+    expect(screen.queryByText('REVIEW-TASK')).toBeNull()
+  })
+
   it.each([
     { role: 'reviewer' as const, status: '退回待补件', action: '查看补件' },
     { role: 'operator' as const, status: '待我补件', action: '去补件' },

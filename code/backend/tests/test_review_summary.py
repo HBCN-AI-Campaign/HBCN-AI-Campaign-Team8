@@ -86,6 +86,26 @@ class ReviewSummaryTests(unittest.TestCase):
         self.assertEqual(summary['items'][0]['finding_ids'], ['0', '1'])
         self.assertIsNone(summary['items'][0]['risk_level'])
 
+    def test_parser_diagnostics_leave_business_summary_without_hiding_business_gaps(self):
+        rows = [
+            {'finding_id': 'field', 'tier': 'parse_quality', 'status': 'needs_review', 'reason': '字段有工作值，缺坐标'},
+            {'finding_id': 'parse', 'rule_id': 'PARSING_READY', 'status': 'needs_review', 'reason': '识别提示'},
+            {'finding_id': 'holiday', 'rule_id': 'R04S02', 'status': 'needs_review', 'reason': '缺外部节假日依据'},
+            {'finding_id': 'facility', 'rule_id': 'FACILITY_APPLICABILITY', 'status': 'needs_review', 'reason': '授信关联无法确认'},
+        ]
+        saved = deepcopy(rows)
+        section = build_review_summary(rows, [])['sections'][0]
+        self.assertEqual([item['key'] for item in section['items']], ['holiday', 'facility'])
+        self.assertEqual(section['diagnostic_count'], 2)
+        self.assertEqual(section['technical_count'], 0)
+        self.assertEqual(rows, saved)
+
+    def test_execution_failure_is_visible_as_incomplete_not_clean_review(self):
+        rows = [{'finding_id': 'error', 'status': 'needs_review', 'c1_review': {'service_error': 'unavailable'}}]
+        section = build_review_summary(rows, [])['sections'][0]
+        self.assertEqual(section['technical_count'], 1)
+        self.assertIn('尚未完成', section['message'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,7 @@ import { App, ConfigProvider } from 'antd'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
 import WorkbenchAssistant from '@/views/task-object/WorkbenchAssistant'
+import { ConsultationUserMessage } from '@/views/AssistantView'
 import { ragApi } from '@/assistant/ragApi'
 import { useAuthStore } from '@/stores/auth'
 
@@ -48,4 +49,49 @@ it('keeps the library page, draft, references and review URL while expanding the
   expect(controls.send).not.toHaveBeenCalled()
   expect(controls.discuss).not.toHaveBeenCalled()
   expect(controls.prepare).not.toHaveBeenCalled()
+})
+
+it('renders a persisted consultation as the user question with collapsible references', () => {
+  const question = '请看付款日期'
+  const content = question + '\n\n[慧眼咨询上下文 v1]\n' + JSON.stringify({ version: 1, userText: question,
+    organize: true, instructions: '仅返回咨询正文。不修改业务数据或流程。',
+    references: [{ label: '支付指令', text: '原件日期 2026-10-12', docId: 'internal-id', page: 2 }] })
+  const view = render(<ConsultationUserMessage content={content} />)
+  expect(screen.getByText(question, { exact: false })).toBeTruthy()
+  expect(screen.queryByText(/仅返回咨询正文/)).toBeNull()
+  expect(screen.queryByText(/internal-id/)).toBeNull()
+  expect(view.container.querySelector('details')?.open).toBe(false)
+  fireEvent.click(screen.getByText('引用 1 项'))
+  expect(screen.getByText('原件日期 2026-10-12')).toBeTruthy()
+  view.unmount()
+  render(<ConsultationUserMessage content={content} />)
+  expect(screen.queryByText(/仅返回咨询正文/)).toBeNull()
+  expect(screen.getByText('引用 1 项')).toBeTruthy()
+})
+
+it('shows the actual shared knowledge scope without promising a private temporary query', () => {
+  render(<ConfigProvider><App><MemoryRouter><WorkbenchAssistant taskCode="TASK-1" /></MemoryRouter></App></ConfigProvider>)
+  fireEvent.click(screen.getByText('查知识库', { selector: '.ant-segmented-item-label' }))
+  expect(screen.getByPlaceholderText('查询共享知识库，请描述具体问题…')).toBeTruthy()
+  expect(screen.getByText('查询共享知识库；问题与答复保留在当前会话。')).toBeTruthy()
+  expect(screen.queryByText(/结果仅你可见，并在本标签页保留/)).toBeNull()
+})
+
+it('preserves ordinary text and sends the full authorized reference and read-only instruction', async () => {
+  const ordinary = '请解释这句话。\n\n本轮为只读咨询，不修改业务数据或流程。'
+  const view = render(<ConsultationUserMessage content={ordinary} />)
+  expect(view.container.textContent).toBe(ordinary)
+  view.unmount()
+  controls.send.mockClear()
+  render(<ConfigProvider><App><MemoryRouter><WorkbenchAssistant taskCode="TASK-1"
+    context={{ key: 'ref', label: '支付指令', text: '真实原件文字', docId: 'document-1', page: 2 }} /></MemoryRouter></App></ConfigProvider>)
+  fireEvent.change(screen.getByPlaceholderText('输入问题或补充背景…'), { target: { value: '请解释付款日期' } })
+  fireEvent.click(screen.getByRole('button', { name: '引用与附件' }))
+  fireEvent.click(await screen.findByRole('button', { name: '引用当前材料或比对项' }))
+  fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
+  const content = controls.send.mock.calls[0][0] as string
+  expect(content.startsWith('请解释付款日期\n\n')).toBe(true)
+  const context = JSON.parse(content.split('\n\n[慧眼咨询上下文 v1]\n')[1])
+  expect(context.instructions).toContain('本轮为只读咨询，不修改业务数据或流程。')
+  expect(context.references[0]).toEqual(expect.objectContaining({ text: '真实原件文字', docId: 'document-1', page: 2 }))
 })

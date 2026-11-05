@@ -134,7 +134,7 @@ class ReviewTask(Base):
     case_customer_no: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     customer_name_zh: Mapped[str | None] = mapped_column(String(256), nullable=True)
     customer_name_en: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    association_confirmation_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    association_confirmation_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     association_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     borrower: Mapped[str] = mapped_column(String(256))
     drawdown_currency: Mapped[str] = mapped_column(String(8))

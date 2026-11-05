@@ -67,7 +67,9 @@ export interface MaterialDocumentsResponse {
   documents: MaterialDocumentInfo[]
 }
 
-export const http = axios.create({ baseURL: appBase, timeout: 20000 })
+// Demo services may be slow: an elapsed browser timer is not a server failure.
+// Keep the actual response/error and existing request cancellation as authority.
+export const http = axios.create({ baseURL: appBase, timeout: 0 })
 // Axios uses zero to wait for completion without an elapsed-time cutoff.
 const BUSINESS_PROCESSING_TIMEOUT_MS = 0
 
@@ -266,7 +268,7 @@ export const api = {
     files.forEach((f) => form.append('files', f))
     if (documentTypes) form.append('document_types', JSON.stringify(documentTypes))
     const { data } = await http.post<{ run_id: string; state: 'queued' }>('/api/parsing/runs', form, {
-      timeout: 120000,
+      timeout: BUSINESS_PROCESSING_TIMEOUT_MS,
     })
     return data
   },
@@ -289,7 +291,7 @@ export const api = {
       form.append('customer_name_en', caseInput.customer_name_en)
       form.append('association_confirmation_required', String(caseInput.association_confirmation_required))
     }
-    const { data } = await http.post<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }>('/api/parsing/runs', form, { timeout: 120000 })
+    const { data } = await http.post<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }>('/api/parsing/runs', form, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
 
@@ -300,7 +302,7 @@ export const api = {
   },
 
   async continueParseTask(runId: string): Promise<{ run_id: string; task_code?: string | null; task_state?: string | null }> {
-    const { data } = await http.post(`/api/parsing/runs/${encodeURIComponent(runId)}/task`, {}, { timeout: 20000 })
+    const { data } = await http.post(`/api/parsing/runs/${encodeURIComponent(runId)}/task`, {}, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data
   },
 
@@ -336,7 +338,7 @@ export const api = {
 
   // 本机真实材料套清单（未配置目录时 configured=false，绝不回退到仓库示例 PDF）
   async materialSets(): Promise<MaterialSetsResponse> {
-    const { data } = await http.get<MaterialSetsResponse>('/api/materials/sets', { timeout: 15000 })
+    const { data } = await http.get<MaterialSetsResponse>('/api/materials/sets')
     return data
   },
 
@@ -350,7 +352,7 @@ export const api = {
   async materialDocumentBlob(code: string, index: number): Promise<Blob> {
     const { data } = await http.get<Blob>(
       `/api/materials/sets/${encodeURIComponent(code)}/documents/${index}`,
-      { responseType: 'blob', timeout: 60000 },
+      { responseType: 'blob' },
     )
     return data
   },
@@ -378,13 +380,13 @@ export const api = {
   },
 
   async businessCases(signal?: AbortSignal): Promise<BusinessCase[]> {
-    const { data } = await http.get<BusinessCase[]>('/api/tasks/cases', { signal, timeout: 15000 })
+    const { data } = await http.get<BusinessCase[]>('/api/tasks/cases', { signal })
     return data
   },
 
   async businessReview(code: string, options?: { silent?: boolean }): Promise<BusinessReviewRun> {
     const config: AxiosRequestConfig & { silentError?: boolean } = {
-      silentError: options?.silent, timeout: 60000,
+      silentError: options?.silent, timeout: BUSINESS_PROCESSING_TIMEOUT_MS,
     }
     const { data } = await http.get<BusinessReviewRun>(
       `/api/tasks/${encodeURIComponent(code)}/business-review`,
@@ -413,9 +415,11 @@ export const api = {
     return data
   },
 
-  async runBusinessReview(code: string): Promise<BusinessReviewRun> {
+  async runBusinessReview(code: string, ruleIds?: string[], findingIds?: string[]): Promise<BusinessReviewRun> {
     const { data } = await http.post<BusinessReviewRun>(
-      `/api/tasks/${encodeURIComponent(code)}/business-review/run`, {}, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
+      `/api/tasks/${encodeURIComponent(code)}/business-review/run`,
+      findingIds?.length ? { finding_ids: findingIds } : ruleIds?.length ? { rule_ids: ruleIds } : {},
+      { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },
@@ -441,7 +445,7 @@ export const api = {
     const { data } = await http.post<BusinessReviewAdviceOut>(
       `/api/tasks/${encodeURIComponent(code)}/business-review/advice`,
       { finding_id: findingId, question },
-      { timeout: 90000 },
+      { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
   },

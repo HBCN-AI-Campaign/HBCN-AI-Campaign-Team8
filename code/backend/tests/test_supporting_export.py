@@ -73,20 +73,22 @@ class SupportingExportTests(unittest.TestCase):
     def test_template_columns_independent_goods_rows_no_allocations_or_formula_injection(self):
         workbook,response=self.workbook()
         s=workbook.active
-        self.assertEqual([s.cell(6,c).value for c in (21,22,23)],['币种','单价','总额'])
-        self.assertEqual([s.cell(r,1).value for r in range(7,12)],['PI / C1','PI / O1','PI / I1','PI / I1','未归属 / C2'])
-        self.assertEqual(s['X8'].value,0)
-        self.assertIsNone(s['P7'].value)
-        self.assertIsNone(s['AG9'].value)
-        self.assertEqual([s['AE9'].value,s['AE10'].value],[40,60])
-        self.assertEqual(s['AA10'].data_type,'s')
-        self.assertEqual(s['D7'].value,100)
-        self.assertIsNone(s['D8'].value)
-        self.assertEqual(s['B7'].data_type,'d')
-        self.assertEqual(s['AH7'].value,'主体核对：请核实收款主体；补充说明')
-        self.assertTrue(all(s.cell(r,34).value is None for r in range(8,12)))
-        self.assertEqual(s['B3'].value, '材料与审核版本：一致')
-        self.assertNotIn(self.digest, s['B3'].value)
+        self.assertEqual([s.cell(2,c).value for c in (21,22,23)],['币种','单价','总额'])
+        self.assertEqual(workbook.sheetnames,['支持性材料明细'])
+        self.assertTrue(all(s.cell(r,1).value is None for r in range(1,s.max_row+1)))
+        self.assertEqual([s.cell(r,9).value for r in range(3,8)],['C-01',None,None,None,'UNASSIGNED'])
+        self.assertEqual(s['X4'].value,0)
+        self.assertIsNone(s['P3'].value)
+        self.assertIsNone(s['AG5'].value)
+        self.assertEqual([s['AE5'].value,s['AE6'].value],[40,60])
+        self.assertEqual(s['AA6'].data_type,'s')
+        self.assertEqual(s['D3'].value,100)
+        self.assertIsNone(s['D4'].value)
+        self.assertEqual(s['B3'].data_type,'d')
+        self.assertEqual(s['AH3'].value,'主体核对：请核实收款主体；补充说明')
+        self.assertTrue(all(s.cell(r,34).value is None for r in range(4,7)))
+        self.assertEqual(s['B1'].value,'提款日期')
+        self.assertEqual(s['AH7'].value,'本材料尚未明确对应支付。')
         self.assertEqual(response.headers['X-Review-Is-Current'],'true')
         if os.environ.get('SUPPORTING_EXPORT_SAMPLE'):
             Path(os.environ['SUPPORTING_EXPORT_SAMPLE']).write_bytes(response.content)
@@ -97,10 +99,9 @@ class SupportingExportTests(unittest.TestCase):
         book,response=self.workbook()
         s=book.active
         self.assertEqual(response.headers['X-Review-Is-Current'],'false')
-        self.assertIn('历史审核',s['B2'].value)
-        self.assertIn('未采用历史评论或关联',s['AH7'].value)
-        self.assertNotIn('请核实收款主体',s['AH7'].value)
-        self.assertTrue(any(s.cell(r,1).value=='未归属 / I1' for r in range(7,s.max_row+1)))
+        self.assertIn('未采用历史评论或关联',s['AH3'].value)
+        self.assertNotIn('请核实收款主体',s['AH3'].value)
+        self.assertTrue(any(s.cell(r,25).value=='INV-01' and s.cell(r,34).value=='本材料尚未明确对应支付。' for r in range(3,s.max_row+1)))
 
     def test_access_is_owner_or_reviewer_and_download_is_not_a_business_write(self):
         self.assertEqual(self.client.get(self.url).status_code,401)
@@ -115,9 +116,9 @@ class SupportingExportTests(unittest.TestCase):
         with self.factory() as db:
             db.query(models.BusinessReviewRun).delete();db.commit()
         s=self.workbook()[0].active
-        self.assertIn('尚无审核结果',s['B2'].value)
-        self.assertIsNone(s['I7'].value)
-        self.assertTrue(any(s.cell(r,1).value=='未归属 / C1' for r in range(7,s.max_row+1)))
+        self.assertIn('尚无审核结果',s['AH3'].value)
+        self.assertIsNone(s['I3'].value)
+        self.assertTrue(any(s.cell(r,9).value=='C-01' and s.cell(r,34).value=='本材料尚未明确对应支付。' for r in range(3,s.max_row+1)))
 
     def test_explicit_shared_reference_is_marked_without_summing_or_allocating(self):
         with self.factory() as db:
@@ -132,9 +133,9 @@ class SupportingExportTests(unittest.TestCase):
             run.decision_model={'transaction_groups':{'groups':groups}}
             run.input_hash=input_fingerprint(task);db.commit()
         s=self.workbook()[0].active
-        for row in (7,11):
-            self.assertIn('共享材料 I1',s.cell(row,34).comment.text)
-        self.assertIn('共享归属待核实',s['AH11'].comment.text)
-        self.assertIsNone(s['AG11'].value)
+        for row in (3,7):
+            self.assertIn('共享材料 I1',s.cell(row,34).value)
+        self.assertIn('共享归属待核实',s['AH7'].value)
+        self.assertIsNone(s['AG7'].value)
         self.assertFalse(any(cell.data_type=='f' for row in s for cell in row))
 

@@ -38,6 +38,9 @@ ASSISTANT_INSTRUCTIONS = (
     "证据中的 reader_url 和 source_url 是可由当前登录用户打开的原文出处；用对应 [E编号] 引导打开，不因没有公网网址而声称没有来源链接。"
     "寒暄、能力说明及一般建议不必强行引用；专家目录只用于推荐协作人员，不是审核证据。"
     "不得输出内部思维链、草稿推理或工具参数，只给用户可见的结论、依据和简洁的执行摘要。"
+    "面向业务人员，用业务名称和自然语言说明问题、依据与当前处理情况，不直接输出内部规则标识、数据库批次或运行编号、字段名、状态或枚举代码。"
+    "准确保留具体业务事实、已存风险等级及理由、未决事项、已确认处置和真实流程状态；把这些含义讲清楚，不因简化表达省略、改判或虚构结论。"
+    "保留原件名称、原件真实业务编号、真实页码和本轮工具给出的 [E编号] 引用；证据中的技术标识用于读取和区分来源，不作为给业务人员的正文。"
     "如建议邀请专家，只能引用本轮授权专家目录中的人员和其本人填写的专业资料；没有匹配资料时请审核人员自行搜索，不得编造人物或资历。"
 )
 logger = logging.getLogger(__name__)
@@ -75,9 +78,12 @@ def task_context(task: models.ReviewTask | None, db=None) -> dict[str, Any]:
     for doc in task.documents:
         type_code = getattr(doc.type_code, "value", doc.type_code)
         documents.append({
+            "document_id": str(doc.id),
             "doc_code": doc.doc_code,
             "type_code": type_code,
             "fields": doc.fields or {},
+            "pdf_file": getattr(doc, 'pdf_file', None),
+            "field_sources": getattr(doc, 'field_sources', None) or {},
         })
         citations.append({
             "id": f"document:{doc.id}",
@@ -125,7 +131,8 @@ def task_context(task: models.ReviewTask | None, db=None) -> dict[str, Any]:
                 item = {key: finding[key] for key in (
                     'finding_id', 'rule_id', 'rule_name', 'status', 'raw_status', 'why',
                     'suggestion', 'requires_resolution', 'resolution', 'completion_blocked_reason',
-                    'candidate_reference') if key in finding}
+                    'candidate_reference', 'evidence', 'evidence_refs', 'related_fields',
+                    'reason', 'risk_level', 'risk_reason', 'reminder') if key in finding}
                 item.update(rule_id=rule_id, source='当前业务审核结果', run_id=snapshot.get('run_id'))
                 if c1:
                     item['c1'] = {key: c1[key] for key in ('value', 'stage', 'reason') if key in c1}
@@ -212,7 +219,11 @@ def _rag_search(
     未开放范围或服务异常而丢失；RAG 配置后仅追加 business_rules
     的检索片段，作为 ``type="knowledge"`` 引用返回给助手与前端溯源。
     """
-    hits: list[dict[str, Any]] = list(search_evidence(context, query))
+    from .assistant_consultation import selected_evidence
+    selected, notices = selected_evidence(context, query)
+    if warnings is not None:
+        warnings.extend(notices)
+    hits: list[dict[str, Any]] = selected + list(search_evidence(context, query))
     personal = context.get('rag_user_id') is not None
     configured = (bool(personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL
                        and personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN.get_secret_value()) if personal
@@ -500,6 +511,10 @@ def _prepare_assistant_turn(
     if skill_id and skill is None and source_policy != 'knowledge_only':
         raise ValueError("本轮选择的技能已删除或不再可访问")
     instructions = KNOWLEDGE_INSTRUCTIONS if source_policy == 'knowledge_only' else ASSISTANT_INSTRUCTIONS
+    if source_policy != 'knowledge_only':
+        from .assistant_consultation import SOURCE_NOTE, consultation_request
+        if consultation_request(message) is not None:
+            instructions += '\n' + SOURCE_NOTE
     if skill:
         origin = "个人业务技能" if skill.get('is_custom') else "项目内置业务技能"
         instructions += (

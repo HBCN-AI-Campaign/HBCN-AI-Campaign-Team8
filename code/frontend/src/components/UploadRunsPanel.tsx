@@ -53,8 +53,7 @@ function actionHint(run: ParseRunSummary): string {
 export default function UploadRunsPanel(props: Props) {
   const { runs, isOperator, loading, failed, resuming, onRefresh, onContinue, onOpen, onInspect } = props
   if (!loading && !failed && !runs.length) return null
-  return <Card title="已提交材料的处理进度" size="small" style={{ marginBottom: 16 }}>
-    <p className="muted">进度保存在服务器。发起审核的材料受理后即进入任务列表，退出后仍可查看；后台继续解析和初审。</p>
+  return <Card title={<span title="进度保存在服务器，退出页面后后台仍可继续处理。">材料处理进度</span>} size="small" style={{ marginBottom: 16 }}>
     {failed && <Alert type="error" showIcon message="上传处理记录加载失败"
       description="暂时无法确认材料处理状态，请刷新后查看，勿据此重复上传。"
       action={<Button size="small" onClick={onRefresh}>重新加载处理记录</Button>} style={{ marginBottom: 12 }} />}
@@ -63,9 +62,15 @@ export default function UploadRunsPanel(props: Props) {
       locale={{ emptyText: failed ? '处理记录暂不可用' : '正在获取处理记录…' }}
       columns={[
         { title: '上传材料', render: (_, run) => run.filenames.filter(Boolean).join('、') || '已提交材料' },
-        { title: '处理状态', render: (_, run) => <Space direction="vertical" size={4}>
+        { title: '处理状态', render: (_, run) => <Space wrap size={8}>
           <Tag color={['failed', 'interrupted'].includes(uploadExecutionState(run)) ? 'warning' : 'processing'}>{status(run)}</Tag>
-          {parseRunErrorText(run) && <span>{parseRunErrorText(run)}</span>}
+          {(run.task_execution ?? run.execution)?.recovery_pending
+            ? <span className="muted">等待后台恢复，无需重复提交</span>
+            : run.task_code && ['failed', 'interrupted'].includes(uploadExecutionState(run))
+              && <span className="muted">{canContinue(run) ? '查看原因后重试，无需重复上传' : '请查看原因及任务详情'}</span>}
+          {parseRunErrorText(run) && <details style={{ fontSize: 12 }}><summary style={{ cursor: 'pointer', color: 'var(--blue)' }}>{['failed', 'interrupted'].includes(uploadExecutionState(run)) ? '错误详情' : '处理详情'}</summary>
+            <p style={{ maxWidth: 520, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: '6px 0' }}>{parseRunErrorText(run)}</p>
+          </details>}
         </Space> },
         { title: '操作', render: (_, run) => <Space>
           {run.task_code && <Button type="link" onClick={() => onOpen(run.task_code!)}>查看任务</Button>}

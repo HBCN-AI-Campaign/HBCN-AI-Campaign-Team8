@@ -3,8 +3,9 @@ import { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Input, Radio, Tag, Tooltip, Typography } from 'antd'
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
-import { FieldRowsEditor, hasRowEditor } from '@/parsing/FieldRowsEditor'
+import { FieldRowsEditor, hasRowEditor, rowLabels } from '@/parsing/FieldRowsEditor'
 import { fieldValueText } from '@/parsing/fieldRowsText'
+import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
 import { reviewEvidenceRows, validReviewLocation } from './reviewEvidence'
 import './ParsingEvidencePanel.css'
 
@@ -213,10 +214,6 @@ function draftKey(row: FieldRow): string {
   return `${row.document.id}:${row.key}`
 }
 
-function isRowValue(value: unknown): boolean {
-  return Array.isArray(value)
-}
-
 /**
  * 当前值就地编辑：看到的就是改的，不再另开弹窗。
  *
@@ -230,7 +227,7 @@ function FieldValueEditor({ row, value, onChange }: {
   value: unknown
   onChange: (next: unknown) => void
 }) {
-  if (!isRowValue(value)) {
+  if (value == null || typeof value !== 'object') {
     return (
       <Input.TextArea
         aria-label={`${row.label} 当前值`}
@@ -242,15 +239,19 @@ function FieldValueEditor({ row, value, onChange }: {
       />
     )
   }
-  const rows = value as unknown[]
+  const rows = Array.isArray(value) ? value : []
   // 登记过行结构的字段（授信段、借款人、分配表…）用逐行表格改，字段名和金额分得清楚。
   // 核对面板里表格不分页：值框自己就封顶滚动，再挂一个分页器等于框里套框。
-  if (hasRowEditor(row.key)) {
+  const hiddenEditorKeys = new Set(['block_ids', 'raw_values', 'cell_sources', '__uiRowKey'])
+  const editableRows = Array.isArray(value) && rows.every(item => item && typeof item === 'object' && !Array.isArray(item)
+    && Object.entries(item).every(([key, cell]) => hiddenEditorKeys.has(key)
+      || (key in rowLabels && (cell == null || typeof cell !== 'object'))))
+  if (hasRowEditor(row.key) && editableRows) {
     return <FieldRowsEditor fieldKey={row.key} label={row.label} pagination={false} hint={false}
       value={rows as Record<string, unknown>[]} onChange={onChange} />
   }
   // 简单列表（如「可提用币种」这类一行一个值的）：一行一个，按行拆。
-  if (rows.every(item => item == null || typeof item !== 'object')) {
+  if (Array.isArray(value) && rows.every(item => item == null || typeof item !== 'object')) {
     return (
       <Input.TextArea
         aria-label={`${row.label} 当前值`}
@@ -264,11 +265,14 @@ function FieldValueEditor({ row, value, onChange }: {
       />
     )
   }
-  // 结构复杂又没有专门的编辑器：只读摊开，不去猜怎么改，免得把结构改坏。
+  // 不支持的结构只读展示；保留原始值，不能把阅读文本或 JSON 当成编辑值保存。
   return (
-    <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>
-      {JSON.stringify(value, null, 2)}
-    </pre>
+    <div>
+      <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value)}</div>
+      <details><summary>高级详情</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>
+        {JSON.stringify(value, null, 2)}
+      </pre></details>
+    </div>
   )
 }
 
@@ -357,13 +361,14 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
                 return <div className="field-row-candidate" key={`${row.key}-${index}`}>
                   <div className="field-row-candidate-head">
                     <Typography.Text strong>候选 {index + 1}</Typography.Text>
-                    {candidate.method && <Typography.Text type="secondary">{candidate.method}</Typography.Text>}
-                    {candidate.verification && <Tag>{candidate.verification}</Tag>}
+                    {candidate.method && <Typography.Text type="secondary">{sourceLabel({ method: candidate.method } as FieldSource)}</Typography.Text>}
+                    {candidate.verification && <Tag>{statusLabels[candidate.verification] ?? '待核实'}</Tag>}
                   </div>
                   {detail.value && <Typography.Paragraph copyable={{ text: detail.value }} style={{ whiteSpace: 'pre-wrap', marginBottom: 6 }}>
                     {detail.value}
                   </Typography.Paragraph>}
                   {candidate.reason && <Typography.Text type="secondary">{candidate.reason}</Typography.Text>}
+                  <details><summary>高级详情</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(candidate, null, 2)}</pre></details>
                   {detail.evidence.length > 0 ? detail.evidence.map((evidence, evidenceIndex) => {
                     const evidenceSource = evidence.source
                     const doc = evidenceSource?.doc_code
@@ -387,7 +392,7 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
                       </Typography.Paragraph>
                       <div className="field-row-candidate-source">
                         <Typography.Text type="secondary">
-                          {doc ? `${doc.doc_code}${page ? ` · 第 ${page} 页` : ''}` : '未能对应到本任务原件'}
+                          {doc ? `${typeLabel(doc.type_code)}${page ? ` · 第 ${page} 页` : ''}` : '未能对应到本任务原件'}
                           {verified && bbox && !validReviewLocation(location) ? ' · 坐标无效，无法画框' : ''}
                           {!verified && ' · 引用位置未核实'}
                         </Typography.Text>
@@ -466,7 +471,7 @@ function getRows(document: DocumentOut): FieldRow[] {
     return {
       key,
       document,
-      label: machine.label || key,
+      label: savedFieldLabel(document, key) ?? (machine.label || key),
       // New parser receipts may provide a useful suggestion before human
       // confirmation. Show it as a suggestion and keep the row unresolved.
       status: mergedAudit.verification_status || mergedAudit.status || machine.verification_status || machine.status || 'needs_review',
@@ -551,21 +556,11 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
   if (!allRows.length) return <Empty description="该任务没有可展示的解析核验记录" />
 
   return <div className="field-evidence-panel">
-    {unresolved > 0
-      ? <Alert
-          type="warning"
-          showIcon
-          style={{ marginBottom: 14 }}
-          message={`还有 ${unresolved} 项待核查（共 ${allRows.length} 个字段，已核对 ${allRows.length - unresolved} 项）`}
-          description={`待核查的排在最上面，已核对的缩成一行沉在末尾。AI 已核对只表示模型没看出问题，不代表人工确认，随时可以点开改。${withCandidates ? `其中 ${withCandidates} 项有候选原文可对照。` : ''}${noLocator ? ` ${noLocator} 项缺原文坐标，需对照原件。` : ''}`}
-        />
-      : <Alert
-          type="success"
-          showIcon
-          style={{ marginBottom: 14 }}
-          message={`${allRows.length} 个字段全部核对完`}
-          description="没有待核查项。AI 已核对只表示模型没看出问题，不代表人工确认，也不代表业务规则通过；改动会留痕。"
-        />}
+    <div className="field-evidence-summary">
+      <Typography.Text>{allRows.length} 个字段 · {unresolved} 项待核实 · {noLocator} 项无法定位</Typography.Text>
+      <details><summary>核对状态说明</summary><p>待核实字段优先展示。AI已核对不代表人工确认或业务审核通过；原值、候选和修改记录可展开查看。
+        {withCandidates ? `其中 ${withCandidates} 项有候选原文可对照。` : ''}</p></details>
+    </div>
     <div className="field-evidence-toolbar" role="group" aria-label="字段筛选">
       <Input.Search aria-label="搜索字段" placeholder="搜索字段名、当前值或材料编号" allowClear
         value={query} onChange={event => setQuery(event.target.value)} />
@@ -592,6 +587,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
           <div className="evidence-doc-head" role="button" tabIndex={0} aria-expanded={open}
             onClick={() => setOpenDocs(state => ({ ...state, [key]: !open }))}
             onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
                 setOpenDocs(state => ({ ...state, [key]: !open }))
@@ -599,7 +595,6 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             }}>
             <span className="evidence-doc-caret">{open ? '▾' : '▸'}</span>
             <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
-            <Typography.Text type="secondary">{document.doc_code}</Typography.Text>
             <Typography.Text type="secondary">{filtering ? `${rows.length} / ${total}` : total} 个字段</Typography.Text>
             {pendingCount > 0
               ? <Tag color="warning">{pendingCount} 项待核查</Tag>

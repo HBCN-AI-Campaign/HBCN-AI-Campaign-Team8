@@ -7,3 +7,8 @@
 .task-mail-changes { padding: 8px 10px; background: #f5f8fc; border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
 .task-mail-actions { margin: 6px 0 12px; }
 .task-mail-note { color: #7b8798; font-size: 12px; line-height: 1.7; margin-bottom: 0; }
+.task-mail-audit { margin: 8px 0 14px; font-size: 12px; color: #62718a; }
+.task-mail-audit summary { cursor: pointer; }
+.task-mail-audit .ant-select { max-width: 100%; }
+.task-mail-empty { padding: 20px 0; }
+.task-mail-empty .ant-alert { margin-top: 16px; text-align: left; }

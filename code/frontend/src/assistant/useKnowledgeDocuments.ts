@@ -4,7 +4,6 @@ import { ragApi, RagRequestError, type RagDocument, type RagScope } from './ragA
 import { processingDocument } from './knowledgeState'
 
 export const KNOWLEDGE_POLL_MS=4000
-export const KNOWLEDGE_READ_TIMEOUT_MS=30000
 type UploadNotice={kind:'uploading'|'accepted'|'duplicate'|'unknown'|'rejected';name:string;scope:RagScope;sha256?:string;id?:string;reason?:string}
 const failure=(cause:unknown)=>cause instanceof Error?cause.message:'知识库请求失败'
 
@@ -25,8 +24,6 @@ export function useKnowledgeDocuments(open:boolean){
     if(!active.current || read.current)return
     const attempt=++request.current,owner=identity.current,controller=new AbortController()
     read.current=controller;setLoading(true)
-    let timedOut=false
-    const timeout=setTimeout(()=>{timedOut=true;controller.abort()},KNOWLEDGE_READ_TIMEOUT_MS)
     try{
       const result=await ragApi.documents(controller.signal)
       if(!mounted.current || !active.current || owner!==identity.current || attempt!==request.current)return
@@ -39,10 +36,9 @@ export function useKnowledgeDocuments(open:boolean){
       return result
     }catch(cause){
       if(mounted.current && active.current && owner===identity.current && attempt===request.current){
-        setLoadError(timedOut?'状态同步超时，请重新加载；后台处理不会因此取消。':failure(cause))
+        setLoadError(failure(cause))
       }
     }finally{
-      clearTimeout(timeout)
       if(attempt===request.current){read.current=null;if(mounted.current)setLoading(false)}
     }
   },[setNotice])

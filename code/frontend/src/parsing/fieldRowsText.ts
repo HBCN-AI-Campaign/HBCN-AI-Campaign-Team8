@@ -2,15 +2,15 @@
  * 行字段的"阅读版"：业务员核对的是"哪一家、哪个品种、多少钱、哪条原文"，
  * 不是 `[{"facility_name":"...","source_pages":[28,29]}]` 这种内部结构。
  *
- * 只换呈现、不动值：编辑仍走 FieldRowsEditor 的表格（或 JSON 文本框），
+ * 只换呈现、不动值：支持的编辑仍走 FieldRowsEditor 的表格，
  * 提交仍提交原来的行数组，规则引擎读到的还是同一份 value。
- * 无法归类的行按"字段名：内容"平铺，宁可朴素也不把 JSON 丢给业务员。
+ * 无法归类的行仅展示实际值；已知字段用中文标题，不把内部键名或 JSON 丢给业务员。
  */
 import { rowLabels } from './FieldRowsEditor'
 
 export type RowValue = Record<string, unknown>
 
-const str = (value: unknown): string => (value == null ? '' : String(value).trim())
+const str = (value: unknown): string => (value == null || typeof value === 'object' ? '' : String(value).trim())
 
 const pick = (row: RowValue, ...keys: string[]): unknown => {
   for (const key of keys) {
@@ -134,14 +134,14 @@ function termLines(rows: RowValue[]): string[] {
   return lines
 }
 
-/** 兜底：认不出的行按"字段名：内容"平铺，跳过取证用字段。 */
+/** 兜底：用已有中文标题呈现标量值，未知键不直接作为业务标题。 */
 const HIDDEN = new Set(['block_ids', 'raw_values', 'cell_sources', 'source_pages', '__uiRowKey'])
 function genericLines(rows: RowValue[]): string[] {
   return rows.map((row, index) => {
     const cells = Object.entries(row)
       .filter(([key, value]) => !HIDDEN.has(key) && value != null && value !== '' && typeof value !== 'object')
-      .map(([key, value]) => `${rowLabels[key] ?? key}：${str(value)}`)
-    return cells.length ? `(${index + 1}) ${cells.join('；')}` : `(${index + 1}) 空行`
+      .map(([key, value]) => rowLabels[key] ? `${rowLabels[key]}：${str(value)}` : str(value))
+    return cells.length ? `(${index + 1}) ${cells.join('；')}` : `(${index + 1}) 复杂字段（展开详情查看）`
   })
 }
 
@@ -184,5 +184,5 @@ export function fieldValueText(fieldKey: string | undefined, value: unknown): st
     if (plain.length) return plain.join(' / ')
     return '未识别'
   }
-  return JSON.stringify(value)
+  return genericLines([value as RowValue]).join('\n')
 }

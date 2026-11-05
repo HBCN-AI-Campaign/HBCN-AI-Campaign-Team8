@@ -1,10 +1,14 @@
 import type { BusinessReviewFinding, CheckResult } from '@/types'
 
 export type RiskLevel = 'high' | 'medium' | 'low'
-export type RiskFilter = 'all' | RiskLevel | 'unrated'
+export type RiskFilter = 'all' | RiskLevel | 'not_applicable' | 'unrated'
 
 export const riskRank: Record<RiskLevel, number> = { high: 3, medium: 2, low: 1 }
 export const riskLabels: Record<RiskLevel, string> = { high: '高风险', medium: '中风险', low: '低风险' }
+
+export function isParsingDiagnostic(finding: Pick<BusinessReviewFinding, 'tier' | 'rule_id'>): boolean {
+  return finding.tier === 'parse_quality' || finding.rule_id === 'PARSING_READY' || finding.rule_id.startsWith('OCR_')
+}
 
 export function validRisk(value: unknown): value is RiskLevel {
   return value === 'high' || value === 'medium' || value === 'low'
@@ -16,7 +20,12 @@ export function aiExecutionError(finding: BusinessReviewFinding): string | undef
 }
 
 export function findingRisk(finding: BusinessReviewFinding): RiskLevel | null {
-  return !aiExecutionError(finding) && validRisk(finding.risk_level) ? finding.risk_level : null
+  if (aiExecutionError(finding) || isParsingDiagnostic(finding) || finding.status === 'not_applicable') return null
+  return validRisk(finding.risk_level) ? finding.risk_level : null
+}
+
+export function findingNotApplicable(finding: BusinessReviewFinding): boolean {
+  return !aiExecutionError(finding) && !isParsingDiagnostic(finding) && finding.status === 'not_applicable'
 }
 
 export function highestRisk(findings: BusinessReviewFinding[]): RiskLevel | null {
@@ -93,15 +102,16 @@ export function findingsForRisk(
   if (filter === 'all') return findings
   if (!current) return filter === 'unrated' ? findings : []
   return findings.filter(finding => filter === 'unrated'
-    ? findingRisk(finding) === null
+    ? findingRisk(finding) === null && !findingNotApplicable(finding)
+    : filter === 'not_applicable' ? findingNotApplicable(finding)
     : findingRisk(finding) === filter)
 }
 
-export function countRisks(findings: BusinessReviewFinding[]): Record<RiskLevel | 'unrated', number> {
-  const counts: Record<RiskLevel | 'unrated', number> = { high: 0, medium: 0, low: 0, unrated: 0 }
+export function countRisks(findings: BusinessReviewFinding[]): Record<RiskLevel | 'unrated' | 'not_applicable', number> {
+  const counts: Record<RiskLevel | 'unrated' | 'not_applicable', number> = { high: 0, medium: 0, low: 0, unrated: 0, not_applicable: 0 }
   for (const finding of findings) {
     if (finding.rule_id === 'PARSING_READY') continue
-    counts[findingRisk(finding) ?? 'unrated'] += 1
+    counts[findingNotApplicable(finding) ? 'not_applicable' : findingRisk(finding) ?? 'unrated'] += 1
   }
   return counts
 }

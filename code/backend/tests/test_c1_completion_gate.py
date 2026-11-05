@@ -128,8 +128,20 @@ class ResolutionRegressionTests(unittest.TestCase):
         event = self.db.query(models.BusinessReviewEvent).filter_by(run_id=run.id).one()
         self.assertEqual((event.action, event.reason, event.actor_id), ('acknowledge', '', self.actor.id))
         self.assertEqual(event.detail['input_hash'], run.input_hash)
-        with self.assertRaisesRegex(ValueError, '已处置'):
-            self.resolve(run)
+        previous_resolution = dict(run.findings[0]['resolution'])
+        record_resolution(self.db, self.task, run, finding_id='F', action='acknowledge',
+                          reason='更正处置依据', actor=self.actor)
+        self.db.commit()
+        self.db.expire_all()
+        events = self.db.query(models.BusinessReviewEvent).filter_by(run_id=run.id).order_by(
+            models.BusinessReviewEvent.id).all()
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0].detail['operation'], 'record_resolution')
+        self.assertEqual(events[1].detail['operation'], 'correct_resolution')
+        self.assertEqual(events[1].detail['previous_resolution'], previous_resolution)
+        self.assertEqual(events[1].detail['resolution'], run.findings[0]['resolution'])
+        self.assertEqual(run.findings[0]['resolution']['reason'], '更正处置依据')
+        self.assertEqual(unresolved_findings(run), [])
 
     def test_difference_cannot_clear_independent_hard_blockers_or_write_partial_audit(self):
         for changes in ({'automation_blocked': True},

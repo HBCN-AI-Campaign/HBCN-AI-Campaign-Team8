@@ -61,6 +61,40 @@ class BusinessAdapterTests(unittest.TestCase):
 
 
 class BusinessTransportTests(unittest.TestCase):
+    def test_only_explicit_pre_session_busy_waits_with_same_request(self):
+        for status, body, expected_posts in (
+                (429, b'{"detail":"Assistant runtime is busy"}', 2),
+                (429, b'{"detail":"provider rate limited"}', 1),
+                (500, b'{"detail":"unknown error"}', 1)):
+            with self.subTest(status=status, body=body):
+                posts = []
+                async def handler(request):
+                    if request.url.path == '/readyz':
+                        return httpx.Response(200, json={'status': 'ready', 'configured': True,
+                                                       'assistant_protocol': 2})
+                    posts.append(request.content)
+                    if len(posts) == 1:
+                        return httpx.Response(status, content=body)
+                    return httpx.Response(200, text='data: '+json.dumps({
+                        'event': 'assistant_result', 'structured': {'items': [
+                            {'id': 'R1', 'status': 'needs_review', 'reason': 'original gap'}]}})+'\n\n')
+                client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+                with patch('app.assistant_business.httpx.AsyncClient', return_value=client), \
+                        patch('app.assistant_business.settings.ASSISTANT_RUNTIME_URL', 'http://runtime'), \
+                        patch('app.assistant_business.settings.ASSISTANT_RUNTIME_TOKEN', 'unused'), \
+                        patch('app.assistant_business.asyncio.sleep') as sleep:
+                    result = run_business_analysis('rule_review', {'items': [{'id': 'R1'}]})
+                self.assertEqual(len(posts), expected_posts)
+                if expected_posts == 2:
+                    self.assertEqual(posts[0], posts[1])
+                    sleep.assert_awaited_once_with(2)
+                    self.assertIsNone(result['error'])
+                    self.assertTrue(any(t.get('runtime_event') == 'capacity_wait'
+                                        for t in result['model_trace']))
+                else:
+                    sleep.assert_not_called()
+                    self.assertTrue(result['error'])
+
     def test_rule_receipt_preserves_evidence_without_parsing_final_chat_text(self):
         evidence = [{"doc_code": "SYNTHETIC-DRAW", "page": 1,
                      "text": "Full original quotation dated October 24, 2023.", "bbox": None}]

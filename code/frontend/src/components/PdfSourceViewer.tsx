@@ -428,11 +428,11 @@ export default function PdfSourceViewer({
             aria-label="切换原件"
             options={documents.map((doc, index) => ({
               value: index,
-              label: `${doc.doc_code}${doc.label ? ` · ${doc.label}` : ''}`,
+              label: doc.label || `原件 ${index + 1}`,
             }))}
           />
         ) : (
-          <span style={{ fontWeight: 600, color: '#334155' }}>{source?.doc_code}</span>
+          <span style={{ fontWeight: 600, color: '#334155' }}>{documents?.[currentIndex]?.label || '原件'}</span>
         )}
         {documents && documents.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

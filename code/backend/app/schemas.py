@@ -74,7 +74,7 @@ class TaskCreate(BaseModel):
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
     customer_name_zh: str | None = None
     customer_name_en: str | None = None
-    association_confirmation_required: bool = False
+    association_confirmation_required: bool = True
     borrower: str
     drawdown_currency: str
     # 金额未识别到时可留空；留空后由规则判"无法比较"，不得当成 0
@@ -276,6 +276,11 @@ class ParseResult(BaseModel):
     parse_run_id: str | None = None
     documents: list[ParsedDocument]
     facility_context: dict | None = None
+
+
+class BusinessReviewRunIn(BaseModel):
+    rule_ids: list[str] = Field(default_factory=list)
+    finding_ids: list[str] = Field(default_factory=list)
 
 
 class BusinessReviewResolutionIn(BaseModel):

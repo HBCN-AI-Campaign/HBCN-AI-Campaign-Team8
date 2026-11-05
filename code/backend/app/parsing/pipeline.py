@@ -956,7 +956,7 @@ def field_resolution_definitions(type_code):
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
     if type_code=='DRAWDOWN_INSTRUCTION':
-        definitions['interest_rate']['semantic_revision']='selection-visual-model-owns-reading-20261104-v4'
+        definitions['interest_rate']['semantic_revision']='selection-group-call-budget-20261105-v5'
     if type_code=='PAYMENT_INSTRUCTION':
         for key in ('application_date','debit_date'):
             definitions[key]['semantic_revision']='date-order-source-20261104'
@@ -964,14 +964,15 @@ def field_resolution_definitions(type_code):
         for key in ('allowed_currencies','utilization_currency'):
             definitions[key]['semantic_revision']='utilization-currency-scope-20261104'
         definitions['commitment'].update(label='承诺内容',
-            semantic_revision='borrower-obligations-not-facility-status-20261104',
-            note='识别本件借款人的承诺、声明与持续义务，结合Undertakings/Covenants、Representations及实际相关条款和续文。'
+            semantic_revision='borrower-conditions-and-obligations-20261105',
+            note='识别本件借款人的先决条件、声明与持续义务，结合Conditions Precedent、Representations、Undertakings/Covenants及实际相关条款和续文，分别说明而不互换。'
                  '区分义务主体与适用范围：committed/uncommitted描述银行授信承诺性质，不能替代借款人承诺内容，也不表示借款人没有义务。'
-                 '只保留输入原文能支持的内容，不将条款名称扩写为未提供的详细承诺，不以其他文件或预设标准文本补齐。'
+                 '按原条款忠实保留主体、行为、适用条件及附表交叉引用；摘要须与其所引原文相符，不能以主题相近的另一义务替代本条内容。'
+                 '只保留输入原文能支持的内容，不将条款名称或附表引用扩写为未提供的详细承诺，不以其他文件或预设标准文本补齐。'
                  '来源仅覆盖部分条款时，保留有依据的片段并说明覆盖缺口；文字来源核实不等于承诺履行或业务合规已核实。')
         definitions['interest_period'].update(label='利息期',
-            semantic_revision='interest-period-adjacent-exceptions-20261104-v2',
-            note='识别本件利息期的确定方式与起止条件，按实际适用品种保留初始期间、双方另行约定及附表/申请书的关系。'
+            semantic_revision='interest-period-mechanism-before-product-overrides-20261105',
+            note='先定位Interest Period的一般定义及同名条款，说明利息期的确定方式、起止条件与例外，再说明各实际适用品种的条款如何覆盖或引用一般机制，保留初始期间、双方另行约定及附表/申请书的关系。'
                  '区分计息期间、贷款期限或最长展期、付息日；原件明确建立关系时可引用贷款期限，但不得仅罗列各品种最长贷款期限替代利息期条款。'
                  '一并读取相邻编号子项、覆盖一般规则的例外与跨页续文，保留对起止及付息安排有实质影响的条件；来源已有而摘要未覆盖的内容不能称为完整。'
                  '只按输入原文说明适用条件，不将概括性定义冒充本笔已选期间，不计算未确定的起止日。'
@@ -1011,6 +1012,19 @@ def _sdk_field_definition(definition):
     return sdk
 
 
+def field_definition_hash(definition):
+    """Version only the reading definition, without loading source files."""
+    return hashlib.sha256(json.dumps(_sdk_field_definition(definition), sort_keys=True,
+        ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+
+
+def field_definition_is_current(field, definition):
+    basis = field.get('ai_resolution_basis') or {}
+    if not basis:
+        return not definition.get('semantic_revision')
+    return basis.get('definition_sha256') == field_definition_hash(definition)
+
+
 def _field_resolution_basis(document,field,definition):
     """Fingerprint the definition and retained source input, never the AI answer."""
     def digest(value):
@@ -1038,7 +1052,7 @@ def _field_resolution_basis(document,field,definition):
                 type_code=document.get('type_code'),key=field['key'],
                 source_text_pages=native_pages,
                 source_context=document.get('source_context'),field_source_context=context,sources=sources)
-    return dict(definition_sha256=digest(_sdk_field_definition(definition)),input_sha256=digest(source),
+    return dict(definition_sha256=field_definition_hash(definition),input_sha256=digest(source),
                 source_sha256=document.get('source_sha256'))
 
 

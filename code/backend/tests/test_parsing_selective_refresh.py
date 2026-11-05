@@ -159,7 +159,7 @@ class SelectiveRefreshTests(unittest.TestCase):
         self.assertEqual(len(self.wires),1);self.assertEqual(len(self.render_calls),1)
         self.assertEqual(old.documents[0].fields['_parsing'],task.documents[0].fields['_parsing'])
 
-    def test_rate_new_pixels_replace_old_work_then_reuse_without_duplicate_context_calls(self):
+    def rate(self):
         task,receipt=self.commitment()
         def render(path,numbers,cfg):
             self.render_calls.append(list(numbers));pages=[]
@@ -183,6 +183,11 @@ class SelectiveRefreshTests(unittest.TestCase):
         for field in receipt['documents'][0]['fields']:
             key=field['key']
             field.clear();field.update(deepcopy(bound.fields['_parsing']['fields'][key]['machine']))
+        return task,receipt
+
+    def test_rate_new_pixels_replace_old_work_then_reuse_without_duplicate_context_calls(self):
+        self.cfg.regional_retry_pages=1
+        task,receipt=self.rate();bound=task.documents[0]
         original=deepcopy(bound.fields['_parsing'])
         result=self.execute(task,receipt)
         self.assertEqual(len(self.wires),1)
@@ -195,6 +200,19 @@ class SelectiveRefreshTests(unittest.TestCase):
         self.assertEqual(bound.fields['_parsing'],original)
         self.execute(task,receipt)
         self.assertEqual(len(self.wires),1);self.assertEqual(len(self.sdk),1)
+
+    def test_rate_excess_request_groups_and_zero_budget_do_no_visual_work(self):
+        for pages_per_call,budget in ((1,1),(2,0)):
+            with self.subTest(pages_per_call=pages_per_call,budget=budget):
+                self.cfg.max_vision_pages_per_call=pages_per_call
+                self.cfg.regional_retry_pages=budget
+                task,receipt=self.rate()
+                result=self.execute(task,receipt)
+                self.assertEqual(self.wires,[])
+                self.assertEqual(self.render_calls,[])
+                item=next(i for i in self.sdk[-1]['items'] if i['id']=='DRAW:interest_rate')
+                self.assertIn('VISUAL_SOURCE_CALL_BUDGET_EXCEEDED',item['gaps'])
+                self.assertIn('DRAW:interest_rate',result['field_resolution']['attempted_ids'])
 
     def test_revised_rate_definition_retries_legacy_null_but_keeps_other_current_null(self):
         task,receipt=self.commitment();bound=task.documents[0]

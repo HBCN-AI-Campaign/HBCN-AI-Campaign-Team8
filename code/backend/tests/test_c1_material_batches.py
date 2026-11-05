@@ -36,7 +36,7 @@ class MaterialBatchTests(unittest.TestCase):
         self.assertEqual([[q.id for q, _ in b] for b, _ in review_batches({}, pending)],
                          [["unknown", "other"], ["known"]])
 
-    def test_large_sources_do_not_split_questions_or_drop_full_case_context(self):
+    def test_large_sources_keep_full_context_and_only_one_question_limit(self):
         source = {"page": 4, "text": "synthetic source " * 80_000, "bbox": None}
         base = {"task_version": "fixture", "documents": [
             {"doc_code": "DD", "type_code": "DD", "fields": {"amount": "100"}, "sources": {"amount": source}},
@@ -44,8 +44,8 @@ class MaterialBatchTests(unittest.TestCase):
         original = copy.deepcopy(base)
         pending = [pair(str(i), ["DD", "FOL"]) for i in range(60)]
         batches = list(review_batches(base, pending))
-        self.assertEqual(len(batches), 1)
-        self.assertEqual(len(batches[0][1]["items"]), 60)
+        self.assertEqual(len(batches), 5)
+        self.assertEqual([len(payload['items']) for _, payload in batches], [12] * 5)
         self.assertIs(batches[0][1]["documents"], base["documents"])
         self.assertEqual(base, original)
 

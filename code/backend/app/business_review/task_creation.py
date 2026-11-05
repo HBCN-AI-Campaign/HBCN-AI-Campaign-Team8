@@ -47,7 +47,7 @@ def _lock_submission(db, run_id):
 
 
 def create_upload_task(db: Session, run_id: str, user: User, *, customer_no=None, customer_name_zh=None,
-                       customer_name_en=None, association_confirmation_required=False) -> models.ReviewTask:
+                       customer_name_en=None, association_confirmation_required=True) -> models.ReviewTask:
     """Save a real task identity with accepted originals, before any parsing.
 
     Empty strings represent unknown text in the existing non-null columns;
@@ -87,6 +87,7 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
         raise HTTPException(403, "仅有效经办人可建单")
     task = None
     existing = None
+    receipt_cache = {}
     if not payload.documents:
         raise HTTPException(400, '请先添加材料；上传受理中的任务由上传入口建立')
     codes = [document.doc_code for document in payload.documents]
@@ -98,7 +99,8 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
             raise HTTPException(400, "上传编号必须对应本批解析单据")
         from ..parsing.jobs import read_run
         try:
-            read_run(payload.submission_run_id, user.id, db=db)
+            receipt_cache[(user.id, payload.submission_run_id)] = read_run(
+                payload.submission_run_id, user.id, db=db)
         except (FileNotFoundError, ValueError):
             raise HTTPException(400, "解析凭据不存在") from None
         existing = db.get(models.ParsingTaskSubmission, payload.submission_run_id)
@@ -138,7 +140,7 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
     for d in payload.documents:
         from ..parsing.jobs import verified_document
         try:
-            fields,sources=verified_document(d,user.id,db=db)
+            fields,sources=verified_document(d,user.id,db=db,receipt_cache=receipt_cache)
         except (ValueError,FileNotFoundError) as exc:
             raise HTTPException(400,str(exc)) from None
         original = (fields.get('_parsing') or {}).get('source_sha256') or d.pdf_file

@@ -6,6 +6,7 @@ Only identical statements, or an explicit issue key, share an action item.
 from collections import Counter
 
 from .read_projection import display_review
+from .c1_workflow import node_type
 
 RISK_RANK = {'high': 3, 'medium': 2, 'low': 1}
 
@@ -28,7 +29,13 @@ def _doc_ids(value):
 def summary_section(findings):
     items = {}
     technical_count = 0
+    diagnostic_count = 0
     for finding in findings:
+        # Source identity, not text or risk level, distinguishes parser notes.
+        # Preserve their full stored findings in the existing detail projection.
+        if finding.get('tier') == 'parse_quality' or node_type(finding.get('rule_id') or '') == 'parse_quality':
+            diagnostic_count += 1
+            continue
         status = finding.get('status')
         review = finding.get('c1_review') or {}
         diagnostics = review.get('analysis_diagnostics') or []
@@ -69,12 +76,12 @@ def summary_section(findings):
         message = '；'.join(item['title'] + '：' + '；'.join(dict.fromkeys([item['reason'], *item['actions']]))
                             for item in ordered)
     elif technical_count:
-        message = '当前未列出业务异常；部分检查的执行或结果格式待补全，详见审核详情。'
+        message = '部分检查尚未完成，已有结果与执行说明见审核详情。'
     elif findings:
         message = '本组检查未发现需处理的问题。'
     else:
         message = '暂无对应审核结果。'
-    return {'items': ordered, 'technical_count': technical_count,
+    return {'items': ordered, 'technical_count': technical_count, 'diagnostic_count': diagnostic_count,
         'finding_ids': [finding.get('finding_id') for finding in findings],
         'status_counts': dict(Counter(finding.get('status') for finding in findings)), 'message': message}
 

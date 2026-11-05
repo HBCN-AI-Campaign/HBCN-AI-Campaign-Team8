@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
 import { ragApi, type RagDocument } from '@/assistant/ragApi'
-import { KNOWLEDGE_POLL_MS, KNOWLEDGE_READ_TIMEOUT_MS, useKnowledgeDocuments } from '@/assistant/useKnowledgeDocuments'
+import { KNOWLEDGE_POLL_MS, useKnowledgeDocuments } from '@/assistant/useKnowledgeDocuments'
 
 vi.mock('@/assistant/ragApi',async original=>({...await original<typeof import('@/assistant/ragApi')>(),ragApi:{documents:vi.fn(),upload:vi.fn(),retry:vi.fn()}}))
 const queued:RagDocument={id:'fixture-1',name:'隔离测试.txt',scope:'business_rules',state:'queued',stage:'received',retrievable:false,sha256:'ab'.repeat(32)}
@@ -107,13 +107,16 @@ describe('knowledge ingestion lifecycle (mocked HTTP; no real upload or AI)',()=
     vi.mocked(ragApi.documents).mockResolvedValue([ready]);await tick()
     expect(result.current.docs[0].retrievable).toBe(true)
   })
-  it('bounds a stalled read without inventing a failed ingestion',async()=>{
+  it('keeps a slow read pending without inventing a timeout or duplicating requests',async()=>{
     vi.mocked(ragApi.documents).mockImplementation(signal=>new Promise((_,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')))))
-    const {result}=renderHook(()=>useKnowledgeDocuments(true))
-    await tick(KNOWLEDGE_READ_TIMEOUT_MS)
-    expect(result.current.loading).toBe(false);expect(result.current.loaded).toBe(false)
-    expect(result.current.loadError).toContain('状态同步超时');expect(result.current.docs).toEqual([])
+    const {result,unmount}=renderHook(()=>useKnowledgeDocuments(true))
+    const signal=vi.mocked(ragApi.documents).mock.calls[0][0]
+    await tick(30000)
+    expect(result.current.loading).toBe(true);expect(result.current.loaded).toBe(false)
+    expect(result.current.loadError).toBe('');expect(result.current.docs).toEqual([])
+    expect(signal?.aborted).toBe(false)
     await tick(40000);expect(ragApi.documents).toHaveBeenCalledTimes(1)
+    unmount();expect(signal?.aborted).toBe(true)
   })
   it('stops automatically for quality-review terminal results',async()=>{
     vi.mocked(ragApi.documents).mockResolvedValue([{...queued,state:'quality_review',stage:'quality_review'}])

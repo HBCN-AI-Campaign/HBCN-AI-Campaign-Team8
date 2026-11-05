@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # 连接池（仅 PostgreSQL 生效；SQLite 自动忽略）。账号上限 30 → 应用池建议 5–10。
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5
+    DB_POOL_TIMEOUT: float = 300.0  # 慢环境等待已有连接释放，不增加连接数。
     DB_POOL_PRE_PING: bool = True   # 长连接失效（RDS 断线）自动重连，避免偶发 500
 
     # --- JWT 鉴权（权限雏形）---

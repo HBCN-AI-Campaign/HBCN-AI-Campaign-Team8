@@ -30,6 +30,23 @@ async function chooseAndParse(container: HTMLElement) {
 }
 
 describe('补件复用解析证据与新回执', () => {
+  it('无效结构化草稿阻止补件提交且保留最近有效值，放弃后恢复', async () => {
+    const rows = [{ custom: '真实识别值' }]
+    vi.mocked(api.parseFiles).mockResolvedValue({ ...parsed, documents: [{ ...parsed.documents[0], fields: [
+      { key: 'custom_rows', label: '补充明细', value: rows, kind: 'json', status: 'accepted', confidence: .9 },
+    ] }] })
+    const onChange = vi.fn(), onBusy = vi.fn()
+    const view = render(<App><SupplementDocuments code="CASE" existing={[]} disabled={false}
+      onChange={onChange} onBusy={onBusy} onSource={vi.fn()} /></App>)
+    await chooseAndParse(view.container)
+    fireEvent.click(await screen.findByText('补充授信函.pdf · 授信函'))
+    fireEvent.change(screen.getByLabelText('补充明细明细'), { target: { value: '[{' } })
+    await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(true))
+    expect(onChange.mock.lastCall?.[0][0].fields.custom_rows).toEqual(rows)
+    fireEvent.click(screen.getByRole('button', { name: '放弃未完成编辑' }))
+    await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(false))
+    expect(onChange.mock.lastCall?.[0][0].fields.custom_rows).toEqual(rows)
+  })
   it('补件中已识别值更正允许空说明，原值恢复和新回执不沿用更正状态', async () => {
     const accepted: ParseResult = { ...parsed, documents: [{ ...parsed.documents[0], fields: [
       { key: 'amount', label: '金额', value: '12000000.00', kind: 'currency', status: 'accepted', confidence: .99 },

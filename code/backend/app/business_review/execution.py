@@ -12,10 +12,6 @@ from ..execution.service import (_SUMMARY_COLUMNS, _job, _project_facts, accept_
 from .service import eager_load_verifications, input_fingerprint, lock_task_inputs, persist_working_values
 
 
-class IncompleteExecution(RuntimeError):
-    pass
-
-
 def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None,
                    change_scope=None):
     association = task.association_data or {}
@@ -34,6 +30,16 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
             'message': str(exc)}) from exc
     version = input_fingerprint(task)
     batch = f'task:{task.id}' + (f':doc:{document_id or "all"}' if stage == 'refresh' else '')
+    if (change_scope or {}).get('kind') == 'resume_failed':
+        if rule_snapshot['snapshot_hash'] != change_scope.get('rule_snapshot_hash'):
+            from .service import latest_review_run
+            from .scoped_review import review_scope
+            change_scope = review_scope(latest_review_run(db, task.id), task, rule_snapshot)
+        else:
+            batch += f':resume:{change_scope["source_run_id"]}'
+    if (change_scope or {}).get('kind') == 'rules':
+        import json
+        batch += ':partial:' + json.dumps(change_scope, sort_keys=True)
     from .incremental import code_version
     # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
     # than appending a 64-character version to an already nonempty task key.
@@ -118,10 +124,8 @@ def _execute(request):
             result['changed_documents'] = refreshed['changed_documents']
         store_result(db, request['id'], result)
         db.commit()
-        model = evaluation[1]
-        errors = model.get('retryable') or (field_resolution or {}).get('errors')
-        if errors or model.get('status') == 'not_configured':
-            raise IncompleteExecution('AI_EXECUTION_INCOMPLETE')
+        # Partial findings and field errors are already persisted for display.
+        # Do not turn them into a failed job that repeats the entire review.
         return result
 
 

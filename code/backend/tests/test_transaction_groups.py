@@ -48,6 +48,63 @@ def findings(t):
 
 
 class TransactionGroupsTests(unittest.TestCase):
+    def test_legacy_schema_recovery_preserves_status_unknowns_and_maker_choices(self):
+        from app.business_review.transaction_groups import restore_legacy_relation_ids
+        t = task(); documents = [document_summary(d) for d in t.documents]
+        raw = edge('payment_contract', t.documents[0].doc_code, t.documents[1].doc_code)
+        uncertain = edge('payment_support', t.documents[0].doc_code, t.documents[2].doc_code, 'uncertain')
+        rejected = [dict(error='invalid_relation_schema', raw_relation=item) for item in
+                    [raw, uncertain, edge('payment_contract', 'foreign', t.documents[1].doc_code),
+                     edge('payment_contract', t.documents[0].doc_code, t.documents[2].doc_code)]]
+        receipt = dict(groups=[dict(payment_doc_id=1, relations=[], invalid_relations=rejected)])
+        original = copy.deepcopy(receipt)
+        restored = restore_legacy_relation_ids(receipt, documents)
+        self.assertEqual(len(restored['groups'][0]['relations']), 2)
+        self.assertEqual(restored['groups'][0]['relations'][1]['association_status'], 'uncertain')
+        self.assertEqual(restored['unassigned_document_ids'], [3, 5, 6])
+        self.assertEqual(restored['groups'][0]['invalid_relations'], rejected)
+        self.assertEqual(restore_legacy_relation_ids(restored, documents), restored)
+        self.assertEqual(receipt, original)
+        receipt['groups'][0]['association_source'] = 'maker'
+        self.assertEqual(restore_legacy_relation_ids(receipt, documents)['groups'][0]['relations'], [])
+
+    def test_exact_authorized_document_codes_keep_relation_semantics_and_audit(self):
+        t = task(); answer = output(t)
+        original = answer['items'][0]['value']['relations'][0]
+        original.update(from_doc_id=t.documents[0].doc_code, to_doc_id=t.documents[1].doc_code)
+        before = copy.deepcopy(original)
+        with patch('app.assistant_business.run_business_analysis', return_value=answer):
+            receipt = resolve_groups(t, run_models=True)
+        group = receipt['groups'][0]
+        self.assertEqual(group['relations'][0], {**before, 'from_doc_id': 1, 'to_doc_id': 2})
+        self.assertEqual(group['relation_identity_resolutions'][0]['raw_relation'], before)
+        self.assertEqual(receipt['execution_status'], 'completed')
+        self.assertEqual(scope_findings(t, findings(t), receipt)[0]['document_ids'], [1, 2, 3])
+        self.assertEqual(original, before)
+
+    def test_unknown_ambiguous_and_numeric_string_identities_are_not_guessed(self):
+        from app.business_review.transaction_groups import _relation_document_ids, Relation
+        documents = [{'doc_id': 1, 'doc_code': 'PI'}, {'doc_id': 2, 'doc_code': 'CONTRACT'}]
+        for identity, catalog in [('foreign', documents), ('1', documents),
+                ('PI', documents + [{'doc_id': 3, 'doc_code': 'PI'}])]:
+            with self.subTest(identity=identity):
+                normalized, _ = _relation_document_ids(edge('payment_contract', identity, 2), catalog)
+                with self.assertRaises(ValueError):
+                    Relation.model_validate(normalized)
+
+    def test_code_identity_resolution_preserves_endpoint_role_and_source_checks(self):
+        t = task(); answer = output(t)
+        answer['items'][0]['value']['relations'] += [
+            edge('payment_contract', t.documents[0].doc_code, t.documents[2].doc_code),
+            {**edge('payment_support', t.documents[0].doc_code, t.documents[2].doc_code),
+                'evidence_refs': [{'doc_code': 'foreign', 'text': 'fixture'}]}]
+        with patch('app.assistant_business.run_business_analysis', return_value=answer):
+            receipt = resolve_groups(t, run_models=True)
+        self.assertEqual(len(receipt['groups'][0]['relations']), 2)
+        self.assertEqual([r['error'] for r in receipt['groups'][0]['invalid_relations']],
+                         ['invalid_relation_endpoint', 'invalid_relation_source_document'])
+        self.assertEqual(receipt['execution_status'], 'incomplete')
+
     def test_current_decision_and_projection_travel_beside_machine_evidence(self):
         d = doc(1, 'PAYMENT_INSTRUCTION', contract_no='edited',
             _field_edits=[{'field_key': 'contract_no'}],

@@ -30,24 +30,24 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.useRealTimers()})
 async function flush(){await act(async()=>{})}
 describe('knowledge source loading termination (isolated)',()=>{
- it('shows completed content independently while original hangs, then exposes timeout and retry',async()=>{
+ it('shows completed content independently while a slow original keeps loading',async()=>{
   vi.mocked(ragApi.sourceLocator).mockReturnValue(new Promise(()=>{}))
   render(<KnowledgeSource source={source} onClose={()=>{}}/>);await flush()
   expect(screen.getByText('真实返回文字')).toBeTruthy()
   expect(screen.getByText('正在读取原件…')).toBeTruthy()
   await act(async()=>{await vi.advanceTimersByTimeAsync(30000)})
-  expect(screen.getByText(/原件读取超时/)).toBeTruthy()
-  expect(screen.getByRole('button',{name:'重试读取原件'})).toBeTruthy()
-  expect(screen.queryByText('正在读取原件…')).toBeNull()
-  expect(vi.mocked(ragApi.sourceLocator).mock.calls[0][1]?.aborted).toBe(true)
+  expect(screen.queryByText(/原件读取超时/)).toBeNull()
+  expect(screen.queryByRole('button',{name:'重试读取原件'})).toBeNull()
+  expect(screen.getByText('正在读取原件…')).toBeTruthy()
+  expect(vi.mocked(ragApi.sourceLocator).mock.calls[0][1]?.aborted).toBe(false)
  })
  it('renders original when content stalls, instead of gating both on allSettled',async()=>{
   vi.mocked(ragApi.readLocator).mockReturnValue(new Promise(()=>{}))
   render(<KnowledgeSource source={source} onClose={()=>{}}/>);await flush()
   expect(screen.getByTitle('知识库原件')).toBeTruthy()
   await act(async()=>{await vi.advanceTimersByTimeAsync(30000)})
-  expect(screen.getByText(/解析内容读取超时/)).toBeTruthy()
-  expect(screen.queryByText('正在读取解析内容…')).toBeNull()
+  expect(screen.queryByText(/解析内容读取超时/)).toBeNull()
+  expect(screen.getByText('正在读取解析内容…')).toBeTruthy()
  })
  it('ends loading when Blob URL creation throws, preserving text and an actionable error',async()=>{
   create.mockImplementation(()=>{throw new Error('Blob URL unavailable')})

@@ -30,7 +30,7 @@ export const STOP_ASSISTANT_RUN = 'stop-assistant-run'
 
 export function toolStep(tool:AssistantToolActivity):AssistantStep {
   const labels:Record<string,string>={file_workspace:'处理会话文件',rag_search:'检索知识库',knowledge_base:'检索知识库',retrieve_knowledge:'检索知识库',pkulaw:'检索北大法宝',task_evidence:'读取任务材料'}
-  return {key:`tool:${tool.name}`,label:labels[tool.name]||tool.name,status:tool.status,
+  return {key:`tool:${tool.name}`,label:labels[tool.name]||'处理资料',status:tool.status,
     detail:tool.status==='completed'?(typeof tool.result_count==='number'?`返回 ${tool.result_count} 条结果`:'工具执行完成'):tool.status==='running'?'工具正在执行':'工具执行失败'}
 }
 
@@ -91,12 +91,9 @@ export const collaborationApi = {
       source_policy: options?.source_policy || 'auto', knowledge_scope: options?.knowledge_scope || 'all',
     })
     let ended = false
-    // RAG's documented enhanced-retrieval budget is 240s, then the model has
-    // its own request budget; leave margin for persistence and polling.
-    const deadline = Date.now() + 400_000
     try {
       yield { event: 'run_started', run }
-      while (!signal?.aborted && Date.now() < deadline) {
+      while (!signal?.aborted) {
         const page = await collaborationApi.events(id, cursor, run.id)
         cursor = page.cursor
         for (const event of page.events) {
@@ -111,7 +108,6 @@ export const collaborationApi = {
         }
         if (!page.has_more) await pause(700, signal)
       }
-      if (!signal?.aborted) throw new Error('运行超时，请刷新查看结果')
     } finally {
       if (signal?.aborted && signal.reason === STOP_ASSISTANT_RUN && !ended) {
         await collaborationApi.cancel(id, run.id).catch(() => undefined)

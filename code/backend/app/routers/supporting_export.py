@@ -30,7 +30,8 @@ def export_supporting_materials(task_code: str, db: Session=Depends(get_db),
         raise HTTPException(422,str(exc)) from None
     if input_digest_for_display(db,task)!=digest:
         raise HTTPException(409,'材料在导出期间发生变化，请刷新后重试')
-    name=f'supporting-materials-{task.task_code}-{run.id if run else "not-run"}.xlsx'
+    label = '当前审核' if version['is_current'] else '当前材料未审'
+    name=f'材料明细-{task.task_code}-{label}-{run.id if run else "not-run"}.xlsx'
     return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe=''),
                  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',

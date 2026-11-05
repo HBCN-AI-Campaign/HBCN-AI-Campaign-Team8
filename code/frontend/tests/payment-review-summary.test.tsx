@@ -23,44 +23,68 @@ it('keeps every instance exactly once, with compliance and ambiguous aggregates 
   expect(result.general.map(row => row.finding_id)).toEqual(['aggregate', 'orphan'])
   expect([...result.byPayment.values()].flat().length + result.general.length + result.compliance.length).toBe(rows.length)
 })
-it('shows three saved summary items then more actions without repeating summary above all rules', () => {
-  const onSelectFinding = vi.fn()
-  const rows = Array.from({ length: 9 }, (_, i) => finding(`issue-${i}`, { transaction_scope: { payment_doc_id: 1 } }))
-  const review = { run_id: 5, is_current: false, findings: rows,
-    review_summary: { schema: 'business-review-summary/1', sections: [{ key: 'payment:1',
-      items: rows.map(row => ({ key: row.finding_id, title: row.rule_name, reason: row.reason,
-        actions: [], finding_ids: [row.finding_id], status: row.status, risk_level: null })), technical_count: 0 }] },
-  } as unknown as BusinessReviewRun
-  render(<PaymentReviewSummary documents={documents} review={review} checks={[]} selectedDocumentId={1}
-    onViewDocument={vi.fn()} onSelectDocument={vi.fn()} onSelectFinding={onSelectFinding} />)
-  expect(screen.getByRole('status').textContent).toContain('上次审核结果')
-  const payment = screen.getByText('本笔审核要点 · P1').closest('article')!
-  expect(payment.querySelector('.prs-notices')?.textContent).toContain('issue-2')
-  expect(payment.querySelector('.prs-notices')?.textContent).not.toContain('issue-3')
-  fireEvent.click(screen.getByText('另 6 项待办，展开查看'))
-  expect(payment.querySelector('.prs-details')?.hasAttribute('open')).toBe(false)
-  expect(payment.querySelector('.prs-notices')?.textContent).toContain('issue-8')
-  expect(payment.querySelector('.prs-full-notices')).toBeNull()
-  fireEvent.click(screen.getByText('issue-8', { selector: '.prs-finding > summary > span' }))
-  fireEvent.click(screen.getAllByText('查看完整比对与处置')[8])
-  expect(onSelectFinding).toHaveBeenCalledWith('issue-8')
+function summaryReview(rows: BusinessReviewFinding[], current = true) {
+  return { run_id: 5, is_current: current, findings: rows, review_summary: {
+    sections: [1, 2].map(id => ({ key: `payment:${id}`, technical_count: 0,
+      items: rows.filter(row => (row as BusinessReviewFinding & { transaction_scope?: { payment_doc_id: number } }).transaction_scope?.payment_doc_id === id)
+        .map(row => ({ key: row.finding_id, title: row.rule_name, summary: row.reason,
+          finding_ids: [row.finding_id], status: row.status })) })),
+  } } as unknown as BusinessReviewRun
+}
+it('shows one source paragraph per payment with corresponding detail targets and an upper detail shortcut', () => {
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 }, status: 'pass', risk_level: 'high' }),
+    finding('b', { transaction_scope: { payment_doc_id: 1 } }),
+    finding('c', { transaction_scope: { payment_doc_id: 2 } })]
+  const onSelectFindings = vi.fn()
+  render(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
+  expect(document.querySelectorAll('.prs-brief-list > li')).toHaveLength(2)
+  const first = screen.getByRole('button', { name: /第1笔支付/ })
+  expect(first.textContent).toContain('需核实 a；需核实 b')
+  expect(first.textContent).toContain('高风险')
+  expect(first.textContent).not.toContain('需核实 c')
+  fireEvent.click(first)
+  expect(onSelectFindings).toHaveBeenLastCalledWith(['a', 'b'])
+  fireEvent.click(screen.getByRole('button', { name: '查看审核明细' }))
+  expect(onSelectFindings).toHaveBeenLastCalledWith([])
 })
-it('consumes backend business summary and real risk, leaving passed reminders in details', () => {
-  const rows = [finding('passed', { status: 'pass', reason: '通过结论不铺首屏' }),
-    finding('na', { status: 'not_applicable' }),
-    finding('reminder', { status: 'pass', reason: '另一个通过结论', reminder: ['请保留原始说明'] }),
-    finding('pending'), finding('failed', { status: 'fail' })]
-  const review = { is_current: true, findings: rows, review_summary: { schema: 'business-review-summary/1',
-    sections: [{ key: 'general', technical_count: 0, items: [
-      { key: 'failed', title: 'failed', reason: '需核实 failed', status: 'fail', risk_level: 'high', actions: [] },
-      { key: 'pending', title: 'pending', reason: '需核实 pending', status: 'needs_review', risk_level: null, actions: [] },
-    ] }] } } as unknown as BusinessReviewRun
-  render(<PaymentReviewSummary documents={[]} review={review}
-    checks={[]} selectedDocumentId={null} onViewDocument={vi.fn()} onSelectDocument={vi.fn()} />)
-  const comment = document.querySelector('.prs-notices')!.textContent!
-  expect(comment.indexOf('failed')).toBeLessThan(comment.indexOf('pending'))
-  expect(comment).not.toContain('请保留原始说明')
-  expect(comment).toContain('高风险')
-  expect(comment).not.toContain('通过结论')
-  expect(document.querySelectorAll('.prs-finding')).toHaveLength(5)
+it('uses actual server associations when selecting a supporting material', () => {
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }),
+    finding('b', { transaction_scope: { payment_doc_id: 2 } })]
+  render(<PaymentReviewSummary documents={[...documents, { id: 3, type_code: 'PROFORMA_INVOICE' } as DocumentOut]}
+    review={summaryReview(rows)} selectedDocumentId={3} paymentMaterialIds={new Map([[1, [3]], [2, []]])} />)
+  expect(screen.getByRole('button', { name: /第1笔支付/ })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /第2笔支付/ })).toBeNull()
+})
+it('does not assign a current risk to an old result or an AI execution failure', () => {
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 }, risk_level: 'high',
+    c1_review: { status: 'needs_review', service_error: 'real failure' } })]
+  const { rerender } = render(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} />)
+  expect(document.querySelector('.prs-risk')).toBeNull()
+  rerender(<PaymentReviewSummary documents={documents} review={summaryReview(rows, false)} selectedDocumentId={null} />)
+  expect(document.querySelector('.prs-risk')).toBeNull()
+  expect(screen.getByRole('status').textContent).toContain('上次审核结果')
+})
+it('retains incomplete execution without declaring the review clean', () => {
+  const review = { is_current: true, findings: [finding('a')], review_summary: {
+    sections: [{ key: 'general', technical_count: 1, items: [] }],
+  } } as unknown as BusinessReviewRun
+  render(<PaymentReviewSummary documents={[]} review={review} selectedDocumentId={null} />)
+  expect(screen.getByRole('status').textContent).toContain('部分检查尚未完成')
+  expect(screen.queryByText(/未列出业务异常/)).toBeNull()
+})
+it('keeps long payment issues compact while preserving every full point and target', () => {
+  const rows = Array.from({ length: 6 }, (_, index) => finding(`long-${index}`, {
+    transaction_scope: { payment_doc_id: 1 }, status: 'needs_review', risk_level: index === 5 ? 'high' : 'medium',
+    reason: `具体问题${index}：${'真实业务结论'.repeat(40)}`,
+  }))
+  const onSelectFindings = vi.fn()
+  render(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
+  const link = screen.getByRole('button', { name: /第1笔支付/ })
+  expect(link.textContent).toContain('具体问题5')
+  expect(link.textContent!.length).toBeLessThan(230)
+  const detail = document.querySelector('.prs-other-points') as HTMLDetailsElement
+  expect(detail.open).toBe(false)
+  for (const row of rows) expect(detail.textContent).toContain(row.reason)
+  fireEvent.click(link)
+  expect(onSelectFindings).toHaveBeenCalledWith(rows.map(row => row.finding_id))
 })

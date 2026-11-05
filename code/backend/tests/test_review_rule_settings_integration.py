@@ -12,7 +12,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app import models
 from app.database import Base
-from app.business_review.execution import enqueue_review, _execute, IncompleteExecution
+from app import workbench_mail_models  # Register the existing mail tables before isolated create_all.
+from app.business_review.execution import enqueue_review, _execute
 from app.business_review.incremental import _rule_revisions, basis, code_version
 from app.business_review.service import evaluate_review, record_resolution, run_response
 from app.business_review.report import render_business_review_report
@@ -48,7 +49,8 @@ class ReviewRuleSettingsTests(unittest.TestCase):
                 models.User(id=102, username='snapshot-reviewer', display_name='合成复核',
                 role=models.Role.REVIEWER, hashed_password='unused')])
             task = models.ReviewTask(task_code='SNAPSHOT-TEST', borrower='Synthetic',
-                drawdown_currency='USD', submitted_by=101, status=models.TaskStatus.PENDING)
+                drawdown_currency='USD', submitted_by=101, status=models.TaskStatus.PENDING,
+                association_confirmation_required=False)
             task.documents = [models.Document(doc_code='PAY-A', type_code=models.DocumentType.PAYMENT_INSTRUCTION,
                 fields={'amount': '100.00', 'currency': 'USD', 'payment_account': '000123'},
                 field_sources={key: {'page': 1, 'bbox': [.1, .1, .9, .3], 'text': 'Synthetic source'}
@@ -98,6 +100,7 @@ class ReviewRuleSettingsTests(unittest.TestCase):
                 patch('app.business_review.orchestration.run_all', return_value=results or self.results), \
                 patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
                 patch('app.business_review.c1.run_business_analysis', side_effect=respond or self.respond), \
+                patch('app.workbench_mail_service.plan_mail_update', return_value=None), \
                 patch('app.rule_management.service.capture_snapshot', side_effect=AssertionError('Retry must not read head')):
             return _execute(self.request(request_id))
 
@@ -209,28 +212,28 @@ class ReviewRuleSettingsTests(unittest.TestCase):
 
     def test_editing_a_reuses_different_batch_b_and_its_disposition(self):
         self.edit()
-        other = RuleResult('R19S01', 'Synthetic other batch', 'Synthetic', Status.WARN,
-                           why='Synthetic other raw', rule_no=19, sub_no=1)
+        other = RuleResult('R07S01', 'Synthetic other batch', 'Synthetic', Status.WARN,
+                           why='Synthetic other raw', rule_no=7, sub_no=1)
         self.execute(self.accept(), results=[*self.results, other])
         first = self.latest()
         self.assertEqual({tuple(item['id'] for item in payload['items']) for payload in self.sdk_calls},
-                         {('R17S01',), ('R19S01',)})
+                         {('R17S01',), ('R07S01',)})
         with self.sessions() as db:
             record_resolution(db, db.get(models.ReviewTask, self.task_id),
-                db.get(models.BusinessReviewRun, first.id), finding_id='R19S01',
+                db.get(models.BusinessReviewRun, first.id), finding_id='R07S01',
                 action='acknowledge', reason='Synthetic separate batch disposition',
                 actor=db.get(models.User, 102))
             db.commit()
-        first_b = next(f for f in self.latest().findings if f['finding_id'] == 'R19S01')
+        first_b = next(f for f in self.latest().findings if f['finding_id'] == 'R07S01')
         self.edit(keys=('amount', 'currency'), prompt='A_EDITED')
         self.sdk_calls.clear()
         self.execute(self.accept(), results=[*self.results, other])
         second = self.latest()
         rows = {f['finding_id']: f for f in second.findings}
         self.assertEqual([i['id'] for p in self.sdk_calls for i in p['items']], ['R17S01'])
-        self.assertEqual(rows['R19S01']['reuse_basis'], first_b['reuse_basis'])
-        self.assertEqual(rows['R19S01']['reused_from_run_id'], first.id)
-        self.assertEqual(rows['R19S01']['resolution'], first_b['resolution'])
+        self.assertEqual(rows['R07S01']['reuse_basis'], first_b['reuse_basis'])
+        self.assertEqual(rows['R07S01']['reused_from_run_id'], first.id)
+        self.assertEqual(rows['R07S01']['resolution'], first_b['resolution'])
 
     def test_unchanged_disabled_b_keeps_disposition_but_revision_change_reopens_it(self):
         self.edit()
@@ -354,9 +357,9 @@ class ReviewRuleSettingsTests(unittest.TestCase):
             result = self.respond(operation, payload, model=model)
             result['items'] = [i for i in result['items'] if i['id'] != 'R18S01']
             return result
-        with self.assertRaises(IncompleteExecution):
-            self.execute(request_id, respond=first_response, results=[*self.results, other])
+        self.execute(request_id, respond=first_response, results=[*self.results, other])
         first = self.latest()
+        self.assertTrue(first.decision_model['retryable'])
         self.edit(keys=('amount', 'currency'), prompt='NOT_FOR_THIS_RETRY')
         self.sdk_calls.clear()
         self.execute(request_id, results=[*self.results, other])
