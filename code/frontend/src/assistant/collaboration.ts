@@ -1,6 +1,7 @@
 /** Business adapter for the existing JWT API; UI comes from Ant Design / X. */
 import { useAuthStore } from '@/stores/auth'
 import { appPath } from '@/deployment'
+import { randomId } from '@/utils'
 import type { AssistantMessage, AssistantSessionDetail, AssistantSkill, AssistantStreamEvent, AssistantStep, AssistantToolActivity, AssistantTurnOptions } from './types'
 
 export interface Expert {
@@ -87,7 +88,7 @@ export const collaborationApi = {
     if (signal?.aborted) return
     let cursor = room.event_cursor || 0
     const run = await request<Run>(`/sessions/${id}/runs`, 'POST', {
-      content, task_code: taskCode || null, skill_id: skillId || null, client_message_id: crypto.randomUUID(),
+      content, task_code: taskCode || null, skill_id: skillId || null, client_message_id: randomId(),
       source_policy: options?.source_policy || 'auto', knowledge_scope: options?.knowledge_scope || 'all',
     })
     let ended = false
