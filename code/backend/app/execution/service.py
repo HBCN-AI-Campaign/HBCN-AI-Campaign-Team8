@@ -24,6 +24,7 @@ _SUMMARY_COLUMNS = (ExecutionRequest.id, ExecutionRequest.owner_id, ExecutionReq
     ExecutionRequest.batch_id, ExecutionRequest.input_version, ExecutionRequest.job_id,
     ExecutionRequest.task_id, ExecutionRequest.payload, ExecutionRequest.error,
     ExecutionRequest.created_at)
+_PROGRESS_COLUMN = ExecutionRequest.result['progress'].label('progress')
 _QUEUE_JOB_SELECT = '''SELECT j.id, j.status::text, j.attempts, j.worker_id, j.scheduled_at,
     j.abort_requested, w.last_heartbeat,
     (j.status IN ('doing', 'aborting') AND (w.last_heartbeat IS NULL OR
@@ -168,6 +169,11 @@ def _project_facts(row, job, task_code, *, full=False):
             detail=('后台执行进程已失活，等待后台恢复。' if recovery_pending else (row.error or {}).get('message')),
             attempts=job['attempts'], retryable=native == 'failed',
             scheduled_at=job.get('scheduled_at')))
+    progress = getattr(row, 'progress', None)
+    if progress is None and isinstance(row, ExecutionRequest):
+        progress = (row.result or {}).get('progress')
+    if isinstance(progress, dict):
+        result['execution']['progress'] = deepcopy(progress)
     if full:
         result['result'] = deepcopy(row.result)
     return result
@@ -199,7 +205,7 @@ def get_execution(db: Session, execution_id: str, owner_id: int):
 
 def list_executions(db: Session, owner_id: int | None = None, *, stage: str | None = None):
     """Project summaries in fixed-size query groups without loading result JSON."""
-    query = select(*_SUMMARY_COLUMNS).order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id)
+    query = select(*_SUMMARY_COLUMNS, _PROGRESS_COLUMN).order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id)
     if owner_id is not None:
         query = query.where(ExecutionRequest.owner_id == owner_id)
     if stage is not None:
@@ -222,7 +228,7 @@ def list_executions(db: Session, owner_id: int | None = None, *, stage: str | No
     children = {}
     if parse_rows:
         keys = {(row.owner_id, row.batch_id, row.input_version) for row in parse_rows}
-        child_rows = db.execute(select(*_SUMMARY_COLUMNS).where(ExecutionRequest.stage == 'submit',
+        child_rows = db.execute(select(*_SUMMARY_COLUMNS, _PROGRESS_COLUMN).where(ExecutionRequest.stage == 'submit',
             ExecutionRequest.batch_id.in_({row.batch_id for row in parse_rows}),
             ExecutionRequest.owner_id.in_({row.owner_id for row in parse_rows}))
             .order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id.desc())).all()
@@ -235,7 +241,7 @@ def list_executions(db: Session, owner_id: int | None = None, *, stage: str | No
                   if task_codes.get(mappings.get(row.id) or row.task_id)}
     reviews = {}
     if review_ids:
-        review_rows = db.execute(select(*_SUMMARY_COLUMNS).where(
+        review_rows = db.execute(select(*_SUMMARY_COLUMNS, _PROGRESS_COLUMN).where(
             ExecutionRequest.task_id.in_(review_ids),
             ExecutionRequest.stage.in_(['review', 'refresh']))
             .order_by(ExecutionRequest.created_at.desc(), ExecutionRequest.id.desc())).all()
@@ -335,9 +341,13 @@ def execute_request(engine, context, execution_id):
         data = {name: deepcopy(getattr(row, name)) for name in
                 ('id', 'owner_id', 'stage', 'batch_id', 'input_version', 'task_id', 'payload', 'result')}
     token = current_job.set(dict(job_id=context.job.id, worker_id=context.job.worker_id, attempts=context.job.attempts))
+    from .progress import ProgressRecorder, _reporter, report_progress
+    progress_token = _reporter.set(ProgressRecorder(engine, execution_id))
     try:
         if context.should_abort():
             raise RuntimeError('EXECUTION_ABORT_REQUESTED')
+        report_progress('preparing', {'parse': '正在准备材料识别', 'submit': '正在保存解析结果',
+            'review': '正在读取审核材料与规则', 'refresh': '正在准备更新识别字段'}[data['stage']])
         result = get_handler(data['stage'])(data)
         with Session(engine) as db, db.begin():
             complete_execution(db, execution_id, result)
@@ -355,4 +365,5 @@ def execute_request(engine, context, execution_id):
                 row.error = diagnostic
         raise ExecutionFailure(json.dumps(diagnostic, ensure_ascii=False)) from None
     finally:
+        _reporter.reset(progress_token)
         current_job.reset(token)

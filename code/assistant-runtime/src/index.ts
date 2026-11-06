@@ -12,6 +12,7 @@ import { BUSINESS_RESULT_TOOL, businessResultSchema } from './business-result'
 import { WORKSPACE_TOOL, parseWorkspace, executeWorkspace, workspaceInput, workspacePrompt, type FileWorkspace } from './file-workspace'
 import { executionWarning } from './execution-warning'
 import { compactionTrace } from './compaction-trace'
+import { RunAdmission } from './run-admission'
 import { APPROVED_MODELS, providerModels } from './model-config'
 import { knowledgePermissions, parseKnowledge, searchKnowledge, type KnowledgeConfig, type KnowledgeState, type SourcePolicy } from './knowledge-mode'
 
@@ -79,14 +80,14 @@ const pkulawToken = Bun.env.PKULAW_MCP_TOKEN || ""
 const ragBaseURL = (Bun.env.RAG_BASE_URL || "").replace(/\/+$/, "")
 const ragServiceToken = Bun.env.RAG_SERVICE_TOKEN || ""
 const timeoutMs = boundedInteger(Bun.env.AI_REQUEST_TIMEOUT_MS, 40_000, 1_000, 240_000)
-const maxConcurrentRuns = boundedInteger(Bun.env.ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS, 4, 1, 32)
+const maxConcurrentRuns = boundedInteger(Bun.env.ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS, 12, 1, 32)
 const providerID = "hsbc-bailian"
 // Only approved models may be served. A mistyped AI_MODEL must fail
 // closed instead of routing review questions to an unapproved model.
 const activeRuns = new Map<string, RunInput>()
 let workspace = ""
 let hostPromise: ReturnType<typeof OpenCode.create> | undefined
-let reservedRuns = 0
+const runAdmission = new RunAdmission(maxConcurrentRuns)
 
 const permissions = [
   { action: "*", resource: "*", effect: "deny" },
@@ -504,14 +505,28 @@ async function handleRun(request: Request) {
     return Response.json({ detail: "Invalid agent run request" }, { status: 422 })
   }
   if (!input) return Response.json({ detail: "Invalid agent run request" }, { status: 422 })
-  if (reservedRuns >= maxConcurrentRuns) return Response.json({ detail: "Assistant runtime is busy" }, { status: 429 })
   if (input.mode === "business") server.timeout(request, 0)
-
-  reservedRuns += 1
+  const taskKey = input.business_payload?.task_id ?? input.business_payload?.parse_run_id
+  const admissionKey = input.mode === 'business' && (typeof taskKey === 'string' || typeof taskKey === 'number')
+    ? `business:${taskKey}` : `request:${crypto.randomUUID()}`
+  const admissionStarted = performance.now()
+  let release: (() => void) | undefined
+  try {
+    release = input.mode === 'business'
+      ? await runAdmission.acquire(admissionKey, request.signal)
+      : runAdmission.tryAcquire(admissionKey)
+  } catch {
+    return Response.json({ detail: 'Request cancelled while waiting' }, { status: 499 })
+  }
+  if (!release) return Response.json({ detail: "Assistant runtime is busy" }, { status: 429 })
+  const admissionWaitSeconds = Math.round((performance.now() - admissionStarted) / 10) / 100
   let sessionID: string | undefined
   let opencode: Awaited<ReturnType<typeof OpenCode.create>> | undefined
+  let disconnect: (() => void) | undefined
   try {
+    request.signal.throwIfAborted()
     opencode = await getHost()
+    request.signal.throwIfAborted()
     const session = await opencode.sessions.create({
       agent: input.mode === "business" ? "loan-business-analysis" : "loan-review-assistant",
       ...(input.model ? { model: { id: input.model, providerID } } : {}),
@@ -523,9 +538,27 @@ async function handleRun(request: Request) {
     sessionID = session.id
     activeRuns.set(session.id, input)
     const abort = new AbortController()
+    disconnect = () => {
+      abort.abort()
+      void opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
+    }
+    request.signal.addEventListener('abort', disconnect, { once: true })
+    request.signal.throwIfAborted()
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        try {
+        if (input!.mode === 'business') sendSse(controller, 'model_trace', { trace: {
+          operation: input!.operation, route: 'opencode-sdk', runtime_event: 'admission',
+          wait_seconds: admissionWaitSeconds,
+          ...runAdmission.snapshot,
+        } })
         const iterator = opencode!.events.subscribe({ signal: abort.signal })[Symbol.asyncIterator]()
+        const cancelled = new Promise<never>((_, reject) => {
+          const stop = () => reject(new Error('Request cancelled'))
+          if (abort.signal.aborted) stop()
+          else abort.signal.addEventListener('abort', stop, { once: true })
+        })
+        cancelled.catch(() => undefined)
         let terminalEventSent = false
         let receiptAccepted: () => void
         const receiptComplete = new Promise<void>(resolve => { receiptAccepted = resolve })
@@ -633,11 +666,12 @@ async function handleRun(request: Request) {
           ])
           runPromise.catch(() => undefined)
           if (input!.mode === "business") {
-            if (input!.operation === 'rule_review') await Promise.race([runPromise, receiptComplete])
-            else await runPromise
+            if (input!.operation === 'rule_review') await Promise.race([runPromise, receiptComplete, cancelled])
+            else await Promise.race([runPromise, cancelled])
           } else {
             await Promise.race([
               runPromise,
+              cancelled,
               new Promise<never>((_, reject) => {
                 deadline = setTimeout(() => {
                   timedOut = true
@@ -660,12 +694,15 @@ async function handleRun(request: Request) {
         } finally {
           if (deadline) clearTimeout(deadline)
           abort.abort()
-          if (timedOut || input!.business_result) await opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
+          if (timedOut || input!.business_result || request.signal.aborted) await opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
           try { await iterator.return?.() } catch { /* SDK event subscription is already closed. */ }
           if (pumpPromise) await Promise.race([pumpPromise.catch(() => undefined), sleep(1_000)])
+        }
+        } finally {
           await opencode!.sessions.remove({ sessionID: session.id }).catch(() => undefined)
           activeRuns.delete(session.id)
-          reservedRuns -= 1
+          request.signal.removeEventListener('abort', disconnect!)
+          release!()
           try { controller.close() } catch { /* Client already disconnected. */ }
         }
       },
@@ -682,7 +719,8 @@ async function handleRun(request: Request) {
       activeRuns.delete(sessionID)
       await opencode?.sessions.remove({ sessionID }).catch(() => undefined)
     }
-    reservedRuns -= 1
+    if (disconnect) request.signal.removeEventListener('abort', disconnect)
+    release()
     return Response.json({ detail: "OpenCode runtime request failed" }, { status: 503 })
   }
 }
@@ -734,6 +772,7 @@ const server = Bun.serve({
         runtime: "@opencode/sdk@2.0.32",
         assistant_protocol: ASSISTANT_PROTOCOL,
         source_policies: ['auto', 'knowledge_only'],
+        execution_pool: runAdmission.snapshot,
         workspace_protocol: 1,
         business_protocol: 1,
         request_timeout_ms: timeoutMs,

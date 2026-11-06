@@ -13,7 +13,7 @@
 """
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 
 # backend/ 目录绝对路径
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     BUSINESS_EXECUTION_MODE: str = "postgres"
     BUSINESS_DATABASE_SCHEMA: str = ""
     BUSINESS_WORKER_CONCURRENCY: int = 2
+    # Per-case dispatch only; the shared SDK runtime owns total admission.
+    BUSINESS_REVIEW_GROUP_CONCURRENCY: int = Field(default=6, ge=1, le=32)
     BUSINESS_STALLED_HEARTBEAT_SECONDS: int = 60
     BUSINESS_MAX_ATTEMPTS: int = 3
     # 连接池（仅 PostgreSQL 生效；SQLite 自动忽略）。账号上限 30 → 应用池建议 5–10。

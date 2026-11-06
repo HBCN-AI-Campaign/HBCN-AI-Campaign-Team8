@@ -50,7 +50,11 @@ class ParserSettings(BaseSettings):
     max_files: int = Field(default=12, ge=1, le=50)
     max_pixels: int = Field(default=16_000_000, gt=0)
     render_scale: float = Field(default=2.0, ge=1, le=4)
-    # One OCR request at a time per backend process; shared OCR is CPU constrained.
+    # One AI HTTP limit shared across all files in an execution process.
+    ai_request_concurrency: int = Field(default=12, ge=1, le=32)
+    mapping_concurrency: int = Field(default=8, ge=1, le=32)
+    semantic_context_pages: int = Field(default=6, ge=1, le=6)
+    # Ordinary image extraction keeps its smaller default page context.
     max_vision_pages_per_call: int = Field(default=3, ge=1, le=6)
     regional_retry_pages: int = Field(default=2, ge=0, le=4)
     visual_correction_fields: int = Field(default=6, ge=0, le=8)

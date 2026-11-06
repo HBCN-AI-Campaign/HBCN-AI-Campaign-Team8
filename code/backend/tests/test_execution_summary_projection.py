@@ -71,7 +71,10 @@ class ExecutionSummaryProjectionTests(unittest.TestCase):
         self.assertTrue(all(row['task_state'] == 'queued' for row in own))
         execution_queries = [sql for sql in selected if 'from execution_requests' in sql]
         self.assertEqual(len(execution_queries), 2)  # parse rows, then submit children
-        self.assertTrue(all('execution_requests.result' not in sql for sql in execution_queries))
+        # Only the small progress member may be read; never select the full blob.
+        self.assertTrue(all(', execution_requests.result,' not in sql
+                            and ', execution_requests.result \n' not in sql for sql in execution_queries))
+        self.assertTrue(all('json_quote(json_extract(execution_requests.result' in sql for sql in execution_queries))
         self.assertIn('execution_requests.stage =', execution_queries[0])
         with self.sessions() as db:
             other = list_runs(SimpleNamespace(id=102, role=Role.OPERATOR), db)

@@ -21,6 +21,7 @@ import type {
   SupplementIn,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
+  ExecutionInfo,
   FieldSource,
 } from '@/types'
 
@@ -381,6 +382,14 @@ export const api = {
 
   async businessCases(signal?: AbortSignal): Promise<BusinessCase[]> {
     const { data } = await http.get<BusinessCase[]>('/api/tasks/cases', { signal })
+    return data
+  },
+
+  async executionProgress(code: string): Promise<ExecutionInfo | null> {
+    const config: AxiosRequestConfig & { silentError?: boolean } = { silentError: true }
+    const { data } = await http.get<ExecutionInfo | null>(
+      `/api/tasks/${encodeURIComponent(code)}/execution-progress`, config,
+    )
     return data
   },
 

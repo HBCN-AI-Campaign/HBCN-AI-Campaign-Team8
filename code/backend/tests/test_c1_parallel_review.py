@@ -1,4 +1,4 @@
-"""Offline behavior checks for the four-worker review boundary, never live SDK."""
+"""Offline behavior checks for configurable review dispatch, never live SDK."""
 import json
 import threading
 import time
@@ -10,9 +10,64 @@ from unittest.mock import patch
 from app.business_review.c1 import C1Client, Question, ReviewInputMismatch, review_batches
 from app.business_review.c1_rule_review import review_rules
 from app.business_review.incremental import batch_rule_dependencies
+from app.config import Settings
+from pydantic import ValidationError
 
 
 class ParallelReviewTests(unittest.TestCase):
+    def test_dispatch_setting_validates_range_without_fixing_capacity_to_eight(self):
+        for count in (1, 2, 4, 6, 8, 12, 32):
+            self.assertEqual(Settings(_env_file=None,
+                BUSINESS_REVIEW_GROUP_CONCURRENCY=count).BUSINESS_REVIEW_GROUP_CONCURRENCY, count)
+        for count in (0, 33, 2.5):
+            with self.assertRaises(ValidationError):
+                Settings(_env_file=None, BUSINESS_REVIEW_GROUP_CONCURRENCY=count)
+
+    def test_configured_dispatch_changes_overlap_without_changing_inputs_or_results(self):
+        docs = [SimpleNamespace(id=i, doc_code=f'D{i}', type_code=f'T{i}',
+            fields={'amount': str(i + 1)}, field_sources={}, field_verifications=[])
+            for i in range(6)]
+        task = SimpleNamespace(id=1, documents=docs)
+        findings = [{'finding_id': str(i), 'rule_id': str(i), 'status': 'needs_review'}
+                    for i in range(12)]
+        runs = []
+        for workers in (2, 6):
+            lock, first_wave = threading.Lock(), threading.Event()
+            active, peak = 0, 0
+            inputs, clients = {}, []
+
+            def execute(state, questions, client):
+                nonlocal active, peak
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                    clients.append(client)
+                    inputs[questions[0].id] = state
+                    if active == workers:
+                        first_wave.set()
+                self.assertTrue(first_wave.wait(3), 'Configured first wave must overlap')
+                self.assertEqual(len(client.authorized_documents), 6)
+                time.sleep(.02)
+                with lock:
+                    active -= 1
+                return {'items': {q.id: {'status': 'needs_review', 'reason': f'fixture {q.id}'}
+                                  for q in questions}}
+
+            with patch('app.business_review.c1_rule_review.settings.BUSINESS_REVIEW_GROUP_CONCURRENCY', workers), \
+                    patch('app.business_review.service.input_fingerprint', return_value='same'), \
+                    patch('app.business_review.c1_rule_review._source_rule', side_effect=lambda rid: {
+                        'source_definition': {'docs': [f'T{int(rid) // 2}']}}), \
+                    patch('app.business_review.c1_rule_review.decide', side_effect=execute):
+                result = review_rules(task, deepcopy(findings), C1Client())
+            self.assertEqual(peak, workers)
+            self.assertEqual(result['execution']['max_workers'], workers)
+            self.assertEqual(result['execution']['groups'], 6)
+            self.assertEqual(set(result['items']), {str(i) for i in range(12)})
+            self.assertEqual([b['group_execution']['index'] for b in result['batches']], list(range(6)))
+            self.assertEqual(len({id(client) for client in clients}), 6)
+            runs.append((inputs, result['items']))
+        self.assertEqual(runs[0], runs[1], 'Dispatch must not alter prompts, evidence, grouping or conclusions')
+
     def test_material_overlap_scope_and_single_limit_cover_each_instance_once(self):
         pending = []
         for scope in ('one', 'two'):
@@ -70,14 +125,21 @@ class ParallelReviewTests(unittest.TestCase):
             return {'items': {q.id: {'status': 'needs_review', 'reason': f'original {index}'} for q in questions}}
 
         parent = C1Client()
+        progress = []
         started = time.perf_counter()
-        with patch('app.business_review.service.input_fingerprint', return_value='same'), \
+        with patch('app.execution.progress.report_progress', side_effect=lambda *args, **kw: progress.append(deepcopy(kw))), \
+                patch('app.business_review.c1_rule_review.settings.BUSINESS_REVIEW_GROUP_CONCURRENCY', 4), \
+                patch('app.business_review.service.input_fingerprint', return_value='same'), \
                 patch('app.business_review.c1_rule_review._source_rule', side_effect=lambda rid: {
                     'source_definition': {'docs': [f'T{rid}']}}), \
                 patch('app.business_review.c1_rule_review.decide', side_effect=execute):
             result = review_rules(task, findings, parent)
         elapsed = time.perf_counter() - started
         self.assertEqual(peak, 4)
+        self.assertTrue(any(0 < p.get('completed', 0) < 6 for p in progress))
+        self.assertTrue(any(p.get('active') for p in progress))
+        self.assertEqual(progress[-1]['completed'], 6)
+        self.assertEqual(progress[-1]['active'], [])
         self.assertGreaterEqual(starts[4], min(ends[i] for i in range(4)))
         self.assertEqual([c['group'] for c in parent.calls], list(range(6)))
         self.assertEqual(len({id(c) for c in clients}), 6)

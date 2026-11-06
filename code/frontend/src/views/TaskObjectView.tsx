@@ -39,6 +39,7 @@ import { downloadSupportingMaterialsExcel } from '@/supportingExport'
 import { http } from '@/api'
 import { DIMENSION_NAME, statusText, statusType, typeLabel } from '@/utils'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
+import ExecutionProgress from '@/components/ExecutionProgress'
 import type { BusinessReviewFinding, CheckResult, DocumentOut, ExecutionInfo, FieldSource, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { useChecks, toRows, type RowData } from './task-object/hooks/useChecks'
 import { useBusinessReview } from './task-object/hooks/useBusinessReview'
@@ -74,7 +75,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const requestedTab = searchParams.get('tab')
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
-  const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview } = useBusinessReview(code, false)
+  const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview, progressError } = useBusinessReview(code, false)
   const reviewLoaded = !reviewLoading && review !== null
   const reviewVerified = reviewLoaded && review.is_current
   const reviewFindings = review?.findings ?? []
@@ -1092,17 +1093,19 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
         message="当前审核状态读取失败，暂时无法确认结论"
         action={<Button onClick={() => void loadReview()}>刷新当前审核</Button>} />}
-      {!reviewReadError && reviewExecution && ['queued', 'running', 'failed', 'interrupted'].includes(reviewExecution.status) && <Alert
+      {!reviewReadError && reviewExecution && ['queued', 'running'].includes(reviewExecution.status) &&
+        <ExecutionProgress execution={reviewExecution} readError={progressError} materialLabel={name => {
+          const documents = detail?.documents ?? []
+          const doc = documents.find(item => item.doc_code === name || item.pdf_file?.split(/[\\/]/).pop() === name)
+          return doc ? materialDisplayName(doc, documents) : name
+        }} />}
+      {!reviewReadError && reviewExecution && ['failed', 'interrupted'].includes(reviewExecution.status) && <Alert
         style={{ marginBottom: 12 }} showIcon type={reviewExecution.retryable ? 'warning' : 'info'}
-        message={reviewExecution.stage === 'parse' && reviewExecution.status === 'running'
-          ? '解析执行：处理中'
-          : reviewExecution.status === 'failed' && reviewExecution.stage === 'review' && reviewFailureCount > 0
+        message={reviewExecution.status === 'failed' && reviewExecution.stage === 'review' && reviewFailureCount > 0
           ? `服务端执行状态：${reviewFailureCount} 项 AI 执行失败，已有审核结果已保存`
           : `服务端执行状态：${{ queued: '排队中', running: '处理中', failed: '失败', interrupted: '已中断', completed: '已结束' }[reviewExecution.status]}`}
         description={<>
-          <span>{['failed', 'interrupted'].includes(reviewExecution.status)
-            ? '已保存材料和已有结果保留，请查看下方已完成结果与未完成项。'
-            : `${{ parse: '材料解析', submit: '保存解析结果', review: '业务初审', refresh: '更新解析' }[reviewExecution.stage]}处理中，完成后自动更新。`}</span>
+          <span>已保存材料和已有结果保留，请查看下方已完成结果与未完成项。</span>
           {reviewExecution.detail && <details><summary>查看执行说明</summary>{reviewExecution.detail}</details>}
         </>} />}
       {!reviewVerified && !reviewReadError && <Alert style={{ marginBottom: 12 }} type="warning"

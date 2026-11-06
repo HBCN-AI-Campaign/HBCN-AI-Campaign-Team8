@@ -1169,7 +1169,73 @@ def _prefill_unresolved_candidates(document, prior_fields=None):
     return filled
 
 
-def resolve_parse_fields(result, runner=None):
+def resolve_parse_fields(result, runner=None, *, progress=None):
+    """Resolve independent document field groups in one four-worker phase.
+
+    Each existing request contains one complete document and unchanged field
+    definitions/evidence. Calls use independent SDK sessions; only the parent
+    merges results, traces and progress after each worker returns.
+    """
+    documents=(result or {}).get('documents') or []
+    if len(documents)<2:
+        return _resolve_parse_fields_serial(result,runner)
+    from .parallel import run_phase
+    base=deepcopy(result)
+    prior_trace=deepcopy((base.get('field_resolution') or {}).get('model_trace') or [])
+    active={};completed=0
+
+    def work(index,document,emit):
+        payload={**base,'documents':[deepcopy(document)]}
+        payload.pop('field_resolution',None)
+        calls=[]
+        def execute(operation,request):
+            started=time.perf_counter()
+            callback=runner
+            if callback is None:
+                from ..assistant_business import run_business_analysis
+                callback=run_business_analysis
+            try:return callback(operation,request)
+            finally:calls.append(dict(items=len(request.get('items') or []),seconds=round(time.perf_counter()-started,6)))
+        try:
+            part=_resolve_parse_fields_serial(payload,execute)
+        except Exception as exc:
+            # A document-local preparation/projection failure must not discard
+            # the other groups or replace this file's original working values.
+            part={**payload,'field_resolution':{'model_trace':[],'visual_decision_ids':[],
+                'errors':[{'doc_code':document['doc_code'],'code':'FIELD_RESOLUTION_UNAVAILABLE',
+                           'exception_type':type(exc).__name__}]}}
+        part['_field_group_timing']=calls
+        return part
+
+    def on_event(index,kind,event):
+        nonlocal completed
+        document=documents[index]
+        item=dict(id=str(index),label='正在核对并整理识别字段',
+                  materials=[document.get('source_filename') or document['doc_code']])
+        if kind=='started':active[index]=item
+        elif kind=='finished':
+            active.pop(index,None)
+            completed+=1
+        if progress:
+            progress(stage='field_resolution',total_groups=len(documents),completed_groups=completed,
+                     active_documents=list(active.values()),
+                     **({'last_completed_group':{**item,'label':'字段核对处理结束'}} if kind=='finished' else {}))
+
+    parts,timing=run_phase(deepcopy(documents),work,progress=on_event)
+    summary={'model_trace':prior_trace,'errors':[],'visual_decision_ids':[],'execution':timing}
+    base['documents']=[]
+    for index,part in enumerate(parts):
+        base['documents'].extend(part['documents'])
+        timing['groups'][index].update(doc_code=documents[index]['doc_code'],
+            filename=documents[index].get('source_filename'),calls=part.pop('_field_group_timing'))
+        details=part['field_resolution']
+        for key in ('model_trace','errors','visual_decision_ids'):
+            summary[key].extend(details.get(key) or [])
+    base['field_resolution']=summary
+    return base
+
+
+def _resolve_parse_fields_serial(result, runner=None):
     """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
 
     Inject runner for offline contract tests. The default lazily uses the shared
@@ -1442,6 +1508,83 @@ class ParsingPipeline:
         self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
         self.progress=progress or (lambda **kwargs:None)
         self.business_runner=business_runner
+        # Explicit injected providers may own mutable test/session state. The
+        # normal path creates an independent provider pair for every file.
+        self._parallel_documents=ocr is None and semantic is None
+        self._parallel_semantic=semantic is None
+        self._page_timings=[]
+
+    def _provider_factory(self):
+        return OpenAICompatibleVisionProvider(self.cfg.model_copy(deep=True))
+
+    def _execute_page_jobs(self,jobs,call,*,max_workers=None):
+        """Providers run independently; only the caller publishes progress/results."""
+        from .parallel import run_phase
+        completed=0;active={}
+        def on_event(index,kind,event):
+            nonlocal completed
+            job=jobs[index]
+            if kind=='started':active[index]=job.get('pages') or [p.number for p in job.get('context',[])]
+            elif kind=='finished':
+                active.pop(index,None);completed+=1
+            self.progress(**job['progress_event'],total_chunks=len(jobs),completed_chunks=completed,
+                          active_pages=sorted({n for numbers in active.values() for n in numbers}))
+        outcomes,timing=run_phase(jobs,lambda index,job,emit:call(job),progress=on_event,
+                                  max_workers=max_workers or min(8,self.cfg.ai_request_concurrency))
+        timing['stage']=jobs[0]['progress_event']['stage'] if jobs else 'empty'
+        for job,outcome,receipt in zip(jobs,outcomes,timing['groups']):
+            receipt['pages']=job.get('pages') or [p.number for p in job.get('context',[])]
+            if isinstance(outcome,dict):
+                receipt['usage']=outcome.get('usage')
+                if outcome.get('error') is not None:receipt['exception_type']=type(outcome['error']).__name__
+                if outcome.get('cleanup_error'):receipt['cleanup_error']=outcome['cleanup_error']
+            elif getattr(outcome,'cleanup_error',None):receipt['cleanup_error']=outcome.cleanup_error
+        self._page_timings.append(timing)
+        return outcomes
+
+    def _candidate_batches(self,chunks,tcode,specs,*,visual,filename,total_pages):
+        """Replay in source order, including original truncation splits and retries."""
+        stage='vision' if visual else 'mapping'
+        jobs=[dict(context=chunk,pages=[p.number for p in chunk],
+                   progress_event=dict(stage=stage,filename=filename,page=chunk[0].number,total_pages=total_pages))
+              for chunk in chunks if chunk]
+        def call(job):
+            provider=None;outcome={}
+            try:
+                provider=self._provider_factory() if self._parallel_semantic else self.semantic
+                outcome['raw']=provider.extract(job['context'],tcode,deepcopy(specs),visual=visual)
+            except Exception as exc:outcome['error']=exc
+            finally:
+                if provider is not None:
+                    outcome['usage']=deepcopy(getattr(provider,'last_usage',None))
+                    if self._parallel_semantic:
+                        try:provider.close()
+                        except Exception as exc:outcome['cleanup_error']=type(exc).__name__
+            return outcome
+        if self._parallel_semantic:
+            workers=self.cfg.ai_request_concurrency if visual else min(self.cfg.mapping_concurrency,self.cfg.ai_request_concurrency)
+            outcomes=self._execute_page_jobs(jobs,call,max_workers=workers)
+            pairs=zip(jobs,outcomes)
+        else:
+            def serial_calls():
+                for job in jobs:
+                    self.progress(**job['progress_event'])
+                    yield job,call(job)
+            pairs=serial_calls()
+        for job,outcome in pairs:
+            chunk=job['context'];error=outcome.get('error')
+            if isinstance(error,ParseError) and str(error)=='SEMANTIC_OUTPUT_TRUNCATED' and len(chunk)>1:
+                # Each retry still uses full original pages; neighbours survive
+                # visual boundaries when literal continuation was requested.
+                overlap=int(visual and any(s.get('visual_context')=='continuation' for s in specs))
+                middle=(len(chunk)+1)//2 if visual else len(chunk)//2
+                parts=_chunks(chunk,middle,overlap) if visual else [chunk[:middle],chunk[middle:]]
+                self._page_timings.append(dict(stage=stage+'_retry',reason='SEMANTIC_OUTPUT_TRUNCATED',
+                    source_pages=job['pages'],retry_pages=[[p.number for p in part] for part in parts],
+                    context_complete=False))
+                yield from self._candidate_batches(parts,tcode,specs,visual=visual,filename=filename,total_pages=total_pages)
+                continue
+            yield chunk,outcome
 
     def close(self):
         for provider in (self.ocr,self.semantic):
@@ -1587,6 +1730,7 @@ class ParsingPipeline:
 
     def parse_document(self,path:Path,filename:str,pdf_url:str|None=None,*,type_code=None):
         start=time.monotonic()
+        self._page_timings=[]
         pages=prepare(path,self.cfg)
         tcode=type_code or guess_type(filename)
         if tcode not in FIELDS:
@@ -1639,12 +1783,18 @@ class ParsingPipeline:
         # Review every prepared page, including native-text pages where the text
         # mapper produced no candidate. OCR success is not an image-call gate.
         visual_pages={p.number for p in pages}
-        pending=list(_chunks(pages,self.cfg.max_vision_pages_per_call))
-        while pending:
-            chunk=pending.pop(0)
-            self.progress(stage="mapping",filename=filename,page=chunk[0].number,total_pages=len(pages))
+        semantic_plan=None
+        if tcode=='FACILITY_LETTER':
+            from .semantic_chunks import semantic_chunks
+            planned,semantic_plan=semantic_chunks(pages,
+                ordinary_page_limit=min(self.cfg.max_vision_pages_per_call,self.cfg.semantic_context_pages),
+                semantic_page_limit=self.cfg.semantic_context_pages)
+            mapping_chunks=[part.pages for part in planned]
+        else:mapping_chunks=_chunks(pages,self.cfg.max_vision_pages_per_call)
+        for chunk,outcome in self._candidate_batches(mapping_chunks,tcode,specs,visual=False,filename=filename,total_pages=len(pages)):
             try:
-                raw=self.semantic.extract(chunk,tcode,specs,visual=False)
+                if outcome.get('error') is not None:raise outcome['error']
+                raw=outcome['raw']
                 for candidate in raw:
                     if not isinstance(candidate,dict):
                         errors.append(dict(page=chunk[0].number,code='SEMANTIC_INVALID_FIELD'))
@@ -1659,24 +1809,17 @@ class ParsingPipeline:
                     # high-score OCR beneath a strike-through, even on text-layer PDFs.
                     visual_pages.update(e["page"] for e in c["evidence"])
             except ParseError as exc:
-                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
-                    # Hitting the output token budget loses every field on those pages, so split the
-                    # chunk and retry; a single page that still truncates stays an explicit error.
-                    middle=len(chunk)//2
-                    pending[0:0]=[chunk[:middle],chunk[middle:]]
-                    continue
                 errors.append(dict(page=chunk[0].number,code=str(exc)))
             visual_pages.update(p.number for p in chunk if p.needs_ocr or p.errors)
         # Long literal fields need the pages on either side of a batch boundary
         # in one request. Reuse one boundary page, not OCR or a new agent.
         overlap=int(any(s.get('visual_context')=='continuation' for s in specs))
-        pending=_chunks([p for p in pages if p.number in visual_pages],
-                        self.cfg.max_vision_pages_per_call,overlap)
-        while pending:
-            chunk=pending.pop(0)
-            self.progress(stage="vision",filename=filename,page=chunk[0].number,total_pages=len(pages))
+        vision_chunks=(mapping_chunks if semantic_plan is not None else
+                       _chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call,overlap))
+        for chunk,outcome in self._candidate_batches(vision_chunks,tcode,specs,visual=True,filename=filename,total_pages=len(pages)):
             try:
-                raw=self.semantic.extract(chunk,tcode,specs,visual=True)
+                if outcome.get('error') is not None:raise outcome['error']
+                raw=outcome['raw']
                 visual_by_key=defaultdict(list)
                 for candidate in raw:
                     if not isinstance(candidate,dict):
@@ -1695,9 +1838,6 @@ class ParsingPipeline:
                     # evidence trails for review.
                     candidates[key].extend(items)
             except ParseError as exc:
-                if str(exc)=="SEMANTIC_OUTPUT_TRUNCATED" and len(chunk)>1:
-                    pending[0:0]=_chunks(chunk,(len(chunk)+1)//2,overlap)
-                    continue
                 errors.append(dict(page=chunk[0].number,code=str(exc)))
         regional_attempts=self._retry_regions(pages,tcode,specs,candidates)
         regional_attempts.extend(self._correct_from_pixels(pages,specs,candidates))
@@ -1761,8 +1901,10 @@ class ParsingPipeline:
             items['table_scope']=goods_scope
             fields.insert(next(i for i,s in enumerate(FIELDS[tcode]) if s['key']=='line_items'),items)
         if tcode=='FACILITY_LETTER':
-            structured,structure_attempts=extract_structures(pages,self.semantic,self.cfg,self.progress)
-            terms,terms_attempts=extract_terms(pages,self.semantic,self.cfg,self.progress)
+            parallel_records=(dict(execute_requests=self._execute_page_jobs,provider_factory=self._provider_factory)
+                              if self._parallel_semantic else {})
+            structured,structure_attempts=extract_structures(pages,self.semantic,self.cfg,self.progress,**parallel_records)
+            terms,terms_attempts=extract_terms(pages,self.semantic,self.cfg,self.progress,**parallel_records)
             structured.append(terms)
             structure_attempts.extend(terms_attempts)
             if errors:
@@ -1791,55 +1933,114 @@ class ParsingPipeline:
             source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION,
             regional_attempts=regional_attempts,
             structure_attempts=structure_attempts,
+            page_parallelism=dict(phases=self._page_timings,semantic_plan=semantic_plan),
             page_diagnostics=[page_quality(page) for page in pages],
             field_diagnostics=[field_quality(field,regional_attempts) for field in fields],
             **({'goods_table_scope':goods_scope} if goods_scope is not None else {}),
             seconds=round(time.monotonic()-start,3))
 
+    @staticmethod
+    def _failed_upload(item,exc,digest=None):
+        selected=item.get('type_code') or guess_type(item['filename'])
+        code=str(exc) if isinstance(exc,ParseError) else 'DOCUMENT_PARSE_FAILED'
+        return dict(doc_code='',type_code=selected if selected in FIELDS else 'UNKNOWN',
+            type_label='文件解析未完成',source_filename=item['filename'],pdf_file=item.get('pdf_url'),
+            fields=[],status='needs_review',issues=[code],source_sha256=digest,
+            schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[],
+            parse_error={'code':code,'exception_type':type(exc).__name__})
+
+    def _parse_upload(self,item,run_id):
+        cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
+        digest=None
+        # Cache keys and reuse semantics remain identical under concurrency.
+        try:
+            path=Path(item['path'])
+            digest=file_digest(path)
+            from .rule_fields import RULE_FIELD_SCHEMA_VERSION
+            cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
+                item.get('type_code') or guess_type(item['filename']))
+            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
+            if record is not None:
+                doc=cache.reused(record,item['filename'],item.get('pdf_url'))
+                refresh_cached_decisions(doc)
+                _project_document_fields(doc)
+            else:
+                doc=self.parse_document(path,item['filename'],item.get('pdf_url'),type_code=item.get('type_code'))
+                blocking=[issue for issue in (doc.get('issues') or [])
+                          if not (isinstance(issue,dict) and issue.get('code') in _NONFATAL_ERROR_CODES)]
+                if not blocking:
+                    try:cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
+                    except OSError:pass
+        except Exception as exc:
+            doc=self._failed_upload(item,exc,digest)
+        return doc
+
     def parse(self,uploads:list[dict],run_id=None):
         documents=[];type_seq=defaultdict(int)
-        cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
-        for item in uploads:
-            digest=None
-            # A file already parsed by the same OCR provider and vision model is reused as-is;
-            # never re-upload it just to obtain the same result again.
-            try:
-                path=Path(item["path"])
-                digest=file_digest(path)
-                from .rule_fields import RULE_FIELD_SCHEMA_VERSION
-                cache_version=context_version(self.cfg,SCHEMA_VERSION+":"+RULE_FIELD_SCHEMA_VERSION,
-                    item.get("type_code") or guess_type(item["filename"]))
-                record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
-                if record is not None:
-                    doc=cache.reused(record,item["filename"],item.get("pdf_url"))
-                    refresh_cached_decisions(doc)
-                    _project_document_fields(doc)
-                else:
-                    doc=self.parse_document(path,item["filename"],item.get("pdf_url"),type_code=item.get("type_code"))
-                    # A receipt that recorded a parse-level error is never cached: re-uploading the
-                    # file must actually retry it, otherwise the error could never be cleared.
-                    # Capability diagnostics are excluded: they are not retried by re-uploading.
-                    blocking=[issue for issue in (doc.get("issues") or [])
-                              if not (isinstance(issue,dict) and issue.get("code") in _NONFATAL_ERROR_CODES)]
-                    if not blocking:
-                        try: cache.store(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version,doc,run_id)
-                        except OSError: pass
-            except Exception as exc:
-                # A file-local failure is not a batch failure. Reuse the digest
-                # already read; rereading a missing file here would abort again.
-                selected=item.get('type_code') or guess_type(item['filename'])
-                code=str(exc) if isinstance(exc,ParseError) else 'DOCUMENT_PARSE_FAILED'
-                doc=dict(doc_code='',type_code=selected if selected in FIELDS else 'UNKNOWN',
-                    type_label='文件解析未完成',source_filename=item['filename'],pdf_file=item.get('pdf_url'),
-                    fields=[],status='needs_review',issues=[code],source_sha256=digest,
-                    schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[],
-                    parse_error={'code':code,'exception_type':type(exc).__name__})
+        timing=None
+        if self._parallel_documents and len(uploads)>1:
+            from .parallel import run_phase
+            from threading import Lock
+            active={};completed=0
+            # Identical uploads must observe the first file's actual cache
+            # receipt before deciding whether OCR is needed again.
+            cache_locks={}
+            for item in uploads:
+                identity=(item.get('source_sha256') or str(Path(item['path']).resolve()),
+                          item.get('type_code') or guess_type(item['filename']))
+                cache_locks.setdefault(identity,Lock())
+            def work(index,item,emit):
+                child=None
+                try:
+                    child=ParsingPipeline(self.cfg.model_copy(deep=True),progress=emit,
+                                          business_runner=self.business_runner)
+                    identity=(item.get('source_sha256') or str(Path(item['path']).resolve()),
+                              item.get('type_code') or guess_type(item['filename']))
+                    with cache_locks[identity]:
+                        document=child._parse_upload(item,run_id)
+                except Exception as exc:
+                    document=self._failed_upload(item,exc,item.get('source_sha256'))
+                finally:
+                    if child is not None:
+                        try:child.close()
+                        except Exception as exc:
+                            document.setdefault('cleanup_diagnostics',[]).append(
+                                {'code':'PARSER_CLOSE_FAILED','exception_type':type(exc).__name__})
+                return document
+            def on_event(index,kind,event):
+                nonlocal completed
+                item=dict(id=str(index),label='正在识别材料',materials=[uploads[index]['filename']])
+                if kind=='started':active[index]=item
+                elif kind=='finished':
+                    active.pop(index,None)
+                    completed+=1
+                elif index in active:
+                    active[index]={**{key:value for key,value in active[index].items()
+                                      if key not in {'total_chunks','completed_chunks','active_pages'}},
+                                   'label':event.get('stage','document'),
+                                   **{key:event[key] for key in ('total_chunks','completed_chunks','active_pages') if key in event}}
+                self.progress(**{**event,'stage':event.get('stage') or ('document_done' if kind=='finished' else 'document'),
+                    'filename':uploads[index]['filename'],'total_documents':len(uploads),
+                    'completed_documents':completed,'active_documents':list(active.values())})
+            documents,timing=run_phase(deepcopy(uploads),work,progress=on_event)
+            for receipt,document in zip(timing['groups'],documents):
+                receipt.update(filename=document['source_filename'],cache_reused=bool((document.get('cache') or {}).get('reused')))
+        else:
+            for item in uploads:
+                self.progress(stage='document',filename=item['filename'],total_documents=len(uploads),
+                              completed_documents=len(documents))
+                documents.append(self._parse_upload(item,run_id))
+                self.progress(stage='document_done',filename=item['filename'],total_documents=len(uploads),
+                              completed_documents=len(documents))
+        # Identity is assigned in upload order, independently of completion order.
+        for item,doc in zip(uploads,documents):
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             from .classification import routing_metadata
             doc['classification']=routing_metadata(item, doc)
-            documents.append(doc)
-        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner)
+        self.progress(stage='field_resolution',total_documents=len(uploads),completed_documents=len(documents))
+        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner,
+                                      progress=self.progress)
         documents=resolved['documents']
         def find(tcode,key):
             docs=[d for d in documents if d["type_code"]==tcode]
@@ -1856,4 +2057,5 @@ class ParsingPipeline:
             suggested_amount=find("DRAWDOWN_INSTRUCTION","amount"),documents=documents,
             facility_context=context,
             field_resolution=resolved['field_resolution'],
+            **({'parsing_execution':timing} if timing is not None else {}),
             schema_version=SCHEMA_VERSION,status="needs_review" if association_pending or any(d.get("status")!="ready" for d in documents) else "ready")

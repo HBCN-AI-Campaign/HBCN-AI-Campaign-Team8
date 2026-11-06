@@ -7,6 +7,7 @@ import re
 from dataclasses import replace
 
 from .contracts import ParseError
+from .request_dispatch import record_requests
 from .records import row_schema,validate_record,merge_records,valid_bbox
 
 
@@ -51,7 +52,8 @@ def structure_spec(definition,gap):
     return spec
 
 
-def extract_structures(pages,semantic,cfg,progress,*,field_keys=None,focus_pages=None):
+def extract_structures(pages,semantic,cfg,progress,*,field_keys=None,focus_pages=None,
+                       execute_requests=None,provider_factory=None):
     fields=[];attempts=[]
     extract=getattr(semantic,'extract_records',None)
     plans=[]
@@ -72,18 +74,19 @@ def extract_structures(pages,semantic,cfg,progress,*,field_keys=None,focus_pages
         numbers=[p.number for p in scoped]
         records=[];issues=[gap] if gap else []
         spec=structure_spec(definition,gap)
-        if not callable(extract):issues.append('STRUCTURE_PROVIDER_NOT_AVAILABLE')
+        if not (callable(extract) or provider_factory is not None):issues.append('STRUCTURE_PROVIDER_NOT_AVAILABLE')
         plans.append(dict(definition=definition,key=key,numbers=numbers,scoped=scoped,
                           gap=gap,spec=spec,records=records,issues=issues,visited=[]))
     # Share the existing total call budget across independent fields, rather than
     # letting a long unlocated borrower section consume every call before limits
     # and allocations have had a chance to run.
+    events=[];jobs=[]
     for index in range(max((len(p['numbers']) for p in plans),default=0)):
-        for plan in plans if callable(extract) else []:
+        for plan in plans if (callable(extract) or provider_factory is not None) else []:
             if index>=len(plan['numbers']):continue
             key=plan['key'];number=plan['numbers'][index];numbers=plan['numbers'];scoped=plan['scoped']
             if focus_pages is not None and number not in focus_pages:continue
-            records=plan['records'];issues=plan['issues'];spec=plan['spec']
+            spec=plan['spec'];prefix_issues=[]
             # Both neighbours matter: the previous page can carry the group
             # header while the next page completes the focus page's last row.
             context=scoped[max(0,index-1):index+2]
@@ -91,35 +94,48 @@ def extract_structures(pages,semantic,cfg,progress,*,field_keys=None,focus_pages
                 if cfg.max_vision_pages_per_call==2:
                     context=scoped[index:index+2] if index+1<len(scoped) else scoped[max(0,index-1):index+1]
                 else:context=[p for p in context if p.number==number]
-                issues.append('STRUCTURE_CONTEXT_PAGE_LIMIT')
-            if len(attempts)>=cfg.max_structure_calls:
-                issues.append('STRUCTURE_CALL_BUDGET_EXCEEDED');continue
-            plan['visited'].append(number)
-            attempt=dict(key=key,focus_page=number,context_pages=[p.number for p in context],status='started',
-                         scope='image_fallback' if plan['gap'] else 'ocr_section')
-            attempts.append(attempt)
-            try:
-                progress(stage='structure',page=number,total_pages=len(pages))
-                response=extract(context,spec,focus_page=number)
-                if not isinstance(response,dict) or not isinstance(response.get('records'),list) or type(response.get('complete')) is not bool:
-                    raise ParseError('RECORDS_INVALID_RESPONSE')
-                if not response['complete']:issues.append('STRUCTURE_PAGE_INCOMPLETE')
-                if len(response['records'])>200:raise ParseError('RECORDS_ROW_LIMIT')
-                ignored=0
-                for row in response['records']:
-                    result=validate_record(row,key,context)
-                    sources=[s for c in result['cells'].values() for s in c['sources']]
-                    if sources and not any(s['page']==number for s in sources):
-                        ignored+=1;continue
-                    result['focus_page']=number
-                    if plan['gap']:
-                        result['issues'].append('STRUCTURE_SCOPE_UNVERIFIED');result['status']='needs_review'
-                    if not response['complete']:
-                        result['issues'].append('STRUCTURE_PAGE_INCOMPLETE');result['status']='needs_review'
-                    records.append(result)
-                attempt.update(status='completed',rows=len(response['records']),complete=response['complete'],ignored_context_rows=ignored)
-            except ParseError as exc:
-                issues.append(str(exc));attempt.update(status='failed',code=str(exc))
+                prefix_issues.append('STRUCTURE_CONTEXT_PAGE_LIMIT')
+            if len(jobs)>=cfg.max_structure_calls:
+                events.append(dict(plan=plan,prefix_issues=[*prefix_issues,'STRUCTURE_CALL_BUDGET_EXCEEDED']));continue
+            job=dict(context=context,spec=spec,focus=number,
+                     progress_event=dict(stage='structure',page=number,total_pages=len(pages)))
+            events.append(dict(plan=plan,prefix_issues=prefix_issues,job_index=len(jobs)))
+            jobs.append(job)
+    outcomes=record_requests(jobs,semantic,provider_factory,execute_requests,progress)
+    # All business mutation and validation remains on parent, in original
+    # round-robin order. Prefix issues are replayed here, not during planning.
+    for event in events:
+        plan=event['plan'];issues=plan['issues'];issues.extend(event['prefix_issues'])
+        if 'job_index' not in event:continue
+        job=jobs[event['job_index']];number=job['focus'];context=job['context']
+        key=plan['key'];records=plan['records']
+        plan['visited'].append(number)
+        attempt=dict(key=key,focus_page=number,context_pages=[p.number for p in context],status='started',
+                     scope='image_fallback' if plan['gap'] else 'ocr_section')
+        attempts.append(attempt)
+        try:
+            outcome=outcomes[event['job_index']]
+            if outcome.cleanup_error:attempt['cleanup_error']=outcome.cleanup_error
+            response=outcome.unwrap()
+            if not isinstance(response,dict) or not isinstance(response.get('records'),list) or type(response.get('complete')) is not bool:
+                raise ParseError('RECORDS_INVALID_RESPONSE')
+            if not response['complete']:issues.append('STRUCTURE_PAGE_INCOMPLETE')
+            if len(response['records'])>200:raise ParseError('RECORDS_ROW_LIMIT')
+            ignored=0
+            for row in response['records']:
+                result=validate_record(row,key,context)
+                sources=[s for c in result['cells'].values() for s in c['sources']]
+                if sources and not any(s['page']==number for s in sources):
+                    ignored+=1;continue
+                result['focus_page']=number
+                if plan['gap']:
+                    result['issues'].append('STRUCTURE_SCOPE_UNVERIFIED');result['status']='needs_review'
+                if not response['complete']:
+                    result['issues'].append('STRUCTURE_PAGE_INCOMPLETE');result['status']='needs_review'
+                records.append(result)
+            attempt.update(status='completed',rows=len(response['records']),complete=response['complete'],ignored_context_rows=ignored)
+        except ParseError as exc:
+            issues.append(str(exc));attempt.update(status='failed',code=str(exc))
     for plan in plans:
         definition=plan['definition'];key=plan['key'];records=plan['records'];issues=plan['issues']
         rows=merge_records(key,records)

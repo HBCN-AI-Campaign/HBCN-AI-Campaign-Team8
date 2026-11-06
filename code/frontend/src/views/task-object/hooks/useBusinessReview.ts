@@ -6,7 +6,7 @@ import type { BusinessReviewRun } from '@/types'
 /** One task-page snapshot for the summary, review panel and supplement version. */
 export function useBusinessReview(code: string, autoLoad = true) {
   const [state, setState] = useState<{
-    code: string; review: BusinessReviewRun | null; loading: boolean; error: boolean
+    code: string; review: BusinessReviewRun | null; loading: boolean; error: boolean; progressError?: boolean
   }>({ code, review: null, loading: true, error: false })
   const currentCode = useRef(code)
   currentCode.current = code
@@ -61,13 +61,40 @@ export function useBusinessReview(code: string, autoLoad = true) {
   const review = state.code === code ? state.review : null
   const loading = state.code !== code || state.loading
   const error = state.code === code && state.error
+  const pollProgress = useCallback(async () => {
+    // A failed full read may have cleared the snapshot while execution was
+    // active. Recover that snapshot instead of dropping the polling chain.
+    if (!review) { await load(true); return }
+    // Older servers can still be used while the local backend is reloading.
+    if (typeof api.executionProgress !== 'function') { await load(true); return }
+    const requestVersion = ++version.current
+    try {
+      const execution = await api.executionProgress(code)
+      if (currentCode.current !== code || requestVersion !== version.current) return
+      if (!execution || !['queued', 'running'].includes(execution.status)) {
+        // Publish conclusions only after fetching the final committed review.
+        await load(true)
+        return
+      }
+      setState(previous => previous.code !== code || !previous.review ? previous : {
+        ...previous, review: { ...previous.review, execution }, progressError: false,
+      })
+    } catch (failure) {
+      if (currentCode.current !== code || requestVersion !== version.current) return
+      const status = axios.isAxiosError(failure) ? failure.response?.status : undefined
+      if (status === 404) { await load(true); return }
+      if (status != null && status >= 400 && status < 500 && ![408, 429].includes(status)) pollingCode.current = null
+      // Keep the last actual progress and results during transient read failures.
+      setState(previous => ({ ...previous, progressError: true }))
+    }
+  }, [code, load, review])
   useEffect(() => {
     // Remember only whether a real execution was active, never a valid conclusion.
     // Every settled read updates state so another failed poll also schedules once.
     if (state.code !== code || state.loading || pollingCode.current !== code) return
-    const timer = window.setTimeout(() => void load(true), 1500)
+    const timer = window.setTimeout(() => void pollProgress(), 1500)
     return () => window.clearTimeout(timer)
-  }, [state, code, load])
+  }, [state, code, pollProgress])
 
-  return { review, loading, error, load, applyReview }
+  return { review, loading, error, load, applyReview, progressError: state.code === code && !!state.progressError }
 }

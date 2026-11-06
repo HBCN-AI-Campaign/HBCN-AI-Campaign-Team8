@@ -507,6 +507,23 @@ export interface ParseRunStatus {
 }
 
 /** Read-only projection of the backend's persistent queue record. */
+export interface ExecutionProgressItem {
+  id: string
+  label: string
+  materials?: string[]
+}
+
+export interface ExecutionProgressInfo {
+  phase: string
+  label: string
+  started_at: string
+  updated_at: string
+  total?: number
+  completed?: number
+  active?: ExecutionProgressItem[]
+  last_completed?: ExecutionProgressItem
+}
+
 export interface ExecutionInfo {
   id: string
   job_id: number | null
@@ -518,6 +535,7 @@ export interface ExecutionInfo {
   recovery_pending?: boolean
   native_status?: string | null
   last_heartbeat?: string | null
+  progress?: ExecutionProgressInfo | null
 }
 
 export interface ParseRunSummary extends Omit<ParseRunStatus, 'result'> {

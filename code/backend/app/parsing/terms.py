@@ -8,6 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from .contracts import ParseError
+from .request_dispatch import record_requests
 from .normalization import compact
 from .records import column_value, merge_records, row_schema, validate_record, valid_bbox, ocr_quote_text
 
@@ -118,7 +119,63 @@ def _validate(row,clause,pages):
     return result
 
 
-def extract_terms(pages,semantic,cfg,progress):
+def _focus_context(pages,clauses,focus):
+    group=[c for c in clauses if c.focus==focus]
+    allowed={b.id for c in group for _,b in c.blocks()}
+    positions=[i for i,p in enumerate(pages) if any(b.id in allowed for b in p.blocks)]
+    focus_position=next(i for i,p in enumerate(pages) if p.number==focus)
+    # Keep the actual facility title and every body/continuation page. Other
+    # earlier clauses between a remote title and this heading need not use
+    # the image budget; OCR-empty pages within this body still do.
+    context=[replace(p,blocks=[b for b in p.blocks if b.id in allowed])
+             for i,p in enumerate(pages) if i in positions or focus_position<=i<=max(positions)]
+    return group,context
+
+
+def _focus_spec(group):
+    spec=dict(key=KEY,label=LABEL,row_schema=row_schema(KEY),
+        note='按expected_clauses逐项逐字转录完整条款，一项一行，不概括、不翻译、不遗漏任何限制或子项。'
+        '正文包括下一页续文，但不包括其他条款。facility_name仅引用本附表标题。'
+        '提供的块是正文范围，图片中范围外内容不要带入。'
+        '若原图有删除、打叉、涂改、未识别条款标题或OCR与原图不符，complete=false，不能自行纠正或忽略。'
+        '没有固定利率/期限不补造；罚息、费用、总协议引用保持原文。'
+        '每列cell_sources列出有序全部块ID，raw_value为整列完整原文；正文不可仅引一个片段。',
+        expected_clauses=[dict(facility_name=c.facility,clause_heading=c.name,
+            body_block_ids=[b.id for _,b in c.body]) for c in group])
+    return spec
+
+
+def _initial_windows(pages,clauses,cfg,attempts,semantic,provider_factory,execute_requests,progress):
+    focuses=sorted({c.focus for c in clauses})
+    if execute_requests is None:
+        for focus in focuses:yield focus,None
+        return
+    cursor=0
+    while cursor<len(focuses):
+        remaining=cfg.max_terms_calls-len(attempts)
+        # Original priority is initial(A), possible retry(A), initial(B), ...
+        # Reserve each prefetched initial's possible format retry. When only
+        # one call remains, one initial is allowed and its retry remains blocked.
+        limit=max(1,remaining//2)
+        batch=[];jobs=[]
+        while cursor<len(focuses):
+            focus=focuses[cursor]
+            group,context=_focus_context(pages,clauses,focus)
+            eligible=(callable(getattr(semantic,'extract_records',None)) or provider_factory is not None) and remaining>0 and len(context)<=cfg.max_vision_pages_per_call
+            if eligible and len(jobs)>=limit:break
+            cursor+=1
+            if eligible:
+                batch.append((focus,len(jobs)))
+                jobs.append(dict(context=context,spec=_focus_spec(group),focus=focus,
+                            progress_event=dict(stage='terms',page=focus,total_pages=len(pages))))
+            else:batch.append((focus,None))
+        outcomes=record_requests(jobs,semantic,provider_factory,execute_requests,progress)
+        # Caller consumes original attempts and retries before requesting a new
+        # window, so remaining budget reflects actual usage, not reservations.
+        for focus,index in batch:yield focus,None if index is None else outcomes[index]
+
+
+def extract_terms(pages,semantic,cfg,progress,*,execute_requests=None,provider_factory=None):
     clauses,issues,margins=clause_scopes(pages)
     attempts=[];records=[];extract=getattr(semantic,'extract_records',None)
     scope_gaps={'TERMS_SCHEDULE_NOT_FOUND','TERMS_SCHEDULE_END_NOT_FOUND',
@@ -127,41 +184,30 @@ def extract_terms(pages,semantic,cfg,progress):
     fallback_pages={p.number for p in pages} if not clauses or scope_gaps.intersection(issues) else set()
     fallback_pages.update(p.number for p in pages if not p.blocks)
     fallback_visited=[]
-    if not callable(extract):issues.append('TERMS_PROVIDER_NOT_AVAILABLE')
-    for focus in sorted({c.focus for c in clauses}):
-        group=[c for c in clauses if c.focus==focus]
-        allowed={b.id for c in group for _,b in c.blocks()}
-        positions=[i for i,p in enumerate(pages) if any(b.id in allowed for b in p.blocks)]
-        focus_position=next(i for i,p in enumerate(pages) if p.number==focus)
-        # Keep the actual facility title and every body/continuation page. Other
-        # earlier clauses between a remote title and this heading need not use
-        # the image budget; OCR-empty pages within this body still do.
-        context=[replace(p,blocks=[b for b in p.blocks if b.id in allowed])
-                 for i,p in enumerate(pages) if i in positions or focus_position<=i<=max(positions)]
+    if not (callable(extract) or provider_factory is not None):issues.append('TERMS_PROVIDER_NOT_AVAILABLE')
+    for focus,prefetched in _initial_windows(pages,clauses,cfg,attempts,semantic,provider_factory,execute_requests,progress):
+        group,context=_focus_context(pages,clauses,focus)
         failure=None;response=None
-        if not callable(extract):failure='TERMS_PROVIDER_NOT_AVAILABLE'
+        if not (callable(extract) or provider_factory is not None):failure='TERMS_PROVIDER_NOT_AVAILABLE'
         elif len(attempts)>=cfg.max_terms_calls:failure='TERMS_CALL_BUDGET_EXCEEDED'
         elif len(context)>cfg.max_vision_pages_per_call:
             failure='TERMS_CONTEXT_PAGE_LIMIT'
             fallback_pages.update(p.number for p in context)
         else:
-            spec=dict(key=KEY,label=LABEL,row_schema=row_schema(KEY),
-                note='按expected_clauses逐项逐字转录完整条款，一项一行，不概括、不翻译、不遗漏任何限制或子项。'
-                '正文包括下一页续文，但不包括其他条款。facility_name仅引用本附表标题。'
-                '提供的块是正文范围，图片中范围外内容不要带入。'
-                '若原图有删除、打叉、涂改、未识别条款标题或OCR与原图不符，complete=false，不能自行纠正或忽略。'
-                '没有固定利率/期限不补造；罚息、费用、总协议引用保持原文。'
-                '每列cell_sources列出有序全部块ID，raw_value为整列完整原文；正文不可仅引一个片段。',
-                expected_clauses=[dict(facility_name=c.facility,clause_heading=c.name,
-                    body_block_ids=[b.id for _,b in c.body]) for c in group])
+            spec=_focus_spec(group)
             for retry in range(2):
                 if len(attempts)>=cfg.max_terms_calls:
                     failure='TERMS_CALL_BUDGET_EXCEEDED';response=None;break
                 attempt=dict(key=KEY,focus_page=focus,context_pages=[p.number for p in context],status='started',format_retry=bool(retry))
                 attempts.append(attempt)
                 try:
-                    progress(stage='terms',page=focus,total_pages=len(pages))
-                    response=extract(context,spec,focus_page=focus)
+                    if retry==0 and prefetched is not None:outcome=prefetched
+                    else:
+                        job=dict(context=context,spec=spec,focus=focus,
+                                 progress_event=dict(stage='terms',page=focus,total_pages=len(pages)))
+                        outcome=record_requests([job],semantic,provider_factory,execute_requests,progress)[0]
+                    if outcome.cleanup_error:attempt['cleanup_error']=outcome.cleanup_error
+                    response=outcome.unwrap()
                     if not isinstance(response,dict) or not isinstance(response.get('records'),list) or type(response.get('complete')) is not bool:
                         raise ParseError('RECORDS_INVALID_RESPONSE')
                     if len(response['records'])>200:raise ParseError('RECORDS_ROW_LIMIT')
@@ -217,7 +263,7 @@ def extract_terms(pages,semantic,cfg,progress):
     # scoped path above; where scope is absent/too large, use the existing visual
     # records interface on bounded neighbouring pages without asserting that an
     # unlocated or split legal clause has been completely verified.
-    for index,page in enumerate(pages if callable(extract) else []):
+    for index,page in enumerate(pages if (callable(extract) or provider_factory is not None) else []):
         if page.number not in fallback_pages:continue
         if len(attempts)>=cfg.max_terms_calls:
             issues.append('TERMS_CALL_BUDGET_EXCEEDED');continue
@@ -235,8 +281,11 @@ def extract_terms(pages,semantic,cfg,progress):
                      status='started',scope='image_fallback',format_retry=False)
         attempts.append(attempt);fallback_visited.append(page.number)
         try:
-            progress(stage='terms',page=page.number,total_pages=len(pages))
-            response=extract(context,spec,focus_page=page.number)
+            job=dict(context=context,spec=spec,focus=page.number,
+                     progress_event=dict(stage='terms',page=page.number,total_pages=len(pages)))
+            outcome=record_requests([job],semantic,provider_factory,execute_requests,progress)[0]
+            if outcome.cleanup_error:attempt['cleanup_error']=outcome.cleanup_error
+            response=outcome.unwrap()
             if not isinstance(response,dict) or not isinstance(response.get('records'),list) or type(response.get('complete')) is not bool:
                 raise ParseError('RECORDS_INVALID_RESPONSE')
             if len(response['records'])>200:raise ParseError('RECORDS_ROW_LIMIT')
