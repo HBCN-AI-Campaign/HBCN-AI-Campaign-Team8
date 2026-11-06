@@ -164,10 +164,61 @@ def _execute(execution):
         uploads.append({**deepcopy(item),'path':str(original)})
     if not uploads:
         raise ParseError('EMPTY_UPLOAD_BATCH')
-    pipeline=ParsingPipeline()
+    from ..execution.progress import report_progress
+    total=len(uploads)
+    completed=0
+    filename=''
+    last_completed=None
+    labels={'document':'正在准备文件识别','document_done':'文件处理完成',
+            'ocr':'正在识别文字','ocr_region':'正在识别局部文字',
+            'mapping':'正在提取业务字段','vision':'正在核对原件内容',
+            'vision_region':'正在核对原件局部内容','vision_correction':'正在核对原件局部内容',
+            'structure':'正在整理表格和跨页内容','terms':'正在提取授信条款',
+            'invoice_items':'正在提取货品明细','field_resolution':'正在核对并整理识别字段'}
+
+    def progress(**event):
+        nonlocal completed,filename,last_completed
+        stage=event.get('stage') or 'document'
+        filename=event.get('filename') or filename
+        completed=event.get('completed_documents',completed)
+        label=labels.get(stage,'正在解析材料')
+        # Page callbacks identify work in progress, never pages completed.
+        if event.get('page'):
+            label+=f" · 正在处理第 {event['page']}"+(f"/{event['total_pages']}" if event.get('total_pages') else '')+' 页'
+        if event.get('total_chunks') is not None:
+            label+=f" · 已完成 {event.get('completed_chunks',0)}/{event['total_chunks']} 组"
+        item={'id':str(completed if stage=='document_done' else completed+1),
+              'label':label,'materials':[filename] if filename else []}
+        if stage=='document_done':
+            last_completed=item
+        active=[] if stage in {'document_done','field_resolution'} else [item]
+        if 'active_documents' in event:
+            active=deepcopy(event['active_documents'])
+            for current in active:
+                current['label']=labels.get(current.get('label'),current.get('label') or label)
+                if current.get('total_chunks') is not None:
+                    current['label']+=f" · 已完成 {current.get('completed_chunks',0)}/{current['total_chunks']} 组"
+                if current.get('active_pages'):
+                    current['label']+=' · 正在处理第 '+ '、'.join(map(str,current['active_pages']))+' 页'
+        if event.get('last_completed') is not None:
+            last_completed=deepcopy(event['last_completed'])
+        elif event.get('last_completed_group') is not None:
+            last_completed=deepcopy(event['last_completed_group'])
+        if last_completed:
+            last_completed['label']=labels.get(last_completed.get('label'),last_completed.get('label') or label)
+        # File parsing and AI field groups are sequential phases with separate
+        # counters. A completed file is not an already completed field session.
+        groups=event.get('total_groups')
+        report_progress('field_resolution_groups' if groups is not None else stage,label,
+            total=groups if groups is not None else total,
+            completed=event.get('completed_groups',0) if groups is not None else completed,
+            active=active,last_completed=last_completed)
+
+    pipeline=ParsingPipeline(progress=progress)
     try:
         result=pipeline.parse(uploads,run_id=execution['id'])
         result['parse_run_id']=execution['id']
+        report_progress('parsing_save','正在保存识别结果',total=total,completed=completed,active=[],last_completed=last_completed)
         return result
     finally:
         try:

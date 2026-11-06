@@ -749,6 +749,19 @@ def _current_business_run(db: Session, task: models.ReviewTask):
     return review_run
 
 
+@router.get("/{task_code}/execution-progress")
+def get_task_execution_progress(task_code: str, db: Session = Depends(get_db),
+                               user: User = Depends(get_current_user)):
+    """Poll queue facts/progress without reading documents, rules or old findings."""
+    task = db.query(models.ReviewTask).options(load_only(
+        models.ReviewTask.id, models.ReviewTask.submitted_by)).filter_by(task_code=task_code).first()
+    if task is None:
+        raise HTTPException(404, detail='任务不存在')
+    _require_task_read(task, user)
+    from ..business_review.execution import latest_execution
+    return latest_execution(db, task.id)
+
+
 @router.get("/{task_code}/business-review")
 def get_business_review(
     task_code: str,

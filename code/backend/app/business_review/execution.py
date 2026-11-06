@@ -2,7 +2,7 @@
 import hashlib
 from copy import deepcopy
 
-from sqlalchemy import select
+from sqlalchemy import select, literal
 
 from .. import models
 from ..database import SessionLocal
@@ -73,7 +73,9 @@ def enqueue_association(db, task, actor_id):
 
 
 def latest_execution(db, task_id):
-    row = db.execute(select(*_SUMMARY_COLUMNS).where(models.ExecutionRequest.task_id == task_id,
+    row = db.execute(select(*[column for column in _SUMMARY_COLUMNS if column.key != 'payload'],
+        literal({}, type_=models.ExecutionRequest.payload.type).label('payload'),
+        models.ExecutionRequest.result['progress'].label('progress')).where(models.ExecutionRequest.task_id == task_id,
         models.ExecutionRequest.stage.in_(['parse', 'submit', 'review', 'refresh']))
         .order_by(models.ExecutionRequest.created_at.desc(), models.ExecutionRequest.id.desc()).limit(1)).first()
     return _project_facts(row, _job(db, row.job_id), None)['execution'] if row else None
@@ -105,6 +107,8 @@ def _execute(request):
         results, evaluation, field_resolution = evaluate_snapshot(snapshot, previous, actor_id,
             field_resolution=field_resolution, change_scope=request['payload'].get('change_scope'),
             rule_snapshot=deepcopy(request['payload'].get('rule_settings_snapshot')))
+        from ..execution.progress import report_progress
+        report_progress('saving', '正在合并并保存本轮审核结果')
         assert_current_execution(db)
         persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
             field_resolution=field_resolution)

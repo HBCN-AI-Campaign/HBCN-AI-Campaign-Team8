@@ -516,7 +516,23 @@ describe("OpenCode assistant runtime", () => {
 
       const delayedPayload = { test_marker: "DELAYED_BUSINESS_MARKER", ...businessPayload }
       const delayedStarted = Date.now()
-      const delayedStream = await (await executeBusiness(delayedPayload, " DELAYED_BUSINESS_MARKER")).text()
+      const delayedResponse = await executeBusiness(delayedPayload, " DELAYED_BUSINESS_MARKER")
+      const delayedText = delayedResponse.text()
+      // Capacity is one in this isolated runtime. A second business task waits
+      // before session creation, then resumes automatically after the first.
+      const queuedResponse = executeBusiness({ ...businessPayload, parse_run_id: 'queued-other-task' })
+      let waiting = 0
+      for (let i = 0; i < 50 && waiting === 0; i++) {
+        const ready = await (await fetch(`${baseURL}/readyz`, {
+          headers: { Authorization: 'Bearer runtime-test-token' },
+        })).json() as { execution_pool: { capacity: number; active: number; waiting: number } }
+        expect(ready.execution_pool.capacity).toBe(1)
+        expect(ready.execution_pool.active).toBe(1)
+        waiting = ready.execution_pool.waiting
+        if (!waiting) await Bun.sleep(20)
+      }
+      expect(waiting).toBe(1)
+      const delayedStream = await delayedText
       expect(Date.now() - delayedStarted).toBeGreaterThan(10_000)
       expect(delayedStream).not.toContain("OpenCode agent run timed out")
       expect(delayedStream).toContain('"structured":{"items"')
@@ -528,6 +544,11 @@ describe("OpenCode assistant runtime", () => {
       expect(delayedTrace.evidence_reads).toHaveLength(1)
       expect(delayedTrace.evidence_reads[0]).toMatchObject({ offset: 0, end: 16_000, complete: false, returned_chars: 16_000, remaining_offsets: 8 })
       expect(delayedTrace.evidence_reads[0]).not.toHaveProperty("text")
+      const queued = await queuedResponse
+      expect(queued.status).toBe(200)
+      const queuedStream = await queued.text()
+      expect(queuedStream).toContain('"structured":{"items"')
+      expect(queuedStream).toContain('"runtime_event":"admission"')
 
       const failedStream = await (await executeBusiness({ test_marker: "FAILED_BUSINESS_MARKER", items: [{ id: "synthetic:failed" }] })).text()
       const failedEvents = failedStream.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))

@@ -12,6 +12,7 @@ import httpx
 
 from .config import ParserSettings
 from .contracts import Block, InlineObject, Page, ParseError
+from .parallel import ai_request_slot
 
 _OCR_LOCK = threading.Lock()
 
@@ -463,13 +464,14 @@ class OpenAICompatibleVisionProvider:
             raise ParseError("SEMANTIC_MODEL_NOT_CONFIGURED")
         endpoint=safe_endpoint(self.cfg.vision_base_url)
         try:
-            response=self.client.post(endpoint+"/chat/completions",headers={
-                "Authorization":"Bearer "+self.cfg.vision_api_key.get_secret_value()},json={
-                "model":model,"messages":[{"role":"system","content":system},
-                    {"role":"user","content":content}],"max_tokens":max_tokens,"temperature":0,
-                    "response_format":{"type":"json_object"},"enable_thinking":False})
-            response.raise_for_status()
-            payload=response.json()
+            with ai_request_slot(self.cfg):
+                response=self.client.post(endpoint+"/chat/completions",headers={
+                    "Authorization":"Bearer "+self.cfg.vision_api_key.get_secret_value()},json={
+                    "model":model,"messages":[{"role":"system","content":system},
+                        {"role":"user","content":content}],"max_tokens":max_tokens,"temperature":0,
+                        "response_format":{"type":"json_object"},"enable_thinking":False})
+                response.raise_for_status()
+                payload=response.json()
             usage=payload.get("usage")
             self.last_usage={key:usage[key] for key in ("prompt_tokens","completion_tokens","total_tokens")
                 if isinstance(usage,dict) and type(usage.get(key)) is int and usage[key]>=0} if isinstance(usage,dict) else None

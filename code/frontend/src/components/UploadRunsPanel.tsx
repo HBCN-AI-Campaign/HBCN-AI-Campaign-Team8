@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Space, Table, Tag } from 'antd'
 import { parseRunErrorText, parsingProgressText, uploadExecutionState } from '@/parsing/progress'
 import type { ParseRunSummary } from '@/types'
+import ExecutionProgress from './ExecutionProgress'
 
 interface Props {
   runs: ParseRunSummary[]
@@ -62,8 +63,10 @@ export default function UploadRunsPanel(props: Props) {
       locale={{ emptyText: failed ? '处理记录暂不可用' : '正在获取处理记录…' }}
       columns={[
         { title: '上传材料', render: (_, run) => run.filenames.filter(Boolean).join('、') || '已提交材料' },
-        { title: '处理状态', render: (_, run) => <Space wrap size={8}>
+        { title: '处理状态', render: (_, run) => <Space direction="vertical" size={8}>
           <Tag color={['failed', 'interrupted'].includes(uploadExecutionState(run)) ? 'warning' : 'processing'}>{status(run)}</Tag>
+          {(run.task_execution ?? run.execution)?.progress &&
+            <ExecutionProgress execution={(run.task_execution ?? run.execution)!} />}
           {(run.task_execution ?? run.execution)?.recovery_pending
             ? <span className="muted">等待后台恢复，无需重复提交</span>
             : run.task_code && ['failed', 'interrupted'].includes(uploadExecutionState(run))

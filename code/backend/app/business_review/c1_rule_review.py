@@ -2,16 +2,18 @@
 import json
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
+from queue import SimpleQueue, Empty as QueueEmpty
 
 from .c1 import C1Client, VERSION, Question, ReviewInputMismatch, decide, review_batch_key, review_batches
 from .verifications import effective_rule_projection, field_decisions
 from .risk_baseline import rule_risk_baseline
 from ..parsing.current import current_parsing
 from ..parsing.source_context import field_source_context
+from ..config import settings
 
 
 # These findings split two workbook rows out of the historical goods finding.
@@ -68,7 +70,9 @@ def _scoped_reuse_receipt(row, finding, task_version):
               item.get('route') == 'opencode-sdk' and 'evidence_reads' in item]
     if not finals or any(not isinstance(item, dict) for item in trace):
         return None
-    if any(item.get('runtime_event') not in (None, 'tool', 'external_source_receipts')
+    # Admission/wait receipts describe capacity only; they read no evidence.
+    if any(item.get('runtime_event') not in
+           (None, 'tool', 'external_source_receipts', 'admission', 'capacity_wait')
            or (item.get('runtime_event') == 'tool' and
                (item.get('name') not in {'read_authorized_evidence', 'submit_business_review_result'}
                 or item.get('status') not in {'running', 'completed'}))
@@ -430,6 +434,23 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
     pending = [(q, rule) for q, rule in zip(questions, rules) if q.id not in all_rows]
     planned = list(review_batches(base, pending))
     review_started = time.perf_counter()
+    from ..execution.progress import report_progress
+    # Thread starts enter this queue only; the parent writes progress snapshots.
+    started_groups = SimpleQueue()
+    group_details = {}
+    for index, (batch, payload) in enumerate(planned):
+        types = set().union(*(set(review_batch_key(rule)) for _, rule in batch))
+        scoped = (payload.get('transaction_scope') or {}).get('document_ids')
+        related = [doc for doc in task.documents
+                   if (not types or getattr(doc.type_code, 'value', doc.type_code) in types)
+                   and (scoped is None or getattr(doc, 'id', None) in scoped)] if types else []
+        names = list(dict.fromkeys(rule.get('rule_name') or '业务规则核对' for _, rule in batch))
+        label = '、'.join(names[:2]) + (f'等 {len(batch)} 项核对' if len(batch) > 2 else '')
+        group_details[index] = {'id': str(index), 'label': label,
+            'materials': [Path(str(getattr(doc, 'pdf_file', None) or doc.doc_code).replace('\\', '/')).name
+                          for doc in related]}
+    if planned:
+        report_progress('review_groups', '正在执行材料交叉核对', total=len(planned), completed=0, active=[])
 
     def execute_group(index, batch, payload):
         # Only detached DTOs enter a worker; all finding/ORM mutation stays below.
@@ -448,6 +469,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         state = json.dumps(payload, ensure_ascii=False, default=str)
         group_client = C1Client(authorized_documents=deepcopy(documents))
         started = time.perf_counter()
+        started_groups.put(index)
         try:
             output = decide(state, batch_questions, group_client)
         except ReviewInputMismatch:
@@ -467,13 +489,40 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             'seconds': round(time.perf_counter() - started, 6)}
         return output, group_client.calls
 
+    max_workers = settings.BUSINESS_REVIEW_GROUP_CONCURRENCY
     completed = {}
     if planned:
-        with ThreadPoolExecutor(max_workers=4, thread_name_prefix='c1-review') as pool:
+        active, last_completed = set(), None
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix='c1-review') as pool:
             futures = {pool.submit(execute_group, index, batch, payload): index
                        for index, (batch, payload) in enumerate(planned)}
-            for future in as_completed(futures):
-                completed[futures[future]] = future.result()
+            remaining = set(futures)
+            while remaining:
+                done, remaining = wait(remaining, timeout=.25, return_when=FIRST_COMPLETED)
+                changed = bool(done)
+                while True:
+                    try:
+                        active.add(started_groups.get_nowait())
+                        changed = True
+                    except QueueEmpty:
+                        break
+                # Collect groups that finished during start-event draining too,
+                # so a worker's replacement is not listed beside finished work.
+                newly_done = {future for future in remaining if future.done()}
+                done |= newly_done
+                remaining -= newly_done
+                changed = changed or bool(newly_done)
+                for future in done:
+                    index = futures[future]
+                    completed[index] = future.result()
+                    active.discard(index)
+                if done:
+                    latest = max(completed, key=lambda i: completed[i][0]['group_execution']['finished_offset_seconds'])
+                    last_completed = group_details[latest]
+                if changed:
+                    report_progress('review_groups', '正在执行材料交叉核对', total=len(planned),
+                        completed=len(completed), active=[group_details[i] for i in sorted(active)],
+                        last_completed=last_completed)
     for index in range(len(planned)):
         output, calls = completed[index]
         outputs.append(output)
@@ -528,6 +577,6 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             metadata['field_association_source'] = 'versioned_rule_dependencies_and_c1'
             finding.update(metadata)
     return {'items': all_rows, 'batches': outputs, 'reused_rule_ids': reused_ids,
-            'execution': {'max_workers': 4, 'groups': len(planned),
+            'execution': {'max_workers': max_workers, 'groups': len(planned),
                           'seconds': round(time.perf_counter() - review_started, 6)},
             'request_chars': sum(o['request_chars'] for o in outputs)}

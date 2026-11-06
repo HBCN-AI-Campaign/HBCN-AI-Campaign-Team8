@@ -98,6 +98,34 @@ class ReviewChainArchitectureTests(unittest.TestCase):
         sdk.assert_called_once()
         self.assertEqual(model['reused_rule_ids'], [])
 
+    def test_capacity_events_preserve_unaffected_rule_reuse_after_other_material_edit(self):
+        result = RuleResult('R07S01', 'Synthetic comparison', 'A', Status.PASS, why='Synthetic input')
+        result.rule_no, result.sub_no = 7, 1
+        scheduling = [
+            {'route': 'opencode-sdk', 'runtime_event': 'admission', 'wait_seconds': 2.5,
+             'capacity': 8, 'active': 4},
+            {'runtime_event': 'capacity_wait', 'rejections': 1, 'seconds': 2.0},
+        ]
+        trace = [*scheduling, *self._scoped_trace(doc_code='DD')]
+        def decide(state, questions, client):
+            return {'items': {q.id: {'status': 'needs_review', 'reason': 'Scoped evidence gap',
+                'trace': copy.deepcopy(trace)} for q in questions}}
+        with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
+                patch('app.business_review.c1_rule_review.decide', side_effect=decide):
+            first, decision = evaluate_review(self.task, [result])
+        self.assertEqual(first[0]['c1_reuse_receipt']['policy'], 1)
+        self.assertEqual(len(first[0]['c1_reuse_receipt']['models']), 1)
+        self.assertEqual(first[0]['c1_review']['trace'], trace)
+        previous = SimpleNamespace(id=1, input_hash='previous', findings=copy.deepcopy(first),
+                                   decision_model=decision)
+        self.task.documents[1].fields['currency'] = 'EUR'
+        with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
+                patch('app.business_review.c1_rule_review.decide', side_effect=decide) as sdk:
+            current, model = evaluate_review(self.task, [result], previous_run=previous)
+        sdk.assert_not_called()
+        self.assertEqual(model['reused_rule_ids'], ['R07S01'])
+        self.assertEqual(current[0]['c1_review']['trace'], trace)
+
     def test_c1_keeps_full_authorized_evidence_outside_visible_batch(self):
         result = RuleResult('R07S01', 'Synthetic comparison', 'A', Status.PASS, why='Synthetic input')
         result.rule_no, result.sub_no = 7, 1
@@ -139,7 +167,10 @@ class ReviewChainArchitectureTests(unittest.TestCase):
             {'runtime_event': 'external_source_receipts', 'lookups': [{'status': 'completed', 'passage_count': 0}]},
         ):
             with self.subTest(extra=extra):
-                row = {'trace': [*self._scoped_trace(), extra]}
+                row = {'trace': [
+                    {'runtime_event': 'admission', 'wait_seconds': 0},
+                    *self._scoped_trace(), extra,
+                    {'runtime_event': 'capacity_wait', 'rejections': 1, 'seconds': 2}]}
                 finding = {**self.finding, 'reuse_basis': {'hash': 'fixture', 'document_codes': ['DD']}}
                 self.assertIsNone(_scoped_reuse_receipt(row, finding, 'same'))
                 self.assertFalse(_can_reuse_c1({'c1_review': row,
@@ -205,7 +236,13 @@ class ReviewChainArchitectureTests(unittest.TestCase):
         with patch('app.business_review.c1_workflow.settings.BUSINESS_REVIEW_C1_ENABLED', True), \
                 patch('app.business_review.c1_rule_review.decide', side_effect=decide):
             findings, _ = evaluate_review(self.task, results)
-        self.assertCountEqual(captured, [r.rule_id for r in numbered])
+        # Payment-scoped findings keep their instance IDs in SDK questions.
+        # Check both instance delivery and original rule coverage.
+        numbered_ids = {r.rule_id for r in numbered}
+        self.assertCountEqual(captured, [f['finding_id'] for f in findings
+                                         if f.get('rule_id') in numbered_ids])
+        self.assertCountEqual([item.split('__', 1)[0] for item in captured],
+                              [r.rule_id for r in numbered])
         self.assertEqual(next(f for f in findings if f['rule_id'] == failed_rule.id)['raw_status'], 'warn')
 
     def test_changed_full_case_input_reexecutes_saved_ai_and_keeps_disposition_history(self):

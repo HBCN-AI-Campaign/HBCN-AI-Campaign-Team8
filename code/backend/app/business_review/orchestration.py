@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..config import settings
 from ..rule_engine import run_all
+from ..execution.progress import report_progress
 from .service import (
     create_review_run, eager_load_verifications, evaluate_review,
     input_fingerprint, latest_review_run, lock_task_inputs,
@@ -63,6 +64,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
             evaluation[1]['change_scope'] = deepcopy(change_scope)
             if hasattr(task, 'workbench_mail'):
                 from ..workbench_mail_service import plan_mail_update
+                report_progress('mail', '正在更新本轮反馈邮件')
                 evaluation[1]['workbench_mail_update'] = plan_mail_update(task.workbench_mail, evaluation[0])
             return results, evaluation, None
         # Relationship load order is not a business input. Match the existing
@@ -77,6 +79,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
                                                           for doc in task.documents)):
             from .parsing_refresh import refresh_task_documents
             from ..parsing.current import current_parsing
+            report_progress('fields', '正在刷新受影响字段，复用已有识别材料')
             shared_before = {doc.doc_code: deepcopy(current_parsing(doc.fields or {}).get('facility_context'))
                              for doc in task.documents}
             refreshed = refresh_task_documents(task, actor_id=actor_id, resolve_with_ai=True,
@@ -95,11 +98,14 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
         from .service import persist_working_values
         persist_working_values(task, actor_id)
         results = run_all(task.documents)
+        if run_models:
+            report_progress('review_preparing', '正在关联材料并准备本轮审核项')
         evaluation = evaluate_review(task, results, run_models=run_models, previous_run=previous,
                                      rule_snapshot=rule_snapshot, change_scope=change_scope)
         evaluation[1]['change_scope'] = deepcopy(change_scope)
         if run_models and hasattr(task, 'workbench_mail'):
             from ..workbench_mail_service import plan_mail_update
+            report_progress('mail', '正在更新本轮反馈邮件')
             evaluation[1]['workbench_mail_update'] = plan_mail_update(task.workbench_mail, evaluation[0])
         return results, evaluation, field_resolution
     except Exception as exc:

@@ -140,8 +140,14 @@ class SdkResolutionTests(unittest.TestCase):
         source=receipt()
         def unavailable(*_): raise ImportError('adapter unavailable')
         out=resolve_parse_fields(source,unavailable)
-        self.assertEqual(out['documents'][0]['fields'][:len(source['documents'][0]['fields'])],
-                         source['documents'][0]['fields'])
+        actual_fields=out['documents'][0]['fields'][:len(source['documents'][0]['fields'])]
+        for actual, original in zip(actual_fields, source['documents'][0]['fields']):
+            preserved=deepcopy(actual)
+            diagnostic=preserved.pop('resolution_error',None)
+            self.assertEqual(preserved,original)
+            if original['key'] != 'currency':
+                self.assertEqual(diagnostic,{'id':f"PAY1:{original['key']}",
+                                             'code':'SDK_FIELD_RESOLUTION_UNAVAILABLE'})
         self.assertEqual(out['field_resolution']['errors'][0]['code'],'SDK_FIELD_RESOLUTION_UNAVAILABLE')
         self.assertEqual(out['documents'][0]['rule_fields']['currency']['value'],'CNY')
 
