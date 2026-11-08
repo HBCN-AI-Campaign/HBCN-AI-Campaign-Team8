@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { authStorageKey } from '@/deployment'
+import { randomId } from '@/utils'
 import type { RagAnswer, RagScope } from './ragApi'
 
 interface KnowledgeRecord { id: string; at: string; scope: RagScope; result: RagAnswer }
@@ -46,7 +47,7 @@ export function useKnowledgeHistory(token: string, context: string) {
     records: snapshot.key === key ? snapshot.records : [],
     storageNotice: storageError || (!key ? '当前查询仅在页面内显示，刷新后不保留。' : ''),
     add(result: RagAnswer, scope: RagScope) {
-      const record = { id: crypto.randomUUID(), at: new Date().toISOString(), scope, result }
+      const record = { id: randomId(), at: new Date().toISOString(), scope, result }
       setSnapshot(previous => ({ key, records: [...(previous.key === key ? previous.records : []), record] }))
     },
     clear() { setSnapshot({ key, records: [] }) },
