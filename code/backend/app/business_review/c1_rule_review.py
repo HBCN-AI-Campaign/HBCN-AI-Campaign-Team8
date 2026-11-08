@@ -9,10 +9,9 @@ from pathlib import Path
 from queue import SimpleQueue, Empty as QueueEmpty
 
 from .c1 import C1Client, VERSION, Question, ReviewInputMismatch, decide, review_batch_key, review_batches
-from .verifications import effective_rule_projection, field_decisions
+from .verifications import field_decisions
 from .risk_baseline import rule_risk_baseline
 from ..parsing.current import current_parsing
-from ..parsing.source_context import field_source_context
 from ..config import settings
 
 
@@ -381,24 +380,13 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         documents.append({'doc_code': doc.doc_code, 'doc_id': getattr(doc, 'id', None),
             'type_code': getattr(doc.type_code, 'value', doc.type_code),
             'classification': deepcopy(parsing.get('classification')),
-            'field_source_context': field_source_context(getattr(doc.type_code, 'value', doc.type_code)),
             'fields': working_fields,
             'field_decisions': {k: {name: v.get(name) for name in ('value', 'working_value',
                 'suggested_value', 'verification_status', 'issues', 'scope', 'value_origin',
                 'reason', 'reminder', 'selected_candidate_id')} for k, v in decisions.items()},
             'sources': doc.field_sources or {},
-            # Keep rule projection and parser classification separate: neither
-            # is authority to overwrite the other's value/status/absence kind.
-            '_rule_fields': effective_rule_projection(doc),
-            'machine_fields': {k: {
-                **deepcopy(a.get('machine') or {}),
-                'evidence': deepcopy((a.get('machine') or {}).get('evidence',
-                                     (a.get('machine') or {}).get('evidence_refs') or [])),
-                'candidates': deepcopy((a.get('machine') or {}).get('candidates') or [])}
-                for k, a in (parsing.get('fields') or {}).items()},
-            'facility_context': parsing.get('facility_context'), 'document_errors': parsing.get('document_errors')})
-        if isinstance(parsing.get('source_context'), dict):
-            documents[-1]['source_context'] = deepcopy(parsing['source_context'])
+            'facility_context': parsing.get('facility_context'),
+            'document_errors': parsing.get('document_errors')})
     from .service import case_customer_identity, input_fingerprint
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task),
             'case_customer_identity': case_customer_identity(task),
@@ -415,7 +403,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 '其他品种特殊条款保留原文来源，不混入本项；此范围不删除或豁免授信、主体、额度、币种、用途、利率、期限及合规等常规检查。'
                 '各规则仍按当前生效定义执行，不用专项范围覆盖用户已编辑生效的检查条件。',
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
-                '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
+                'field_decisions中的verification_status和issues可能与fields工作值存在差异，须保留并结合真实证据自主分析；'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
     if client is not None:
         client.authorized_documents = documents
