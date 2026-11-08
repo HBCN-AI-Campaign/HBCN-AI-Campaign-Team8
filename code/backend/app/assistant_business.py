@@ -484,6 +484,10 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
         if answer is not None:
             trace.append(_safe_json_failure(answer, exc))
         return dict(_error_result("business AI execution failed: JSONDecodeError"), model_trace=trace)
+    except httpx.HTTPStatusError as exc:
+        return dict(_error_result(
+            f"business AI execution failed: HTTP {exc.response.status_code}"),
+            model_trace=trace)
     except (httpx.HTTPError, ValueError) as exc:
         return dict(_error_result(f"business AI execution failed: {exc.__class__.__name__}"), model_trace=trace)
     except Exception:
