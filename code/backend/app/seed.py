@@ -17,13 +17,13 @@ def seed() -> None:
             print("· 用户已存在，跳过账号初始化")
             return
         db.add_all([
-            User(username="operator", display_name="业务经办人·张三",
-                 hashed_password=hash_password("operator123"), role=Role.OPERATOR),
-            User(username="reviewer", display_name="审核人员·李四",
-                 hashed_password=hash_password("reviewer123"), role=Role.REVIEWER),
+            User(username="maker", display_name="张三",
+                 hashed_password=hash_password("maker123"), role=Role.OPERATOR),
+            User(username="checker", display_name="李四",
+                 hashed_password=hash_password("checker123"), role=Role.REVIEWER),
         ])
         db.commit()
-        print("✓ 已创建本地开发账号 operator / reviewer（密码见本地脚本）")
+        print("✓ 已创建本地开发账号 maker / checker（密码见本地脚本）")
     finally:
         db.close()
 

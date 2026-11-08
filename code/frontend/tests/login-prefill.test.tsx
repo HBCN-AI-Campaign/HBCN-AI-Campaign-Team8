@@ -19,12 +19,12 @@ describe('explicitly shared trial login preset', () => {
       accounts: [{ label: '业务经办人', username: 'synthetic-op', password: 'synthetic-password' }],
     }) })
     vi.stubGlobal('fetch', fetcher)
-    login.mockResolvedValue({ access_token: 'fixture-token', role: 'operator', display_name: '测试经办人' })
+    login.mockResolvedValue({ access_token: 'fixture-token', role: 'operator', display_name: '测试经办人', user_id: 1 })
     render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: '业务经办人' }))
     await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith('synthetic-op', 'synthetic-password', expect.any(AbortSignal)))
     expect(fetcher.mock.calls[0][0]).toBe('/login-prefill.json')
-    expect(setAuth).toHaveBeenCalledWith('fixture-token', 'operator', '测试经办人')
+    expect(setAuth).toHaveBeenCalledWith('fixture-token', 'operator', '测试经办人', 1)
   })
 
   it('does not fetch shared credentials at the root when the option is off', () => {
@@ -38,7 +38,7 @@ describe('explicitly shared trial login preset', () => {
   it('fills only the public preset and still authenticates through the real login API', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ username: 'trial-fixture', password: 'synthetic-fixture-only' }) })
     vi.stubGlobal('fetch', fetcher)
-    login.mockResolvedValue({ access_token: 'fixture-token', role: 'reviewer', display_name: '试用审核' })
+    login.mockResolvedValue({ access_token: 'fixture-token', role: 'reviewer', display_name: '试用审核', user_id: 2 })
     render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
     await waitFor(() => expect((screen.getByPlaceholderText(/^用户名/) as HTMLInputElement).value).toBe('trial-fixture'))
     expect((screen.getByPlaceholderText('密码') as HTMLInputElement).value).toBe('synthetic-fixture-only')
@@ -46,7 +46,7 @@ describe('explicitly shared trial login preset', () => {
     expect(screen.getByText(/该账号由所有访问者共用/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /登\s*录/ }))
     await waitFor(() => expect(login).toHaveBeenCalledWith('trial-fixture', 'synthetic-fixture-only', expect.any(AbortSignal)))
-    expect(setAuth).toHaveBeenCalledWith('fixture-token', 'reviewer', '试用审核')
+    expect(setAuth).toHaveBeenCalledWith('fixture-token', 'reviewer', '试用审核', 2)
   })
 
   it('keeps manual login usable when no public preset is configured', async () => {

@@ -152,6 +152,12 @@ class ReviewTask(Base):
     supplement_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     submitted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # 被指派的终审复核者（经办人提交终审时选定）。对该任务**只读**，
+    # 另加「终审决定」：退回经办人修改 / 微调最终结论草稿并放行归档。
+    # 不含改字段 / 跑核对等经办写动作。为空表示尚未提交终审。
+    assigned_reviewer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=_now)
 
     customer: Mapped["Customer | None"] = relationship(back_populates="tasks")

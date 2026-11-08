@@ -28,7 +28,7 @@ import { uploadExecutionState } from '@/parsing/progress'
 import { downloadFilteredTaskList } from '@/supportingExport'
 
 // ---- 搜索条件下拉（底层状态值，label 在组件内按角色渲染）----
-const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'need_supplement', 'completed']
+const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'completed']
 
 interface SearchState {
   status: string
@@ -69,6 +69,7 @@ export default function DashboardView() {
   const { message } = App.useApp()
   const role = useAuthStore((s) => s.role)
   const token = useAuthStore((s) => s.token)
+  const userId = useAuthStore((s) => s.userId)
   const mounted = useRef(false)
   const isOperator = role === 'operator'
 
@@ -290,7 +291,8 @@ export default function DashboardView() {
       width: 150,
       render: (_, row) => (
         <Space size={4}>
-          {row.status === 'need_supplement' && (
+          {row.submitted_by === userId
+            && (row.status === 'pending' || row.status === 'ai_reviewing') && (
             <Button
               type="link"
               style={{ color: 'var(--amber)', padding: 0 }}
@@ -299,7 +301,7 @@ export default function DashboardView() {
                 navigate(`/tasks/${encodeURIComponent(row.task_code)}?tab=final`)
               }}
             >
-              {isOperator ? '去补件' : '查看补件'}
+              补件
             </Button>
           )}
           <Button
@@ -329,7 +331,7 @@ export default function DashboardView() {
             title="导出当前筛选的全部任务行（跨分页），不包含材料明细或原件"
             onClick={() => downloadFilteredTaskList(filteredTasks)}>导出清单</Button>
           <Button icon={<ReloadOutlined />} loading={loading || runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
-          {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>
         </Space>
       </div>
 
@@ -351,7 +353,6 @@ export default function DashboardView() {
           </button>
         ))}
       </div>
-      <p className="muted" title="数量统计已保存的审核任务；材料上传后的处理进度在下方显示。">退回待补件 {loading || loadError ? '—' : tabCount('need_supplement')} 件。</p>
       {loadError && <Alert type="error" showIcon message="任务列表加载失败"
         description="暂时无法取得任务数据，请重试。" style={{ marginBottom: 12 }}
         action={<Button size="small" onClick={() => setRefreshKey(value => value + 1)}>重新加载</Button>} />}
@@ -456,8 +457,8 @@ export default function DashboardView() {
               : runs.length ? '暂无可显示的审核任务，请查看上方材料处理记录' : runsLoading ? '正在核对上传处理记录，请稍候'
                 : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
               {hasFilters ? <Button onClick={resetSearch}>清除全部筛选</Button>
-                : isOperator && !runs.length && !runsError && !runsLoading ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
-                  : <span className="muted">经办人提交材料后，任务会显示在这里。</span>}
+                : !runs.length && !runsError && !runsLoading ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
+                  : <span className="muted">提交材料后，任务会显示在这里。</span>}
             </Empty>
           ) }}
         />

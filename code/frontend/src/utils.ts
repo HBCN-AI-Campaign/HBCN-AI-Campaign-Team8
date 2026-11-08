@@ -22,24 +22,16 @@ export function randomId(): string {
 }
 
 // 任务状态文案（按角色区分视角）
-// 审核人：待处理 / 智能审核中 / 待复核 / 退回待补件 / 已完成
-// 经办人：待处理 / 审核中 / 审核中 / 待我补件 / 已完成
-export function statusText(s: string, role?: string): string {
-  const reviewer: Record<string, string> = {
+// 四态（maker/checker 统一）：待处理 / 智能审核中 / 待复核 / 已完成。
+// need_supplement 已废弃（四态设计不再有独立「待补件」），仅为兼容存量数据而保留映射→待处理。
+export function statusText(s: string, _role?: string): string {
+  const map: Record<string, string> = {
     pending: '待处理',
     ai_reviewing: '智能审核中',
     to_recheck: '待复核',
-    need_supplement: '退回待补件',
+    need_supplement: '待处理', // 兼容：存量 need_supplement 统一按「待处理」展示
     completed: '已完成',
   }
-  const operator: Record<string, string> = {
-    pending: '待处理',
-    ai_reviewing: '审核中',
-    to_recheck: '审核中',
-    need_supplement: '待我补件',
-    completed: '已完成',
-  }
-  const map = role === 'operator' ? operator : reviewer
   return map[s] || s
 }
 

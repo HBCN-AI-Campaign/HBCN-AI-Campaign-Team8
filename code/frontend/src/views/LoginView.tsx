@@ -18,8 +18,8 @@ interface PresetAccount {
 }
 
 const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
-  { u: 'operator', p: 'operator123', label: '经办人' },
-  { u: 'reviewer', p: 'reviewer123', label: '审核人' },
+  { u: 'maker', p: 'maker123', label: '初审人 maker' },
+  { u: 'checker', p: 'checker123', label: '复核人 checker' },
 ] : []
 
 /** 接受单账号 {username,password} 或多账号 {accounts:[{label,username,password}]}。 */
@@ -98,7 +98,7 @@ export default function LoginView() {
       const expert = expertAccountForLogin(values.username)
       const resp = await api.login(loginUsername(values.username), values.password, signal)
       if (signal.aborted) return
-      setAuth(resp.access_token, resp.role, resp.display_name)
+      setAuth(resp.access_token, resp.role, resp.display_name, resp.user_id)
       message.success(`欢迎，${accountDisplayName(resp.display_name)}`)
       const redirect = (location.state as LocationState)?.redirect || (expert ? '/assistant' : '/dashboard')
       navigate(redirect, { replace: true })
@@ -148,7 +148,7 @@ export default function LoginView() {
 
         <Form form={form} onFinish={onSubmit} disabled={loading}>
           <Form.Item name="username">
-            <Input size="large" placeholder="用户名 / 经办人 / 审核人 / 审核专家甲、乙" autoComplete="username" prefix={<UserOutlined />} />
+            <Input size="large" placeholder="用户名 / 初审人 / 复核人 / 审核专家甲、乙" autoComplete="username" prefix={<UserOutlined />} />
           </Form.Item>
           <Form.Item name="password">
             <Input.Password size="large" placeholder="密码" autoComplete="current-password" prefix={<LockOutlined />} />

@@ -5,6 +5,7 @@ export interface LoginResp {
   token_type: string
   role: Role
   display_name: string
+  user_id: number
 }
 
 export interface TaskOut {
@@ -25,7 +26,15 @@ export interface TaskOut {
   created_at?: string | null
   review_comment?: string | null
   supplement_note?: string | null
+  submitted_by?: number | null          // 任务创建者（owner）用户 id
+  assigned_reviewer_id?: number | null  // 被指派的终审复核者 id（为空=尚未提交终审）
   execution?: ExecutionInfo | null
+}
+
+// --- 终审审核人（B 类最终结论指定收件人） ---
+export interface Reviewer {
+  id: number
+  display_name: string
 }
 
 // --- 客户主数据 ---

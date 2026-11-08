@@ -35,11 +35,12 @@ class Settings(BaseSettings):
     BUSINESS_REVIEW_GROUP_CONCURRENCY: int = Field(default=6, ge=1, le=32)
     BUSINESS_STALLED_HEARTBEAT_SECONDS: int = 60
     BUSINESS_MAX_ATTEMPTS: int = 3
-    # 连接池（仅 PostgreSQL 生效；SQLite 自动忽略）。账号上限 30 → 应用池建议 5–10。
+    # 连接池（仅 PostgreSQL 生效；SQLite 自动忽略）。账号上限 30 多人共用 → 本机池要克制。
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5
     DB_POOL_TIMEOUT: float = 300.0  # 慢环境等待已有连接释放，不增加连接数。
     DB_POOL_PRE_PING: bool = True   # 长连接失效（RDS 断线）自动重连，避免偶发 500
+    DB_POOL_RECYCLE: int = -1       # >0 时按秒回收空闲连接，避免长期占用共享配额
 
     # --- JWT 鉴权（权限雏形）---
     JWT_SECRET: str = "change-me-in-production-please"
@@ -92,6 +93,9 @@ class Settings(BaseSettings):
     BUSINESS_REVIEW_DECISION_RELEASE: str = ""
     BUSINESS_REVIEW_DECISION_API_KEY: SecretStr = SecretStr("")
     BUSINESS_REVIEW_C1_ENABLED: bool = False
+    # 业务初审模型研判总开关（SharedAIJudgment）。从 .env 读取；
+    # 关闭时语义规则不调用模型，保持纯规则结论。
+    BUSINESS_REVIEW_LLM_ENABLED: bool = False
     BUSINESS_REVIEW_AUTO_ADOPT_CONFIDENCE: float = 0.9
 
     # --- 规则核对服务（对方同事）---

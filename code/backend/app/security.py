@@ -78,3 +78,49 @@ def require_role(*allowed: Role):
         return user
 
     return _checker
+
+
+# ============================================================
+# 任务级授权（owner 写 + 被指派复核者终审模型）
+# ============================================================
+# 设计：系统里都是用户，是否能对某任务写取决于任务所有权，而非全局角色。
+# - owner（创建者）拥有对该任务的全部写权限（改字段 / 判定事件 / 跑核对 / 补件 / 起草 A·B 草稿 / 提交终审）；
+# - assigned reviewer（被指派复核者）对该任务只读，另加「终审决定」（退回 / 微调最终结论草稿并放行归档）；
+# - 其他任意登录用户只读；
+# - Role.REVIEWER 不再决定日常读写，仅用于标记「可被选为终审者」。
+def is_task_owner(user: "User", task) -> bool:
+    return task.submitted_by is not None and task.submitted_by == user.id
+
+
+def is_task_reviewer(user: "User", task) -> bool:
+    return task.assigned_reviewer_id is not None and task.assigned_reviewer_id == user.id
+
+
+def can_write_task(user: "User", task) -> bool:
+    """能否对该任务执行写动作（改字段 / 判定事件 / 跑核对 / 补件）。
+
+    仅任务创建者（owner）可写。被指派复核者对任务**只读**，其唯一的写动作是
+    终审决定（见 can_finalize_task），不包含改字段 / 跑核对等经办动作。
+    """
+    return is_task_owner(user, task)
+
+
+def can_finalize_task(user: "User", task) -> bool:
+    """能否对该任务执行终审决定：退回 / 归档（仅被指派复核者）。"""
+    return is_task_reviewer(user, task)
+
+
+def ensure_can_write(user: "User", task) -> None:
+    if not can_write_task(user, task):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="仅任务创建者可修改该任务",
+        )
+
+
+def ensure_can_finalize(user: "User", task) -> None:
+    if not can_finalize_task(user, task):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="仅被指派的复核者可执行终审决定（退回 / 归档）",
+        )

@@ -40,6 +40,8 @@ from ..schemas import (
     ParseResult,
     RunSummary,
     StatusAction,
+    SubmitReviewIn,
+    ReviewerOut,
     SupplementIn,
     TaskCreate,
     TaskDetail,
@@ -48,6 +50,10 @@ from ..schemas import (
     TaskAssociationModeIn,
 )
 from ..security import get_current_user, require_role
+
+
+# 用于区分「未传 execution 参数」与「显式传 None」，便于列表/看板批量预查后注入。
+_UNSET = object()
 
 
 def _loan_contract_numbers(task: "models.ReviewTask", documents=None) -> list[str]:
@@ -62,12 +68,31 @@ def _loan_contract_numbers(task: "models.ReviewTask", documents=None) -> list[st
     return numbers
 
 
-def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None) -> TaskOut:
-    """统一构建 TaskOut DTO，避免各处重复。"""
+def _display_status(task: "models.ReviewTask") -> str:
+    """四态状态直接取自库字段，不再依赖 CheckResult 派生。
+    库里落四态之一：pending / ai_reviewing / to_recheck / completed。
+    规则审核一旦触发即写 AI_REVIEWING（见 enqueue_review）。
+    兼容存量：历史遗留的 NEED_SUPPLEMENT 收敛为 pending（待处理）。"""
+    s = task.status
+    if s == TaskStatus.COMPLETED:
+        return 'completed'
+    if s == TaskStatus.TO_RECHECK:
+        return 'to_recheck'
+    if s == TaskStatus.AI_REVIEWING:
+        return 'ai_reviewing'
+    # PENDING 及历史 NEED_SUPPLEMENT 统一按待处理呈现
+    return 'pending'
+
+
+def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None, execution=_UNSET) -> TaskOut:
+    """统一构建 TaskOut DTO，避免各处重复。
+    execution 可由列表/看板批量预查后传入，避免逐任务 N+1 查询。"""
     from sqlalchemy.orm import object_session
     from ..business_review.execution import latest_execution
     db = object_session(task)
     association = task.association_data or {}
+    if execution is _UNSET:
+        execution = latest_execution(db, task.id) if db is not None else None
     return TaskOut(
         id=task.id, task_code=task.task_code, borrower=task.borrower,
         loan_contract_numbers=_loan_contract_numbers(task) if loan_contract_numbers is None else loan_contract_numbers,
@@ -78,12 +103,14 @@ def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None) -> TaskO
         association_confirmation_required=bool(task.association_confirmation_required),
         association_status=association.get('status') or ('not_required' if not task.association_confirmation_required else 'queued'),
         drawdown_currency=task.drawdown_currency,
-        drawdown_amount=task.drawdown_amount, status=task.status.value,
+        drawdown_amount=task.drawdown_amount, status=_display_status(task),
         needs_recheck=bool(task.needs_recheck),
         created_at=task.created_at,
         review_comment=task.review_comment,
         supplement_note=task.supplement_note,
-        execution=latest_execution(db, task.id) if db is not None else None,
+        submitted_by=task.submitted_by,
+        assigned_reviewer_id=task.assigned_reviewer_id,
+        execution=execution,
     )
 
 
@@ -128,17 +155,23 @@ async def parse_documents(
 
 @router.get("/dashboard", response_model=DashboardStats)
 def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from sqlalchemy import func
     q = db.query(models.ReviewTask)
     # 经办人只统计自己提交的任务；审核人统计全部
     if user.role == Role.OPERATOR:
         q = q.filter_by(submitted_by=user.id)
+    # 四态均为真实库状态：一次按状态分组计数即可（不再查 CheckResult 派生）。
+    status_counts = dict(q.with_entities(models.ReviewTask.status, func.count())
+                         .group_by(models.ReviewTask.status).all())
+    # 历史遗留 NEED_SUPPLEMENT 归入待处理
+    pending = status_counts.get(TaskStatus.PENDING, 0) + status_counts.get(TaskStatus.NEED_SUPPLEMENT, 0)
     return DashboardStats(
-        total_tasks=q.count(),
-        pending=q.filter_by(status=TaskStatus.PENDING).count(),
-        ai_reviewing=q.filter_by(status=TaskStatus.AI_REVIEWING).count(),
-        to_recheck=q.filter_by(status=TaskStatus.TO_RECHECK).count(),
-        need_supplement=q.filter_by(status=TaskStatus.NEED_SUPPLEMENT).count(),
-        completed=q.filter_by(status=TaskStatus.COMPLETED).count(),
+        total_tasks=sum(status_counts.values()),
+        pending=pending,
+        ai_reviewing=status_counts.get(TaskStatus.AI_REVIEWING, 0),
+        to_recheck=status_counts.get(TaskStatus.TO_RECHECK, 0),
+        need_supplement=0,  # 四态设计不再有独立「待补件」，保留字段仅为兼容
+        completed=status_counts.get(TaskStatus.COMPLETED, 0),
     )
 
 
@@ -180,6 +213,7 @@ def list_tasks(
         for task_id, value in rows:
             if isinstance(value, str) and value.strip() and value.strip() not in numbers.get(task_id, []):
                 numbers.setdefault(task_id, []).append(value.strip())
+    # 四态直接取库状态，无需再查 CheckResult。
     return [_task_out(t, loan_contract_numbers=numbers.get(t.id, [])) for t in tasks]
 
 
@@ -198,6 +232,22 @@ def _require_task_read(task: models.ReviewTask, user: User) -> None:
 def _require_maker_owner(task: models.ReviewTask, user: User) -> None:
     if user.role != Role.OPERATOR or task.submitted_by != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅任务创建经办人可修改业务内容")
+
+
+@router.get("/reviewers", response_model=list[ReviewerOut])
+def list_reviewers(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """可指定的终审审核人列表（B 类最终结论选收件人用）。
+
+    仅返回在职审核人，按 id 升序（前端默认取第一个作为默认终审人）。
+    只读、不涉及任何状态流转。
+    """
+    reviewers = (
+        db.query(models.User)
+        .filter(models.User.is_active.is_(True), models.User.role == Role.REVIEWER)
+        .order_by(models.User.id)
+        .all()
+    )
+    return [ReviewerOut(id=r.id, display_name=r.display_name) for r in reviewers]
 
 
 @router.get("/{task_code}", response_model=TaskDetail)
@@ -227,11 +277,13 @@ def get_task_detail(
         association_confirmation_required=bool(task.association_confirmation_required),
         association_status=(task.association_data or {}).get('status') or ('not_required' if not task.association_confirmation_required else 'queued'),
         drawdown_currency=task.drawdown_currency,
-        drawdown_amount=task.drawdown_amount, status=task.status.value,
+        drawdown_amount=task.drawdown_amount, status=_display_status(task),
         needs_recheck=bool(task.needs_recheck),
         created_at=task.created_at,
         review_comment=task.review_comment,
         supplement_note=task.supplement_note,
+        submitted_by=task.submitted_by,
+        assigned_reviewer_id=task.assigned_reviewer_id,
         execution=latest_execution(db, task.id),
         documents=[
             {"id": d.id, "doc_code": d.doc_code,
@@ -345,7 +397,8 @@ def run_checks(
 
     persisted = orchestration.run_and_persist(db, task, actor_id=user.id)
 
-    # 仅重跑规则核对，不改变任务状态（状态由智能审核/退回/完成驱动）
+    # postgres 模式：run_and_persist → enqueue_review 已把状态置为 AI_REVIEWING（智能审核中），
+    # 无需在此重复设置。sqlite 同步模式下仅清除 needs_recheck 标记。
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
         task.needs_recheck = False
     db.commit()
@@ -618,8 +671,11 @@ def return_for_supplement(
     _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
     if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可退回补件")
-    task.status = models.TaskStatus.NEED_SUPPLEMENT
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可退回修改")
+    # 四态设计：退回=回落 PENDING（对外派生为待处理/智能审核中），标记需重新核对；
+    # 不再使用独立的 NEED_SUPPLEMENT 状态。保留 assigned_reviewer_id 以便复核链路追溯。
+    task.status = models.TaskStatus.PENDING
+    task.needs_recheck = True
     task.review_comment = payload.comment or task.review_comment
     db.commit()
     db.refresh(task)
@@ -644,6 +700,45 @@ def complete_task(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    db.commit()
+    db.refresh(task)
+    return _task_out(task)
+
+
+@router.post("/{task_code}/submit-review", response_model=TaskOut)
+def submit_for_review(
+    task_code: str,
+    payload: SubmitReviewIn,
+    db: Session = Depends(get_db),
+    # 仅任务创建者可提交终审并指派复核者
+    user: User = Depends(get_current_user),
+):
+    """经办人把任务的最终结论提交给指定复核者终审。
+
+    - 仅任务创建者（owner）可调用；
+    - 被指派者必须是具备终审资格的用户（Role.REVIEWER），且不能是 owner 本人；
+    - 写入 assigned_reviewer_id，状态流转到「待复核」(to_recheck)。
+    """
+    task = _get_task(db, task_code)
+    from ..security import is_task_owner
+    if not is_task_owner(user, task):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅任务创建者可提交终审")
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可再提交终审")
+    reviewer = db.query(models.User).filter(
+        models.User.id == payload.reviewer_id,
+        models.User.is_active.is_(True),
+        models.User.role == Role.REVIEWER,
+    ).first()
+    if reviewer is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="指定的复核者不存在或不具备终审资格")
+    if reviewer.id == task.submitted_by:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="不能把任务提交给自己终审")
+    task = lock_task_inputs(db, task)
+    task.assigned_reviewer_id = reviewer.id
+    task.status = models.TaskStatus.TO_RECHECK
+    if payload.comment.strip():
+        task.supplement_note = payload.comment.strip()
     db.commit()
     db.refresh(task)
     return _task_out(task)
@@ -899,14 +994,12 @@ def run_business_review(
     if scope is None:
         scope = resume_scope(previous, task)
     orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True, change_scope=scope)
-    # A real review run, rather than a client-side playback event, advances the
-    # task into the reviewer decision stage.
+    # 触发规则审核后状态由 enqueue_review 统一置为 AI_REVIEWING（postgres 异步）；
+    # 同步模式（sqlite）里执行会立即完成，这里直接推进到待复核。
     from ..business_review.execution import latest_execution
-    execution = latest_execution(db, task.id)
-    if task.status != models.TaskStatus.NEED_SUPPLEMENT:
-        task.status = (models.TaskStatus.AI_REVIEWING if settings.BUSINESS_EXECUTION_MODE == 'postgres'
-                       and execution and execution['status'] != 'completed' else models.TaskStatus.TO_RECHECK)
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
+        if task.status not in (models.TaskStatus.NEED_SUPPLEMENT, models.TaskStatus.COMPLETED):
+            task.status = models.TaskStatus.TO_RECHECK
         task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)

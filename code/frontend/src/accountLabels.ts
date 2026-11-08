@@ -15,5 +15,8 @@ export function expertAccountForLogin(value: string) {
 
 export function loginUsername(value: string): string {
   const name = value.trim()
-  return expertAccountForLogin(name)?.username || (name === '经办人' ? 'operator' : name === '审核人' ? 'reviewer' : name)
+  return expertAccountForLogin(name)?.username || (
+    name === '初审人' || name === '经办人' ? 'maker'
+    : name === '复核人' || name === '审核人' ? 'checker'
+    : name)
 }

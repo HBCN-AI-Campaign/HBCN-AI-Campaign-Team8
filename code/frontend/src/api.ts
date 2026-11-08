@@ -19,6 +19,7 @@ import type {
   RefreshParsingResponse,
   TaskOut,
   SupplementIn,
+  Reviewer,
   BusinessReviewAdviceOut,
   BusinessReviewRun,
   ExecutionInfo,
@@ -368,6 +369,21 @@ export const api = {
   async returnTask(code: string, comment = ''): Promise<TaskOut> {
     const { data } = await http.post<TaskOut>(
       `/api/tasks/${encodeURIComponent(code)}/return`, { comment },
+    )
+    return data
+  },
+
+  // 终审审核人列表（B 类最终结论指定收件人用）
+  async listReviewers(): Promise<Reviewer[]> {
+    const { data } = await http.get<Reviewer[]>('/api/tasks/reviewers')
+    return data
+  },
+
+  // 经办人把任务提交给指定复核者终审
+  async submitReview(code: string, reviewerId: number, comment = ''): Promise<TaskOut> {
+    const { data } = await http.post<TaskOut>(
+      `/api/tasks/${encodeURIComponent(code)}/submit-review`,
+      { reviewer_id: reviewerId, comment },
     )
     return data
   },
