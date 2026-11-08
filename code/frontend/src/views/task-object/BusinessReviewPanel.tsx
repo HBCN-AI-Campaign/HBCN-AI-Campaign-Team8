@@ -149,8 +149,8 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   const executing = ['queued', 'running'].includes(review.execution?.status ?? '')
   const preparing = ['parse', 'submit'].includes(review.execution?.stage ?? '')
   const retryable = review.execution?.retryable
-    ?? (current && (review.retryable ?? (['partial', 'failed', 'error', 'interrupted', 'unknown'].includes(modelStatus) || executionFailures > 0)))
-    ?? false
+    || (current && (review.retryable ?? (['partial', 'failed', 'error', 'interrupted', 'unknown'].includes(modelStatus) || executionFailures > 0)))
+    || false
   const items = review.findings.filter(finding => !findingIds || findingIds.includes(finding.finding_id)).map((finding, index) => {
     const risk = current ? findingRisk(finding) : null
     const executionError = aiExecutionError(finding)
