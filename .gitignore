@@ -4,6 +4,9 @@
 # 运行时产物（pid / 日志 / 上传文件）
 code/data/
 
+# 本地启动脚本产物（进程 pid / 本地服务日志）
+.local-run/
+
 # 本地数据库与备份
 *.db.bak
 *.db.bak2

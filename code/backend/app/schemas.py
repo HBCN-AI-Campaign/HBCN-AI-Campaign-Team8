@@ -14,6 +14,7 @@ class Token(BaseModel):
     token_type: str = "bearer"
     role: str
     display_name: str
+    user_id: int = 0          # 当前登录用户 id（前端用于判定任务归属）
 
 
 # --- customers ---
@@ -125,6 +126,8 @@ class TaskOut(BaseModel):
     created_at: datetime | None = None
     review_comment: str | None = None      # 审核人退回补件说明
     supplement_note: str | None = None     # 经办人补件说明
+    submitted_by: int | None = None        # 任务创建者（owner）用户 id
+    assigned_reviewer_id: int | None = None  # 被指派的终审复核者用户 id（为空=尚未提交终审）
     execution: dict | None = None          # Read-only native queue projection
 
 
@@ -163,6 +166,20 @@ class RunSummary(BaseModel):
 # --- 状态流转（审核人操作）---
 class StatusAction(BaseModel):
     comment: str = ""       # 审核意见 / 补件说明（可选）
+
+
+# --- 提交终审（经办人把任务交给指定复核者） ---
+class SubmitReviewIn(BaseModel):
+    reviewer_id: int                 # 被指派的终审复核者用户 id
+    comment: str = ""                # 提交说明（可选）
+
+
+# --- 审核人列表（B 类最终结论指定终审人用） ---
+class ReviewerOut(BaseModel):
+    """可指定的终审审核人（最终结论邮件选收件人用）。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    display_name: str
 
 
 # --- 经办人补件 ---

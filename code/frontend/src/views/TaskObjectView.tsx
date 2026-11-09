@@ -172,13 +172,16 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setDetail(previous => previous?.task_code === code ? { ...previous, ...accepted } : previous)
     setActiveTab(hasMaterialChanges ? 'parsing-evidence' : 'review')
     void loadReview(false, true)
-  }, reviewLoaded && detail?.status === 'need_supplement'
+  }, reviewLoaded && detail?.status !== 'to_recheck' && detail?.status !== 'completed'
     ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '')
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results, association, review)
 
-  const canSupplement = canEdit && detail?.status === 'need_supplement'
+  // 四态设计：补件由初审人（owner）自主发起，任务完成前一直有效；
+  // 仅「待复核(to_recheck)」与「已完成(completed)」不可补件。need_supplement 已废弃。
+  // 必须等 detail 加载完成后再判定，否则 detail 为 null 时会误判为可补件并渲染出补件卡片导致崩溃。
+  const canSupplement = !!detail && canEdit && detail.status !== 'to_recheck' && detail.status !== 'completed'
   const reviewSummary = summarizeReview(reviewFindings, reviewLoaded, reviewVerified)
   // 初始加载：详情和结果先并行，两路结束后自动读取业务审核。
   useEffect(() => {
@@ -452,7 +455,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   ]
 
   // 各类核对集中展示；按材料筛选时保留缺少关联元数据的全案规则。
-  const selectedMaterial = detail?.documents.find((doc) => doc.id === selectedDocumentId)
+  const selectedMaterial = detail?.documents?.find((doc) => doc.id === selectedDocumentId)
   const persistedFieldErrors = [
     ...reviewFieldErrors,
     ...(selectedMaterial ? [selectedMaterial] : detail?.documents ?? []).flatMap(doc =>
@@ -908,7 +911,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
               <Collapse style={{ marginBottom: 12 }} items={[{
                 key: 'existing-fields', label: '可选：更正已有材料字段',
-                children: detail!.documents.map(d => <div key={d.id}>
+                children: (detail?.documents ?? []).map(d => <div key={d.id}>
                   <Tag>{materialDisplayName(d, detail?.documents ?? [])}</Tag>
                   {Object.entries(d.fields).filter(([key, value]) => !key.startsWith('_')
                     && (value == null || typeof value !== 'object')).map(([key, value]) =>
@@ -1141,10 +1144,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
         mode={pdf.pdfMode} documents={pdf.pdfDocuments.map(item => {
-          const document = detail?.documents.find(doc => doc.doc_code === item.doc_code)
+          const document = detail?.documents?.find(doc => doc.doc_code === item.doc_code)
           return { ...item, label: document ? materialDisplayName(document, detail?.documents ?? []) : item.label }
         })} onSelectDocument={pdf.selectDocument}
-        onDownload={() => { const doc = detail?.documents.find(item => item.doc_code === pdf.pdfSource?.doc_code); if (doc) void downloadDoc(doc) }}
+        onDownload={() => { const doc = detail?.documents?.find(item => item.doc_code === pdf.pdfSource?.doc_code); if (doc) void downloadDoc(doc) }}
         sidePanel={<ParsingEvidencePanel key={pdf.pdfSource?.doc_code ?? 'none'} documents={(detail?.documents ?? []).filter(item => item.doc_code === pdf.pdfSource?.doc_code)}
           onLocate={pdf.locateRow} onBrowseDocument={pdf.browseDocument}
           onSaveField={canEdit ? saveFieldAndConfirm : undefined}

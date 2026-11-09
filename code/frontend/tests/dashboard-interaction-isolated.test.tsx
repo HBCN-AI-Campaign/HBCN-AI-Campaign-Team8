@@ -53,19 +53,29 @@ describe('dashboard independent reads and command boundaries (isolated)', () => 
   })
 
   it.each([
-    { role: 'reviewer' as const, status: '退回待补件', action: '查看补件' },
-    { role: 'operator' as const, status: '待我补件', action: '去补件' },
-  ])('$role sees the actual need_supplement status and opens final from $action', async ({ role, status, action }) => {
-    useAuthStore.setState({ role })
-    vi.mocked(api.listTasks).mockResolvedValue([{ ...task, status: 'need_supplement' }])
+    { status: 'pending' as const, label: '待处理' },
+    { status: 'ai_reviewing' as const, label: '智能审核中' },
+  ])('an owner sees "补件" on a $status task and opens final', async ({ status, label }) => {
+    useAuthStore.setState({ role: 'operator', userId: 7 })
+    vi.mocked(api.listTasks).mockResolvedValue([{ ...task, status, submitted_by: 7 }])
     mount()
     const row = (await screen.findByText(task.task_code)).closest('tr')
     expect(row).not.toBeNull()
-    expect(within(row!).getByText(status)).toBeTruthy()
+    expect(within(row!).getByText(label)).toBeTruthy()
     expect(within(row!).queryByText('待复核')).toBeNull()
     expect(within(row!).getByRole('button', { name: '查看详情' })).toBeTruthy()
-    fireEvent.click(within(row!).getByRole('button', { name: action }))
+    fireEvent.click(within(row!).getByRole('button', { name: '补件' }))
     expect(screen.getByTestId('dashboard-location').textContent).toBe('/tasks/' + task.task_code + '?tab=final')
+  })
+
+  it('hides "补件" when the task is not owned by the current user', async () => {
+    useAuthStore.setState({ role: 'operator', userId: 7 })
+    vi.mocked(api.listTasks).mockResolvedValue([{ ...task, status: 'pending', submitted_by: 99 }])
+    mount()
+    const row = (await screen.findByText(task.task_code)).closest('tr')
+    expect(row).not.toBeNull()
+    expect(within(row!).queryByRole('button', { name: '补件' })).toBeNull()
+    expect(within(row!).getByRole('button', { name: '查看详情' })).toBeTruthy()
   })
 
   it('shows a returned task while upload progress is still pending', async () => {

@@ -41,8 +41,8 @@ cd backend
 
 | 用户名 | 密码 | 角色 | 显示名 | 权限 |
 |---|---|---|---|---|
-| operator | operator123 | 业务经办人 | 张三 | 上传解析、创建任务、更正字段 |
-| reviewer | reviewer123 | 审核人员 | 李四 | 运行业务审核、查看结果、退回/完成 |
+| maker | maker123 | 初审人 | 张三 | 上传解析、创建任务、更正字段 |
+| checker | checker123 | 复核人 | 李四 | 运行业务审核、查看结果、退回/完成 |
 
 种子脚本只初始化本地开发账号，不创建客户、任务、单据或审核结果。业务数据必须从经授权的真实材料上传和解析流程进入。
 
@@ -51,7 +51,7 @@ cd backend
 ```bash
 # 登录拿 token（注意：form-urlencoded，不是 JSON）
 TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/auth/login \
-  --data-urlencode "username=reviewer" --data-urlencode "password=reviewer123" \
+  --data-urlencode "username=checker" --data-urlencode "password=checker123" \
   | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 
 # 读取真实上传流程返回的 task_code 后，运行完整业务审核

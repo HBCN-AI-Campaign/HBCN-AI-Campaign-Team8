@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
+import { randomId } from '@/utils'
 import { AssistantApiError, assistantApi } from './api'
 import { CollaborationApiError, collaborationApi, restoreActiveReply, STOP_ASSISTANT_RUN, toolStep } from './collaboration'
 import type { Run } from './collaboration'
@@ -285,7 +286,7 @@ export function useAssistant(initialTask = '') {
         setSessions((items) => [created, ...items])
       }
       if (controller.signal.aborted) return
-      localId = `reply:${crypto.randomUUID()}`
+      localId = `reply:${randomId()}`
       const user: AssistantMessage = { id: `user:${localId}`, role: 'user', created_at:new Date().toISOString(), author_name:useAuthStore.getState().displayName, content, status: 'completed', steps: [], citations: [] }
       const reply: AssistantMessage = { id: localId, created_at:new Date().toISOString(), role: 'assistant', content: '', status: 'running', streaming: true, steps: [], citations: [] }
       setMessages((items) => [...items, user, reply])

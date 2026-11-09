@@ -6,7 +6,6 @@ enabled. External authenticity/holiday/sanctions checks cannot be replaced by pr
 from __future__ import annotations
 
 import json
-import os
 
 from .catalog import INDEX, RULE_TEXT
 from .contracts import Finding, Snapshot
@@ -42,10 +41,10 @@ def evidence_payload(evidence):
 
 class SharedAIJudgment:
     async def judge(self, snapshot: Snapshot, finding: Finding) -> ModelJudgment | None:
-        if os.getenv("BUSINESS_REVIEW_LLM_ENABLED", "false").lower() != "true":
+        from ..config import settings
+        if not settings.BUSINESS_REVIEW_LLM_ENABLED:
             return None
         from ..assistant_execution import execute_events
-        from ..config import settings
 
         # Only authorized snapshot evidence is used. No account data is sent to a public endpoint.
         refs=semantic_refs(snapshot,finding.rule_id)

@@ -52,9 +52,13 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     if current['state'] == 'failed':
         retry_execution(db, row.id, row.owner_id)
     task.needs_recheck = current['state'] != 'completed'
-    if advance_stage and task.status != models.TaskStatus.NEED_SUPPLEMENT:
-        task.status = (models.TaskStatus.TO_RECHECK if current['state'] == 'completed'
-                       else models.TaskStatus.AI_REVIEWING)
+    # 触发即「智能审核中」：只要发起了规则审核（且任务不是不可覆盖的终态），
+    # 立刻把状态置为 AI_REVIEWING。审核同步完成时再推进到 TO_RECHECK（待复核）。
+    if task.status not in (models.TaskStatus.COMPLETED, models.TaskStatus.NEED_SUPPLEMENT):
+        if current['state'] == 'completed':
+            task.status = models.TaskStatus.TO_RECHECK if advance_stage else models.TaskStatus.AI_REVIEWING
+        else:
+            task.status = models.TaskStatus.AI_REVIEWING
     return row
 
 
@@ -79,6 +83,46 @@ def latest_execution(db, task_id):
         models.ExecutionRequest.stage.in_(['parse', 'submit', 'review', 'refresh']))
         .order_by(models.ExecutionRequest.created_at.desc(), models.ExecutionRequest.id.desc()).limit(1)).first()
     return _project_facts(row, _job(db, row.job_id), None)['execution'] if row else None
+
+
+def latest_executions(db, task_ids):
+    """批量版 latest_execution：一次查出每个任务最新一条执行记录 + 一次批量取 job，
+    避免在任务列表/看板里对每个任务各查一次（跨 SSH 隧道时 N+1 会被放大成数秒）。
+    返回 {task_id: execution_dict_or_None}。"""
+    from ..execution.service import _jobs
+    ids = sorted({tid for tid in task_ids if tid is not None})
+    result = {tid: None for tid in ids}
+    if not ids:
+        return result
+    cols = [column for column in _SUMMARY_COLUMNS if column.key != 'payload']
+    base = select(*cols,
+        literal({}, type_=models.ExecutionRequest.payload.type).label('payload'),
+        models.ExecutionRequest.result['progress'].label('progress')).where(
+        models.ExecutionRequest.task_id.in_(ids),
+        models.ExecutionRequest.stage.in_(['parse', 'submit', 'review', 'refresh']))
+    if db.bind.dialect.name == 'postgresql':
+        # DISTINCT ON (task_id) 取每个任务最新一条，单次查询
+        subq = base.order_by(models.ExecutionRequest.task_id,
+                             models.ExecutionRequest.created_at.desc(),
+                             models.ExecutionRequest.id.desc()).distinct(models.ExecutionRequest.task_id)
+        rows = db.execute(subq).all()
+    else:
+        # sqlite 无 DISTINCT ON：取全部按时间倒序，Python 侧每任务保留第一条
+        rows_all = db.execute(base.order_by(models.ExecutionRequest.created_at.desc(),
+                                            models.ExecutionRequest.id.desc())).all()
+        seen = set()
+        rows = []
+        for r in rows_all:
+            if r.task_id in seen:
+                continue
+            seen.add(r.task_id)
+            rows.append(r)
+    if not rows:
+        return result
+    jobs = _jobs(db, [r.job_id for r in rows])
+    for r in rows:
+        result[r.task_id] = _project_facts(r, jobs.get(r.job_id), None)['execution']
+    return result
 
 
 def _execute(request):
@@ -119,9 +163,9 @@ def _execute(request):
         if association.get('status') == 'reviewing':
             task.association_data = {**association, 'status':
                 'confirmed' if task.association_confirmation_required and association.get('confirmed') else 'saved'}
-        if task.status != models.TaskStatus.NEED_SUPPLEMENT and (
-                request['payload'].get('advance_stage') or task.status == models.TaskStatus.AI_REVIEWING):
-            task.status = models.TaskStatus.TO_RECHECK
+        # 四态设计：触发审核时 enqueue_review 已将状态置为 AI_REVIEWING（智能审核中）。
+        # 异步审核完成后保持 AI_REVIEWING 不变——任务停留在「智能审核中」，
+        # 直到初审人显式「提交终审」(submit-review) 才流转 TO_RECHECK 并指派复核者。
         result = dict(task_id=task.id, task_code=task.task_code, review_run_id=review.id,
                       input_hash=review.input_hash)
         if refreshed:

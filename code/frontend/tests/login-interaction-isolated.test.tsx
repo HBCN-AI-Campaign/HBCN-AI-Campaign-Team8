@@ -10,7 +10,7 @@ vi.mock('@/api', () => ({ api: { login } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (value: unknown) => unknown) => selector({ setAuth }) }))
 vi.mock('@/deployment', () => ({ appBase: '/', appPath: (value: string) => value }))
 
-const response = { access_token: 'isolated-token', role: 'operator', display_name: '隔离账号' } as LoginResp
+const response = { access_token: 'isolated-token', role: 'operator', display_name: '隔离账号', user_id: 1 } as LoginResp
 function mount() {
   const view = render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
   const username = screen.getByPlaceholderText(/用户名/) as HTMLInputElement
@@ -34,7 +34,7 @@ describe('login in-flight interaction (isolated)', () => {
     await act(async () => fireEvent.submit(view.form))
     expect(login).toHaveBeenCalledTimes(1)
     await act(async () => finish(response))
-    expect(setAuth).toHaveBeenCalledExactlyOnceWith(response.access_token, response.role, response.display_name)
+    expect(setAuth).toHaveBeenCalledExactlyOnceWith(response.access_token, response.role, response.display_name, response.user_id)
   })
 
   it('unmount aborts login and a late success cannot replace the current identity', async () => {
