@@ -31,7 +31,7 @@ function summaryReview(rows: BusinessReviewFinding[], current = true) {
           finding_ids: [row.finding_id], status: row.status })) })),
   } } as unknown as BusinessReviewRun
 }
-it('shows one source paragraph per payment with corresponding detail targets and an upper detail shortcut', () => {
+it('shows one source paragraph per payment with corresponding detail targets and the current deep-thinking shortcut', () => {
   const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 }, status: 'pass', risk_level: 'high' }),
     finding('b', { transaction_scope: { payment_doc_id: 1 } }),
     finding('c', { transaction_scope: { payment_doc_id: 2 } })]
@@ -44,7 +44,7 @@ it('shows one source paragraph per payment with corresponding detail targets and
   expect(first.textContent).not.toContain('需核实 c')
   fireEvent.click(first)
   expect(onSelectFindings).toHaveBeenLastCalledWith(['a', 'b'])
-  fireEvent.click(screen.getByRole('button', { name: '查看审核明细' }))
+  fireEvent.click(screen.getByRole('button', { name: '深度思考' }))
   expect(onSelectFindings).toHaveBeenLastCalledWith([])
 })
 it('uses actual server associations when selecting a supporting material', () => {
