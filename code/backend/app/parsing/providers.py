@@ -142,14 +142,14 @@ class TextInSdkProvider:
 
     def analyze(self, page: Page) -> list[Block]:
         self._require_upload_authorization()
-        return self._parse(BytesIO(page.image), f"page-{page.number}.png", [page])[page.number]
+        return self._parse(BytesIO(page.image), f"page-{page.number}.png", [page], single_image=True)[page.number]
 
     def analyze_document(self, path: Path, pages: list[Page]) -> dict[int, list[Block]]:
         self._require_upload_authorization()
         with path.open("rb") as file:
             return self._parse(file, path.name, pages)
 
-    def _parse(self, file, filename: str, pages: list[Page]) -> dict[int, list[Block]]:
+    def _parse(self, file, filename: str, pages: list[Page], *, single_image=False) -> dict[int, list[Block]]:
         client = self._get_client()
         try:
             response = client.parse.run(file=file, filename=filename, config=self._parse_config())
@@ -178,6 +178,10 @@ class TextInSdkProvider:
             if not isinstance(text, str):
                 raise ParseError("TEXTIN_INVALID_BLOCK")
             page_number = self._value(element, "page_number")
+            # A PNG request has one local page, even when it is original page 7.
+            # Whole-document responses keep their original numbering below.
+            if single_image and len(pages) == 1 and type(page_number) is int and page_number == 1:
+                page_number = pages[0].number
             if page_number is None and len(pages) == 1:
                 page_number = pages[0].number
             if type(page_number) is not int or page_number not in page_by_number:

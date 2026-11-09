@@ -31,6 +31,11 @@ def evaluate_failed(task, previous, scope, rule_snapshot):
         if (finding.get('c1_review') or {}).get('service_error'):
             pending.append(finding['finding_id'])
             finding.update(deepcopy(finding.get('rule_result_before_c1') or {}))
+            # This item is being evaluated again. Its former disposition stays
+            # in the saved run; persistence carries it forward as history.
+            for key in ('resolution', 'reused_from_run_id', 'reused_from_input_hash',
+                        'reused_from_task_version'):
+                finding.pop(key, None)
             selected.append(finding)
         else:
             finding['reused_from_run_id'] = previous.id
