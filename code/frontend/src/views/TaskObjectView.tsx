@@ -26,7 +26,6 @@ import {
   EditOutlined,
   EyeOutlined,
   FileDoneOutlined,
-  MailOutlined,
   PaperClipOutlined,
   RollbackOutlined,
   SendOutlined,
@@ -87,9 +86,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const reviewFieldErrors = review?.decision_model?.field_resolution?.errors ?? []
   const previousExecution = useRef<{ code: string; execution: ExecutionInfo | null } | null>(null)
   const [activeTab, setActiveTab] = useState(() =>
-    requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
+    requestedTab && ['parsing-evidence', 'review'].includes(requestedTab) ? requestedTab : 'review')
   useEffect(() => {
-    setActiveTab(requestedTab && ['parsing-evidence', 'review', 'final'].includes(requestedTab) ? requestedTab : 'review')
+    setActiveTab(requestedTab && ['parsing-evidence', 'review'].includes(requestedTab) ? requestedTab : 'review')
   }, [code, requestedTab])
   const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null)
   const [selectedField, setSelectedField] = useState<{ docId: number; fieldKey: string; label: string } | null>(null)
@@ -97,6 +96,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [focusRequest, setFocusRequest] = useState(0)
   const [focusedFindingId, setFocusedFindingId] = useState<string | null>(null)
   const [linkedFindingIds, setLinkedFindingIds] = useState<string[]>([])
+  const [detailsModalOpen, setDetailsModalOpen] = useState(false)
+  const [supplementModalOpen, setSupplementModalOpen] = useState(false)
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false)
   const [assistantCollapsed, setAssistantCollapsed] = useState(false)
   const [assistantExpanded, setAssistantExpanded] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
@@ -583,6 +585,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setActiveTab('review')
     setFocusedFindingId(finding?.finding_id ?? null)
     setFocusRequest(value => value + 1)
+    setDetailsModalOpen(true)
     window.setTimeout(() => document.getElementById(finding
       ? `business-finding-${finding.finding_id}` : 'task-review-actions')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 180)
   }
@@ -744,15 +747,28 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     <>
       <BusinessReviewPanel compact statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
         onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
-        onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }} />
+        onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }}
+        retrySlotId="review-retry-slot" />
       <PaymentReviewSummary documents={detail?.documents ?? []} review={review}
         onRefresh={() => { void loadReview() }} refreshing={reviewLoading}
+        retrySlotId="review-retry-slot"
+        onExport={() => {
+          setExportingExcel(true)
+          void downloadSupportingMaterialsExcel(code)
+            .catch(error => message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')))
+            .finally(() => setExportingExcel(false))
+        }} exporting={exportingExcel} exportDisabled={!taskReady}
         paymentMaterialIds={new Map(graph.nodes.filter(node => node.kind === 'payment' && node.doc)
           .map(node => [node.doc!.id, (node.matchedSupports ?? []).map(support => support.doc.id)]))}
         selectedDocumentId={selectedDocumentId} onSelectFindings={ids => {
           setLinkedFindingIds(ids)
-          showReview(reviewFindings.find(item => item.finding_id === ids[0]))
+          if (ids.length) showReview(reviewFindings.find(item => item.finding_id === ids[0]))
+          else setDetailsModalOpen(true)
         }} />
+    </>
+  )
+
+  const detailsContent = (
       <section className="workbench-unified-details" id="task-review-actions" aria-label="审核明细">
       <header className="workbench-section-heading"><h3>审核明细</h3><span>展开查看比对、依据与处置</span></header>
       {(selectedMaterial || selectedField) && <div className="selected-material-head">
@@ -822,10 +838,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           canReview={canEdit && taskReady && detail?.status !== 'completed'} onLocate={pdf.locateRow} onReviewChanged={applyReview} />
       </details>}
       </section>
-    </>
   )
-
-  const reviewTab = <section className="review-rules-column" aria-label="规则核对">{rulesTab}</section>
 
   // ======= Tab 3：最终结果 =======
   const attachColumns: ColumnsType<DocumentOut> = [
@@ -850,103 +863,136 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     },
   ]
 
-  const finalTab = (
+  const supplementForm = (
     <>
-      <p className="muted">整案回复邮件 · 材料选择不改变邮件范围</p>
-      <TaskMailPanel key={code} code={code} review={review}
-        onReviewRecorded={() => { void load().catch(() => {}) }} />
-      {canEdit && detail?.status !== 'completed' && !canSupplement && <Button
-        style={{ marginTop: 12 }} icon={<PaperClipOutlined />} disabled={serverProcessing || acting || !taskReady}
+      <Alert
+        type="warning"
+        showIcon
+        style={{ marginBottom: 14 }}
+        message="请根据退回意见补充材料或说明。材料变更后重新审核，仅补说明会保留已有结果。"
+      />
+
+      {detail?.review_comment && (
+        <Card
+          size="small"
+          style={{ marginBottom: 14 }}
+          title={
+            <span>
+              <RollbackOutlined style={{ verticalAlign: -2 }} /> 审核人退回意见
+            </span>
+          }
+        >
+          <div className="supp-comment">{detail.review_comment}</div>
+        </Card>
+      )}
+
+      <Card
+        size="small"
+        style={{ marginBottom: 14 }}
+        title={
+          <span>
+            <PaperClipOutlined style={{ verticalAlign: -2 }} /> 补充文件
+          </span>
+        }
+      >
+        {!supp.inputDigest && (
+          <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前材料版本未取得，请刷新后再操作。" />
+        )}
+        <SupplementDocuments code={code} existing={detail?.documents ?? []}
+          disabled={supp.supping} autoParse
+          onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow} />
+      </Card>
+
+      <Collapse style={{ marginBottom: 12 }} items={[{
+        key: 'existing-fields', label: '可选：更正已有材料字段',
+        children: (detail?.documents ?? []).map(d => <div key={d.id}>
+          <Tag>{materialDisplayName(d, detail?.documents ?? [])}</Tag>
+          {Object.entries(d.fields).filter(([key, value]) => !key.startsWith('_')
+            && (value == null || typeof value !== 'object')).map(([key, value]) =>
+            <Form.Item key={key} label={savedFieldLabel(d, key) || '其他识别值'}>
+              {typeof value === 'boolean' ? <Select disabled={supp.supping}
+                value={supp.fieldVal(d.doc_code, key, value)}
+                options={[{ value: 'true', label: '是' }, { value: 'false', label: '否' }]}
+                onChange={v => supp.setField(d.doc_code, key, v === 'true')} />
+                : <Input disabled={supp.supping} value={supp.fieldVal(d.doc_code, key, value)}
+                  onChange={e => supp.setField(d.doc_code, key, e.target.value)} />}
+            </Form.Item>)}
+        </div>),
+      }]} />
+
+      <Input.TextArea
+        value={supp.suppNote}
+        disabled={supp.supping}
+        rows={3}
+        placeholder="补件说明（可空；可记录本次补充或更正内容）"
+        style={{ marginBottom: 12 }}
+        onChange={(e) => supp.setSuppNote(e.target.value)}
+      />
+      <Button
+        type="primary"
+        style={{ width: '100%' }}
+        icon={<SendOutlined />}
+        loading={supp.supping}
+        disabled={!supp.inputDigest || supp.supping || supp.parsing}
+        onClick={() => void supp.doSupplement()}
+      >
+        确认提交补充
+      </Button>
+    </>
+  )
+
+  const mailHeaderActions = (
+    <Space size={8}>
+      {canEdit && detail?.status !== 'completed' && !canSupplement && <Button size="small"
+        icon={<PaperClipOutlined />} disabled={serverProcessing || acting || !taskReady}
         onClick={async () => {
           try { const task = await api.returnTask(code, ''); setDetail(previous => previous ? { ...previous, ...task } : previous); await loadReview(false, true) }
           catch (error) { message.error(apiErrorMessage(error, '补件入口暂不可用，请重试。')) }
-        }}>补充或更正材料</Button>}
-      <Collapse style={{ marginTop: 16 }} items={[{
-        key: 'mail-attachments', label: `附件原文（${attachableDocs.length} 份）`,
-        children: <>
-          <Table rowKey="id" columns={attachColumns} dataSource={detail?.documents ?? []}
-            size="small" bordered pagination={false} />
-          <p className="attach-tip">下载原件后按需要手动添加到邮件，系统不自动发送。</p>
-        </>,
-      }]} />
-      {canSupplement && <Card size="small" title="补充材料或说明" style={{ marginTop: 16 }}>
-        <>
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 14 }}
-                message="请根据退回意见补充材料或说明。材料变更后重新审核，仅补说明会保留已有结果。"
-              />
+        }}>去补件</Button>}
+      {canSupplement && <Button size="small" type="primary" icon={<PaperClipOutlined />}
+        onClick={() => setSupplementModalOpen(true)}>去补件</Button>}
+      <span id="mail-refresh-slot" className="mail-refresh-slot" />
+    </Space>
+  )
 
-              {detail?.review_comment && (
-                <Card
-                  size="small"
-                  style={{ marginBottom: 14 }}
-                  title={
-                    <span>
-                      <RollbackOutlined style={{ verticalAlign: -2 }} /> 审核人退回意见
-                    </span>
-                  }
-                >
-                  <div className="supp-comment">{detail.review_comment}</div>
-                </Card>
-              )}
-
-              <Card
-                size="small"
-                style={{ marginBottom: 14 }}
-                title={
-                  <span>
-                    <PaperClipOutlined style={{ verticalAlign: -2 }} /> 补充文件
-                  </span>
-                }
-              >
-                {!supp.inputDigest && (
-                  <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前材料版本未取得，请刷新后再操作。" />
-                )}
-                <SupplementDocuments code={code} existing={detail?.documents ?? []}
-                  disabled={supp.supping} autoParse
-                  onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow} />
-              </Card>
-
-              <Collapse style={{ marginBottom: 12 }} items={[{
-                key: 'existing-fields', label: '可选：更正已有材料字段',
-                children: (detail?.documents ?? []).map(d => <div key={d.id}>
-                  <Tag>{materialDisplayName(d, detail?.documents ?? [])}</Tag>
-                  {Object.entries(d.fields).filter(([key, value]) => !key.startsWith('_')
-                    && (value == null || typeof value !== 'object')).map(([key, value]) =>
-                    <Form.Item key={key} label={savedFieldLabel(d, key) || '其他识别值'}>
-                      {typeof value === 'boolean' ? <Select disabled={supp.supping}
-                        value={supp.fieldVal(d.doc_code, key, value)}
-                        options={[{ value: 'true', label: '是' }, { value: 'false', label: '否' }]}
-                        onChange={v => supp.setField(d.doc_code, key, v === 'true')} />
-                        : <Input disabled={supp.supping} value={supp.fieldVal(d.doc_code, key, value)}
-                          onChange={e => supp.setField(d.doc_code, key, e.target.value)} />}
-                    </Form.Item>)}
-                </div>),
-              }]} />
-
-              <Input.TextArea
-                value={supp.suppNote}
-                disabled={supp.supping}
-                rows={3}
-                placeholder="补件说明（可空；可记录本次补充或更正内容）"
-                style={{ marginBottom: 12 }}
-                onChange={(e) => supp.setSuppNote(e.target.value)}
-              />
-              <Button
-                type="primary"
-                style={{ width: '100%' }}
-                icon={<SendOutlined />}
-                loading={supp.supping}
-                disabled={!supp.inputDigest || supp.supping || supp.parsing}
-                onClick={() => void supp.doSupplement()}
-              >
-                确认提交补充
-              </Button>
-            </>
-      </Card>}
+  const finalTab = (
+    <>
+      <TaskMailPanel key={code} code={code} review={review} headless refreshSlotId="mail-refresh-slot"
+        onReviewRecorded={() => { void load().catch(() => {}) }} />
+      <div style={{ marginTop: 10 }}>
+        <Button type="text" size="small" icon={<PaperClipOutlined />} onClick={() => setAttachmentsOpen(value => !value)}>
+          附件原文（{attachableDocs.length} 份）
+        </Button>
+      </div>
+      {attachmentsOpen && <div style={{ marginTop: 8 }}>
+        <Table rowKey="id" columns={attachColumns} dataSource={detail?.documents ?? []}
+          size="small" bordered pagination={false} />
+        <p className="attach-tip">下载原件后按需要手动添加到邮件，系统不自动发送。</p>
+      </div>}
+      {canSupplement && <Modal title="补充材料或说明" open={supplementModalOpen} footer={null}
+        width="min(760px, 94vw)" onCancel={() => setSupplementModalOpen(false)}
+        styles={{ body: { maxHeight: '70vh', overflow: 'auto' } }}>
+        {supplementForm}
+      </Modal>}
     </>
+  )
+
+  const reviewTab = (
+    <section className="review-rules-column" aria-label="规则核对">
+      {rulesTab}
+      <Modal title="审核明细" open={detailsModalOpen} onCancel={() => setDetailsModalOpen(false)}
+        footer={null} width="min(1100px, 92vw)" styles={{ body: { maxHeight: '72vh', overflow: 'auto' } }}
+        destroyOnHidden={false}>
+        {detailsContent}
+      </Modal>
+      <section className="review-mail-footer" aria-label="回复邮件" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
+        <header className="workbench-section-heading review-mail-heading">
+          <h3>回复邮件</h3>
+          {mailHeaderActions}
+        </header>
+        {finalTab}
+      </section>
+    </section>
   )
 
   const tabItems = [
@@ -1003,15 +1049,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         </div>
       </div>,
     },
-    {
-      key: 'final',
-      label: (
-          <span className="tab-label">
-          <MailOutlined /> 回复邮件
-        </span>
-      ),
-      children: finalTab,
-    },
   ]
 
   const citedFinding = reviewFindings.find(item => item.finding_id === focusedFindingId)
@@ -1030,7 +1067,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   } : {
     key: `task:${code}`,
     label: `${code} · 当前任务`,
-    text: `任务：${code}；客户：${detail?.customer_name ?? '未提供'}；当前视图：${activeTab === 'review' ? '智能审核' : activeTab === 'final' ? '回复邮件' : '识别与证据'}。请以当前任务获授权材料和有效审核版本为准。`,
+    text: `任务：${code}；客户：${detail?.customer_name ?? '未提供'}；当前视图：${activeTab === 'review' ? '智能审核' : '识别与证据'}。请以当前任务获授权材料和有效审核版本为准。`,
   }
 
   return (
@@ -1077,13 +1114,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           )}
         </div>
         <Space wrap className="workbench-case-actions">
-              <Button icon={<DownloadOutlined />} loading={exportingExcel} disabled={exportingExcel || !taskReady}
-                onClick={() => {
-                  setExportingExcel(true)
-                  void downloadSupportingMaterialsExcel(code)
-                    .catch(error => message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')))
-                    .finally(() => setExportingExcel(false))
-                }}>导出 Excel</Button>
             {canReview && <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
               loading={acting} icon={<CheckOutlined />} onClick={() => Modal.confirm({
                 title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',

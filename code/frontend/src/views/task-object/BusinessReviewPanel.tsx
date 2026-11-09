@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   App,
   Alert,
@@ -44,9 +45,10 @@ interface Props {
   onLocate?: (source?: FieldSource | null) => void
   onReviewChanged: (review: BusinessReviewRun) => void
   onProcessingFinished?: () => Promise<void>
+  retrySlotId?: string
 }
 
-export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
+export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId }: Props) {
   const { message } = App.useApp()
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
@@ -65,6 +67,18 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     setResolving(null); setReason(''); setActing(false)
     return () => { generation.current += 1 }
   }, [code])
+  const [retrySlotEl, setRetrySlotEl] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!retrySlotId) { setRetrySlotEl(null); return }
+    // The slot lives in a sibling component; poll briefly until it mounts.
+    let tries = 0
+    const find = () => {
+      const node = document.getElementById(retrySlotId)
+      if (node) { setRetrySlotEl(node); return }
+      if (tries++ < 20) window.setTimeout(find, 50)
+    }
+    find()
+  }, [retrySlotId, code, review?.run_id])
 
   const runReview = async (findingId?: string) => {
     if (acting) return
@@ -140,8 +154,8 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   }
 
   if (loading) return statusHandledByParent ? null : <Spin />
-  if (!review) return statusHandledByParent ? null : <Alert type="error" showIcon message="业务审核结果暂不可用"
-    action={<Button onClick={() => void onRefresh()}>刷新审核状态</Button>} />
+  if (!review) return statusHandledByParent ? null : <Alert type="error" showIcon banner className="review-compact-alert" message="业务审核结果暂不可用"
+    action={<Button size="small" onClick={() => void onRefresh()}>刷新审核状态</Button>} />
 
   const current = review.is_current
   const executionFailures = review.findings.filter(finding => aiExecutionError(finding)).length
@@ -188,8 +202,8 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
         </>}
       </Space>,
       children: <Space id={`business-finding-${finding.finding_id}`} direction="vertical" size={8} style={{ width: '100%' }}>
-        {executionError && <Alert type="warning" showIcon message="AI 执行失败，本项暂无完整结果"
-          description={<details><summary>查看执行说明</summary>{executionError}</details>} />}
+        {executionError && <Alert type="warning" showIcon banner className="review-compact-alert"
+          message={<span>AI 执行失败，本项暂无完整结果<span className="review-compact-alert-hint"><details><summary>查看执行说明</summary>{executionError}</details></span></span>} />}
         {current && !risk && !executionError && !findingNotApplicable(finding) && !isParsingDiagnostic(finding)
           && <Typography.Text type="secondary">本项风险尚未评定。</Typography.Text>}
         {conclusion && <Typography.Paragraph className="review-finding-conclusion">{conclusion}</Typography.Paragraph>}
@@ -248,28 +262,39 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
         有{review.updated_rule_ids!.length}项规则已更新，可重新审核对应项</Typography.Text>
         {canReview && <Button type="link" size="small" loading={acting} onClick={() => void runReview()}>重新审核更新项</Button>}
       </div>}
-    {!inline && !hideExecution && canReview && !executing && !preparing && (review.execution
-      ? retryable || (!current && review.execution.status === 'completed')
-      : !current || retryable || ['pending', 'not_run'].includes(modelStatus) || review.status === 'not_run') &&
-      <div className="review-primary-action"><Button type="primary" icon={<ReloadOutlined />} loading={acting}
-        disabled={acting} onClick={() => void runReview()}>{retryable ? '重试审核' : '开始初审'}</Button></div>}
+    {(() => {
+      const showRetry = !inline && !hideExecution && canReview && !executing && !preparing && (review.execution
+        ? retryable || (!current && review.execution.status === 'completed')
+        : !current || retryable || ['pending', 'not_run'].includes(modelStatus) || review.status === 'not_run')
+      if (!showRetry) return null
+      const label = retryable ? '重试审核' : '开始初审'
+      // When a slot is provided (parent lays out the 审核要点 heading row), render a small link there.
+      if (retrySlotId && retrySlotEl) {
+        return createPortal(
+          <Button type="link" size="small" icon={<ReloadOutlined />} loading={acting}
+            disabled={acting} onClick={() => void runReview()} className="review-retry-link">{label}</Button>,
+          retrySlotEl)
+      }
+      return <div className="review-primary-action"><Button type="primary" icon={<ReloadOutlined />} loading={acting}
+        disabled={acting} onClick={() => void runReview()}>{label}</Button></div>
+    })()}
     {!inline && !hideExecution && <>
       {!statusHandledByParent && review.execution && ['queued', 'running', 'failed', 'interrupted'].includes(review.execution.status) && <Alert
-        style={{ marginBottom: 12 }} showIcon type={executing ? 'info' : 'warning'}
-        message={executing ? '审核处理中，完成后自动更新。' : '审核执行未完成，已有材料与结果已保留。'}
-        description={review.execution.detail} />}
-      {preparing && review.execution?.retryable && <Alert style={{ marginBottom: 12 }} type="warning" showIcon
+        style={{ marginBottom: 12 }} showIcon banner className="review-compact-alert" type={executing ? 'info' : 'warning'}
+        message={<span>{executing ? '审核处理中，完成后自动更新。' : '审核执行未完成，已有材料与结果已保留。'}
+          {review.execution.detail && <span className="review-compact-alert-hint">{review.execution.detail}</span>}</span>} />}
+      {preparing && review.execution?.retryable && <Alert style={{ marginBottom: 12 }} type="warning" showIcon banner className="review-compact-alert"
         message="任务与原件已保留，请经办人在我的待办处理记录中重试当前步骤，无需重新上传。" />}
       {!executing && (review.status === 'not_run' || (modelStatus === 'pending' && !review.execution)) && <Alert
-        type="info" showIcon style={{ marginBottom: 12 }} message="本任务尚未生成当前业务审核结果"
-        description="刷新只读取已有结果；开始初审会执行审核。" />}
+        type="info" showIcon banner className="review-compact-alert" style={{ marginBottom: 12 }}
+        message={<span>本任务尚未生成当前业务审核结果<span className="review-compact-alert-hint">刷新只读取已有结果；开始初审会执行审核。</span></span>} />}
       {!executing && review.status !== 'not_run' && !['failed', 'interrupted'].includes(review.execution?.status ?? '') &&
         (['unknown', 'failed', 'error', 'interrupted', 'not_configured'].includes(modelStatus) || executionFailures > 0) && <Alert
-          type="warning" showIcon style={{ marginBottom: 12 }}
-          message={executionFailures > 0 ? `${executionFailures} 项 AI 执行失败，已有结果已保留` : '审核尚未取得完整结果'}
-          description={review.decision_model.reason || '请查看未完成项；必要时重试审核。'} />}
+          type="warning" showIcon banner className="review-compact-alert" style={{ marginBottom: 12 }}
+          message={<span>{executionFailures > 0 ? `${executionFailures} 项 AI 执行失败，已有结果已保留` : '审核尚未取得完整结果'}
+            <span className="review-compact-alert-hint">{review.decision_model.reason || '请查看未完成项；必要时重试审核。'}</span></span>} />}
       {!statusHandledByParent && review.status !== 'not_run' && !current && <Alert
-        type="warning" showIcon style={{ marginBottom: 12 }}
+        type="warning" showIcon banner className="review-compact-alert" style={{ marginBottom: 12 }}
         message="当前展示为旧版结果，此版本尚无有效审核结论。" />}
     </>}
     {items.length ? inline
