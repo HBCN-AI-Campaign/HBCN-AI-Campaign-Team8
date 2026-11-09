@@ -31,7 +31,7 @@ class _KnowledgeEvidence(BaseModel):
 
 class _RetrievalResponse(BaseModel):
     model_config = ConfigDict(extra='allow')
-    scope: Literal['business_rules', 'all']
+    scope: Literal['business_rules', 'all', 'law', 'project_design']
     sources: list[_KnowledgeEvidence]
     evidence_status: Literal['sufficient', 'insufficient', 'clarification']
     warnings: list[str] = Field(default_factory=list)
@@ -44,25 +44,26 @@ class _RetrievalResponse(BaseModel):
     legal_applicability: dict[str, Any] = Field(default_factory=dict)
 
 
-def query_business_knowledge(query: str, *, top_k: int = 6, user_id: int | None = None) -> dict:
+def query_business_knowledge(query: str, *, top_k: int = 6, user_id: int | None = None, scope: str | None = None) -> dict:
     """Retrieve shared business rules, or an explicitly authorized personal KB.
 
-    No task_code/user JWT is sent to a shared knowledge endpoint. Task-bound
-    calls use shared business rules only. A server-authorized personal call
-    searches all classifications in that user's isolated library.
+    No task_code/user JWT is sent to a shared knowledge endpoint. The caller
+    selects the authorized classification; without one, shared searches use
+    business rules and personal searches use all personal classifications.
     Insufficiency/clarification is carried back as an explicit user-visible
     warning; retrieval candidates never become a final approval conclusion.
     """
+    requested_scope = scope or ('all' if user_id is not None else 'business_rules')
     normalized_query = query.strip()
     if not normalized_query:
         return {
-            'scope': 'all' if user_id is not None else 'business_rules',
+            'scope': requested_scope,
             'evidence': [],
             'warnings': ['问题内容为空，未执行知识库检索。'],
         }
     if len(normalized_query) > ASSISTANT_RAG_QUERY_MAX_CHARS:
         return {
-            'scope': 'all' if user_id is not None else 'business_rules',
+            'scope': requested_scope,
             'evidence': [],
             'warnings': [RAG_QUERY_LIMIT_WARNING],
         }
@@ -70,7 +71,7 @@ def query_business_knowledge(query: str, *, top_k: int = 6, user_id: int | None 
         raise RuntimeError('Assistant knowledge service is not configured')
     request_body = {
             'query': normalized_query,
-            'scope': 'all' if user_id is not None else 'business_rules',
+            'scope': requested_scope,
             'top_k': min(max(int(top_k), 1), 8),
             'sources': ['knowledge_base'],
             'purpose': 'reference',
@@ -88,12 +89,12 @@ def query_business_knowledge(query: str, *, top_k: int = 6, user_id: int | None 
     if version_problem:
         raise ValueError('Knowledge service contract version is missing or unsupported')
     payload = _RetrievalResponse.model_validate(response.json())
-    expected_scope = 'all' if user_id is not None else 'business_rules'
+    expected_scope = requested_scope
     if payload.scope != expected_scope:
         raise ValueError('Knowledge response scope does not match the requested scope')
     for item in payload.sources:
         source_scope = item.metadata.get('scope')
-        allowed_scopes = {'business_rules', 'law', 'project_design'} if user_id is not None else {'business_rules'}
+        allowed_scopes = {'business_rules', 'law', 'project_design'} if requested_scope == 'all' else {requested_scope}
         if source_scope is not None and source_scope not in allowed_scopes:
             raise ValueError('Knowledge evidence scope does not match business rules')
     # Keep the assistant's stable internal shape while preserving RAG citation
@@ -132,8 +133,8 @@ def query_business_knowledge(query: str, *, top_k: int = 6, user_id: int | None 
     evidence = []
     for item in payload.sources[:limit]:
         metadata = dict(item.metadata)
-        if user_id is None:
-            metadata['scope'] = 'business_rules'
+        if requested_scope != 'all':
+            metadata['scope'] = requested_scope
         citation_root = '/api/assistant/v1/rag/' + ('' if user_id is not None else 'library/') + f'documents/{item.document_id}'
         evidence.append({
             'content': item.content,

@@ -33,12 +33,14 @@ def knowledge_config(context: dict) -> dict:
             'scope': context.get('knowledge_scope', 'all')}
 
 
-def knowledge_evidence(items: list, config: dict) -> list[dict]:
+def knowledge_evidence(items: list, config: dict, existing: list | None = None) -> list[dict]:
     """Rebuild browser locators locally; runtime never chooses browser URLs."""
     if not isinstance(items, list) or len(items) > 20:
         raise ValueError('Invalid knowledge evidence')
+    existing = existing or []
+    offset = max([0, *[int(item['reference_id'][1:]) for item in existing if item.get('reference_id')]])
     hits = []
-    for index, item in enumerate(items, 1):
+    for index, item in enumerate(items, offset + 1):
         if (not isinstance(item, dict) or item.get('reference_id') != f'E{index}'
                 or not isinstance(item.get('text'), str) or not item['text'].strip()
                 or not isinstance(item.get('document_id'), str) or not item['document_id']):
@@ -53,4 +55,7 @@ def knowledge_evidence(items: list, config: dict) -> list[dict]:
                      'type': 'knowledge', 'chunk_id': chunk or None,
                      'source_url': root + '/source',
                      'reader_url': root + '/content' + (f'?chunk_id={quote(chunk, safe="")}' if chunk else '')})
-    return prepare_evidence(hits, [])
+    added = prepare_evidence(hits, [])
+    for index, item in enumerate(added, offset + 1):
+        item['reference_id'] = f'E{index}'
+    return existing + added

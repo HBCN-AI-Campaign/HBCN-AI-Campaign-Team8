@@ -58,6 +58,38 @@ class KnowledgeModeTests(unittest.TestCase):
         self.assertEqual(result['answer'], '满足条件才可办理。[E1]')
         self.assertEqual(result['citations'][0]['reader_url'], '/api/assistant/v1/rag/library/documents/doc-1/content?chunk_id=chunk-1')
 
+    def test_auto_chat_keeps_existing_citation_and_adds_retrieved_source_from_same_library(self):
+        original = {'type': 'document', 'id': 'task-doc', 'text': '本笔金额', 'source': '申请书', 'page': 1}
+        for user_id in (None, 41):
+            seen = []
+            def handler(request):
+                if request.url.path == '/readyz':
+                    return httpx.Response(200, json={'status': 'ready', 'configured': True, 'assistant_protocol': 2})
+                data = json.loads(request.content)
+                seen.append(data)
+                self.assertEqual(data['source_policy'], 'auto')
+                self.assertEqual(data['evidence'][0]['reference_id'], 'E1')
+                expected = 'personal' if user_id else 'shared'
+                self.assertEqual(data['knowledge']['library'], expected)
+                self.assertEqual(data['knowledge']['scope'], 'law')
+                events = [{'event': 'tool', 'tool': {'name': 'rag_search', 'status': 'completed', 'result_count': 1}},
+                          {'event': 'assistant_result', 'answer': '本笔金额见 [E1]，制度要求见 [E2]。',
+                           'knowledge_evidence': [{**EVIDENCE, 'reference_id': 'E2'}]}]
+                return httpx.Response(200, text=''.join('data: '+json.dumps(e)+'\n\n' for e in events))
+            async def collect():
+                with patch('app.assistant_service.httpx.AsyncClient', return_value=httpx.AsyncClient(transport=httpx.MockTransport(handler))), \
+                     patch('app.assistant_service._rag_search', return_value=[original]), \
+                     patch.object(personal_settings, 'ASSISTANT_PERSONAL_RAG_BASE_URL', 'http://personal'), \
+                     patch.object(personal_settings, 'ASSISTANT_PERSONAL_RAG_TOKEN', SecretStr('fixture')):
+                    return [e async for e in run_agent_events('追问', {'rag_user_id': user_id, 'knowledge_scope': 'law'})]
+            result = asyncio.run(collect())[-1]
+            self.assertTrue(result['answer'])
+            self.assertEqual([c['reference_id'] for c in result['citations']], ['E1', 'E2'])
+            self.assertEqual(result['citations'][0]['source'], '申请书')
+            root = '/api/assistant/v1/rag/' + ('' if user_id else 'library/')
+            self.assertEqual(result['citations'][1]['reader_url'], root+'documents/doc-1/content?chunk_id=chunk-1')
+            self.assertEqual(len(seen), 1)
+
     def test_empty_failed_unsearched_and_unreferenced_results_cannot_be_positive_answers(self):
         for kwargs, expected in [({'evidence': [], 'answer': '凭记忆可以办理'}, '未查到'),
                                  ({'evidence': [], 'failed': True}, '未完成'),

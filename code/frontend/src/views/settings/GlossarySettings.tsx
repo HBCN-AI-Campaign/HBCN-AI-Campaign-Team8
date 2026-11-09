@@ -34,7 +34,8 @@ export default function GlossarySettings() {
     setSaving(true)
     try {
       const result = await saveGlossary(selected, values.user_note ?? '', (values.aliases ?? '').split(/[、,，\n]/).map(v => v.trim()).filter(Boolean))
-      setRows(old => old.map(v => v.id === result.id ? result : v)); open(result)
+      setRows(old => old.map(v => v.id === result.id ? result : v))
+      if (detailId.current === result.id) open(result)
       message.success('已保存')
     } catch (err) {
       const conflict = (err as { response?: { status?: number } }).response?.status === 409

@@ -22,7 +22,7 @@ function restoredMessage(message: AssistantMessage): AssistantMessage {
 }
 
 /** React lifecycle adapter for the existing authenticated JSON/SSE contract. */
-export function useAssistant(initialTask = '') {
+export function useAssistant(initialTask = '', syncInitialTask = true) {
   const role = useAuthStore((state) => state.role)
   const [sessions, setSessions] = useState<AssistantSession[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
@@ -43,12 +43,14 @@ export function useAssistant(initialTask = '') {
   const stream = useRef<AbortController | null>(null)
   const discussionLock = useRef(false)
   const generation = useRef(0)
+  const currentActiveId = useRef(activeId)
+  currentActiveId.current = activeId
   const replay = useRef<{ runId: string; cursor: number; events: import('./collaboration').RoomEvent[] } | null>(null)
   const shared = sessions.some((item) => item.id === activeId && item.shared)
 
   useEffect(() => {
-    if (activeId === null && !stream.current) setTaskCode(initialTask)
-  }, [initialTask, activeId])
+    if (syncInitialTask && activeId === null && !stream.current) setTaskCode(initialTask)
+  }, [initialTask, activeId, syncInitialTask])
 
   const refreshSession = useCallback(async () => {
     if (activeId === null) return
@@ -181,6 +183,7 @@ export function useAssistant(initialTask = '') {
   const refreshSkills = useCallback(async () => {
     const available = await assistantApi.skills()
     setSkills(available)
+    setSkillId(selected => available.some(skill => skill.id === selected) ? selected : undefined)
     return available
   }, [])
 
@@ -247,12 +250,13 @@ export function useAssistant(initialTask = '') {
 
   const deleteSession = useCallback(async (id: number) => {
     if (stream.current) return false
+    const request = generation.current
     try {
       await assistantApi.deleteSession(id)
       setSessions((items) => items.filter((item) => item.id !== id))
-      if (activeId === id) newConversation()
+      if (currentActiveId.current === id) newConversation()
       return true
-    } catch (cause) { setError(errorText(cause)) }
+    } catch (cause) { if (request === generation.current) setError(errorText(cause)) }
     return false
   }, [activeId, newConversation])
 

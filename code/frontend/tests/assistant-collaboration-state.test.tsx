@@ -31,6 +31,32 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('shared room authority and directory races', () => {
+  it('defers a session URL task hint while preserving normal task input updates', async () => {
+    const { result, rerender } = renderHook(({ task, sync }) => useAssistant(task, sync), {
+      initialProps: { task: 'TASK-1', sync: true },
+    })
+    await act(async () => { await Promise.resolve() })
+    rerender({ task: 'TASK-2', sync: false })
+    expect(result.current.taskCode).toBe('TASK-1')
+    rerender({ task: 'TASK-3', sync: true })
+    expect(result.current.taskCode).toBe('TASK-3')
+  })
+
+  it('skill selection refresh clears a deleted skill and preserves one still available', async () => {
+    const skill = { id: 'private-1-selected', name: '我的核对', desc: '检查材料', version: '1', owner: '本人', license: 'Internal', permissions: [] }
+    vi.mocked(assistantApi.skills).mockResolvedValue([skill])
+    const { result } = renderHook(() => useAssistant())
+    await act(async () => { await Promise.resolve() })
+    act(() => result.current.setSkillId(skill.id))
+    await act(async () => { await result.current.refreshSkills() })
+    expect(result.current.skillId).toBe(skill.id)
+
+    vi.mocked(assistantApi.skills).mockResolvedValue([])
+    await act(async () => { await result.current.refreshSkills() })
+    expect(result.current.skillId).toBeUndefined()
+    expect(result.current.skills).toEqual([])
+  })
+
   it('does not create twice or activate a late collaboration room after a task switch',async()=>{
     let finish!: (value: typeof detail)=>void
     vi.mocked(assistantApi.createSession).mockReturnValue(new Promise(resolve=>{finish=resolve}))

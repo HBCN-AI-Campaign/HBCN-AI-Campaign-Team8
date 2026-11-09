@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ vi.mock('@/assistant/ragApi', async original => ({ ...await original<typeof impo
 vi.mock('@/assistant/CollaborationPanel', () => ({ CollaborationPanel: () => null }))
 vi.mock('@/assistant/SkillLibraryDrawer', () => ({ SkillLibraryDrawer: () => null }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
+vi.mock('@/assistant/KnowledgePdfPreview', () => ({ KnowledgePdfPreview: () => null }))
 
 it('keeps the library page, draft, references and review URL while expanding the same assistant', async () => {
   vi.mocked(ragApi.documents).mockResolvedValue([])
@@ -94,4 +95,28 @@ it('preserves ordinary text and sends the full authorized reference and read-onl
   const context = JSON.parse(content.split('\n\n[慧眼咨询上下文 v1]\n')[1])
   expect(context.instructions).toContain('本轮为只读咨询，不修改业务数据或流程。')
   expect(context.references[0]).toEqual(expect.objectContaining({ text: '真实原件文字', docId: 'document-1', page: 2 }))
+})
+
+it('removes only submitted references and preserves later draft and references on acknowledgment', async () => {
+  controls.send.mockClear()
+  const content = (id: string) => <ConfigProvider theme={{token:{motion:false}}}><App><MemoryRouter>
+    <WorkbenchAssistant taskCode="TASK-1" context={{key:id,label:'材料'+id,text:'原件'+id,docId:id,page:1}} />
+  </MemoryRouter></App></ConfigProvider>
+  const view = render(content('A'))
+  const input = screen.getByPlaceholderText('输入问题或补充背景…') as HTMLTextAreaElement
+  fireEvent.change(input, {target:{value:'第一条问题'}})
+  fireEvent.click(screen.getByRole('button',{name:'引用与附件'}))
+  fireEvent.click(await screen.findByRole('button',{name:'引用当前材料或比对项'}))
+  fireEvent.click(screen.getByRole('button',{name:'发送消息'}))
+  const accepted = controls.send.mock.calls[0][1] as () => void
+  view.rerender(content('B'))
+  fireEvent.change(input, {target:{value:'下一条问题'}})
+  fireEvent.click(screen.getByRole('button',{name:'引用与附件'}))
+  fireEvent.click(await screen.findByRole('button',{name:'引用当前材料或比对项'}))
+  expect(screen.getByLabelText('待发送引用').textContent).toContain('材料A')
+  expect(screen.getByLabelText('待发送引用').textContent).toContain('材料B')
+  act(() => accepted())
+  expect(input.value).toBe('下一条问题')
+  expect(screen.getByLabelText('待发送引用').textContent).not.toContain('材料A')
+  expect(screen.getByLabelText('待发送引用').textContent).toContain('材料B')
 })

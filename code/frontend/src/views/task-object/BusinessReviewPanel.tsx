@@ -19,6 +19,8 @@ import { api } from '@/api'
 import type { BusinessReviewFinding, BusinessReviewRun, FieldSource } from '@/types'
 import { reviewEvidenceRows, validReviewLocation, type EvidenceDocument } from './reviewEvidence'
 import { aiExecutionError, findingNotApplicable, findingRisk, isParsingDiagnostic } from './reviewRisk'
+import GlossaryText from './glossary/GlossaryText'
+import type { GlossaryIndex } from './glossary/glossaryData'
 
 const riskLabel: Record<NonNullable<BusinessReviewFinding['risk_level']>, string> = {
   high: '高风险', medium: '中风险', low: '低风险',
@@ -40,18 +42,20 @@ interface Props {
   loading: boolean
   onRefresh: (silent?: boolean, afterChange?: boolean) => Promise<BusinessReviewRun | null>
   canReview: boolean
+  glossary?: GlossaryIndex
   documents?: EvidenceDocument[]
   onLocate?: (source?: FieldSource | null) => void
   onReviewChanged: (review: BusinessReviewRun) => void
   onProcessingFinished?: () => Promise<void>
 }
 
-export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
+export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished }: Props) {
   const { message } = App.useApp()
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
   const [reason, setReason] = useState('')
   const [activeKeys, setActiveKeys] = useState<string[]>([])
+  const explain = (text: string) => glossary ? <GlossaryText text={text} index={glossary} /> : text
   const defaultExpandedKeys = JSON.stringify(review?.is_current ? review.findings.filter(finding =>
     ['high', 'medium'].includes(findingRisk(finding) ?? '')).map(finding => finding.finding_id) : [])
   useEffect(() => { setActiveKeys(JSON.parse(defaultExpandedKeys) as string[]) }, [code, review?.run_id, defaultExpandedKeys])
@@ -192,7 +196,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
           description={<details><summary>查看执行说明</summary>{executionError}</details>} />}
         {current && !risk && !executionError && !findingNotApplicable(finding) && !isParsingDiagnostic(finding)
           && <Typography.Text type="secondary">本项风险尚未评定。</Typography.Text>}
-        {conclusion && <Typography.Paragraph className="review-finding-conclusion">{conclusion}</Typography.Paragraph>}
+        {conclusion && <Typography.Paragraph className="review-finding-conclusion">{explain(conclusion)}</Typography.Paragraph>}
         {index === 0 && comparisonTable}
         {!hasComparisonTable && evidenceRows.length > 0 && renderEvidence(evidenceRows)}
         {!hasComparisonTable && !evidenceRows.length
@@ -205,11 +209,11 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
             <summary>完整分析与提醒</summary>
             {hasComparisonTable && evidenceRows.length > 0 && renderEvidence(evidenceRows)}
             {sourceNotes.map(text => <p key={text}>{text}</p>)}
-            {notes.map(text => <p key={text}>{text}</p>)}
+            {notes.map(text => <p key={text}>{explain(text)}</p>)}
             {finding.business_conflict && <p>规则原文存在口径冲突，需结合适用口径核实。</p>}
-            {finding.candidate_reference && <p>{finding.candidate_reference.why} {finding.candidate_reference.notice}</p>}
+            {finding.candidate_reference && <p>{explain(`${finding.candidate_reference.why || ''} ${finding.candidate_reference.notice || ''}`)}</p>}
             {advisory && <details><summary>此前的AI参考意见</summary>
-              <p>{advisory.full_answer || advisory.answer || 'AI参考服务未返回意见。'}</p>
+              <p>{explain(advisory.full_answer || advisory.answer || 'AI参考服务未返回意见。')}</p>
               <Typography.Text type="secondary">参考意见不构成审批结论。</Typography.Text>
               {advisory.citations?.map((citation, index) => <p key={index}>{citation.label || citation.source}
                 {citation.page ? ` · 第 ${citation.page} 页` : ''} {citation.detail}</p>)}

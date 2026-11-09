@@ -35,8 +35,25 @@ it('shows actual outputs, missing fields and provenance rather than a fabricated
   wrap(<ConversationFiles sessionId={7} disabled={false} revision="done" ensureSession={vi.fn()}/>)
   expect(await screen.findByText('成品.xlsx')).toBeTruthy()
   expect(screen.getByText(/待补充：贷款到期日/)).toBeTruthy()
-  expect(screen.getByText('task.borrower')).toBeTruthy()
+  expect(screen.getByText('任务资料 · 借款人')).toBeTruthy()
+  expect(screen.queryByText('task.borrower')).toBeNull()
   expect(screen.getByText('真实字段值')).toBeTruthy()
+})
+
+it('keeps business provenance descriptions and replaces unknown internal fields with a business source',async()=>{
+  fetcher.mockResolvedValue(Response.json([{id:'output-2',name:'填写结果.xlsx',kind:'output',size:500,
+    receipt:{written:[
+      {sheet:'信息',cell:'B2',value:'A',source:'task.internal_version'},
+      {sheet:'信息',cell:'B3',value:'B',source:'付款指令第2页'},
+      {sheet:'信息',cell:'B4',value:'C',source:'internal_field'},
+    ],errors:[],missing:[],formula_note:''}}]))
+  wrap(<ConversationFiles sessionId={7} disabled={false} revision="done" ensureSession={vi.fn()}/>)
+  expect(await screen.findByText('填写结果.xlsx')).toBeTruthy()
+  expect(screen.getByText('任务资料')).toBeTruthy()
+  expect(screen.getByText('付款指令第2页')).toBeTruthy()
+  expect(screen.getByText('业务资料')).toBeTruthy()
+  expect(screen.queryByText('task.internal_version')).toBeNull()
+  expect(screen.queryByText('internal_field')).toBeNull()
 })
 
 it('shows file API failure and allows reloading without inventing files',async()=>{

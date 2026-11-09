@@ -8,6 +8,7 @@ import type { Expert } from './collaboration'
 import type { AssistantSession } from './types'
 import { accountDisplayName } from '@/accountLabels'
 import { expertShowcase } from './expertShowcase'
+import { useAuthStore } from '@/stores/auth'
 
 interface Props {
   open: boolean; onClose: () => void; session: AssistantSession | undefined
@@ -50,6 +51,7 @@ function directoryProfile(expert: Expert) {
 
 export function CollaborationPanel({ open, onClose, session, onChanged, context, showShowcase = true, inline = false }: Props) {
   const { modal, message } = App.useApp()
+  const canEditProfile = useAuthStore(state => state.role) === 'reviewer'
   const [experts, setExperts] = useState<Expert[]>([])
   const [searchResults, setSearchResults] = useState<Expert[]>([])
   const [searching, setSearching] = useState(false)
@@ -148,7 +150,7 @@ export function CollaborationPanel({ open, onClose, session, onChanged, context,
       {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => setRevision(value => value + 1)}>重新加载</Button>} />}
           <div className="hy-expert-directory-header">
             <div><strong>按专长找到协作同事</strong><p>已开通账号可邀请讨论；更多专业方向可浏览下方专家介绍。</p></div>
-            <Button icon={<EditOutlined />} disabled={busy} loading={profileLoading} onClick={() => void editProfile()}>我的资料</Button>
+            {canEditProfile && <Button icon={<EditOutlined />} disabled={busy} loading={profileLoading} onClick={() => void editProfile()}>我的资料</Button>}
           </div>
           <Input.Search aria-label="搜索专家" placeholder="搜索姓名、专业方向或技能标签" maxLength={128} value={query} onChange={(event) => setQuery(event.target.value)} allowClear />
           <div className="hy-collab-results" role="region" aria-label="专家搜索结果" tabIndex={0}>
@@ -180,7 +182,7 @@ export function CollaborationPanel({ open, onClose, session, onChanged, context,
             {session?.task_code && !session.can_manage && <Alert type="info" message="可浏览协作同事；邀请成员请由当前会话创建人操作。" />}
           </div>
     </Drawer>
-    <Modal className="hy-expert-profile-modal" title="我的专业资料" forceRender open={editing} onCancel={() => setEditing(false)} confirmLoading={busy} okText="保存资料" cancelText="取消" onOk={async () => {
+    <Modal className="hy-expert-profile-modal" title="我的专业资料" forceRender open={editing} onCancel={() => {if(!busy)setEditing(false)}} confirmLoading={busy} cancelButtonProps={{disabled:busy}} closable={!busy} maskClosable={!busy} keyboard={!busy} okText="保存资料" cancelText="取消" onOk={async () => {
       const values = await form.validateFields()
       const saved = await change(() => collaborationApi.profile({ specialty: values.specialty || '', bio: values.bio || '', tags: (values.tags || '').split(/[,，]/).map((tag) => tag.trim()).filter(Boolean) }))
       if (saved) { setEditing(false); message.success('专业资料已保存，专家库已更新') }
@@ -189,9 +191,9 @@ export function CollaborationPanel({ open, onClose, session, onChanged, context,
       <div className="hy-expert-profile-templates">
         <strong>快速填写</strong>
         <p>选用专业介绍模板，再按你的实际经验修改。点击保存后会展示给同事。</p>
-        <div>{profileTemplates.map(template => <Button key={template.name} size="small" onClick={() => form.setFieldsValue({ specialty: template.specialty, bio: template.bio, tags: template.tags.join('，') })}>{template.name}</Button>)}</div>
+        <div>{profileTemplates.map(template => <Button key={template.name} size="small" disabled={busy} onClick={() => form.setFieldsValue({ specialty: template.specialty, bio: template.bio, tags: template.tags.join('，') })}>{template.name}</Button>)}</div>
       </div>
-      <Form form={form} layout="vertical"><Form.Item name="specialty" label="专业方向"><Input maxLength={128} placeholder="例如：跨境融资 · 授信条款解读" /></Form.Item><Form.Item name="bio" label="个人介绍"><Input.TextArea rows={5} maxLength={1000} showCount placeholder="介绍你熟悉的业务、擅长处理的问题，以及可以提供的协作。" /></Form.Item><Form.Item name="tags" label="擅长标签（逗号分隔，最多 8 项）" rules={[{ validator: (_, value: string) => (value || '').split(/[,，]/).filter((tag) => tag.trim()).length <= 8 ? Promise.resolve() : Promise.reject(new Error('最多填写 8 项')) }]}><Input maxLength={320} placeholder="例如：授信，跨境融资，条款解读" /></Form.Item></Form>
+      <Form form={form} disabled={busy} layout="vertical"><Form.Item name="specialty" label="专业方向"><Input maxLength={128} placeholder="例如：跨境融资 · 授信条款解读" /></Form.Item><Form.Item name="bio" label="个人介绍"><Input.TextArea rows={5} maxLength={1000} showCount placeholder="介绍你熟悉的业务、擅长处理的问题，以及可以提供的协作。" /></Form.Item><Form.Item name="tags" label="擅长标签（逗号分隔，最多 8 项）" rules={[{ validator: (_, value: string) => (value || '').split(/[,，]/).filter((tag) => tag.trim()).length <= 8 ? Promise.resolve() : Promise.reject(new Error('最多填写 8 项')) }]}><Input maxLength={320} placeholder="例如：授信，跨境融资，条款解读" /></Form.Item></Form>
     </Modal>
   </>
 }

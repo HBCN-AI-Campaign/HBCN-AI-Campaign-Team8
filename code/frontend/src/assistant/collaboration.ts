@@ -35,11 +35,12 @@ export function toolStep(tool:AssistantToolActivity):AssistantStep {
     detail:tool.status==='completed'?(typeof tool.result_count==='number'?`返回 ${tool.result_count} 条结果`:'工具执行完成'):tool.status==='running'?'工具正在执行':'工具执行失败'}
 }
 
-async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const token = useAuthStore.getState().token
   const response = await fetch(appPath(`/api/assistant/v1${path}`), {
     method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
+    signal,
   })
   if (!response.ok) {
     if (response.status === 401 && useAuthStore.getState().token === token) useAuthStore.getState().logout()
@@ -79,12 +80,12 @@ export const collaborationApi = {
   myProfile: () => request<ExpertProfile>('/experts/me'),
   profile: (profile: ExpertProfile) => request('/experts/me', 'PUT', profile),
   discuss: (id: number, content: string) => request<AssistantMessage>(`/sessions/${id}/messages`, 'POST', { content }),
-  events: (id: number, cursor: number, runId?: string) => request<EventPage>(`/sessions/${id}/events?after_id=${cursor}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`),
+  events: (id: number, cursor: number, runId?: string, signal?: AbortSignal) => request<EventPage>(`/sessions/${id}/events?after_id=${cursor}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`, 'GET', undefined, signal),
   cancel: (id: number, runId: string) => request(`/sessions/${id}/runs/${runId}/cancel`, 'POST'),
   async *streamMessage(id: number, content: string, taskCode?: string, skillId?: string, signal?: AbortSignal, options?: AssistantTurnOptions): AsyncGenerator<AssistantStreamEvent> {
     if (signal?.aborted) return
     // Snapshot cursor precedes admission: a fast model cannot finish in the gap.
-    const room = await request<AssistantSessionDetail>(`/sessions/${id}`)
+    const room = await request<AssistantSessionDetail>(`/sessions/${id}`, 'GET', undefined, signal)
     if (signal?.aborted) return
     let cursor = room.event_cursor || 0
     const run = await request<Run>(`/sessions/${id}/runs`, 'POST', {
@@ -95,7 +96,7 @@ export const collaborationApi = {
     try {
       yield { event: 'run_started', run }
       while (!signal?.aborted) {
-        const page = await collaborationApi.events(id, cursor, run.id)
+        const page = await collaborationApi.events(id, cursor, run.id, signal)
         cursor = page.cursor
         for (const event of page.events) {
           if (event.run_id !== run.id) continue

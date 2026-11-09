@@ -11,6 +11,8 @@ import { collaborationApi, STOP_ASSISTANT_RUN } from '@/assistant/collaboration'
 import { useAuthStore } from '@/stores/auth'
 import type { AssistantMessage, AssistantSkill, AssistantStreamEvent } from '@/assistant/types'
 
+vi.mock('@/assistant/KnowledgePdfPreview', () => ({ KnowledgePdfPreview: () => <div title="知识库原件" /> }))
+
 vi.mock('@/assistant/api', () => ({ assistantApi: {
   sessions: vi.fn(), capabilities: vi.fn(), tasks: vi.fn(), skills: vi.fn(),
   createSession: vi.fn(), session: vi.fn(), deleteSession: vi.fn(), streamMessage: vi.fn(),
@@ -86,13 +88,170 @@ function mount(url = '/assistant') {
 }
 
 async function send(text = '你好') {
-  const input = await screen.findByPlaceholderText(/输入问题|询问此任务/)
+  const input = await screen.findByPlaceholderText(/输入问题|询问此任务|查询.*知识库/)
   await waitFor(() => expect((input as HTMLTextAreaElement).disabled).toBe(false))
   fireEvent.change(input, { target: { value: text } })
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
 }
 
 describe('React assistant user flows with real Ant Design X components', () => {
+  it.each([['问 AI', true], ['发给成员', true], ['问 AI', false], ['发给成员', false]] as const)('clears only the acknowledged draft: %s, edited=%s', async (mode, edited) => {
+    const sharedRoom = { ...session, shared: true, can_manage: true, messages: [] }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([sharedRoom])
+    vi.mocked(assistantApi.session).mockResolvedValue(sharedRoom)
+    let finish!: () => void
+    const receipt = new Promise<void>(resolve => { finish = resolve })
+    vi.mocked(collaborationApi.discuss).mockImplementation(async () => { await receipt; return { ...final, role: 'user' } })
+    vi.mocked(collaborationApi.streamMessage).mockImplementation(async function* () {
+      await receipt
+      yield { event: 'message_end', message: final }
+    })
+    mount('/assistant?session_id=7')
+    const input = await screen.findByPlaceholderText(/输入问题|询问此任务/)
+    await waitFor(() => expect((input as HTMLTextAreaElement).disabled).toBe(false))
+    if (mode === '发给成员') fireEvent.click(screen.getByText('发给成员', { exact: true }))
+    await send('已经点击发送的第一条')
+    await waitFor(() => expect(mode === '发给成员' ? collaborationApi.discuss : collaborationApi.streamMessage).toHaveBeenCalledTimes(1))
+    if (edited) fireEvent.change(input, { target: { value: '正在编写的第二条，不应丢失' } })
+    await act(async () => { finish(); await receipt })
+    await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(edited ? '正在编写的第二条，不应丢失' : ''))
+  })
+
+  it('keeps B and its draft after cancelling the pending deletion dialog for A and switching history', async () => {
+    const roomA = { ...session, title: '等待删除的A', can_manage: true, messages: [] }
+    const roomB = { ...session, id: 9, title: '继续编辑的B', can_manage: true, messages: [{ ...final, content: 'B的讨论内容' }] }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([roomA, roomB])
+    vi.mocked(assistantApi.session).mockImplementation(async id => id === 7 ? roomA : roomB)
+    let finish!: () => void
+    vi.mocked(assistantApi.deleteSession).mockImplementation(() => new Promise(resolve => {
+      finish = () => { vi.mocked(assistantApi.sessions).mockResolvedValue([roomB]); resolve({ deleted: true }) }
+    }))
+    mount('/assistant?session_id=7')
+    await waitFor(() => expect(document.querySelector('.ant-conversations-item-active')).toBeTruthy())
+    const active = document.querySelector('.ant-conversations-item-active')!
+    fireEvent.click(within(active).getByRole('button', { name: /会话操作/ }))
+    fireEvent.click(await screen.findByText('删除会话', { exact: true }))
+    await screen.findAllByText('删除这段会话？', { exact: true })
+    const confirmation = document.querySelector('.ant-modal-confirm')!
+    fireEvent.click(within(confirmation).getByRole('button', { name: /删\s*除/ }))
+    await waitFor(() => expect(assistantApi.deleteSession).toHaveBeenCalledWith(7))
+    fireEvent.click(within(confirmation).getByRole('button', { name: /取\s*消/ }))
+    await waitFor(() => expect(document.querySelector('.ant-modal-confirm')).toBeNull())
+    fireEvent.click(screen.getByText('继续编辑的B'))
+    await screen.findByText('B的讨论内容')
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: '只属于B的新草稿' } })
+    await act(async () => { finish() })
+    expect(screen.getByLabelText('当前地址').textContent).toContain('session_id=9')
+    expect(screen.getByText('B的讨论内容')).toBeTruthy()
+    expect(input.value).toBe('只属于B的新草稿')
+  })
+
+  it('lets an invited member stop their own restored AI run without managing the room', async () => {
+    useAuthStore.getState().setAuth('test-jwt', 'reviewer', '受邀审核人员', 42)
+    const run = { id: 'invited-run', status: 'running', user_id: 42, session_id: 7, client_message_id: 'request-own' }
+    const room = { ...session, shared: true, can_manage: false, active_run: run, messages: [] }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([room])
+    vi.mocked(assistantApi.session).mockResolvedValue(room)
+    vi.spyOn(collaborationApi, 'events').mockResolvedValue({ cursor: 0, events: [], has_more: false, active_run: run })
+    const cancel = vi.spyOn(collaborationApi, 'cancel').mockResolvedValue({})
+    mount('/assistant?session_id=7')
+    await screen.findByText('会话中的 AI 正在工作，执行状态会自动同步。')
+    const stop = await screen.findByRole('button', { name: '停止运行' })
+    fireEvent.click(stop)
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(7, run.id))
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('does not offer an invited member a stop action for another member restored run', async () => {
+    useAuthStore.getState().setAuth('test-jwt', 'reviewer', '受邀审核人员', 42)
+    const run = { id: 'another-run', status: 'running', user_id: 84, session_id: 7, client_message_id: 'request-other' }
+    const room = { ...session, shared: true, can_manage: false, active_run: run, messages: [] }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([room])
+    vi.mocked(assistantApi.session).mockResolvedValue(room)
+    vi.spyOn(collaborationApi, 'events').mockResolvedValue({ cursor: 0, events: [], has_more: false, active_run: run })
+    mount('/assistant?session_id=7')
+    await screen.findByText('会话中的 AI 正在工作，执行状态会自动同步。')
+    expect(screen.queryByRole('button', { name: '停止运行' })).toBeNull()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('shows a pending stop for the room owner, avoids duplicate requests and permits retry after failure', async () => {
+    useAuthStore.getState().setAuth('test-jwt', 'reviewer', '会话创建者', 42)
+    const run = { id: 'owned-room-run', status: 'running', user_id: 84, session_id: 7, client_message_id: 'request-owned' }
+    const room = { ...session, shared: true, can_manage: true, active_run: run, messages: [] }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([room])
+    vi.mocked(assistantApi.session).mockResolvedValue(room)
+    vi.spyOn(collaborationApi, 'events').mockResolvedValue({ cursor: 0, events: [], has_more: false, active_run: run })
+    let rejectStop!: (error: Error) => void
+    const cancel = vi.spyOn(collaborationApi, 'cancel').mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectStop = reject }))
+      .mockResolvedValue({})
+    mount('/assistant?session_id=7')
+    await screen.findByText('会话中的 AI 正在工作，执行状态会自动同步。')
+    fireEvent.click(await screen.findByRole('button', { name: '停止运行' }))
+    const pendingStop = await screen.findByRole('button', { name: /正在停止/ })
+    expect(pendingStop.className).toContain('ant-btn-loading')
+    fireEvent.click(pendingStop)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('会话中的 AI 正在工作，执行状态会自动同步。')).toBeTruthy()
+    await act(async () => rejectStop(new Error('停止请求暂未送达')))
+    await screen.findByText('停止请求暂未送达')
+    const readsAfterFailure = vi.mocked(assistantApi.session).mock.calls.length
+    await waitFor(() => expect(vi.mocked(assistantApi.session).mock.calls.length).toBeGreaterThan(readsAfterFailure), { timeout: 10000 })
+    expect(screen.getByText('停止请求暂未送达')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '停止运行' }))
+    await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText('停止请求暂未送达')).toBeNull()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('keeps a late stop receipt in its original conversation after switching history', async () => {
+    useAuthStore.getState().setAuth('test-jwt', 'reviewer', '会话创建者', 42)
+    const run = { id: 'switch-stop-run', status: 'running', user_id: 42, session_id: 7, client_message_id: 'request-switch-stop' }
+    const roomA = { ...session, title: 'A待停止讨论', can_manage: true, active_run: run, messages: [] }
+    const roomB = { ...session, id: 9, title: 'B独立讨论', can_manage: true, active_run: null,
+      messages: [{ ...final, id: 99, content: '会话B已保存内容' }] }
+    vi.mocked(assistantApi.sessions).mockResolvedValue([roomA, roomB])
+    vi.mocked(assistantApi.session).mockImplementation(async id => id === 7 ? roomA : roomB)
+    vi.spyOn(collaborationApi, 'events').mockResolvedValue({ cursor: 0, events: [], has_more: false, active_run: run })
+    let finishStop!: (value: unknown) => void
+    vi.spyOn(collaborationApi, 'cancel').mockImplementation(() => new Promise(resolve => { finishStop = resolve }))
+    mount('/assistant?session_id=7')
+    await screen.findByText('会话中的 AI 正在工作，执行状态会自动同步。')
+    fireEvent.click(await screen.findByRole('button', { name: '停止运行' }))
+    fireEvent.click(screen.getByText('B独立讨论'))
+    await screen.findByText('会话B已保存内容')
+    const readsBeforeReceipt = vi.mocked(assistantApi.session).mock.calls.length
+    await act(async () => { finishStop({}); await Promise.resolve(); await Promise.resolve() })
+    expect(vi.mocked(assistantApi.session).mock.calls.slice(readsBeforeReceipt).some(([id]) => id === 7)).toBe(false)
+    expect(screen.getByText('会话B已保存内容')).toBeTruthy()
+    expect(screen.queryByText('会话中的 AI 正在工作，执行状态会自动同步。')).toBeNull()
+    expect(screen.getByLabelText('当前地址').textContent).toContain('session_id=9')
+  })
+
+  it('个人会话共享入口不承诺查询错误的知识库', async () => {
+    mount()
+    await screen.findByText('模型服务就绪')
+    fireEvent.click(screen.getByRole('button', { name: '知识库' }))
+    fireEvent.click(await screen.findByRole('tab', { name: '共享知识库' }))
+    expect(screen.getByText('共享资料请在关联任务或协作会话中查询。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '向助手查询共享资料' })).toBeNull()
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+  })
+
+  it('任务会话共享入口切到查知识库并保留未发送的问题', async () => {
+    mount('/assistant?task_code=TASK-1')
+    await screen.findByText('模型服务就绪')
+    fireEvent.change(screen.getByPlaceholderText(/询问此任务/), { target: { value: '需要核对的依据' } })
+    fireEvent.click(screen.getByRole('button', { name: '知识库' }))
+    fireEvent.click(await screen.findByRole('tab', { name: '共享知识库' }))
+    fireEvent.click(screen.getByRole('button', { name: '向助手查询共享资料' }))
+    await waitFor(() => expect((screen.getByRole('radio', { name: '查知识库' }) as HTMLInputElement).checked).toBe(true))
+    expect((screen.getByPlaceholderText('查询共享知识库，请描述具体问题…') as HTMLTextAreaElement).value).toContain('需要核对的依据')
+    expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
+    expect(assistantApi.createSession).not.toHaveBeenCalled()
+  })
+
   it('opens task collaboration without a paid AI message and keeps the unsent draft',async()=>{
     const created={...session,task_code:'TASK-1',can_manage:true,message_count:0}
     vi.mocked(assistantApi.createSession).mockImplementation(async()=>{vi.mocked(assistantApi.sessions).mockResolvedValue([created]);return created})
@@ -129,9 +288,11 @@ describe('React assistant user flows with real Ant Design X components', () => {
     await screen.findByText('模型服务就绪')
     fireEvent.click(screen.getByRole('button',{name:'知识库'}))
     await screen.findByText('实际接口测试资料.pdf')
-    expect(document.querySelector('input[type="file"]')).toBeNull()
     fireEvent.click(screen.getByRole('button',{name:/详\s*情/}))
-    await screen.findByText('入库详情')
+    await screen.findByText('个人文件详情')
+    const detail = document.querySelector('.hy-knowledge-detail')!
+    expect(detail).not.toBeNull()
+    expect(detail.querySelector('input[type="file"]')).toBeNull()
     expect(screen.queryByText('保存复核（需质量复核接口）')).toBeNull()
     expect(assistantApi.createSession).not.toHaveBeenCalled()
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
@@ -217,13 +378,13 @@ describe('React assistant user flows with real Ant Design X components', () => {
     mount()
     await screen.findByText('模型服务就绪')
     fireEvent.click(screen.getByRole('button', { name: '知识库' }))
-    await screen.findByText('全部文件')
-    expect(document.querySelector('.kl-overview')?.textContent).toBe('—全部文件—可检索—处理中')
+    await screen.findByText('个人文件')
+    expect(document.querySelector('.kl-overview')?.textContent).toBe('—个人文件—可检索—处理中')
     await act(async () => finish([
       { id: 'ready', name: '原件.pdf', state: 'ready',retrievable:true },
       { id: 'review', name: '待核实.pdf', state: 'quality_review' },
     ]))
-    await waitFor(()=>expect(document.querySelector('.kl-overview')?.textContent).toBe('2全部文件1可检索0处理中'))
+    await waitFor(()=>expect(document.querySelector('.kl-overview')?.textContent).toBe('2个人文件1可检索0处理中'))
     expect(await screen.findByText('原件.pdf')).toBeTruthy()
     expect(screen.getByText('解析需核对')).toBeTruthy()
     expect(screen.queryByText('知识库未鉴权')).toBeNull()
@@ -245,9 +406,10 @@ describe('React assistant user flows with real Ant Design X components', () => {
     let finish!: (value: Awaited<ReturnType<typeof assistantApi.capabilities>>) => void
     vi.mocked(assistantApi.capabilities).mockReturnValue(new Promise(resolve => { finish = resolve }))
     mount()
-    expect(screen.getByText('正在检查问答接入')).toBeTruthy()
+    expect(screen.getByText('正在检查服务')).toBeTruthy()
     await act(async () => finish({ sdk: 'opencode-sdk', configured: true, rag_available: true, supports_stream: true, model: 'test-model', message: '就绪' }))
-    expect(await screen.findByText('问答知识库接入已启用')).toBeTruthy()
+    expect(await screen.findByText('模型服务就绪')).toBeTruthy()
+    expect(screen.getByText('个人知识库状态待确认')).toBeTruthy()
   })
 
   it('sends a first message, streams visible progress, then collapses progress and retains sources', async () => {
@@ -303,7 +465,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     ] }] })
     mount('/assistant?session_id=7')
     await screen.findByText('本轮依据存在限制')
-    expect(screen.getByRole('alert').textContent).toContain('本轮仅提供部分材料，请人工核实遗漏项。')
+    expect(screen.getByText('本轮依据存在限制').closest('[role="alert"]')?.textContent).toContain('本轮仅提供部分材料，请人工核实遗漏项。')
     expect(screen.getByRole('button', { name: /执行完成/ }).getAttribute('aria-expanded')).toBe('false')
   })
 
@@ -510,7 +672,9 @@ describe('React assistant user flows with real Ant Design X components', () => {
     fireEvent.change(input, { target: { value: '只属于原会话的草稿' } })
 
     fireEvent.click(screen.getByRole('button', { name: '打开另一个会话链接' }))
-    const dialog = await screen.findByRole('dialog', { name: '当前草稿尚未发送' })
+    await screen.findAllByText('当前草稿尚未发送', { exact: true })
+    const dialog = document.querySelector('.ant-modal-confirm') as HTMLElement
+    expect(dialog).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: '继续编辑' }))
     await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?session_id=7'))
     expect((input as HTMLTextAreaElement).value).toBe('只属于原会话的草稿')
@@ -520,7 +684,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
   })
 
-  it('protects a new-conversation draft when an external session link is opened', async () => {
+  it.each(['continue', 'switch'])('protects a new-conversation draft when an external session link is opened: %s', async (choice) => {
     const other = { ...session, id: 9, title: '另一审核任务', task_code: 'TASK-2' }
     vi.mocked(assistantApi.sessions).mockResolvedValue([other])
     vi.mocked(assistantApi.session).mockResolvedValue({ ...other, messages: [] })
@@ -530,11 +694,20 @@ describe('React assistant user flows with real Ant Design X components', () => {
     fireEvent.change(input, { target: { value: '新会话里尚未发送的草稿' } })
 
     fireEvent.click(screen.getByRole('button', { name: '打开另一个会话链接' }))
-    const dialog = await screen.findByRole('dialog', { name: '当前草稿尚未发送' })
-    fireEvent.click(within(dialog).getByRole('button', { name: '继续编辑' }))
-    await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?task_code=TASK-1'))
-    expect((input as HTMLTextAreaElement).value).toBe('新会话里尚未发送的草稿')
-    expect(assistantApi.session).not.toHaveBeenCalledWith(9)
+    await screen.findAllByText('当前草稿尚未发送', { exact: true })
+    const dialog = document.querySelector('.ant-modal-confirm') as HTMLElement
+    expect(dialog).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: choice === 'continue' ? '继续编辑' : '清空并切换' }))
+    if (choice === 'continue') {
+      await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toBe('/assistant?task_code=TASK-1'))
+      expect((input as HTMLTextAreaElement).value).toBe('新会话里尚未发送的草稿')
+      expect(assistantApi.session).not.toHaveBeenCalledWith(9)
+    } else {
+      await waitFor(() => expect(assistantApi.session).toHaveBeenCalledWith(9))
+      await waitFor(() => expect(screen.getByLabelText('当前地址').textContent).toContain('task_code=TASK-2'))
+      expect(screen.getByLabelText('当前地址').textContent).toContain('session_id=9')
+      expect((input as HTMLTextAreaElement).value).toBe('')
+    }
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
   })
 
@@ -605,7 +778,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     await waitFor(() => expect(document.querySelector('.ant-segmented-item-selected')?.textContent?.trim()).toBe('问 AI'))
     await send('只应发送给 AI')
     await waitFor(() => expect(collaborationApi.streamMessage).toHaveBeenCalledWith(
-      second.id, '只应发送给 AI', 'TASK-1', undefined, expect.any(AbortSignal),
+      second.id, '只应发送给 AI', 'TASK-1', undefined, expect.any(AbortSignal), undefined,
     ))
     expect(collaborationApi.discuss).not.toHaveBeenCalled()
   })
@@ -674,7 +847,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     fireEvent.click(screen.getByRole('button', { name: '业务技能' }))
     fireEvent.click(await screen.findByRole('button', { name: '选择风险梳理' }))
     await send('检查任务')
-    await waitFor(() => expect(collaborationApi.streamMessage).toHaveBeenCalledWith(8, '检查任务', 'TASK-1', 'risk-review', expect.any(AbortSignal)))
+    await waitFor(() => expect(collaborationApi.streamMessage).toHaveBeenCalledWith(8, '检查任务', 'TASK-1', 'risk-review', expect.any(AbortSignal), undefined))
     expect(screen.queryByText(/本轮技能/)).toBeNull()
     await screen.findByText('执行完成 · 1 项操作')
     fireEvent.click(screen.getByText('风险讨论'))

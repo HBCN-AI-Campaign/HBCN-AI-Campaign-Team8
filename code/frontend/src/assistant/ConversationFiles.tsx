@@ -3,12 +3,24 @@ import {Alert, Button, Space, Tag, Upload} from 'antd'
 import {DownloadOutlined, PaperClipOutlined} from '@ant-design/icons'
 import {appPath} from '@/deployment'
 import {useAuthStore} from '@/stores/auth'
+import {rowLabels} from '@/parsing/FieldRowsEditor'
 
 export interface ConversationFile {
   id: string; name: string; kind: 'input'|'output'; size: number
   receipt?: {written: {sheet:string;cell:string;value:unknown;source:string}[]; errors: {reason:string}[]; missing: string[]; formula_note: string}
 }
 const base = (session: number) => `/api/assistant/v1/workspace/sessions/${session}/files`
+
+function sourceText(source: string): string {
+  const value = source.trim()
+  const field = value.match(/^(task|documents?|results?)\.([\w.[\]-]+)$/)
+  if (field) {
+    const label = rowLabels[field[2].split('.').at(-1) || '']
+    const origin = field[1] === 'task' ? '任务资料' : field[1].startsWith('result') ? '审核结果' : '材料资料'
+    return label ? `${origin} · ${label}` : origin
+  }
+  return /[\u3400-\u9fff]/.test(value) ? value : '业务资料'
+}
 
 async function request(path: string, options?: RequestInit) {
   const token = useAuthStore.getState().token
@@ -74,7 +86,7 @@ export function ConversationFiles({sessionId, ensureSession, disabled, revision,
       <Tag color={file.kind==='output'?'green':undefined}>{file.kind==='output'?'生成文件':'附件'}</Tag>
       <Button type="link" size="small" icon={<DownloadOutlined/>} onClick={()=>void download(file)}>{file.name}</Button>
       {file.receipt&&<small className="hy-muted">已填 {file.receipt.written.length} 项{file.receipt.missing.length?` · 待补充：${file.receipt.missing.join('、')}`:''}{file.receipt.errors.length?` · ${file.receipt.errors.length} 项写入失败，详见填写记录`:''}</small>}
-      {file.receipt&&<details><summary>填写记录</summary><div style={{maxHeight:200,overflow:'auto'}}><table><thead><tr><th>位置</th><th>填写值</th><th>数据来源</th></tr></thead><tbody>{file.receipt.written.map((item,index)=><tr key={index}><td>{item.sheet}!{item.cell}</td><td>{String(item.value??'')}</td><td>{item.source}</td></tr>)}</tbody></table>{file.receipt.errors.map((item,index)=><p key={index}>未写入：{item.reason}</p>)}<p>{file.receipt.formula_note}</p></div></details>}
+      {file.receipt&&<details><summary>填写记录</summary><div style={{maxHeight:200,overflow:'auto'}}><table><thead><tr><th>位置</th><th>填写值</th><th>数据来源</th></tr></thead><tbody>{file.receipt.written.map((item,index)=><tr key={index}><td>{item.sheet}!{item.cell}</td><td>{String(item.value??'')}</td><td>{sourceText(item.source)}</td></tr>)}</tbody></table>{file.receipt.errors.map((item,index)=><p key={index}>未写入：{item.reason}</p>)}<p>{file.receipt.formula_note}</p></div></details>}
     </div>)}
     {error&&<Alert type="error" message={error} action={<Button size="small" onClick={()=>setRefresh(value=>value+1)}>重新加载</Button>}/>}
   </div>

@@ -239,7 +239,8 @@ def _rag_search(
         # The assistant owns its evidence policy; the RAG module owns retrieval.
         # Do not mix project-design documents into business-review evidence.
         # This adapter also checks query limits and the response contract.
-        result = query_business_knowledge(query, top_k=6, user_id=context.get("rag_user_id"))
+        result = query_business_knowledge(query, top_k=6, user_id=context.get("rag_user_id"),
+                                          scope=context.get('knowledge_scope'))
     except Exception as exc:
         # 网关或 RAG 服务异常时保留本地证据，不阻断助手。
         logger.warning("Assistant RAG retrieval failed (%s)", type(exc).__name__)
@@ -370,7 +371,12 @@ async def run_agent_events(
                        'detail': '附件已保存；当前 SDK 服务尚未加载文件工具，更新运行服务后才能读表和生成 Excel。', 'status': 'error'}}
                 instructions += '\n本轮附件工具尚未加载，不能读取附件或生成文件。请据实说明，继续可独立回答的内容。'
             knowledge_only = context.get('source_policy') == 'knowledge_only'
-            config = knowledge_config(context) if knowledge_only else None
+            config = None
+            try:
+                config = knowledge_config(context)
+            except ValueError:
+                if knowledge_only:
+                    raise
             retrieved = [] if knowledge_only else await asyncio.to_thread(_rag_search, context, message, retrieval_warnings)
             evidence = prepare_evidence(retrieved, context.get("expert_candidates", []))
             if (len(context.get('documents', [])) + len(context.get('results', [])) > 7
@@ -389,7 +395,7 @@ async def run_agent_events(
                 json={
                     "assistant_protocol": ASSISTANT_PROTOCOL,
                     "source_policy": context.get('source_policy', 'auto'),
-                    **({'knowledge': config} if knowledge_only else {}),
+                    'knowledge': config,
                     **({'workspace': workspace} if workspace and not knowledge_only else {}),
                     "message": message,
                     "instructions": instructions,
@@ -413,8 +419,8 @@ async def run_agent_events(
                         continue
                     if event.get("event") == "assistant_result":
                         result_seen = True
-                        if knowledge_only:
-                            evidence = knowledge_evidence(event.get('knowledge_evidence', []), config)
+                        if config:
+                            evidence = knowledge_evidence(event.get('knowledge_evidence', []), config, evidence)
                         answer = _safe_final_answer(str(event.get("answer") or ""))
                         citations, valid = cited_sources(answer or '', evidence, tool_used=tool_used)
                         if not valid:
@@ -447,7 +453,7 @@ async def run_agent_events(
                             "tool": {
                                 "name": "rag_search" if knowledge_only else event.get('tool', {}).get('name', 'read_authorized_evidence'),
                                 "status": status if status in {"running", "completed", "error"} else "error",
-                                **({'result_count': (event.get('tool', {}).get('result_count', 0) if knowledge_only
+                                **({'result_count': (event.get('tool', {}).get('result_count', 0) if knowledge_only or event.get('tool', {}).get('name') == 'rag_search'
                                                  else sum(bool(item.get('reference_id')) for item in evidence))}
                                    if knowledge_only or event.get('tool', {}).get('name') != 'file_workspace' else {}),
                             },

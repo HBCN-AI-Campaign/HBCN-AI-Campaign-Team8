@@ -638,6 +638,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       )}
       {review && relatedFindings.some(finding => finding.rule_id === r.rule_id) && <BusinessReviewPanel
         inline
+        glossary={glossary}
         hasComparisonTable={Boolean(r.detail?.length)}
         comparisonTable={r.detail?.length > 0 ? <Table<RowData> columns={detailColumns}
           dataSource={toRows(r.detail)} size="small" bordered pagination={false} style={{ margin: '8px 0' }} /> : undefined}
@@ -742,7 +743,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const rulesTab = (
     <>
-      <BusinessReviewPanel compact statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
+      <BusinessReviewPanel glossary={glossary} compact statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
         onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
         onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }} />
       <PaymentReviewSummary documents={detail?.documents ?? []} review={review}
@@ -799,6 +800,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </section>}
       <BusinessReviewPanel
         compact
+        glossary={glossary}
         hideExecution
         code={code}
         review={visibleReview}
@@ -817,7 +819,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {parsingFindings.length > 0 && <details className="review-execution-details">
         <summary>识别与定位说明 · {parsingFindings.length}项</summary>
         <p>这些是识别或来源提示；字段、候选及原件可在“识别与证据”中查看。</p>
-        <BusinessReviewPanel compact hideExecution code={code} review={review ? { ...review, findings: parsingFindings } : null}
+        <BusinessReviewPanel glossary={glossary} compact hideExecution code={code} review={review ? { ...review, findings: parsingFindings } : null}
           loading={reviewLoading} onRefresh={loadReview} documents={detail?.documents ?? []}
           canReview={canEdit && taskReady && detail?.status !== 'completed'} onLocate={pdf.locateRow} onReviewChanged={applyReview} />
       </details>}

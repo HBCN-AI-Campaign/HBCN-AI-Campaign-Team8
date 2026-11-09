@@ -195,6 +195,7 @@ class AssistantApiTests(unittest.TestCase):
             "提款币种",
             top_k=6,
             user_id=None,
+            scope=None,
         )
         self.assertEqual(hits[0]["type"], "task")
         self.assertEqual(hits[-1]["type"], "knowledge")
@@ -212,7 +213,7 @@ class AssistantApiTests(unittest.TestCase):
             "app.assistant_service.query_business_knowledge", side_effect=RuntimeError("private connection detail")
         ) as query:
             hits = _rag_search(context, "currency", warnings)
-        query.assert_called_once_with('currency', top_k=6, user_id=None)
+        query.assert_called_once_with('currency', top_k=6, user_id=None, scope=None)
 
         self.assertEqual([hit["type"] for hit in hits], ["task", "document"])
         self.assertEqual(len(warnings), 1)

@@ -28,7 +28,7 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
   const [detail, setDetail] = useState<SkillDetail | null>(null)
   const [editing, setEditing] = useState<SkillDetail | 'new' | null>(null)
   const [revision, setRevision] = useState(0)
-  const [exported, setExported] = useState<string | null>(null)
+  const [exported, setExported] = useState<{skillId:string;content:string} | null>(null)
   const [copying, setCopying] = useState(false)
   const [draftRequest, setDraftRequest] = useState('')
   const [form] = Form.useForm<SkillInput>()
@@ -148,9 +148,9 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
                   <Button size="small" type="text" aria-label={item.installed?'取消收藏':'收藏'} icon={item.installed?<StarFilled/>:<StarOutlined/>} disabled={busy} onClick={()=>void operate(()=>item.installed?collaborationApi.uninstallSkill(item.id):collaborationApi.installSkill(item.id))}>{item.installed?'取消收藏':'收藏'}</Button>
                   <Button size="small" type="text" icon={<EditOutlined/>} disabled={busy} onClick={()=>edit(detail)}>{detail.editable?'编辑':'修改为个人版'}</Button>
                   {detail.editable&&<Button size="small" type="text" danger disabled={busy} onClick={()=>remove(detail)}>删除</Button>}
-                  <Button size="small" type="text" disabled={busy} onClick={()=>void operate(()=>collaborationApi.exportSkill(item.id),(result)=>setExported(result.content))}>导出 SKILL.md</Button>
+                  <Button size="small" type="text" disabled={busy} onClick={()=>void operate(()=>collaborationApi.exportSkill(item.id),(result)=>setExported({skillId:item.id,content:result.content}))}>导出 SKILL.md</Button>
                 </Space>
-                {exported&&<><Button size="small" onClick={()=>{const url=URL.createObjectURL(new Blob([exported],{type:'text/markdown;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='SKILL.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>下载 SKILL.md</Button><Typography.Paragraph copyable={{text:exported}}><pre className="hy-skill-instructions">{exported}</pre></Typography.Paragraph></>}
+                {exported?.skillId===item.id&&<><Button size="small" onClick={()=>{const url=URL.createObjectURL(new Blob([exported.content],{type:'text/markdown;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='SKILL.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>下载 SKILL.md</Button><Typography.Paragraph copyable={{text:exported.content}}><pre className="hy-skill-instructions">{exported.content}</pre></Typography.Paragraph></>}
               </>:<Spin size="small"/>}
             </div>
           }))}/>

@@ -251,7 +251,8 @@ export function ConsultationUserMessage({ content }: { content: string }) {
 
 export default function AssistantView({floating=false,taskCode='',onCollapse,workbench=false,context,onExpand,expanded=false}:AssistantViewProps={}) {
   const [query, setQuery] = useSearchParams()
-  const assistant = useAssistant(floating ? taskCode : query.get('task_code') || query.get('task') || '')
+  // A session link adopts its server task only after the existing switch confirmation.
+  const assistant = useAssistant(floating ? taskCode : query.get('task_code') || query.get('task') || '', floating || !query.get('session_id'))
   const { modal } = App.useApp()
   const [draft, setDraft] = useState('')
   const [references, setReferences] = useState<WorkbenchAssistantContext[]>([])
@@ -260,6 +261,8 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const [activeTool, setActiveTool] = useState('聊天')
   const panel = useRef<HTMLElement>(null)
   const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  const [stoppingRun, setStoppingRun] = useState<string | null>(null)
+  const [stopError, setStopError] = useState<{ sessionId: number; message: string } | null>(null)
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [skillsOpen, setSkillsOpen] = useState(false)
@@ -268,12 +271,15 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const [messageMode, setMessageMode] = useState('问 AI')
   const [knowledgeScope, setKnowledgeScope] = useState<RagScope|'all'>('all')
   const role = useAuthStore((state) => state.role)
+  const userId = useAuthStore((state) => state.userId)
   const canBrowseExperts = role === 'operator' || role === 'reviewer'
   const token = useAuthStore((state) => state.token)
   const knowledgeHistory = useKnowledgeHistory(token, assistant.taskCode ? `task-${assistant.taskCode}` : 'office')
   const scrollArea = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const previousActiveId = useRef(assistant.activeId)
+  const currentSessionId = useRef(assistant.activeId)
+  currentSessionId.current = assistant.activeId
   const initialRouteSession = useRef(floating?null:query.get('session_id'))
   const initialSessionPending = useRef(!floating&&Boolean(query.get('session_id')))
   const hydratedRouteSession = useRef<string | null>(null)
@@ -284,6 +290,10 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const activeSkill = assistant.skills.find((skill) => skill.id === assistant.skillId)
   const requestedSession = floating?null:query.get('session_id')
   const waitingForRun = Boolean(assistant.activeRun) && !(assistant.shared && messageMode === '发给成员')
+  const visibleError = stopError?.sessionId === assistant.activeId ? stopError.message : assistant.error
+  const clearError = () => { setStopError(null); assistant.setError('') }
+
+  useEffect(() => { setStopError(null) }, [assistant.activeId, assistant.activeRun?.id])
 
   useEffect(() => {
     if (!workbench) return
@@ -427,7 +437,10 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
     }
     follow.current = true
     setShowJumpToLatest(false)
-    const accepted = () => { setDraft(''); setReferences([]) }
+    const accepted = () => {
+      setDraft(current => current === value ? '' : current)
+      setReferences(current => current.filter(item => !references.includes(item)))
+    }
     if (organize) {
       setMessageMode('问 AI')
       void assistant.send(content, () => { accepted(); assistant.setSkillId(undefined) })
@@ -458,13 +471,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
           content: '会话及其消息将被永久删除。若删除的是当前会话，未发送的问题和已选 Skill 也会清空。',
           okText: '删除', cancelText: '取消', okButtonProps: { danger: true },
           onOk: async () => {
-            const id = Number(item.key)
-            const deleted = await assistant.deleteSession(id)
-            if (deleted && id === assistant.activeId) {
-              setDraft('')
-              setMessageMode('问 AI')
-              assistant.setSkillId(undefined)
-            }
+            await assistant.deleteSession(Number(item.key))
           },
         }),
       })}
@@ -560,8 +567,17 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
             setShowJumpToLatest(false)
           }}>回到最新</Button>}
 
-          {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage ? <Button size="small" onClick={() => { void collaborationApi.cancel(assistant.activeId!, assistant.activeRun!.id).then(assistant.refreshSession).catch((cause: Error) => assistant.setError(cause.message)) }}>停止运行</Button> : undefined} />}
-          {assistant.error && (workbench ? <AssistantNotice type="error" title={assistant.error.includes('角色') || assistant.error.includes('权限') ? '当前账号暂无此功能权限' : '请求未完成，请查看详情'} detail={assistant.error} onClose={() => assistant.setError('')} /> : <Alert type="error" showIcon message={assistant.error} closable onClose={() => assistant.setError('')} />)}
+          {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage || assistant.activeRun.user_id === userId ? <Button size="small" loading={stoppingRun === assistant.activeRun.id} onClick={async () => {
+            const run = assistant.activeRun!
+            const sessionId = assistant.activeId!
+            if (stoppingRun === run.id) return
+            setStopError(null)
+            setStoppingRun(run.id)
+            try { await collaborationApi.cancel(sessionId, run.id); if (currentSessionId.current === sessionId) await assistant.refreshSession() }
+            catch (cause) { if (currentSessionId.current === sessionId) setStopError({ sessionId, message: cause instanceof Error ? cause.message : '停止请求未完成，请重试。' }) }
+            finally { setStoppingRun(current => current === run.id ? null : current) }
+          }}>{stoppingRun === assistant.activeRun.id ? '正在停止…' : '停止运行'}</Button> : undefined} />}
+          {visibleError && (workbench ? <AssistantNotice type="error" title={visibleError.includes('角色') || visibleError.includes('权限') ? '当前账号暂无此功能权限' : '请求未完成，请查看详情'} detail={visibleError} onClose={clearError} /> : <Alert type="error" showIcon message={visibleError} closable onClose={clearError} />)}
           {assistant.notice && (workbench ? <AssistantNotice type="warning" title="部分功能暂不可用，请查看详情" detail={assistant.notice} /> : <Alert type="warning" showIcon message={assistant.notice} />)}
           {workbench && !assistant.loading && !assistant.capabilities?.configured && <AssistantNotice type="warning" title="模型服务状态待确认" detail={assistant.capabilities?.message || '暂未确认模型服务状态。'} action={<Button size="small" onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}
           {!workbench && !assistant.loading && !assistant.capabilities?.configured && <AssistantNotice type="warning" title="暂未确认助手服务状态" detail={assistant.capabilities?.message || '暂未确认助手服务状态，请重新检查。'}
@@ -596,7 +612,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
         {workbench && <div className="hy-inline-history" hidden={activeTool !== '最近会话'}>{history}</div>}
         <div className={workbench ? 'hy-workbench-libraries' : undefined} hidden={workbench && ['聊天','最近会话'].includes(activeTool)}>
       <CollaborationPanel inline={workbench} open={collaborationOpen} onClose={() => workbench ? backToChat() : setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={assistant.messages.slice(-8).map((message) => message.content).join('\n')} />
-      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={() => workbench ? backToChat() : setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={() => {if(workbench)backToChat();else setToolsOpen(false);setMessageMode('问 AI');setDraft('请检索共享知识库，查找以下问题的依据，并注明来源：'+(draft.trim()?'\n'+draft:''))}} />
+      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={() => workbench ? backToChat() : setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={assistant.taskCode || assistant.shared ? () => {if(workbench)backToChat();else setToolsOpen(false);setMessageMode('查知识库');setDraft('请检索共享知识库，查找以下问题的依据，并注明来源：'+(draft.trim()?'\n'+draft:''))} : undefined} />
       <SkillLibraryDrawer
         open={skillsOpen}
         inline={workbench}

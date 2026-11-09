@@ -69,3 +69,13 @@ test('all classifications reads the real nested pgvector metadata from the query
   await searchKnowledge({ ...config, scope: 'all' }, s, '问题', 4)
   expect(s.evidence[0]).toMatchObject({ scope: 'law', reference_id: 'E1', chunk_id: 'real-chunk' })
 })
+
+test('additional chat retrieval continues after existing task citation numbers', async () => {
+  mock = mockFetch(async url => Response.json(String(url).endsWith('/namespace')
+    ? { contract: 'personal-pg-v1' } : { scope: 'law', evidence: [passage] }, { headers }))
+  const s = { ...state(), referenceOffset: 3 }
+  await searchKnowledge(config, s, '追问', 4)
+  await searchKnowledge(config, s, '同一片段追问', 4)
+  expect(s.evidence).toHaveLength(1)
+  expect(s.evidence[0].reference_id).toBe('E4')
+})

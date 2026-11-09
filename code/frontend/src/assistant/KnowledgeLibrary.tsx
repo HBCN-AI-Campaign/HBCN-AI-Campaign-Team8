@@ -97,7 +97,8 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
        <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'共享知识库已连接':sharedAvailable===false?'共享知识库暂不可用':'共享知识库连接状态待确认'}/>
        <p className="hy-muted">任务及协作会话查询共享资料；个人会话查询个人资料。实际范围会在输入区显示。</p>
-       {onQueryShared&&<Button type="primary" onClick={onQueryShared}>向助手查询共享资料</Button>}
+       {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询共享资料</Button>
+         : <p className="hy-muted">共享资料请在关联任务或协作会话中查询。</p>}
      </section>:<>
      {!selected&&<p className="kl-library-description">管理你上传的个人资料。查询范围及会话成员可见性请查看助手输入区。</p>}
      {loadError&&<Alert type="error" message={loadError} action={<Button size="small" loading={loading} onClick={()=>void refresh()}>重新加载</Button>}/>}

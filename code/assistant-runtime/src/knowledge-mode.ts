@@ -8,7 +8,7 @@ export type KnowledgeEvidence = {
   id: string; reference_id: string; text: string; source: string; document_id: string
   chunk_id: string | null; page: number | null; scope: string
 }
-export type KnowledgeState = { evidence: KnowledgeEvidence[]; failed: boolean; searches: number }
+export type KnowledgeState = { evidence: KnowledgeEvidence[]; failed: boolean; searches: number; referenceOffset?: number }
 export const knowledgePermissions = [
   { action: '*', resource: '*', effect: 'deny' },
   { action: 'read_authorized_evidence', resource: '*', effect: 'deny' },
@@ -70,15 +70,15 @@ export async function searchKnowledge(config: KnowledgeConfig, state: KnowledgeS
     const returned: KnowledgeEvidence[] = []
     for (const item of passages) {
       let existing = state.evidence.find(e => e.document_id === item.document_id && e.id === item.id && e.text === item.text)
-      if (!existing && state.evidence.length < 20) {
-        existing = { ...item, reference_id: `E${state.evidence.length + 1}` }
+      if (!existing && state.evidence.length + (state.referenceOffset || 0) < 20) {
+        existing = { ...item, reference_id: `E${(state.referenceOffset || 0) + state.evidence.length + 1}` }
         state.evidence.push(existing)
       }
       if (existing) returned.push(existing)
     }
     return { content: JSON.stringify({ query, evidence: returned,
       warnings: (data.warnings || []).length ? ['检索服务提示资料覆盖或解析质量存在限制，请核实原文。'] : [],
-      note: returned.length ? '仅以这些原文回答并引用 reference_id；不足时说明缺口。' : '本轮未查到原文，不能凭记忆或联网补答，也不能认定不存在规定。' }),
+      note: returned.length ? '引用这些原文时使用 reference_id；不足时说明缺口。' : '本轮未查到原文（知识库），不能据此认定不存在规定；如需其他来源，遵循本轮工具权限。' }),
       metadata: { result_count: returned.length } }
   } catch {
     state.failed = true

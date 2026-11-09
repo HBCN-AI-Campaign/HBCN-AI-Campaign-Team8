@@ -67,4 +67,30 @@ describe('durable collaboration event adapter', () => {
       ...(shouldCancel ? ['/api/assistant/v1/sessions/7/runs/run-live/cancel'] : []),
     ])
   })
+
+  it.each([
+    ['explicit stop', STOP_ASSISTANT_RUN, true],
+    ['leaving the page', undefined, false],
+  ])('aborts a pending progress request on %s without waiting for its response', async (_label, reason, shouldCancel) => {
+    const abort = new AbortController()
+    let pollSignal: AbortSignal | undefined
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ event_cursor: 8 }))
+      .mockResolvedValueOnce(Response.json({ id: 'run-live' }, { status: 202 }))
+      .mockImplementationOnce(async (_url, options) => {
+        pollSignal = options?.signal as AbortSignal
+        return new Promise<Response>((_resolve, reject) => {
+          pollSignal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+        })
+      })
+      .mockResolvedValueOnce(Response.json({ status: 'cancelled' }))
+    const stream = collaborationApi.streamMessage(7, '核对合同', undefined, undefined, abort.signal)
+    await stream.next()
+    const pending = stream.next()
+    const result = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(pollSignal).toBe(abort.signal)
+    abort.abort(reason)
+    await result
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/cancel'))).toHaveLength(shouldCancel ? 1 : 0)
+  })
 })

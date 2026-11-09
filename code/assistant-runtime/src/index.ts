@@ -149,13 +149,14 @@ function parseRun(value: unknown): RunInput | null {
     || typeof model !== 'string' || !APPROVED_MODELS.includes(model))) return null
   const source_policy = input.source_policy ?? 'auto'
   if (source_policy !== 'auto' && source_policy !== 'knowledge_only') return null
-  const knowledge = source_policy === 'knowledge_only' ? parseKnowledge(input.knowledge) : undefined
+  const knowledge = mode === 'chat' ? parseKnowledge(input.knowledge) : undefined
   let fileWorkspace: FileWorkspace | undefined
   try { fileWorkspace = source_policy === 'auto' && mode === 'chat' ? parseWorkspace(input.workspace) : undefined } catch { return null }
   if (source_policy === 'knowledge_only' && (mode !== 'chat' || !knowledge || evidence.length)) return null
   return { mode, operation, business_payload, model: model as string | undefined, source_policy, knowledge: knowledge || undefined,
     workspace: fileWorkspace,
-    knowledge_state: { evidence: [], failed: false, searches: 0 },
+    knowledge_state: { evidence: [], failed: false, searches: 0,
+      referenceOffset: Math.max(0, ...evidence.map(item => Number(item.reference_id?.slice(1) || 0))) },
     business_evidence: mode === "business" ? prepareBusinessEvidence(business_payload!) : undefined,
     external_receipts: mode === "business" && typeof input.business_request_id === "string"
       ? createExternalReceipts(input.business_request_id, business_payload!) : undefined,
@@ -284,7 +285,10 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
             const question = String((input as { query?: unknown }).query ?? "").trim()
             if (!question) throw new Error("A non-empty query is required")
             const topK = boundedInteger(String((input as { top_k?: unknown }).top_k ?? ""), 4, 1, 8)
-            if (run.source_policy === 'knowledge_only') return searchKnowledge(run.knowledge!, run.knowledge_state, question, topK)
+            if (run.mode === 'chat') {
+              if (!run.knowledge) throw new Error('本轮知识库未配置，请稍后重试。')
+              return searchKnowledge(run.knowledge, run.knowledge_state, question, topK)
+            }
             const controller = new AbortController()
             const timer = setTimeout(() => controller.abort(), 30_000)
             let responseStatus: number | undefined
@@ -602,7 +606,7 @@ async function handleRun(request: Request) {
             } else if (event.type === "session.tool.success") {
               const name = toolNames.get(event.data.id) || "unknown"
               sendTool({ name, status: "completed",
-                ...(name === RAG_TOOL && input!.source_policy === 'knowledge_only' ? { result_count: input!.knowledge_state.evidence.length } : {}),
+                ...(name === RAG_TOOL && input!.mode === 'chat' ? { result_count: input!.knowledge_state.evidence.length } : {}),
                 ...(name === EVIDENCE_TOOL ? { result_count: input!.evidence.filter((item) => item.type !== "expert").length, ...(input!.mode === "business" ? { evidence_read: input!.evidence_reads?.at(-1) } : {}) } : {}) })
               if (input!.mode === 'business' && input!.operation === 'rule_review'
                   && name === BUSINESS_RESULT_TOOL && input!.business_result) {
@@ -626,7 +630,7 @@ async function handleRun(request: Request) {
               })
               sendEvidenceTrace()
               sendSse(controller, "assistant_result", { answer: answer || null, structured,
-                ...(input!.source_policy === 'knowledge_only' ? {
+                ...(input!.mode === 'chat' ? {
                   knowledge_evidence: input!.knowledge_state.evidence, knowledge_failed: input!.knowledge_state.failed,
                 } : {}) })
               terminalEventSent = true

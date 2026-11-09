@@ -139,8 +139,21 @@ class AssistantKnowledgeTests(unittest.TestCase):
             'app.assistant_rag_scope.personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN', SecretStr('test-token')),
             patch('app.assistant_service.query_business_knowledge', side_effect=httpx.ConnectError('private error')) as retrieval):
             self.assertEqual(_rag_search({'rag_user_id': 1}, '解释术语', notices), [])
-        retrieval.assert_called_once_with('解释术语', top_k=6, user_id=1)
+        retrieval.assert_called_once_with('解释术语', top_k=6, user_id=1, scope=None)
         self.assertEqual(notices, ['本轮未取得可用的知识库依据；回答不包含已核实的知识库证据。'])
+
+    def test_selected_classification_is_preserved_by_initial_chat_retrieval(self):
+        payload = self.payload(scope='law')
+        payload['sources'][0]['metadata']['scope'] = 'law'
+        seen = []
+        def handler(request):
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json=payload, headers={'X-RAG-Contract-Version': '1.2.0'}, request=request)
+        with patch('app.assistant_knowledge.httpx.post', side_effect=lambda url, **kw: handler(httpx.Request('POST', url, json=kw['json']))):
+            result = query_business_knowledge('法规问题', scope='law')
+        self.assertEqual(seen[0]['scope'], 'law')
+        self.assertEqual(result['scope'], 'law')
+        self.assertEqual(result['evidence'][0]['metadata']['scope'], 'law')
 
     def test_not_executed_retrieval_is_reported_as_status_without_error(self):
         async def collect():
