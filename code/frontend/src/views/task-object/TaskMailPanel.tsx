@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Alert, Button, Card, Empty, Input, Select, Space, Spin, Typography } from 'antd'
 import type { BusinessReviewRun } from '@/types'
 import { reviewVersionKey } from './reviewSnapshot'
@@ -12,12 +13,14 @@ interface Props {
   code: string
   review?: BusinessReviewRun | null
   onReviewRecorded?: () => void
+  headless?: boolean
+  refreshSlotId?: string
 }
 const empty: TaskMailContent = { recipient: '', subject: '', body: '', language: 'zh' }
 const contentOf = (value: TaskMailContent | null): TaskMailContent => value
   ? { recipient: value.recipient, subject: value.subject, body: value.body, language: value.language } : empty
 
-export default function TaskMailPanel({ code, review, onReviewRecorded }: Props) {
+export default function TaskMailPanel({ code, review, onReviewRecorded, headless = false, refreshSlotId }: Props) {
   const { snapshot, loading, busy, error, refresh, command } = useTaskMail(code, review ? reviewVersionKey(review) : '')
   const [draft, setDraft] = useState<TaskMailContent>(empty)
   const [dirty, setDirty] = useState(false)
@@ -55,6 +58,17 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
   const readOnly = !snapshot?.can_edit || Boolean(history) || busy || historyLoading
   const localConflict = Boolean(dirty && snapshot && base?.expected_version_id !== (snapshot.current?.id ?? null))
   const showEditor = Boolean(snapshot?.current || history || writing)
+  const [refreshSlotEl, setRefreshSlotEl] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!refreshSlotId) { setRefreshSlotEl(null); return }
+    let tries = 0
+    const find = () => {
+      const node = document.getElementById(refreshSlotId)
+      if (node) { setRefreshSlotEl(node); return }
+      if (tries++ < 20) window.setTimeout(find, 50)
+    }
+    find()
+  }, [refreshSlotId, code])
   const download = () => {
     const version = history ?? snapshot?.current
     if (!version) return
@@ -65,14 +79,16 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
     const url = URL.createObjectURL(blob), link = document.createElement('a')
     link.href = url; link.download = `${code}-mail-v${version.id}.eml`; link.click(); URL.revokeObjectURL(url)
   }
-  return <Card size="small" className="task-mail-panel" title="正式回复邮件" extra={<Button size="small" disabled={busy} loading={loading} onClick={() => void refresh()}>刷新</Button>}>
+  const refreshButton = <Button size="small" disabled={busy} loading={loading} onClick={() => void refresh()}>刷新</Button>
+  const inner = (
     <Spin spinning={loading || historyLoading}>
       {error && <Alert type="error" showIcon message={error} />}
       {snapshot && <>
         {snapshot.current && <div className="task-mail-version"><span>{snapshot.sync_status === 'synced' ? '已同步本轮审核结果' : '尚未同步本轮审核结果'}</span>
-          <span>{snapshot.reviewed ? '当前邮件已复核' : '当前邮件尚未复核'}</span></div>}
-        {snapshot.current && snapshot.sync_status !== 'synced' && <Alert type="warning" showIcon message="邮件尚未同步本轮结果"
-          description={<>原稿已保留。{snapshot.can_edit ? '请在下方同步本轮变化。' : '请由经办人同步本轮变化。'}{snapshot.sync_error && <details><summary>查看原因</summary>{snapshot.sync_error}</details>}</>} />}
+          <span>{snapshot.reviewed
+            ? `当前邮件已复核${snapshot.review_record ? `（复核人ID ${snapshot.review_record.actor_id} · ${snapshot.review_record.created_at}）` : ''}`
+            : '当前邮件尚未复核'}</span></div>}
+        {snapshot.current && snapshot.sync_status !== 'synced' && <Alert type="warning" showIcon banner className="review-compact-alert" message={<span>邮件尚未同步本轮结果<span className="review-compact-alert-hint">原稿已保留。{snapshot.can_edit ? '请在下方同步本轮变化。' : '请由经办人同步本轮变化。'}{snapshot.sync_error && <details><summary>查看原因</summary>{snapshot.sync_error}</details>}</span></span>} />}
         {dirty && <Alert type="info" showIcon message={localConflict ? '服务器已有新稿；本地编辑已保留，旧版本保存会被拒绝，请先核对。' : '有未保存的编辑；保存后才成为共享正式版本。'} />}
         {(snapshot.versions.length > 0 || snapshot.review_record) && <details className="task-mail-audit"><summary>版本与复核记录</summary>
         <Space wrap className="task-mail-history"><span>版本回看</span><Select aria-label="查看邮件旧版本" allowClear placeholder="当前稿" style={{ minWidth: 240 }}
@@ -84,21 +100,25 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
         {snapshot.review_record && !history && <Typography.Paragraph type="secondary">复核记录：邮件 v{snapshot.review_record.version_id} · 审核 #{snapshot.review_record.review_run_id} · 复核人ID {snapshot.review_record.actor_id} · {snapshot.review_record.created_at}</Typography.Paragraph>}
         </details>}
         {historyError && <Alert type="error" message={historyError} />}
-        {history && <Alert type="info" message={`正在查看历史 v${history.id} · 审核 #${history.review_run_id ?? '未绑定'}（只读）`}
-          description={history.reviews?.length ? history.reviews.map(record => `复核人ID ${record.actor_id} · ${record.created_at}`).join('；') : '此历史版本无复核记录。'} />}
+        {history && <Alert type="info" showIcon banner className="review-compact-alert"
+          message={<span>正在查看历史 v{history.id} · 审核 #{history.review_run_id ?? '未绑定'}（只读）
+            <span className="review-compact-alert-hint">{history.reviews?.length ? history.reviews.map(record => `复核人ID ${record.actor_id} · ${record.created_at}`).join('；') : '此历史版本无复核记录。'}</span></span>} />}
         {!showEditor && <Empty className="task-mail-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description={snapshot.current_review.is_current ? '尚未生成回复邮件' : '请先完成本轮审核，再生成回复邮件'}>
           {snapshot.can_edit ? <Space wrap>
             <Button type="primary" loading={busy} disabled={!snapshot.current_review.is_current}
               onClick={async () => accept(await command(() => taskMailApi.sync(code, taskMailExpected(snapshot))))}>按当前审核生成邮件</Button>
             <Button disabled={busy} onClick={() => setWriting(true)}>自行编写</Button>
           </Space> : <span className="task-mail-note">等待经办人生成或保存邮件。</span>}
-          {snapshot.sync_status === 'failed' && <Alert type="warning" showIcon message="邮件生成未完成，可重试"
-            description={snapshot.sync_error && <details><summary>查看原因</summary>{snapshot.sync_error}</details>} />}
+          {snapshot.sync_status === 'failed' && <Alert type="warning" showIcon banner className="review-compact-alert" message={<span>邮件生成未完成，可重试{snapshot.sync_error && <span className="review-compact-alert-hint"><details><summary>查看原因</summary>{snapshot.sync_error}</details></span>}</span>} />}
         </Empty>}
-        {showEditor && <><label className="task-mail-label">收件人<Input aria-label="正式邮件收件人" readOnly={readOnly} value={displayed.recipient} onChange={event => edit('recipient', event.target.value)} /></label>
-        <label className="task-mail-label">主题<Input aria-label="正式邮件主题" readOnly={readOnly} value={displayed.subject} onChange={event => edit('subject', event.target.value)} /></label>
-        <label className="task-mail-label">正文<Input.TextArea aria-label="正式邮件正文" readOnly={readOnly} value={displayed.body}
-          autoSize={{ minRows: 10, maxRows: 24 }} onChange={event => edit('body', event.target.value)} placeholder="填写回复邮件正文…" /></label>
+        {showEditor && <><details className="task-mail-audit task-mail-fields"><summary>收件人与主题</summary>
+        <div className="task-mail-row">
+          <label className="task-mail-label task-mail-field"><span className="task-mail-field-label">收件人</span><Input aria-label="正式邮件收件人" readOnly={readOnly} value={displayed.recipient} onChange={event => edit('recipient', event.target.value)} /></label>
+          <label className="task-mail-label task-mail-field"><span className="task-mail-field-label">主题</span><Input aria-label="正式邮件主题" readOnly={readOnly} value={displayed.subject} onChange={event => edit('subject', event.target.value)} /></label>
+        </div>
+        </details>
+        <label className="task-mail-label task-mail-body"><span className="task-mail-field-label">正文</span><Input.TextArea aria-label="正式邮件正文" readOnly={readOnly} value={displayed.body}
+          autoSize={{ minRows: 12, maxRows: 26 }} onChange={event => edit('body', event.target.value)} placeholder="填写回复邮件正文…" /></label>
         <Space wrap className="task-mail-actions">
           {snapshot.can_edit && !history && <>
             <Button type={dirty ? 'primary' : 'default'} loading={busy} disabled={!dirty || !base || !draft.subject.trim() || !draft.body.trim()}
@@ -124,5 +144,11 @@ export default function TaskMailPanel({ code, review, onReviewRecorded }: Props)
         <p className="task-mail-note">{!snapshot.can_review && !snapshot.can_edit ? '已归档邮件只读。' : ''} 邮件需另行发送。</p>
       </>}
     </Spin>
-  </Card>
+  )
+  return <>
+    {headless
+      ? <div className="task-mail-panel task-mail-headless">{inner}</div>
+      : <Card size="small" className="task-mail-panel" title="正式回复邮件" extra={refreshButton}>{inner}</Card>}
+    {headless && refreshSlotId && refreshSlotEl && createPortal(refreshButton, refreshSlotEl)}
+  </>
 }

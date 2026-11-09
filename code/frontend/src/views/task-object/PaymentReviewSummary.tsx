@@ -19,6 +19,10 @@ interface Props {
   paymentMaterialIds?: Map<number, number[]>
   onRefresh?: () => void
   refreshing?: boolean
+  onExport?: () => void
+  exporting?: boolean
+  exportDisabled?: boolean
+  retrySlotId?: string
 }
 interface SummaryItem { key: string; title: string; summary?: string; reason: string; actions: string[]; finding_ids: string[]; status: string; risk_level: RiskLevel | null }
 interface SummarySection { key: string; items: SummaryItem[]; technical_count: number; message: string; status_counts: Record<string, number> }
@@ -44,7 +48,7 @@ export function partitionReview(findings: BusinessReviewFinding[], documents: Do
   return { byPayment, general, compliance }
 }
 
-export default function PaymentReviewSummary({ documents, review, selectedDocumentId, onSelectFinding, onSelectFindings, paymentMaterialIds, onRefresh, refreshing }: Props) {
+export default function PaymentReviewSummary({ documents, review, selectedDocumentId, onSelectFinding, onSelectFindings, paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: Props) {
   const findings = review?.findings ?? []
   const projection = review?.review_summary as SummaryProjection | undefined
   const { byPayment } = partitionReview(findings, documents)
@@ -78,12 +82,19 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
   return <section className="prs prs-compact" aria-label="审核要点">
-    <div className="review-content-actions">
-      <button type="button" className="prs-more" onClick={() => navigate([])}>查看审核明细</button>
-      {onRefresh && <button type="button" className="prs-more" disabled={refreshing} onClick={onRefresh}
-        title="只读取最新结果，不重新审核">{refreshing ? '读取中…' : '刷新'}</button>}
+    <div className="prs-primary-actions">
+      <button type="button" className="prs-primary-btn" onClick={() => navigate([])}>深度思考</button>
+      {onExport && <button type="button" className="prs-primary-btn prs-primary-btn-ghost" disabled={exporting || exportDisabled}
+        onClick={onExport}>{exporting ? '导出中…' : '导出明细'}</button>}
     </div>
-    <header className="workbench-section-heading"><h3>审核要点</h3></header>
+    <header className="workbench-section-heading prs-points-heading">
+      <h3>审核要点</h3>
+      <span className="prs-points-tools">
+        {retrySlotId && <span id={retrySlotId} className="prs-retry-slot" />}
+        {onRefresh && <button type="button" className="prs-more" disabled={refreshing} onClick={onRefresh}
+          title="只读取最新结果，不重新审核">{refreshing ? '读取中…' : '刷新'}</button>}
+      </span>
+    </header>
     {!review || !findings.length ? <p className="prs-empty">尚无审核结果。</p> : <>
       {!review.is_current && <p className="prs-version" role="status">以下为上次审核结果{review.run_id != null ? `（批次 ${review.run_id}）` : ''}，材料或关联已变化，不能作为当前结论。</p>}
       <ol className="prs-brief-list">{groups.map(group => <li key={group.key}>
