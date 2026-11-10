@@ -43,7 +43,8 @@ class NoteSupplementTests(unittest.TestCase):
         self.assertEqual(self.run.input_hash, original_hash)
         self.assertEqual(self.db.query(WorkbenchMailVersion).one().id, mail.id)
         self.assertEqual(self.db.query(WorkbenchMailReview).one().id, stamp.id)
-        self.assertEqual(self.task.status, models.TaskStatus.TO_RECHECK)
+        # Return/re-supply does not implicitly submit final review again.
+        self.assertEqual(self.task.status, models.TaskStatus.PENDING)
         self.assertFalse(self.task.needs_recheck)
         supplement = self.db.query(models.Supplement).one()
         self.assertEqual(supplement.supplement_type, 'note')

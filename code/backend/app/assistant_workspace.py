@@ -89,17 +89,25 @@ def save_file(db, session_id: int, user_id: int, name: str, data: bytes,
     return record
 
 
-def workspace_context(db, session_id: int, user_id: int, run_id: str | None) -> dict | None:
+def workspace_context(db, session_id: int, user_id: int, run_id: str | None, *, task_code: str | None = None) -> dict | None:
     files = file_list(db, session_id)
-    if not files or not run_id:
+    if not run_id:
         return None
     run = db.get(AssistantRun, run_id)
     if not run or run.session_id != session_id or run.user_id != user_id or run.status != 'running':
+        return None
+    from . import models
+    from .assistant_service import task_for_user
+    session = db.get(models.AssistantSession, session_id)
+    user = db.get(models.User, user_id)
+    task = task_for_user(db, user, task_code or (session.task_code if session else None)) if user else None
+    if not files and task is None:
         return None
     capability = jwt.encode({'aud': 'assistant-workspace', 'session_id': session_id,
                              'user_id': user_id, 'run_id': run.id, 'exp': run.expires_at},
                             settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
     return {'url': settings.ASSISTANT_WORKSPACE_URL.rstrip('/') + '/execute', 'token': capability,
+            'task_code': task.task_code if task else None, 'business_reader_protocol': 1,
             'files': [{key: item[key] for key in ('id', 'name', 'kind', 'size')} for item in files]}
 
 
@@ -113,33 +121,8 @@ def execute_operation(db, session, user, run_id: str, operation: dict) -> dict:
         return {'files': [{key: item[key] for key in ('id', 'name', 'kind', 'size')}
                           for item in file_list(db, session.id)]}
     if action == 'read_business':
-        from .assistant_service import task_context, task_for_user
-        context = task_context(task_for_user(db, user, session.task_code), db)
-        section = operation.get('section', 'task')
-        if section not in ('task', 'documents', 'results'):
-            raise ValueError('section 应为 task、documents 或 results')
-        data = context[section]
-        start = max(0, int(operation.get('start', 0)))
-        if section == 'documents':
-            code = operation.get('doc_code')
-            if not code:
-                data = [{'doc_code': item['doc_code'], 'type_code': item['type_code'],
-                         'field_names': list(item['fields']) if isinstance(item['fields'], dict) else [],
-                         'note': '用 doc_code 和 start 分页读取字段值'} for item in data]
-            else:
-                document = next((item for item in data if item['doc_code'] == code), None)
-                if not document:
-                    raise ValueError('当前任务不存在该单据')
-                fields = document['fields']
-                if isinstance(fields, dict):
-                    keys = list(fields)
-                    return {'doc_code': code, 'fields': {key: fields[key] for key in keys[start:start+10]},
-                            'next_start': start+10 if start+10 < len(keys) else None}
-                return {'doc_code': code, 'fields': fields}
-        if isinstance(data, list):
-            return {'section': section, 'total': len(data), 'data': data[start:start + 10],
-                    'next_start': start + 10 if start + 10 < len(data) else None}
-        return {'section': section, 'data': data}
+        from .assistant_business_reader import read_business
+        return read_business(db, session, user, operation)
     record, path = find_file(db, session.id, str(operation.get('file_id', '')))
     if action == 'read_file':
         suffix = Path(record['name']).suffix.lower()

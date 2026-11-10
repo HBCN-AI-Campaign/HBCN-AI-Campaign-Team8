@@ -239,15 +239,17 @@ describe('React assistant user flows with real Ant Design X components', () => {
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
   })
 
-  it('任务会话共享入口切到查知识库并保留未发送的问题', async () => {
+  it.each(['需要核对的依据', ''])('共享入口反复进入仍原样保留草稿：%s', async (draft) => {
     mount('/assistant?task_code=TASK-1')
     await screen.findByText('模型服务就绪')
-    fireEvent.change(screen.getByPlaceholderText(/询问此任务/), { target: { value: '需要核对的依据' } })
-    fireEvent.click(screen.getByRole('button', { name: '知识库' }))
-    fireEvent.click(await screen.findByRole('tab', { name: '共享知识库' }))
-    fireEvent.click(screen.getByRole('button', { name: '向助手查询共享资料' }))
-    await waitFor(() => expect((screen.getByRole('radio', { name: '查知识库' }) as HTMLInputElement).checked).toBe(true))
-    expect((screen.getByPlaceholderText('查询共享知识库，请描述具体问题…') as HTMLTextAreaElement).value).toContain('需要核对的依据')
+    fireEvent.change(screen.getByPlaceholderText(/询问此任务/), { target: { value: draft } })
+    for (let visit = 0; visit < 2; visit++) {
+      fireEvent.click(screen.getByRole('button', { name: '知识库' }))
+      fireEvent.click(await screen.findByRole('tab', { name: '共享知识库' }))
+      fireEvent.click(screen.getByRole('button', { name: '向助手查询共享资料' }))
+      await waitFor(() => expect((screen.getByRole('radio', { name: '查知识库' }) as HTMLInputElement).checked).toBe(true))
+      expect((screen.getByPlaceholderText('查询共享知识库，请描述具体问题…') as HTMLTextAreaElement).value).toBe(draft)
+    }
     expect(collaborationApi.streamMessage).not.toHaveBeenCalled()
     expect(assistantApi.createSession).not.toHaveBeenCalled()
   })
@@ -533,7 +535,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     expect(viewer.textContent).toContain('2')
   })
 
-  it('stops receiving and re-enables sending', async () => {
+  it('labels the cancel action as stopping the run and re-enables sending', async () => {
     let stoppedSignal: AbortSignal | undefined
     vi.mocked(collaborationApi.streamMessage).mockImplementation(async function* (_id, _text, _task, _skill, signal) {
       stoppedSignal = signal
@@ -543,7 +545,7 @@ describe('React assistant user flows with real Ant Design X components', () => {
     mount()
     await send()
     await screen.findByText('部分答复')
-    fireEvent.click(screen.getByRole('button', { name: '停止接收' }))
+    fireEvent.click(screen.getByRole('button', { name: '停止运行' }))
     await screen.findByText('已停止接收，此答复可能不完整。')
     expect(stoppedSignal?.reason).toBe(STOP_ASSISTANT_RUN)
     expect(screen.getByRole('button', { name: '发送消息' })).toBeTruthy()

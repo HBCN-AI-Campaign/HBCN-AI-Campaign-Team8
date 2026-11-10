@@ -8,13 +8,17 @@ import { syntheticFinding, syntheticRun } from './fixtures/synthetic-review'
 const { api, http } = vi.hoisted(() => ({
   api: { taskDetail: vi.fn(), getResults: vi.fn(), businessReview: vi.fn(),
     runBusinessReview: vi.fn(), resolveBusinessReview: vi.fn(), refreshParsing: vi.fn() },
-  http: { get: vi.fn(() => Promise.resolve({ data: {} })) },
+  http: { get: vi.fn(() => Promise.resolve({ data: {
+    groups: [], materials: [], events: [], unassigned_document_ids: [],
+    versions: [], current: null, current_review: { is_current: false }, can_edit: false,
+  } })) },
 }))
 vi.mock('@/api', () => ({ api, http }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (state: unknown) => unknown) =>
   selector({ role: 'reviewer', displayName: 'Offline reviewer' }) }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
 vi.mock('@/views/task-object/WorkbenchAssistant', () => ({ default: () => null }))
+vi.mock('@/views/task-object/TaskMailPanel', () => ({ default: () => null }))
 vi.mock('@/views/task-object/glossary/useGlossary', () => ({ useGlossary: () => ({ matchers: [] }) }))
 import TaskObjectView from '@/views/TaskObjectView'
 
@@ -65,6 +69,7 @@ describe('review workbench navigation', () => {
     const material = within(tree).getByRole('treeitem', { name: /^支付指令 1/ })
     fireEvent.click(material)
     await waitFor(() => expect(material.getAttribute('aria-selected')).toBe('true'))
+    fireEvent.click(screen.getByRole('button', { name: '深度思考', exact: true }))
     const review = within(screen.getByRole('region', { name: '审核明细', exact: true }))
     expect(await review.findByText('正在审核：支付指令 1')).toBeTruthy()
     expect(review.getByRole('button', { name: '高风险 0', exact: true })).toBeTruthy()
@@ -75,14 +80,15 @@ describe('review workbench navigation', () => {
     expect(review.queryByText('第二笔支付金额')).toBeNull()
 
     fireEvent.click(review.getByRole('button', { name: '高风险 0', exact: true }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: '审核明细', exact: true })).getByRole('button', { name: 'Close', exact: true }))
     fireEvent.click(screen.getByRole('tab', { name: /识别与证据/ }))
     fireEvent.click(await screen.findByRole('button', { name: '金额 展开', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: '查看相关核对', exact: true }))
-    expect(await review.findByText('关联字段：金额')).toBeTruthy()
-    expect(review.getByRole('button', { name: '全部 1', exact: true }).getAttribute('aria-pressed')).toBe('true')
-    expect(review.getByText('支付金额核对')).toBeTruthy()
-    expect(review.queryByText('收款人核对')).toBeNull()
-    expect(screen.getByRole('tab', { name: /智能审核/ }).getAttribute('aria-selected')).toBe('true')
+    const relatedReview = within(await screen.findByRole('region', { name: '审核明细', exact: true }))
+    expect(await relatedReview.findByText('关联字段：金额')).toBeTruthy()
+    expect(relatedReview.getByRole('button', { name: '全部 1', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    expect(relatedReview.getByText('支付金额核对')).toBeTruthy()
+    expect(relatedReview.queryByText('收款人核对')).toBeNull()
     expect(api.runBusinessReview).not.toHaveBeenCalled()
     expect(api.resolveBusinessReview).not.toHaveBeenCalled()
     expect(api.refreshParsing).not.toHaveBeenCalled()

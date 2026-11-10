@@ -70,7 +70,7 @@ try {
         method: "POST", headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ assistant_protocol: 2, mode: business ? "business" : "chat", conversation: [], evidence: [],
           ...(business ? { operation: "rule_review", business_payload: businessPayload } : {}),
-          message: "请调用北大法宝 pkulaw-law-search_search_article 一次，检索商业银行办理境外贷款的审慎经营和风险管理要求。只作一次法条检索，不调用其他工具，不作补查；依据实际返回给出最多两条法规名称、文号及原始链接；未取得正文须明确说明。请简短回答，不作贷款审批。",
+          message: "请调用北大法宝 pkulaw-law-search_search_law_articles 一次，query_text填写商业银行办理境外贷款的审慎经营和风险管理要求，size=5。只作一次法条检索，不调用其他工具，不作补查；依据实际返回给出最多两条法规名称、文号及原始链接；未取得正文须明确说明。法条片段不是整部全文。请简短回答，不作贷款审批。",
           instructions: business
             ? "这是公开业务问题的结构化初判验收，不含客户材料。按items.definition自主核对依据，最多检索一次，不补查。不得凭记忆编造来源。只输出JSON {items:[{id,status,confidence:null,reason,reminder:[],evidence_refs:[]}]}，status使用pass/fail/needs_review/not_applicable；未有真实业务材料不能宣称已完成客户合规审核。reason保留实际来源名称、文号、链接或页码及缺口。"
             : "这是获准的公开法规连接验收。必须真实调用法宝；工具失败则据实说明，不可凭记忆补法规。",
@@ -84,14 +84,14 @@ try {
       console.log(JSON.stringify({ phase: business ? "business" : "chat", elapsed_ms: Date.now() - started, tools, traces, answer: result?.answer ?? null, structured: result?.structured ?? null }))
       if (catalog) {
         console.log(JSON.stringify({ phase: "catalog", exposed_tools: exposedTools }))
-        if (!exposedTools.includes("pkulaw-law-search_search_article") || !exposedTools.includes("pkulaw-law-search_get_article")) {
+        if (!exposedTools.includes("pkulaw-law-search_search_laws") || !exposedTools.includes("pkulaw-law-search_search_law_articles")) {
           throw new Error("PKULaw tools are missing from the model catalog")
         }
       }
-      if (query && (!tools.some(tool => tool.name === "pkulaw-law-search_search_article" && tool.status === "completed") || !result?.answer)) {
+      if (query && (!tools.some(tool => tool.name === "pkulaw-law-search_search_law_articles" && tool.status === "completed") || !result?.answer)) {
         throw new Error("No completed PKULaw tool call and final answer")
       }
-      if (business && !catalog && (!tools.some(tool => tool.name === (rag ? "rag_search" : "pkulaw-law-search_search_article") && tool.status === "completed")
+      if (business && !catalog && (!tools.some(tool => tool.name === (rag ? "rag_search" : "pkulaw-law-search_search_law_articles") && tool.status === "completed")
         || result?.structured?.items?.[0]?.id !== "public-policy-check")) {
         throw new Error("No completed review retrieval and structured result")
       }

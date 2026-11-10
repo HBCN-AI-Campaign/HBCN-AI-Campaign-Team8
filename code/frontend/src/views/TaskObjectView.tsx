@@ -50,6 +50,7 @@ import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
 import PaymentReviewSummary from './task-object/PaymentReviewSummary'
 import WorkbenchAssistant from './task-object/WorkbenchAssistant'
 import TaskMailPanel from './task-object/TaskMailPanel'
+import SubmitReviewAction from './task-object/SubmitReviewAction'
 import './task-object/TaskReviewWorkspace.css'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
@@ -541,7 +542,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const currentRiskFindings = reviewVerified
     ? findingsInScope.filter(finding => !isParsingDiagnostic(finding))
     : []
-  const parsingFindings = findingsInScope.filter(isParsingDiagnostic)
   const businessChecks = fieldRelatedChecks.filter(check => !isParsingDiagnostic({ tier: '', rule_id: check.rule_id }))
   const riskCounts = countRisks(currentRiskFindings)
   const visibleRiskFindings = findingsForRisk(findingsInScope.filter(finding => !isParsingDiagnostic(finding)), riskFilter, reviewVerified)
@@ -595,6 +595,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     setFocusedFindingId(null)
     setRiskFilter('all')
     setActiveTab('review')
+    setDetailsModalOpen(true)
     window.setTimeout(() => window.document.getElementById('task-review-panel')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0)
   }
 
@@ -832,13 +833,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         focusFindingId={focusedFindingId}
         focusRequest={focusRequest}
       />
-      {parsingFindings.length > 0 && <details className="review-execution-details">
-        <summary>识别与定位说明 · {parsingFindings.length}项</summary>
-        <p>这些是识别或来源提示；字段、候选及原件可在“识别与证据”中查看。</p>
-        <BusinessReviewPanel glossary={glossary} compact hideExecution code={code} review={review ? { ...review, findings: parsingFindings } : null}
-          loading={reviewLoading} onRefresh={loadReview} documents={detail?.documents ?? []}
-          canReview={canEdit && taskReady && detail?.status !== 'completed'} onLocate={pdf.locateRow} onReviewChanged={applyReview} />
-      </details>}
       </section>
   )
 
@@ -960,6 +954,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const finalTab = (
     <>
       <TaskMailPanel key={code} code={code} review={review} headless refreshSlotId="mail-refresh-slot"
+        attachments={attachableDocs.map(doc => ({ id: String(doc.id), name: doc.pdf_file?.split(/[\\/]/).pop() || materialDisplayName(doc, detail?.documents ?? []) }))}
         onReviewRecorded={() => { void load().catch(() => {}) }} />
       <div style={{ marginTop: 10 }}>
         <Button type="text" size="small" icon={<PaperClipOutlined />} onClick={() => setAttachmentsOpen(value => !value)}>
@@ -1116,11 +1111,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           )}
         </div>
         <Space wrap className="workbench-case-actions">
-            {canReview && <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status === 'completed' || reviewPending > 0}
+            {canEdit && taskReady && detail?.status !== 'completed' && detail?.status !== 'to_recheck' &&
+              <SubmitReviewAction key={code} code={code} disabled={serverProcessing || acting}
+                onSubmitted={task => setDetail(previous => previous?.task_code === task.task_code
+                  ? { ...previous, ...task } : previous)} />}
+            {canReview && <Tooltip title={detail?.status !== 'to_recheck' && detail?.status !== 'completed'
+              ? '请先由经办人提交终审，再复核邮件并归档。' : undefined}>
+              <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status !== 'to_recheck' || reviewPending > 0}
               loading={acting} icon={<CheckOutlined />} onClick={() => Modal.confirm({
                 title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',
                 okText: '确认归档', cancelText: '取消', onOk: doComplete,
-              })}>关闭归档</Button>}
+              })}>关闭归档</Button></Tooltip>}
             {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
         </Space>
       </div>

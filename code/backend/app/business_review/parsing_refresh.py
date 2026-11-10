@@ -474,7 +474,8 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                         results[run_id]['documents'] = [item for item in results[run_id].get('documents', [])
                                                        if item.get('doc_code') != source_code]
                 results[run_id] = _resolve_cached_result(task, results[run_id], task_version, runner,
-                                                       document_id=document_id, document_ids=document_ids)
+                    document_id=document_id, document_ids=[bound.id for bound in documents
+                        if ((bound.fields or {}).get('_parsing') or {}).get('run_id') == run_id])
     if resolve_with_ai and input_fingerprint(task) != task_version:
         raise ValueError("任务输入版本已变化，字段AI补全结果未应用，请刷新后重试")
     resolutions = {key: result.get("field_resolution") or {"model_trace": [], "errors": []}

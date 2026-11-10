@@ -4,6 +4,8 @@ import type { ExternalReceipts } from "./business-evidence"
 
 const searchTool = "pkulaw-law-search_search_article"
 const getTool = "pkulaw-law-search_get_article"
+const lawsTool = "pkulaw-law-search_search_laws"
+const articlesTool = "pkulaw-law-search_search_law_articles"
 const recordSchema = contract.tools.get_article.outputSchema
 const recordFields = Object.keys(recordSchema.properties)
 const metadataFields = recordFields.filter(key => key !== "article" && key !== "url")
@@ -28,7 +30,12 @@ function records(event: PkulawHookEvent & { status: "completed" }): Value[] | un
     try { payload = JSON.parse(payload) } catch { return undefined }
   }
   if (!object(payload)) return undefined
-  const rows = event.tool === searchTool ? payload.result : [payload]
+  let rows = event.tool === getTool ? [payload] : payload.result
+  if (event.tool === lawsTool || event.tool === articlesTool) {
+    if (!Array.isArray(rows) || !rows.every(object)) return undefined
+    rows = rows.map(row => ({ ...row, title: event.tool === lawsTool ? row.title : row.law_title,
+      article: event.tool === lawsTool ? '' : row.article_content, lib: row.library, url: row.citation }))
+  }
   if (!Array.isArray(rows) || !rows.every(row => object(row)
     && recordSchema.required.every(key => typeof row[key] === "string"))) return undefined
   return rows as Value[]
@@ -45,7 +52,7 @@ function sourceURL(value: string): string | null {
 
 /** Called only with a server-owned receipt for the SDK event's active session. */
 export function recordPkulawResult(receipts: ExternalReceipts, event: PkulawHookEvent): string | undefined {
-  if ((event.tool !== searchTool && event.tool !== getTool) || !event.id) return undefined
+  if (![searchTool, getTool, lawsTool, articlesTool].includes(event.tool) || !event.id) return undefined
   let lookup = receipts.lookups.find(row => row.tool_name === event.tool && row.tool_call_id === event.id)
   if (!lookup) {
     lookup = { tool_name: event.tool, tool_call_id: event.id, status: event.status === "error" ? "failed" : "completed",
@@ -72,7 +79,8 @@ export function recordPkulawResult(receipts: ExternalReceipts, event: PkulawHook
             excerpt_start: 0, excerpt_end: Array.from(excerpt).length, range_unit: "unicode_codepoints", truncated: false,
             text_sha256: createHash("sha256").update(excerpt, "utf8").digest("hex"),
             source_url: url, reader_url: url,
-            provider_metadata: Object.fromEntries(metadataFields.map(key => [key, row[key]])),
+            provider_metadata: Object.fromEntries([...metadataFields, 'article_number', 'article_label']
+              .filter(key => row[key] !== undefined).map(key => [key, row[key]])),
           })
         }
         lookup.registered_count = receipts.sources.filter(row => row.tool_name === event.tool && row.tool_call_id === event.id).length

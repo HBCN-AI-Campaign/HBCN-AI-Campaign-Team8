@@ -75,11 +75,8 @@ def apply_supplement_locked(db, task, payload, user, *, update_fields):
     before=deepcopy([dict(doc_code=doc.doc_code,
         type_code=getattr(doc.type_code,"value",doc.type_code),pdf_file=doc.pdf_file,
         fields=doc.fields,field_sources=doc.field_sources,supplement_id=doc.supplement_id) for doc in task.documents])
-    # 四态设计：补件时任务底层恒为 PENDING（待处理/智能审核中都是 PENDING 派生）。
-    # 旧的 NEED_SUPPLEMENT→PENDING 一次性闸门已不存在；防重放改由上面的
-    # input_digest 校验（含最新补件 seq）保证——过期批次会在那里被 409 拦下。
-    # 这里把 needs_recheck 置 True，标记需重新核对。
-    changed=db.query(type(task)).filter_by(id=task.id,status=TaskStatus.PENDING).update(
+    # 调用方已锁定任务；初审完成后的 AI_REVIEWING 也可补件，按当前状态更新。
+    changed=db.query(type(task)).filter_by(id=task.id,status=task.status).update(
         {"status":TaskStatus.PENDING,"needs_recheck":True},synchronize_session=False)
     if changed!=1:
         db.rollback();raise HTTPException(409,"任务已更新，请刷新后再提交")

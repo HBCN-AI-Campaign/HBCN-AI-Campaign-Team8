@@ -61,6 +61,7 @@ async def runtime_readiness(client: httpx.AsyncClient, base_url: str, token: str
         return {"ready": ready, "code": "ready" if ready else "not_ready",
                 "source_policies": info.get('source_policies', []),
                 "workspace_protocol": info.get('workspace_protocol'),
+                "business_reader_protocol": info.get('business_reader_protocol'),
                 "model": info.get("model") if ready and isinstance(info.get("model"), str) else None,
                 # The runtime owns the model budget; the caller derives its own
                 # transport budget from this so the two cannot drift apart.

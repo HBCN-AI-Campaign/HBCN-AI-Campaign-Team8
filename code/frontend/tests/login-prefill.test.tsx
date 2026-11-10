@@ -12,6 +12,31 @@ beforeEach(() => { deployment.base = '/trial/'; vi.stubEnv('VITE_PUBLIC_TRIAL_LO
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.clearAllMocks() })
 
 describe('explicitly shared trial login preset', () => {
+  it.each([
+    ['maker', '初审人 maker', 'VITE_DEV_MAKER_PASSWORD', 'configured-maker-only'],
+    ['checker', '复核人 checker', 'VITE_DEV_CHECKER_PASSWORD', 'configured-checker-only'],
+  ])('uses the local development password for the %s shortcut', async (username, label, setting, password) => {
+    deployment.base = '/'
+    vi.stubEnv(setting, password)
+    login.mockResolvedValue({ access_token: 'fixture-token', role: username === 'maker' ? 'operator' : 'reviewer', display_name: '本机测试', user_id: 1 })
+    render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith(username, password, expect.any(AbortSignal)))
+  })
+
+  it.each([
+    ['maker', '初审人 maker', 'maker123'],
+    ['checker', '复核人 checker', 'checker123'],
+  ])('keeps the new-database default for an unconfigured %s shortcut', async (username, label, password) => {
+    deployment.base = '/'
+    vi.stubEnv('VITE_DEV_MAKER_PASSWORD', '')
+    vi.stubEnv('VITE_DEV_CHECKER_PASSWORD', '')
+    login.mockResolvedValue({ access_token: 'fixture-token', role: username === 'maker' ? 'operator' : 'reviewer', display_name: '本机测试', user_id: 1 })
+    render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith(username, password, expect.any(AbortSignal)))
+  })
+
   it('loads configured role shortcuts at a root deployment when explicitly enabled', async () => {
     deployment.base = '/'
     vi.stubEnv('VITE_PUBLIC_TRIAL_LOGIN', 'true')

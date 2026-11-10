@@ -19,6 +19,8 @@ npm run build
 
 端口冲突时复制 `.env.example` 为 `.env.local` 并修改 `HBCN_API_TARGET`，随后重启 Vite。本机主后端在 8001 时设置 `HBCN_API_TARGET=http://127.0.0.1:8001`。RAG 默认端口 8010，不能作为主站代理地址。
 
+旧库迁移将 operator/reviewer 更名为 maker/checker 时保留原密码。若开发快捷登录与该库密码不同，可在本机忽略的 `.env.local` 配置 `VITE_DEV_MAKER_PASSWORD` / `VITE_DEV_CHECKER_PASSWORD`；未配置仍使用新库默认口令。此选项仅用于可在本机浏览器公开的开发账号，不能放正式账号密码或服务密钥；生产登录不使用该开发入口。
+
 前端不存储模型 key。主后端通过私网 OpenCode runtime 调用汇丰模型 API，配置和时序见 [助手文档](../../docs/ai-assistant/README.md)。同学拉取后仍须取得授权的服务端环境配置；仓库不分发凭证，不依赖个人 CC Switch。
 
 ## 页面与模块

@@ -54,6 +54,27 @@ class ResultCache:
             return None
         return record
 
+    def load_original_text(self, digest):
+        """Read archived literal OCR for this original, independently of AI fields.
+
+        The caller still authorizes the document and verifies the actual file
+        digest. No directory search, provider request or cache refresh occurs.
+        """
+        if (not self.enabled or not isinstance(digest, str) or len(digest) != 64
+                or any(char not in '0123456789abcdef' for char in digest)):
+            return None
+        path = self.root / 'original_text' / (digest + '.json')
+        try:
+            record = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return None
+        if (not isinstance(record, dict) or record.get('schema') != 'original-text/1'
+                or record.get('source_sha256') != digest
+                or record.get('source_kind') != 'stored_full_ocr'
+                or not isinstance(record.get('pages'), list)):
+            return None
+        return record
+
     def store(self, digest, ocr_provider, vision_model, schema_version, document, run_id=None):
         if not self.enabled or not digest:
             return

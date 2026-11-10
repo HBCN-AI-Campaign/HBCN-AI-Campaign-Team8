@@ -85,7 +85,9 @@ export function createFeedbackMail(input: {
     const risk = findingRisk(finding)
     const pending = findingNeedsAction(finding) || (!finding.resolution && traceIssues(finding).length > 0)
     if (!pending && risk !== 'high') return []
-    return [{ finding, risk, pending, reason: issueReason(finding),
+    const reason = [...new Set([issueReason(finding), pending ? finding.completion_blocked_reason : '']
+      .map(value => value?.trim()).filter(Boolean))].join('\n')
+    return [{ finding, risk, pending, reason,
       request: !finding.resolution && !finding.c1_review ? finding.suggestion : '' }]
   }) : []
   const grouped = new Map<string, typeof items[number] & { ruleIds: string[] }>()

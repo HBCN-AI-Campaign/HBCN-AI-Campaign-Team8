@@ -1,0 +1,6 @@
+.outlook-send-demo { display: flex; flex-direction: column; gap: 14px; }
+.outlook-send-demo > label { display: flex; flex-direction: column; gap: 6px; color: #57677d; font-size: 13px; }
+.outlook-send-demo section > p { margin: 0 0 8px; color: #57677d; }
+.outlook-send-demo .ant-checkbox-group { display: flex; flex-direction: column; gap: 8px; }
+.outlook-send-demo .ant-checkbox-wrapper { overflow-wrap: anywhere; }
+.outlook-send-demo-muted { color: #7b8798; font-size: 13px; }

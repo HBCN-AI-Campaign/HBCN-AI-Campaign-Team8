@@ -1,0 +1,315 @@
+{
+  "service": "pkulaw-law-search",
+  "protocol_observed": "2025-03-26",
+  "schema_observed_date": "2026-11-10",
+  "tools": {
+    "search_laws": {
+      "inputSchema": {
+        "properties": {
+          "query_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "timeliness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "issue_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "implement_date_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "implement_date_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 10
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "items": {
+              "$ref": "#/$defs/ResultTitle"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "$defs": {
+          "ResultTitle": {
+            "properties": {
+              "gid": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "doc_no": {
+                "type": "string"
+              },
+              "timeliness": {
+                "type": "string"
+              },
+              "effectiveness": {
+                "type": "string"
+              },
+              "issue_department": {
+                "type": "string"
+              },
+              "issue_date": {
+                "type": "string"
+              },
+              "implementation_date": {
+                "type": "string"
+              },
+              "library": {
+                "type": "string"
+              },
+              "citation": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "gid",
+              "title",
+              "doc_no",
+              "timeliness",
+              "effectiveness",
+              "issue_department",
+              "issue_date",
+              "implementation_date",
+              "library",
+              "citation"
+            ],
+            "type": "object"
+          }
+        }
+      }
+    },
+    "search_law_articles": {
+      "inputSchema": {
+        "properties": {
+          "query_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "timeliness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "issue_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "implement_date_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "implement_date_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 10
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "properties": {
+          "result": {
+            "items": {
+              "$ref": "#/$defs/ResultFulltext"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object",
+        "$defs": {
+          "ResultFulltext": {
+            "properties": {
+              "gid": {
+                "type": "string"
+              },
+              "law_title": {
+                "type": "string"
+              },
+              "article_content": {
+                "type": "string"
+              },
+              "article_number": {
+                "type": "string"
+              },
+              "article_label": {
+                "type": "string"
+              },
+              "doc_no": {
+                "type": "string"
+              },
+              "timeliness": {
+                "type": "string"
+              },
+              "effectiveness": {
+                "type": "string"
+              },
+              "issue_department": {
+                "type": "string"
+              },
+              "issue_date": {
+                "type": "string"
+              },
+              "implementation_date": {
+                "type": "string"
+              },
+              "library": {
+                "type": "string"
+              },
+              "citation": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "gid",
+              "law_title",
+              "article_content",
+              "article_number",
+              "article_label",
+              "doc_no",
+              "timeliness",
+              "effectiveness",
+              "issue_department",
+              "issue_date",
+              "implementation_date",
+              "library",
+              "citation"
+            ],
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

@@ -25,6 +25,7 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
   const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [failedDetailId, setFailedDetailId] = useState<string | null>(null)
   const [detail, setDetail] = useState<SkillDetail | null>(null)
   const [editing, setEditing] = useState<SkillDetail | 'new' | null>(null)
   const [revision, setRevision] = useState(0)
@@ -38,7 +39,7 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
 
   useEffect(() => {
     scope.current += 1;detailRequest.current++
-    setDetail(null); setEditing(null); setError(''); setBusy(false); setExported(null); setExpanded([])
+    setDetail(null); setEditing(null); setError(''); setFailedDetailId(null); setBusy(false); setExported(null); setExpanded([])
     return () => { scope.current += 1 }
   }, [open])
 
@@ -56,7 +57,7 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
     const current = scope.current
     if (mutationScope.current === current) return false
     mutationScope.current = current
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setFailedDetailId(null)
     try {
       const result = await action()
       if (scope.current !== current) return false
@@ -76,11 +77,11 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
   async function inspect(id: string) {
     const current = scope.current
     const request=++detailRequest.current
-    setBusy(true); setError(''); setExported(null)
+    setBusy(true); setError(''); setFailedDetailId(null); setExported(null)
     try {
       const value = await collaborationApi.skill(id)
       if (current === scope.current&&request===detailRequest.current) setDetail(value)
-    } catch (cause) { if (current === scope.current&&request===detailRequest.current) setError(failure(cause)) }
+    } catch (cause) { if (current === scope.current&&request===detailRequest.current) {setFailedDetailId(id);setError(failure(cause))} }
     finally { if (current === scope.current&&request===detailRequest.current) setBusy(false) }
   }
 
@@ -125,12 +126,12 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
     return matchesCategory && `${item.name} ${item.desc} ${item.owner}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   })
   const choose = (id: string) => { onSelect(id,items.find(item=>item.id===id)); setDetail(null); onClose() }
-  const errorAlert = error ? <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => setRevision((value) => value + 1)}>重新加载</Button>} /> : null
+  const errorAlert = error ? <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => {if(failedDetailId)void inspect(failedDetailId);else setRevision((value) => value + 1)}}>重新加载</Button>} /> : null
 
   return <>
     <Drawer inline={inline} title="技能库" width="min(520px, 100vw)" open={open} onClose={onClose} className="hy-skill-panel">
       <div className="hy-skill-controls"><Input.Search aria-label="搜索技能" placeholder="搜索用途、技能名称或维护人" value={query} onChange={(event) => setQuery(event.target.value)} allowClear /><Button aria-label="新建技能" type="primary" icon={<PlusOutlined />} disabled={busy} onClick={() => edit('new')}>新建技能</Button></div>
-      <Segmented aria-label="技能库范围" options={['我的技能', '公共技能库']} value={library} onChange={(value)=>{setLibrary(value);setCategory('全部');setExpanded([]);setDetail(null)}} />
+      <Segmented aria-label="技能库范围" options={['我的技能', '公共技能库']} value={library} onChange={(value)=>{setLibrary(value);setCategory('全部');setExpanded([]);setDetail(null);detailRequest.current++;setFailedDetailId(null);setError('');if(mutationScope.current!==scope.current)setBusy(false)}} />
       <Segmented aria-label="技能分类" options={library==='我的技能'?['全部', '我的收藏', '我创建的']:['全部', '办公常用', '业务审核']} value={category} onChange={setCategory} />
       <p className="hy-skill-count">{catalogLoaded ? filtered.length : '—'} 个技能 · {library==='我的技能'?'个人版本和收藏的公共技能':'修改后保存为个人版本'}</p>
       {errorAlert}

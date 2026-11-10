@@ -52,12 +52,9 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     if current['state'] == 'failed':
         retry_execution(db, row.id, row.owner_id)
     task.needs_recheck = current['state'] != 'completed'
-    # 触发即「智能审核中」：只要发起了规则审核（且任务不是不可覆盖的终态），
-    # 立刻把状态置为 AI_REVIEWING。审核同步完成时再推进到 TO_RECHECK（待复核）。
+    # 审核与经办人提交终审分开；读取已完成的幂等请求不改变已提交状态。
     if task.status not in (models.TaskStatus.COMPLETED, models.TaskStatus.NEED_SUPPLEMENT):
-        if current['state'] == 'completed':
-            task.status = models.TaskStatus.TO_RECHECK if advance_stage else models.TaskStatus.AI_REVIEWING
-        else:
+        if current['state'] != 'completed' or task.status != models.TaskStatus.TO_RECHECK:
             task.status = models.TaskStatus.AI_REVIEWING
     return row
 

@@ -378,7 +378,7 @@ def update_task_associations(
     orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True,
         change_scope={'kind': 'associations', 'parse_document_ids': []})
     task.needs_recheck = False
-    task.status = models.TaskStatus.TO_RECHECK
+    task.status = models.TaskStatus.AI_REVIEWING
     db.commit()
     return association_out(task, latest_review_run(db, task.id))
 
@@ -757,6 +757,7 @@ def supplement_task(
     _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
     from ..business_review.supplements import apply_supplement_locked
+    previous_status = task.status
     supplement_detail = apply_supplement_locked(db, task, payload, user, update_fields=_updated_document_fields)
     from sqlalchemy import func
     latest_seq = db.query(func.max(models.Supplement.seq)).filter_by(task_id=task.id).scalar() or 0
@@ -792,7 +793,7 @@ def supplement_task(
         supplement_detail.update(review_pending=False, review_run_id=anchor.id, reused_run_id=anchor.id)
         audit.detail = deepcopy(supplement_detail)
         task.needs_recheck = False
-        task.status = models.TaskStatus.TO_RECHECK
+        task.status = previous_status
     else:
         orchestration.run_and_persist(db, task, actor_id=user.id,
             advance_stage=True,
@@ -808,7 +809,7 @@ def supplement_task(
         audit.run_id, audit.detail = review.id, supplement_detail
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
         task.needs_recheck = False
-        task.status = models.TaskStatus.TO_RECHECK
+        task.status = previous_status if unchanged else models.TaskStatus.AI_REVIEWING
     db.commit()
     db.refresh(task)
     return _task_out(task)
@@ -995,11 +996,11 @@ def run_business_review(
         scope = resume_scope(previous, task)
     orchestration.run_and_persist(db, task, actor_id=user.id, advance_stage=True, change_scope=scope)
     # 触发规则审核后状态由 enqueue_review 统一置为 AI_REVIEWING（postgres 异步）；
-    # 同步模式（sqlite）里执行会立即完成，这里直接推进到待复核。
+    # 同步模式（sqlite）也等待经办人显式提交终审。
     from ..business_review.execution import latest_execution
     if settings.BUSINESS_EXECUTION_MODE != 'postgres':
         if task.status not in (models.TaskStatus.NEED_SUPPLEMENT, models.TaskStatus.COMPLETED):
-            task.status = models.TaskStatus.TO_RECHECK
+            task.status = models.TaskStatus.AI_REVIEWING
         task.needs_recheck = False
     db.commit()
     review_run = latest_review_run(db, task.id)

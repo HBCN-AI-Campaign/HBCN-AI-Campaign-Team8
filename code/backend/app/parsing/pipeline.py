@@ -1765,6 +1765,11 @@ class ParsingPipeline:
                     try: page.blocks=self.ocr.analyze(page)
                     except ParseError as exc:
                         page.errors.append(str(exc)); errors.append(dict(page=page.number,code=str(exc)))
+        # Retain the original text before regional/model work. Later task chat
+        # must also be able to read clauses that no extracted field referenced.
+        ocr_text_pages=[dict(page=page.number,text='\n'.join(block.text for block in page.blocks),
+            method='stored_ocr' if page.needs_ocr else 'native_text',
+            issues=list(page.errors)) for page in pages]
         goods_scope=None
         commercial_goods=tcode in {'COMMERCIAL_CONTRACT','COMMERCIAL_ORDER'}
         if commercial_goods:
@@ -1935,6 +1940,7 @@ class ParsingPipeline:
             structure_attempts=structure_attempts,
             page_parallelism=dict(phases=self._page_timings,semantic_plan=semantic_plan),
             page_diagnostics=[page_quality(page) for page in pages],
+            ocr_text_pages=ocr_text_pages,
             field_diagnostics=[field_quality(field,regional_attempts) for field in fields],
             **({'goods_table_scope':goods_scope} if goods_scope is not None else {}),
             seconds=round(time.monotonic()-start,3))

@@ -589,7 +589,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
             placeholder={workbench && messageMode === '问 AI' ? '输入问题或补充背景…' : messageMode === '查知识库' ? `查询${knowledgeLibrary}，请描述具体问题…` : assistant.taskCode ? '询问此任务的风险、依据或复核建议…' : '输入问题，或粘贴需要翻译、总结、起草的内容…'}
             autoSize={{ minRows: workbench ? 1 : 2, maxRows: expanded ? 8 : workbench ? 4 : 5 }}
             actions={workbench ? false : (_, { components: { SendButton, LoadingButton } }) => assistant.sending
-              ? <LoadingButton aria-label="停止接收" title="停止接收" />
+              ? <LoadingButton aria-label="停止运行" title="停止运行" />
               : <SendButton aria-label="发送消息" title={uploadingAttachment?'附件正在上传':waitingForRun ? '请等待当前运行完成，或先停止运行' : '发送消息'} disabled={!draft.trim() || assistant.loading || assistant.switching || waitingForRun || uploadingAttachment} />}
             footer={workbench ? ({ components: { SendButton, LoadingButton } }) => <div className="hy-composer-tools">
               <Popover trigger="click" placement="topLeft" open={filesOpen} onOpenChange={setFilesOpen} content={<div className="hy-reference-menu">
@@ -601,7 +601,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
               </div>}><Button type="text" size="small" icon={<PaperClipOutlined />} aria-label="引用与附件" title="引用当前材料、选中文字，或添加附件" /></Popover>
               <Dropdown trigger={['click']} menu={{items:[{key:'organize',label:'AI 整理咨询稿',disabled:!draft.trim() || disabled || uploadingAttachment || waitingForRun}],onClick:({key})=>{if(key==='organize')submit(draft,true)}}}><Button type="text" size="small" aria-label="更多咨询操作" title="更多操作" icon={<MoreOutlined />} /></Dropdown>
               <Tooltip title="Enter 发送，Shift + Enter 换行。引用不会自动发送；可将答复带入输入框修改后再发给协作成员。附件支持 PDF、Excel、CSV、TXT、JSON，暂不支持图片。聊天仅解释，不操作审核流程。"><Button type="text" size="small" aria-label="输入与引用说明" icon={<InfoCircleOutlined />} /></Tooltip>
-              <span className="hy-composer-send">{assistant.sending ? <LoadingButton aria-label="停止接收" title="停止接收" /> : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成' : '发送消息'} disabled={!draft.trim() || disabled || waitingForRun || uploadingAttachment} />}</span>
+              <span className="hy-composer-send">{assistant.sending ? <LoadingButton aria-label="停止运行" title="停止运行" /> : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成' : '发送消息'} disabled={!draft.trim() || disabled || waitingForRun || uploadingAttachment} />}</span>
             </div> : undefined}
             header={<div className="hy-sender-options"><Segmented size="small" aria-label="消息发送方式" options={assistant.shared?['问 AI','发给成员','查知识库']:['问 AI','查知识库']} value={messageMode} onChange={(value) => setMessageMode(String(value))} disabled={assistant.sending} />{messageMode === '查知识库' && <span className="hy-muted">{assistant.taskCode||assistant.shared?'共享知识库':'个人知识库'} · 仅查本地资料</span>}{messageMode === '查知识库' && <Select aria-label="查询资料范围" size="small" value={knowledgeScope} options={[{value:'all',label:'全部资料'},...ragScopeOptions]} onChange={setKnowledgeScope} disabled={assistant.sending} />}{activeSkill && messageMode==='问 AI' && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
@@ -612,7 +612,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
         {workbench && <div className="hy-inline-history" hidden={activeTool !== '最近会话'}>{history}</div>}
         <div className={workbench ? 'hy-workbench-libraries' : undefined} hidden={workbench && ['聊天','最近会话'].includes(activeTool)}>
       <CollaborationPanel inline={workbench} open={collaborationOpen} onClose={() => workbench ? backToChat() : setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={assistant.messages.slice(-8).map((message) => message.content).join('\n')} />
-      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={() => workbench ? backToChat() : setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={assistant.taskCode || assistant.shared ? () => {if(workbench)backToChat();else setToolsOpen(false);setMessageMode('查知识库');setDraft('请检索共享知识库，查找以下问题的依据，并注明来源：'+(draft.trim()?'\n'+draft:''))} : undefined} />
+      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={() => workbench ? backToChat() : setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={assistant.taskCode || assistant.shared ? () => {if(workbench)backToChat();else setToolsOpen(false);setMessageMode('查知识库')} : undefined} />
       <SkillLibraryDrawer
         open={skillsOpen}
         inline={workbench}

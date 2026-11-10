@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from . import models
 from .assistant_models import AssistantExpertProfile, AssistantMessageAuthor, AssistantRun
 from .assistant_evidence import cited_sources, prepare_evidence
+from .assistant_execution import run_transport_timeout
 from .assistant_readiness import ASSISTANT_PROTOCOL, runtime_readiness, runtime_problem
 from .assistant_skills import get_skill_for_user, skill_content_hash
 from .assistant_schemas import AssistantMessageOut
@@ -130,7 +131,8 @@ def task_context(task: models.ReviewTask | None, db=None) -> dict[str, Any]:
                 c1 = (finding.get('c1') or {}).get('items', {}).get(rule_id, {})
                 item = {key: finding[key] for key in (
                     'finding_id', 'rule_id', 'rule_name', 'status', 'raw_status', 'why',
-                    'suggestion', 'requires_resolution', 'resolution', 'completion_blocked_reason',
+                    'suggestion', 'requires_resolution', 'resolution', 'resolution_review_required',
+                    'completion_blocked_reason', 'resolution_blocked_reason',
                     'candidate_reference', 'evidence', 'evidence_refs', 'related_fields',
                     'reason', 'risk_level', 'risk_reason', 'reminder') if key in finding}
                 item.update(rule_id=rule_id, source='当前业务审核结果', run_id=snapshot.get('run_id'))
@@ -352,7 +354,7 @@ async def run_agent_events(
         return
     try:
         timeout = httpx.Timeout(settings.AI_REQUEST_TIMEOUT, connect=5.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             readiness = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
             if not readiness['ready']:
                 yield {"event": "warning", "message": runtime_problem(readiness['code'])}
@@ -367,22 +369,42 @@ async def run_agent_events(
             workspace = context.get('workspace')
             if workspace and readiness.get('workspace_protocol') != 1:
                 workspace = None
-                yield {'event': 'step', 'step': {'key': 'workspace-unavailable', 'label': '附件工具尚未加载',
-                       'detail': '附件已保存；当前 SDK 服务尚未加载文件工具，更新运行服务后才能读表和生成 Excel。', 'status': 'error'}}
-                instructions += '\n本轮附件工具尚未加载，不能读取附件或生成文件。请据实说明，继续可独立回答的内容。'
+                yield {'event': 'step', 'step': {'key': 'workspace-unavailable', 'label': '资料读取工具尚未加载',
+                       'detail': '当前助手服务尚未加载资料工具，更新运行服务后才能继续读取全案或处理附件。', 'status': 'error'}}
+                instructions += '\n本轮资料工具尚未加载，不能继续读取全案或附件。请据实说明，继续可独立回答的内容。'
             knowledge_only = context.get('source_policy') == 'knowledge_only'
+            full_task_reader = bool(workspace and workspace.get('task_code') and not knowledge_only
+                                    and readiness.get('business_reader_protocol') == 1)
+            if full_task_reader:
+                instructions += ('\n本轮已接通当前授权任务的完整只读资料工具。初始E编号只是预览；'
+                    '用file_workspace的read_business从directory开始按需读取全部材料、审核发现、历史批次和处置记录，'
+                    '按next_start/continuation/next_offset续读，不用预览代替全案。'
+                    '问全案时遍历相关分页，没读完据实说明；区分当前与历史、待重核与已解决。'
+                    '业务工具资料按实际材料/页码/审核记录说明来源，不编造E编号。')
+            elif workspace and workspace.get('task_code') and not knowledge_only:
+                yield {'event': 'step', 'step': {'key': 'business-reader-unavailable', 'label': '全案读取工具尚未更新',
+                       'detail': '当前助手服务仍使用旧版读取工具；本轮只能解释已提供片段，更新运行服务后可继续读取全部审核记录。', 'status': 'error'}}
+                instructions += '\n当前运行服务尚未更新全案读取工具，不能声称已读取全部材料与历史记录。'
             config = None
             try:
                 config = knowledge_config(context)
             except ValueError:
                 if knowledge_only:
                     raise
-            retrieved = [] if knowledge_only else await asyncio.to_thread(_rag_search, context, message, retrieval_warnings)
+            # A linked task has a complete reader and the existing rag_search
+            # tool. Let the model request relevant sources instead of eagerly
+            # downloading the whole case or blocking every question on RAG.
+            retrieved = ([] if knowledge_only else search_evidence(context, message)
+                         if full_task_reader else await asyncio.to_thread(_rag_search, context, message, retrieval_warnings))
             evidence = prepare_evidence(retrieved, context.get("expert_candidates", []))
-            if (len(context.get('documents', [])) + len(context.get('results', [])) > 7
+            if (full_task_reader or len(context.get('documents', [])) + len(context.get('results', [])) > 7
                     or len(evidence) < len(retrieved) + len(context.get('expert_candidates', []))
                     or any(len(str(item.get('text') or '')) > 4000 for item in retrieved)):
-                retrieval_warnings.append("本轮只提供部分授权材料片段；未覆盖全部单据与规则，请缩小问题范围或人工复核遗漏项。")
+                if full_task_reader:
+                    yield {'event': 'step', 'step': {'key': 'business-reader-ready', 'label': '已连接全案资料',
+                           'detail': '已提供部分预览；助手可继续读取全部材料、审核批次和处置记录，正在按问题查阅。', 'status': 'completed'}}
+                else:
+                    retrieval_warnings.append("本轮只提供部分授权材料片段；未覆盖全部单据与规则，请缩小问题范围或人工复核遗漏项。")
             for index, warning in enumerate(retrieval_warnings):
                 not_executed = warning in {*RAG_NOT_CONFIGURED_WARNINGS.values(), RAG_QUERY_LIMIT_WARNING}
                 yield {"event": "step", "step": {"key": f"retrieval-warning-{index}",
@@ -405,6 +427,7 @@ async def run_agent_events(
                     ],
                     "evidence": evidence,
                 },
+                timeout=run_transport_timeout(readiness, timeout),
             ) as response:
                 response.raise_for_status()
                 answer: str | None = None
@@ -482,13 +505,25 @@ def _prepare_assistant_turn(
     knowledge_scope: str = 'all',
 ):
     task = task_for_user(db, user, task_code or session.task_code)
-    context = task_context(None if source_policy == 'knowledge_only' else task, db)
-    context.update(source_policy=source_policy, knowledge_scope=knowledge_scope)
+    context = task_context(None)
     if source_policy != 'knowledge_only':
         from .assistant_workspace import workspace_context
-        workspace = workspace_context(db, session.id, user.id, run_id)
+        workspace = workspace_context(db, session.id, user.id, run_id,
+                                      task_code=task.task_code if task else None)
         if workspace:
             context['workspace'] = workspace
+    if task is not None and source_policy != 'knowledge_only':
+        if context.get('workspace', {}).get('task_code'):
+            context['task'] = {
+                'task_code': task.task_code, 'borrower': task.borrower,
+                'currency': task.drawdown_currency,
+                'amount': format(task.drawdown_amount, '.2f') if task.drawdown_amount is not None else None,
+                'status': getattr(task.status, 'value', task.status),
+                'notice': '审核与材料详情由全案资料工具按需读取，此处仅为任务概况。',
+            }
+        else:
+            context.update(task_context(task, db))
+    context.update(source_policy=source_policy, knowledge_scope=knowledge_scope)
     from .assistant_collaboration import is_shared
     # Unlinked rooms cannot later invite members or switch to a shared task.
     # Task-linked rooms always use public rules, including before an invitation.
@@ -520,7 +555,14 @@ def _prepare_assistant_turn(
     if source_policy != 'knowledge_only':
         from .assistant_consultation import SOURCE_NOTE, consultation_request
         if consultation_request(message) is not None:
-            instructions += '\n' + SOURCE_NOTE
+            if context.get('workspace', {}).get('task_code'):
+                instructions += ('\n用户咨询卡片中的单据/审核项标识用于选择资料，尚不是已读取的原文。'
+                    '先用read_business的directory/documents确认实际document_id与doc_code，'
+                    '按卡片所指页码读取document_text；审核项从results及其续读中查阅实际比较内容和来源。'
+                    '读到后再整理沟通说明，保留实际材料名和页码；未读到就说明缺口，'
+                    '不得把概况E编号或用户补充冒充原件引文，不编造截图。')
+            else:
+                instructions += '\n' + SOURCE_NOTE
     if skill:
         origin = "个人业务技能" if skill.get('is_custom') else "项目内置业务技能"
         instructions += (
@@ -608,9 +650,9 @@ async def stream_assistant(
             tool_status = tool.get("status")
             tool_steps[tool["name"]] = {
                 "key": f"tool:{tool['name']}",
-                "label": "处理会话文件" if tool['name'] == 'file_workspace' else "检索知识库" if tool['name'] == 'rag_search' else "读取授权证据",
+                "label": "查阅资料与处理附件" if tool['name'] == 'file_workspace' else "检索知识库" if tool['name'] == 'rag_search' else "读取授权证据",
                 "detail": (
-                    ("文件工具执行完成，请查看会话附件" if tool_status == 'completed' else '正在处理会话附件' if tool_status == 'running' else '文件工具执行失败，请查看答复中的原因')
+                    ("资料工具已执行，读取来源及文件成品见答复" if tool_status == 'completed' else '正在查阅授权资料或处理附件' if tool_status == 'running' else '资料工具执行失败，请查看答复中的原因')
                     if tool['name'] == 'file_workspace' else
                     f"已检索 {tool.get('result_count', 0)} 条证据"
                     if tool_status == "completed"

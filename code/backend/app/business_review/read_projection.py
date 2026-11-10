@@ -225,7 +225,7 @@ def display_review(findings, decision_model):
         if item.get('status') in {'pass', 'not_applicable'}:
             from .completion_gate import blocking_reason, resolution_blocking_reason
             blocker = blocking_reason(item)
-            if not blocker and item.get('requires_resolution'):
+            if not blocker and item.get('requires_resolution') and not item.get('resolution_review_required'):
                 item['stored_requires_resolution'] = True
                 item['requires_resolution'] = False
             if 'completion_blocked_reason' in item:

@@ -23,6 +23,7 @@ from .request_control import run_async
 
 ENDPOINT = "https://apim-gateway.pkulaw.com/mcp-law-search-service"
 CONTRACT = json.loads((Path(__file__).parent / "contracts/pkulaw-law-search.json").read_text(encoding="utf-8"))
+CURRENT_CONTRACT = json.loads((Path(__file__).parent / "contracts/pkulaw-law-search-20261110.json").read_text(encoding="utf-8"))
 
 
 class PkulawError(RuntimeError):
@@ -38,16 +39,22 @@ def schema_shape(value):
             for key, part_value in value.items() if key not in {"description", "title", "examples"}}
 
 
-def verify_tools(tools):
+def reviewed_contract(tools):
+    names = {tool.name for tool in tools}
+    return CURRENT_CONTRACT if set(CURRENT_CONTRACT["tools"]).issubset(names) else CONTRACT
+
+
+def verify_tools(tools, contract=None):
+    contract = contract or reviewed_contract(tools)
     names = [tool.name for tool in tools]
-    if any(names.count(name) != 1 for name in CONTRACT["tools"]):
+    if any(names.count(name) != 1 for name in contract["tools"]):
         raise PkulawError("北大法宝只读工具缺失或重名，需复核后启用")
     known = {tool.name: tool for tool in tools}
-    for name, contract in CONTRACT["tools"].items():
+    for name, tool_contract in contract["tools"].items():
         tool = known.get(name)
-        if tool is None or schema_shape(tool.input_schema) != contract["inputSchema"] or schema_shape(tool.output_schema) != contract["outputSchema"]:
+        if tool is None or schema_shape(tool.input_schema) != tool_contract["inputSchema"] or schema_shape(tool.output_schema) != tool_contract["outputSchema"]:
             raise PkulawError("北大法宝工具契约已变化，需复核后启用")
-    return hashlib.sha256(json.dumps(CONTRACT["tools"], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(contract["tools"], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 async def discover_contract(client):
@@ -59,14 +66,15 @@ async def discover_contract(client):
             raise PkulawError("北大法宝工具目录超过已复核预算")
         cursor = getattr(result, "next_cursor", None)
         if cursor is None:
-            return verify_tools(tools)
+            contract = reviewed_contract(tools)
+            return verify_tools(tools, contract), contract
         if cursor in seen:
             raise PkulawError("北大法宝工具目录分页游标重复")
         seen.add(cursor)
     raise PkulawError("北大法宝工具目录超过分页预算")
 
 
-def tool_payload(result, name):
+def tool_payload(result, name, contract=CONTRACT):
     if result.is_error:
         raise PkulawError("北大法宝查询工具返回错误")
     payload = result.structured_content
@@ -78,7 +86,7 @@ def tool_payload(result, name):
             payload = json.loads(texts[0])
         except (TypeError, ValueError):
             raise PkulawError("北大法宝返回格式不匹配") from None
-    if not Draft202012Validator(CONTRACT["tools"][name]["outputSchema"]).is_valid(payload):
+    if not Draft202012Validator(contract["tools"][name]["outputSchema"]).is_valid(payload):
         raise PkulawError("北大法宝返回字段与已复核契约不符")
     return payload
 
@@ -115,15 +123,20 @@ class PkulawSource:
                 async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {settings.PKULAW_MCP_TOKEN.get_secret_value()}"},
                                              timeout=httpx2.Timeout(duration, connect=min(duration, 10)), follow_redirects=False) as http:
                     async with Client(streamable_http_client(ENDPOINT, http_client=http)) as client:
-                        schema_hash = await discover_contract(client)
-                        arguments = {"text": query, "size": min(3, max(1, top_k))}
-                        Draft202012Validator(CONTRACT["tools"]["search_article"]["inputSchema"]).validate(arguments)
-                        payload = tool_payload(await client.call_tool("search_article", arguments), "search_article")
+                        schema_hash, contract = await discover_contract(client)
+                        current = "search_law_articles" in contract["tools"]
+                        name = "search_law_articles" if current else "search_article"
+                        arguments = {"query_text": query, "size": min(20, max(5, top_k))} if current else {"text": query, "size": min(3, max(1, top_k))}
+                        Draft202012Validator(contract["tools"][name]["inputSchema"]).validate(arguments)
+                        payload = tool_payload(await client.call_tool(name, arguments), name, contract)
+                        if current:
+                            payload = {"result": [{**row, "title": row["law_title"], "article": row["article_content"],
+                                "lib": row["library"], "url": row["citation"]} for row in payload["result"]]}
                         # Never invent an article number to fetch an entire law.
                         article_number = re.search(r"第[一二三四五六七八九十百千万零〇两0-9]+条", query)
                         fetches = 0
                         for record in payload["result"][:3]:
-                            if not record["article"].strip() and article_number and fetches < 2:
+                            if not current and not record["article"].strip() and article_number and fetches < 2:
                                 fetches += 1
                                 fetched = tool_payload(await client.call_tool("get_article", {"title": record["title"], "number": article_number.group()}), "get_article")
                                 # An unrelated title/version is not a valid body replacement.
@@ -143,7 +156,7 @@ class PkulawSource:
                             if url is None:
                                 warnings.append("北大法宝返回的来源链接未通过白名单检查")
                             digest = hashlib.sha256(record["article"].encode()).hexdigest()
-                            metadata = {key: value for key, value in record.items() if key not in {"article", "url"}}
+                            metadata = {key: value for key, value in record.items() if key not in {"article", "url", "article_content", "citation"}}
                             version_facts = {key: record[key] for key in ("doc_no", "issue_date", "implementation_date", "timeliness", "effectiveness")}
                             metadata_version = hashlib.sha256(json.dumps(version_facts, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
                             metadata.update(source_type="pkulaw", scope="law", fetched_at=datetime.now(timezone.utc).isoformat(),

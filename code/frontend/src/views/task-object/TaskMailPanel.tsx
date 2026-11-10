@@ -6,6 +6,7 @@ import { reviewVersionKey } from './reviewSnapshot'
 import { mailEml, mailText } from './feedbackMail'
 import { taskMailApi } from './taskMailApi'
 import { useTaskMail } from './useTaskMail'
+import OutlookSendDemo, { type OutlookDemoAttachment } from './OutlookSendDemo'
 import { taskMailExpected, type TaskMailContent, type TaskMailExpected, type TaskMailSnapshot, type TaskMailVersion } from './taskMailTypes'
 import './TaskMailPanel.css'
 
@@ -15,12 +16,14 @@ interface Props {
   onReviewRecorded?: () => void
   headless?: boolean
   refreshSlotId?: string
+  senderEmail?: string
+  attachments?: OutlookDemoAttachment[]
 }
 const empty: TaskMailContent = { recipient: '', subject: '', body: '', language: 'zh' }
 const contentOf = (value: TaskMailContent | null): TaskMailContent => value
   ? { recipient: value.recipient, subject: value.subject, body: value.body, language: value.language } : empty
 
-export default function TaskMailPanel({ code, review, onReviewRecorded, headless = false, refreshSlotId }: Props) {
+export default function TaskMailPanel({ code, review, onReviewRecorded, headless = false, refreshSlotId, senderEmail, attachments }: Props) {
   const { snapshot, loading, busy, error, refresh, command } = useTaskMail(code, review ? reviewVersionKey(review) : '')
   const [draft, setDraft] = useState<TaskMailContent>(empty)
   const [dirty, setDirty] = useState(false)
@@ -36,6 +39,8 @@ export default function TaskMailPanel({ code, review, onReviewRecorded, headless
   }, [code])
   useEffect(() => {
     if (snapshot && !dirty) { setDraft(contentOf(snapshot.current)); setBase(taskMailExpected(snapshot)) }
+    else if (snapshot) setBase(current => current && current.expected_version_id === (snapshot.current?.id ?? null)
+      ? taskMailExpected(snapshot) : current)
   }, [snapshot, dirty])
   const accept = (next: TaskMailSnapshot | null) => {
     if (next) { setDirty(false); setDraft(contentOf(next.current)); setBase(taskMailExpected(next)); setHistory(null) }
@@ -121,6 +126,7 @@ export default function TaskMailPanel({ code, review, onReviewRecorded, headless
           autoSize={{ minRows: 12, maxRows: 26 }} onChange={event => edit('body', event.target.value)} placeholder="填写回复邮件正文…" /></label>
         <Space wrap className="task-mail-actions">
           {snapshot.can_edit && !history && <>
+            <OutlookSendDemo key={code} content={displayed} senderEmail={senderEmail} attachments={attachments} disabled={busy || historyLoading} />
             <Button type={dirty ? 'primary' : 'default'} loading={busy} disabled={!dirty || !base || !draft.subject.trim() || !draft.body.trim()}
               onClick={async () => { if (base) accept(await command(() => taskMailApi.save(code, { ...base, ...draft }))) }}>保存正式稿</Button>
             <Button type={!dirty && snapshot.sync_status !== 'synced' ? 'primary' : 'default'} loading={busy} disabled={dirty || !snapshot.current_review.is_current}

@@ -17,11 +17,6 @@ interface PresetAccount {
   label: string
 }
 
-const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
-  { u: 'maker', p: 'maker123', label: '初审人 maker' },
-  { u: 'checker', p: 'checker123', label: '复核人 checker' },
-] : []
-
 /** 接受单账号 {username,password} 或多账号 {accounts:[{label,username,password}]}。 */
 function readPresets(data: unknown): PresetAccount[] {
   if (!data || typeof data !== 'object') return []
@@ -83,6 +78,10 @@ export default function LoginView() {
     form.submit()
   }
 
+  const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
+    { u: 'maker', p: import.meta.env.VITE_DEV_MAKER_PASSWORD || 'maker123', label: '初审人 maker' },
+    { u: 'checker', p: import.meta.env.VITE_DEV_CHECKER_PASSWORD || 'checker123', label: '复核人 checker' },
+  ] : []
   const accounts: PresetAccount[] = publicPresets.length ? publicPresets : devAccounts
 
   const onSubmit = async (values: { username: string; password: string }) => {

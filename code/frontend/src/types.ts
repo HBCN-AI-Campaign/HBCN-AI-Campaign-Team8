@@ -183,6 +183,7 @@ export interface BusinessReviewFinding {
   status: BusinessFindingStatus
   raw_status: string
   requires_resolution: boolean
+  resolution_review_required?: boolean
   completion_blocked_reason?: string | null
   resolution_blocked_reason?: string | null
   why: string
