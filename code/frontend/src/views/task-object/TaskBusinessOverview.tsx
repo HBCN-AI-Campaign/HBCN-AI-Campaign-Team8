@@ -63,10 +63,10 @@ function labelFor(doc: DocumentOut, key: string) {
   if (key === 'payment_account' && doc.type_code === 'PAYMENT_INSTRUCTION') return '汇款人账号'
   return labels[key] ?? '其他识别字段'
 }
-function textFor(doc: DocumentOut, key: string) {
+function textFor(doc: DocumentOut, key: string, empty = '未识别') {
   const value = valueFor(doc, key)
-  if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '未识别'
-  return /^(amount|facility_amount|unit_price)$/.test(key) ? moneyText(value) : fieldValueText(key, value) || '未识别'
+  if (value == null || value === '' || (Array.isArray(value) && !value.length)) return empty
+  return /^(amount|facility_amount|unit_price)$/.test(key) ? moneyText(value) : fieldValueText(key, value) || empty
 }
 function keysFor(doc: DocumentOut) {
   const keys = new Set([...Object.keys(doc.fields ?? {}), ...Object.keys(doc.field_decisions ?? {}),
@@ -81,18 +81,21 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
   onSelectField, onSelectDocument, onViewDocument, onLocateEvidence, onSelectFinding }: TaskBusinessOverviewProps) {
   const selected = detail?.documents.find(doc => doc.id === selectedDocumentId)
   const drawdowns = detail?.documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION') ?? []
+  const facilities = detail?.documents.filter(doc => doc.type_code === 'FACILITY_LETTER') ?? []
   const documents = selectedDocumentId == null ? drawdowns : selected ? [selected] : []
   const payments = detail?.documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION') ?? []
   const findings = review?.is_current ? review.findings : []
   const showPayments = selectedDocumentId == null || selected?.type_code === 'DRAWDOWN_INSTRUCTION'
-  function field(doc: DocumentOut, key: string, compact = false) {
+  const facilityFactKeys = ['borrower', 'facility', 'facility_amount', 'currency', 'term', 'interest_rate']
+  const drawdownFactKeys = ['amount', 'currency', 'drawdown_date', 'maturity_date']
+  function field(doc: DocumentOut, key: string, compact = false, empty = '未识别') {
     const label = labelFor(doc, key)
     const related = findingsForScopeWithChecks(findings, checks, { docId: doc.id, fieldKey: key })
     const risk = highestRisk(related)
     const relatedRuleIds = [...new Set([...ruleIdsForScope(checks, { docId: doc.id, fieldKey: key }), ...related.map(finding => finding.rule_id)])]
     const baseRisk = highestRuleBaseRisk(relatedRuleIds)
     const active = selectedField?.docId === doc.id && selectedField.fieldKey === key
-    const text = textFor(doc, key)
+    const text = textFor(doc, key, empty)
     const long = text.length > 180
     const buttonRiskClass = `tbo-risk-${risk ?? baseRisk ?? 'unrated'}`
     const riskText = risk ? `AI ${riskLabels[risk]}` : baseRisk ? `规则基准 ${riskLabels[baseRisk]} · AI待判定` : 'AI待判定'
@@ -110,6 +113,29 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       {selected && <button type="button" className="tbo-original" disabled={!selected.pdf_file} onClick={() => onViewDocument(selected.id)}>{selected.pdf_file ? '查看原件' : '无原件'}</button>}
     </header>
     <div className="tbo-body">
+      {selectedDocumentId == null && detail && !loading && <div className="tbo-facts" aria-label="全案概况">
+        <div className="tbo-group"><h3>贷款 <span>授信要素 · 未写明不推断</span></h3>
+          {facilities.length ? facilities.map(doc => <div className="tbo-fact-doc" key={doc.id}>
+            <span className="tbo-fact-doc-name">{typeLabel(doc.type_code)} · {doc.doc_code || '未编号'}</span>
+            <div className="tbo-fields">{facilityFactKeys.map(key => field(doc, key, true, '未写明'))}</div>
+          </div>) : <p className="tbo-note">无授信函/贷款合同材料，贷款要素未写明。</p>}
+        </div>
+        <div className="tbo-group"><h3>提款 <span>逐笔列示 · 不作跨币种合计</span></h3>
+          {drawdowns.length ? drawdowns.map(doc => <div className="tbo-fact-doc" key={doc.id}>
+            <span className="tbo-fact-doc-name">{typeLabel(doc.type_code)} · {doc.doc_code || '未编号'}</span>
+            <div className="tbo-fields">{drawdownFactKeys.map(key => field(doc, key, true, '未写明'))}</div>
+          </div>) : <div className="tbo-fallback">暂无提款指令材料。任务信息（非材料字段）：借款人 {detail.borrower || '未写明'} · 提款金额 {detail.drawdown_amount == null ? '未写明' : `${detail.drawdown_currency || ''} ${moneyText(detail.drawdown_amount)}`}</div>}
+        </div>
+        <div className="tbo-group"><h3>用途 <span>提款与各笔支付并列 · 不判定一致性</span></h3>
+          {[...drawdowns.map(doc => ['提款', doc] as const), ...payments.map(doc => ['支付', doc] as const)].map(([kind, doc]) =>
+            <div className="tbo-purpose-row" key={`${kind}-${doc.id}`}>
+              <span className="tbo-purpose-doc">{kind} · {doc.doc_code || typeLabel(doc.type_code)}</span>
+              {field(doc, 'purpose', true, '未写明')}
+            </div>)}
+          {!drawdowns.length && !payments.length && <p className="tbo-note">暂无提款/支付材料，无用途可对照。</p>}
+        </div>
+        <p className="tbo-facts-note">仅汇总材料中已写明/已识别字段，空值不作推断；多份材料取值并列展示，不择一。点击字段可核对识别详情与关联检查。</p>
+      </div>}
       <PaymentReviewSummary documents={detail?.documents ?? []} review={review} checks={checks}
         selectedDocumentId={selectedDocumentId} onViewDocument={onViewDocument} onSelectDocument={onSelectDocument}
         onLocateEvidence={onLocateEvidence} onSelectFinding={onSelectFinding} />
@@ -119,7 +145,6 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       {!loading && !detail && <p className="tbo-note">暂无任务材料</p>}
       {review && !review.is_current && <p className="tbo-note">审核结果非当前材料版本，字段风险暂未评定。</p>}
       {detail && !documents.length && <p className="tbo-note">{selectedDocumentId == null ? '暂无提款指令材料' : '当前材料不存在或已移除'}</p>}
-      {detail && selectedDocumentId == null && !drawdowns.length && <div className="tbo-fallback">任务信息（非材料字段）：借款人 {detail.borrower || '未识别'} · 提款金额 {detail.drawdown_amount == null ? '未识别' : `${detail.drawdown_currency || ''} ${moneyText(detail.drawdown_amount)}`}</div>}
       {documents.map(doc => <article key={doc.id} className="tbo-document">
         <div className="tbo-document-heading"><h2>{typeLabel(doc.type_code)}</h2><span>{doc.doc_code}</span>
           {!selected && <button type="button" className="tbo-original" disabled={!doc.pdf_file} onClick={() => onViewDocument(doc.id)}>{doc.pdf_file ? '查看原件' : '无原件'}</button>}
