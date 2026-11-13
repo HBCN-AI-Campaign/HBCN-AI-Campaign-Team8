@@ -957,10 +957,17 @@ def field_resolution_definitions(type_code):
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
     if type_code=='DRAWDOWN_INSTRUCTION':
         definitions['interest_rate']['semantic_revision']='selection-group-call-budget-20261105-v5'
+        definitions['facility']['semantic_revision']='facility-name-with-qualifiers-20261111'
     if type_code=='PAYMENT_INSTRUCTION':
+        definitions['payment_account']['semantic_revision']='account-label-and-cross-column-source-20261111'
         for key in ('application_date','debit_date'):
             definitions[key]['semantic_revision']='date-order-source-20261104'
+    if type_code=='PROFORMA_INVOICE':
+        definitions['line_items']['semantic_revision']='invoice-description-with-specifications-20261111'
+        definitions['payment_terms']['semantic_revision']='invoice-payment-and-trade-roles-20261111'
+        definitions['payee_bank_country']['semantic_revision']='invoice-discharge-country-role-20261112'
     if type_code=='FACILITY_LETTER':
+        definitions['lender_branch']['semantic_revision']='lender-entity-with-branch-scope-20261111'
         for key in ('allowed_currencies','utilization_currency'):
             definitions[key]['semantic_revision']='utilization-currency-scope-20261104'
         definitions['commitment'].update(label='承诺内容',

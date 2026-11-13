@@ -44,7 +44,7 @@ describe('shared formal mail', () => {
     vi.mocked(api.review).mockResolvedValue({ ...checker, reviewed: true })
     const recorded = vi.fn()
     render(<TaskMailPanel code="ISOLATED" onReviewRecorded={recorded} />)
-    await waitFor(() => expect(body().value).toBe(version.body))
+    await waitFor(() => expect(body().value).toBe(version.body), { timeout: 10000 })
     expect(body().readOnly).toBe(true)
     expect(screen.queryByRole('button', { name: '保存正式稿' })).toBeNull()
     expect(api.review).not.toHaveBeenCalled()

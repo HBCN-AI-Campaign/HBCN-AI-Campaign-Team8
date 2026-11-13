@@ -12,8 +12,9 @@ const fieldLabelFallbacks: Record<string, string> = {
   commitment: '承诺内容', interest_rate: '贷款利率', disbursement_method: '放款方式',
 }
 
-/** Prefer the persisted business label, then known field names for older receipts. */
+/** Prefer the document role, then persisted labels and names for older receipts. */
 export function savedFieldLabel(document: DocumentOut, key: string): string | null {
+  if (document.type_code === 'PROFORMA_INVOICE' && key === 'payee_bank_country') return '贷款去向（收货国家）'
   const label = (document.fields?._parsing_current ?? document.fields?._parsing)?.fields?.[key]?.machine?.label
   if (typeof label === 'string' && label.trim() && label.trim() !== key) return label.trim()
   if (document.type_code === 'FACILITY_LETTER') {

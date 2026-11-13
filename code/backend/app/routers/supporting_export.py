@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..assistant_service import task_for_user
 from ..business_review.read_digest import input_digest_for_display
-from ..business_review.service import latest_review_run
+from ..business_review.service import eager_load_verifications, latest_review_run
 from ..database import get_db
 from ..security import require_role
 from ..supporting_export import build_supporting_workbook
@@ -24,6 +24,7 @@ def export_supporting_materials(task_code: str, db: Session=Depends(get_db),
         raise HTTPException(404,'任务不存在或无权访问')
     digest=input_digest_for_display(db,task)
     run=latest_review_run(db,task.id)
+    eager_load_verifications(db,task)
     try:
         content,version=build_supporting_workbook(task,run,digest)
     except ValueError as exc:

@@ -6,6 +6,7 @@ import sqlite3
 from sqlalchemy import MetaData, create_engine, func, select, text
 
 from .. import models  # register business tables
+from .. import review_model_settings  # register model choice
 from .. import workbench_mail_models  # register shared mail/version/review tables
 from ..config import settings
 from ..database import Base, engine

@@ -1,4 +1,4 @@
-"""Note-only supplements preserve the reviewed version; real edits still re-run."""
+"""Note-only supplements preserve the reviewed version; real edits await explicit review."""
 import unittest
 from unittest.mock import patch
 
@@ -53,7 +53,7 @@ class NoteSupplementTests(unittest.TestCase):
         self.assertEqual(event.detail['reused_run_id'], self.run.id)
         self.assertFalse(event.detail['review_pending'])
 
-    def test_real_field_change_still_submits_existing_scoped_review(self):
+    def test_real_field_change_is_saved_for_explicit_review(self):
         document = models.Document(task=self.task, doc_code='DD1',
             type_code=models.DocumentType.DRAWDOWN_INSTRUCTION, fields={'purpose': '原用途'})
         self.db.add(document)
@@ -63,10 +63,9 @@ class NoteSupplementTests(unittest.TestCase):
         with patch('app.business_review.orchestration.run_and_persist') as execute:
             result = self.submit(field_updates=[{'doc_code': 'DD1', 'field_key': 'purpose', 'value': '更正用途'}])
         self.assertEqual(result.status_code, 200, result.text)
-        execute.assert_called_once()
-        scope = execute.call_args.kwargs['change_scope']
-        self.assertEqual(scope['kind'], 'supplement')
-        self.assertEqual(scope['changes'][0]['field'], 'purpose')
+        execute.assert_not_called()
+        self.assertTrue(self.task.needs_recheck)
+        self.assertEqual(self.task.association_data['pending_review_changes']['doc_codes'], ['DD1'])
         self.assertEqual(document.fields['purpose'], '更正用途')
         self.assertEqual(self.db.query(models.Supplement).one().supplement_type, 'field')
 

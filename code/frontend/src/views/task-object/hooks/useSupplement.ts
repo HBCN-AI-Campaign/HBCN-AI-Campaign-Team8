@@ -12,6 +12,7 @@ export function useSupplement(
   message: MessageInstance,
   onSubmitted?: (task: TaskOut, hasMaterialChanges: boolean) => void,
   currentInputDigest = '',
+  captureDetailRefresh?: () => (d: TaskDetail, supplemented?: boolean) => void,
 ) {
   const [supping, setSupping] = useState(false)
   const [suppNote, setSuppNote] = useState('')
@@ -25,6 +26,7 @@ export function useSupplement(
   const consumedDigest = useRef('')
   const submitting = useRef(false)
   const submitted = useRef(onSubmitted); submitted.current = onSubmitted
+  const captureRefresh = useRef(captureDetailRefresh); captureRefresh.current = captureDetailRefresh
   useEffect(() => {
     generation.current += 1
     consumedDigest.current = ''
@@ -32,12 +34,14 @@ export function useSupplement(
     setSuppEdits({}); setSuppDocuments([]); setSuppNote(''); setInputDigest(''); setSupping(false); setParsing(false)
     return () => { generation.current++ }
   }, [code])
-  // Bind the draft once; polling must not silently rebase edits onto new materials.
+  const hasDraft = !!suppNote || Object.keys(suppEdits).length > 0 || suppDocuments.length > 0 || parsing
+  // Follow saved changes before drafting; never silently rebase an existing draft.
   useEffect(() => {
-    if (!inputDigest && currentInputDigest && currentInputDigest !== consumedDigest.current) {
+    if (!submitting.current && currentInputDigest && currentInputDigest !== consumedDigest.current
+      && (!inputDigest || !hasDraft)) {
       setInputDigest(currentInputDigest)
     }
-  }, [inputDigest, currentInputDigest])
+  }, [inputDigest, currentInputDigest, hasDraft, supping])
 
   // 取字段当前显示值：优先改过的，否则原值
   const fieldVal = useCallback(
@@ -88,13 +92,13 @@ export function useSupplement(
       setSuppDocuments([])
       setSuppNote('')
       setInputDigest('')
-      message.success(['queued', 'running'].includes(receipt.execution?.status ?? '')
-        ? '补充内容已保存，审核正在后台处理'
-        : '补充内容已保存，请查看当前审核结果')
+      message.success(hasMaterialChanges ? '材料已保存，原审核结果待更新；可在审核页发起重审' : '补充说明已保存')
       submitted.current?.(receipt, hasMaterialChanges)
+      // Capture after our own write receipt, before this read; later writes win.
+      const applyDetail = captureRefresh.current?.() ?? onDetailRefresh
       const fresh = await api.taskDetail(code)
       if (current !== generation.current || currentCode.current !== code) return
-      onDetailRefresh(fresh, true)
+      applyDetail(fresh, true)
     } catch {
       if (current !== generation.current || currentCode.current !== code) return
       if (accepted) {
@@ -103,9 +107,10 @@ export function useSupplement(
       }
       // 写入可能已完成；只读取快照，保留草稿与提交时的版本，不重试写请求。
       try {
+        const applyDetail = captureRefresh.current?.() ?? onDetailRefresh
         const fresh = await api.taskDetail(code)
         if (current !== generation.current || currentCode.current !== code) return
-        onDetailRefresh(fresh, false)
+        applyDetail(fresh, false)
       } catch { /* 拦截器已提示读取失败 */ }
       if (current === generation.current && currentCode.current === code) message.warning('补件响应未确认，已尝试读取最新结果；未重复提交，补件草稿已保留。')
     } finally {

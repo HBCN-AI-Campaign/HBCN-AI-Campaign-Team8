@@ -1176,9 +1176,9 @@ class R15S01_CommitmentMatchesStandard(Rule):
             return _skip(self.id, self.name, self.dimension, "缺少提款指令，无法校验。")
         commitment = _norm(dd.get("commitment"))
         if not commitment:
-            return _skip(self.id, self.name, self.dimension, "提款指令未填承诺内容，跳过。")
+            return _skip(self.id, self.name, self.dimension, "承诺工作值为空，交 C1 结合提款原文分析，不能据此认定原件缺承诺。")
         return RuleResult(self.id, self.name, self.dimension, Status.WARN,
-                          why="承诺内容需与适用标准逐项比对；当前未提供标准全文，交 C1 自主检索分析。",
+                          why="承诺内容需与适用标准逐项比对，交 C1 结合已有来源自主分析；未提供标准全文或适用依据时仅说明具体缺口。",
                           suggestion="若仍缺标准，保留具体缺口，不编造标准或直接认定一致。",
                           detail=[["承诺内容", commitment, "", docs.locate("DRAWDOWN_INSTRUCTION", "commitment")]])
 

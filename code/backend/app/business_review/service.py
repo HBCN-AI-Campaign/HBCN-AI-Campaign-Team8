@@ -408,7 +408,7 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
         n['finding_id'] == f['finding_id'] and n['reuse_basis'] == f.get('reuse_basis')
         for n in findings)] if (previous_run and
         (previous_run.decision_model or {}).get('version') == VERSION) else []
-    options = {'previous_findings': previous_findings, 'rule_snapshot': rule_snapshot}
+    options = {'previous_findings': [] if (change_scope or {}).get('force_review') else previous_findings, 'rule_snapshot': rule_snapshot}
     if run_models and previous_run and (change_scope or {}).get('kind') == 'rules':
         from .scoped_review import evaluate_selected
         decision = evaluate_selected(task, findings, previous_run, change_scope, rule_snapshot,

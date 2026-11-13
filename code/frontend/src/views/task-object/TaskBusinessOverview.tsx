@@ -1,6 +1,7 @@
 import type { BusinessReviewRun, CheckResult, DocumentOut, FieldSource, TaskDetail } from '@/types'
 import { typeLabel } from '@/utils'
 import { fieldValueText, moneyText } from '@/parsing/fieldRowsText'
+import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
 import { findingsForScopeWithChecks, highestRisk, riskLabels } from './reviewRisk'
 import { highestRuleBaseRisk, ruleIdsForScope } from './ruleBaseRisk'
 import PaymentReviewSummary from './PaymentReviewSummary'
@@ -55,7 +56,8 @@ function valueFor(doc: DocumentOut, key: string): unknown {
   return audit?.final_value ?? decision?.effective_value ?? audit?.effective_value ?? audit?.machine?.effective_value ?? audit?.machine?.value
 }
 function labelFor(doc: DocumentOut, key: string) {
-  const label = auditFor(doc, key)?.machine?.label
+  const label = doc.type_code === 'PROFORMA_INVOICE' && key === 'payee_bank_country'
+    ? savedFieldLabel(doc, key) : auditFor(doc, key)?.machine?.label
   if (label && label !== key) return String(label)
   if (key === 'date' && doc.type_code === 'DRAWDOWN_INSTRUCTION') return '申请日期'
   if (key === 'payment_account' && doc.type_code === 'PAYMENT_INSTRUCTION') return '汇款人账号'

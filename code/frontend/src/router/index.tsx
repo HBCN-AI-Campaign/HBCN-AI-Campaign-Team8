@@ -12,6 +12,7 @@ import SettingsLayout from '@/views/settings/SettingsLayout'
 
 const AssistantView = lazy(() => import('@/views/AssistantView'))
 const RuleSettings = lazy(() => import('@/views/settings/RuleSettings'))
+const ReviewModelSettings = lazy(() => import('@/views/settings/ReviewModelSettings'))
 const GlossarySettings = lazy(() => import('@/views/settings/GlossarySettings'))
 
 function CreateTaskRoute() {
@@ -61,7 +62,8 @@ export const router = createBrowserRouter([
         element: <SettingsLayout />,
         children: [
           { index: true, element: <Navigate to="rules" replace /> },
-          { path: 'rules', element: <Suspense fallback={<Spin tip="加载规则维护"><div style={{ minHeight: 200 }} /></Spin>}><RuleSettings /></Suspense> },
+          { path: 'review-model', element: <Suspense fallback={<Spin />}><ReviewModelSettings /></Suspense> },
+          { path: 'rules', element: <Suspense fallback={<Spin tip="加载规则维护"><div style={{ minHeight: 200 }} /></Spin>}><RuleSettings reviewBindingConnected /></Suspense> },
           { path: 'glossary', element: <Suspense fallback={<Spin tip="加载术语管理"><div style={{ minHeight: 200 }} /></Spin>}><GlossarySettings /></Suspense> },
         ],
       },

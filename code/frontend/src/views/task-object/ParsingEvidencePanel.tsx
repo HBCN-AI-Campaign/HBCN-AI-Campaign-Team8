@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { typeLabel } from '@/utils'
 import { Alert, Button, Collapse, Empty, Input, Radio, Tag, Tooltip, Typography } from 'antd'
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons'
@@ -50,7 +50,7 @@ interface Props {
   onBrowseDocument?: (docCode: string) => void
   /** 就地改过值后提交：保存新值并按原口径重新核对。返回 Promise 时面板会在落定后清掉草稿。 */
   onSaveField?: (document: DocumentOut, row: FieldRow, value: unknown) => Promise<void> | void
-  onConfirmField?: (document: DocumentOut, row: FieldRow) => void
+  onConfirmField?: (document: DocumentOut, row: FieldRow) => Promise<void> | void
 }
 
 const issueLabels: Record<string, string> = {
@@ -92,6 +92,8 @@ const statusLabels: Record<string, string> = {
   unreadable: '不可读',
   accepted: '已识别',
   confirmed: '人工确认',
+  absent_in_source: '原件无此项',
+  masked_in_source: '原件遮挡',
   conflict: '候选冲突',
   missing: '未识别',
   needs_review: '待核实',
@@ -121,12 +123,7 @@ function pendingRank(row: FieldRow): number {
 
 /** 字段的原文坐标：人工改过的字段以人工保存的来源为准，改动过但没留坐标的不再回退到机器坐标。 */
 function rowSource(row: FieldRow): FieldSource | null {
-  const decision = row.document.field_decisions?.[row.key]
-  const edited = Array.isArray(row.document.fields?._field_edits)
-    && row.document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === row.key)
-  return decision
-    ? (decision.source ?? row.document.field_sources?.[row.key] ?? null)
-    : (row.document.field_sources?.[row.key] ?? (edited ? null : row.machine.source) ?? null)
+  return row.source
 }
 
 function locateTarget(row: FieldRow, source: FieldSource) {
@@ -209,9 +206,9 @@ function SourceNote({ row }: { row: FieldRow }) {
   )
 }
 
-/** 草稿按"材料 + 字段"存，切材料、切筛选都不会串。 */
+/** 草稿绑定材料原件与字段；同 id 替换文件后不沿用旧原件的未保存值。 */
 function draftKey(row: FieldRow): string {
-  return `${row.document.id}:${row.key}`
+  return JSON.stringify([row.document.id, row.document.pdf_file ?? '', row.key])
 }
 
 /**
@@ -291,10 +288,15 @@ function FieldValueEditor({ row, value, onChange }: {
  *
  * 候选原文单独只读展示；选择候选不会直接改字段，确认仍通过原有保存动作。
  */
-function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelatedReview, documents }: {
+function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked, error, onDraft, onCommit, onLocate, onRelatedReview, documents }: {
   row: FieldRow
   value: unknown
   dirty: boolean
+  canSave: boolean
+  canConfirm: boolean
+  saving: boolean
+  blocked: boolean
+  error?: string
   onDraft: (next: unknown) => void
   onCommit: () => void
   onLocate: (source: FieldSource) => void
@@ -338,7 +340,8 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
           <div className="field-row-main">
             <div className="field-row-value-box">
               {/* 空值也是合法结果（例如"汇款附言为空"），所以空着也要能填，不能显示成只读文字。 */}
-              <FieldValueEditor row={row} value={value} onChange={onDraft} />
+              {canSave ? <FieldValueEditor row={row} value={value} onChange={onDraft} />
+                : <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value) || '（空）'}</div>}
             </div>
             <div className="field-row-locate">
               {validLocator(source) && (
@@ -410,8 +413,11 @@ function FieldRowItem({ row, value, dirty, onDraft, onCommit, onLocate, onRelate
           {explain && <div className="field-row-reason">{explain}</div>}
           <div className="field-row-actions">
             {onRelatedReview && <Button size="small" onClick={() => onRelatedReview(row.document, row)}>查看相关核对</Button>}
-            <Button type="primary" size="small" onClick={onCommit}>{dirty ? '保存并确认' : '确认'}</Button>
+            {(dirty && canSave || canConfirm) && <Button type="primary" size="small" onClick={onCommit} loading={saving} disabled={blocked}>
+              {dirty && canSave ? canConfirm ? '保存并确认' : '保存' : '确认'}
+            </Button>}
           </div>
+          {error && <Typography.Text type="danger" role="alert">{error}</Typography.Text>}
         </div>
       )}
     </div>
@@ -454,15 +460,17 @@ function getRows(document: DocumentOut): FieldRow[] {
     } as ParsedField
     // Explicit value (including null/empty) belongs to the current version;
     // historical suggestions must not overwrite it.
-    const hasWorkingValue = decision != null && Object.prototype.hasOwnProperty.call(decision, 'value')
-    const effectiveValue = hasWorkingValue ? decision.value
+    const valueKey = decision && (['working_value', 'effective_value', 'value'] as const)
+      .find(key => Object.prototype.hasOwnProperty.call(decision, key))
+    const hasWorkingValue = Boolean(valueKey)
+    const effectiveValue = valueKey ? decision![valueKey]
       : mergedAudit.final_value ?? mergedAudit.effective_value ?? machine.effective_value
     const suggestedValue = mergedAudit.suggested_value ?? machine.suggested_value
     const edited = Array.isArray(document.fields?._field_edits)
       && document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === key)
-    const source: FieldSource | null = decision
+    const source: FieldSource | null = edited ? document.field_sources?.[key] ?? null : decision
       ? decision.source ?? document.field_sources?.[key] ?? null
-      : document.field_sources?.[key] ?? (edited ? null : machine.source) ?? null
+      : document.field_sources?.[key] ?? machine.source ?? null
     const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
       candidate.raw_value?.trim() || textValue(candidate.value),
     ).filter((candidate) => candidate && candidate !== '未识别')
@@ -494,6 +502,11 @@ function getRows(document: DocumentOut): FieldRow[] {
 }
 
 export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onSaveField, onConfirmField, onRelatedReview }: Props) {
+  const canSave = !!onSaveField
+  const canConfirm = !!onConfirmField
+  const pending = useRef(false)
+  const [pendingKey, setPendingKey] = useState<string | null>(null)
+  const [commandError, setCommandError] = useState<{ key: string; message: string } | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [openDocs, setOpenDocs] = useState<Record<string, boolean>>({})
@@ -524,23 +537,26 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
 
   const valueOf = (row: FieldRow) => {
     const key = draftKey(row)
-    return key in drafts ? drafts[key] : row.value
+    return canSave && key in drafts ? drafts[key] : row.value
   }
   const isDirty = (row: FieldRow) => {
     const key = draftKey(row)
-    return key in drafts && JSON.stringify(drafts[key]) !== JSON.stringify(row.value)
+    return canSave && key in drafts && JSON.stringify(drafts[key]) !== JSON.stringify(row.value)
   }
   const setDraft = (row: FieldRow, next: unknown) => {
     setDrafts(state => ({ ...state, [draftKey(row)]: next }))
   }
-  /** 点「确认」：改过就先存新值并重跑核对，没改就是单纯确认；落定后清掉草稿。 */
-  const commit = (row: FieldRow) => {
-    if (isDirty(row) && onSaveField) {
-      const key = draftKey(row)
-      const submittedValue = drafts[key]
-      const saved = onSaveField(row.document, row, submittedValue)
-      // 保存没落定就把草稿留着，别让人以为已经存进去了。
-      void Promise.resolve(saved).then(() => {
+  /** 点「确认」：改过先保存并记录人工核实，没改只核实；成功后仅清除已提交草稿。 */
+  const commit = async (row: FieldRow) => {
+    if (pending.current) return
+    const key = draftKey(row)
+    pending.current = true
+    setPendingKey(key); setCommandError(null)
+    try {
+      if (isDirty(row) && onSaveField) {
+        const submittedValue = drafts[key]
+        await onSaveField(row.document, row, submittedValue)
+        // 保存没落定就把草稿留着，别让人以为已经存进去了。
         setDrafts(state => {
           // Keep edits made while the submitted value was being saved.
           if (JSON.stringify(state[key]) !== JSON.stringify(submittedValue)) return state
@@ -548,10 +564,13 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
           delete next[key]
           return next
         })
-      }).catch(() => {})
-      return
+      } else await onConfirmField?.(row.document, row)
+    } catch {
+      setCommandError({ key, message: '本次操作未确认，请核对提示后再操作；未保存的修改已保留。' })
+    } finally {
+      pending.current = false
+      setPendingKey(null)
     }
-    onConfirmField?.(row.document, row)
   }
   if (!allRows.length) return <Empty description="该任务没有可展示的解析核验记录" />
 
@@ -618,14 +637,14 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
                 fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
             </> }]} />
             {pendingRows.length > 0 && <div className="field-group">
-              <div className="field-group-title">待核查 {pendingRows.length} 项（点开核对，改完点确认）</div>
+              <div className="field-group-title">待核查 {pendingRows.length} 项（{canSave ? canConfirm ? '点开核对，改完点确认' : '点开核对，改完保存' : canConfirm ? '点开核对后确认' : '点开查看完整值与原件'}）</div>
               {pendingRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
+                canSave={canSave} canConfirm={canConfirm} saving={pendingKey === draftKey(row)} blocked={pendingKey !== null && pendingKey !== draftKey(row)} error={commandError?.key === draftKey(row) ? commandError.message : undefined} onDraft={next => setDraft(row, next)} onCommit={() => void commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
             </div>}
             {doneRows.length > 0 && <div className="field-group">
-              <div className="field-group-title">已核对 {doneRows.length} 项（点开可看完整值、原件位置，也能直接改）</div>
+              <div className="field-group-title">已核对 {doneRows.length} 项（点开可看完整值、原件位置{canSave ? '，也能直接改' : ''}）</div>
               {doneRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                onDraft={next => setDraft(row, next)} onCommit={() => commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
+                canSave={canSave} canConfirm={canConfirm} saving={pendingKey === draftKey(row)} blocked={pendingKey !== null && pendingKey !== draftKey(row)} error={commandError?.key === draftKey(row) ? commandError.message : undefined} onDraft={next => setDraft(row, next)} onCommit={() => void commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
             </div>}
           </div>}
         </section>

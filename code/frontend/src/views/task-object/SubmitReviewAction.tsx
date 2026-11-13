@@ -16,17 +16,19 @@ export default function SubmitReviewAction({ code, disabled, onSubmitted }: {
   const [error, setError] = useState('')
   const alive = useRef(true)
   const busy = useRef(false)
+  const reviewerRead = useRef(0)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   async function loadReviewers() {
+    const request = ++reviewerRead.current
     setLoading(true); setError('')
     try {
       const rows = await api.listReviewers()
-      if (!alive.current) return
+      if (!alive.current || request !== reviewerRead.current) return
       setReviewers(rows); setReviewerId(rows[0]?.id)
     } catch (cause) {
-      if (alive.current) setError(apiErrorMessage(cause, '复核者列表读取失败，请重试。'))
-    } finally { if (alive.current) setLoading(false) }
+      if (alive.current && request === reviewerRead.current) setError(apiErrorMessage(cause, '复核者列表读取失败，请重试。'))
+    } finally { if (alive.current && request === reviewerRead.current) setLoading(false) }
   }
 
   async function submit() {
@@ -52,7 +54,7 @@ export default function SubmitReviewAction({ code, disabled, onSubmitted }: {
     <Modal title="提交终审" open={open} okText="确认提交" cancelText="取消"
       confirmLoading={submitting} okButtonProps={{ disabled: loading || reviewerId == null || disabled }}
       cancelButtonProps={{ disabled: submitting }} closable={!submitting} maskClosable={!submitting}
-      onCancel={() => { if (!busy.current) setOpen(false) }} onOk={() => void submit()}>
+      onCancel={() => { if (!busy.current) { reviewerRead.current += 1; setOpen(false) } }} onOk={() => void submit()}>
       <p>选择复核者，提交当前任务的审核结果及回复邮件。</p>
       <Select aria-label="终审复核者" style={{ width: '100%' }} placeholder="请选择复核者"
         value={reviewerId} loading={loading} disabled={loading || submitting}

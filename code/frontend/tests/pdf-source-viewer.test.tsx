@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import PdfSourceViewer, { type ViewerDocument } from '@/components/PdfSourceViewer'
@@ -117,5 +117,36 @@ describe('PdfSourceViewer', () => {
       <PdfSourceViewer visible={false} source={located} mode="browse" documents={documents} onClose={() => {}} />,
     )
     await waitFor(() => expect(destroyMock).toHaveBeenCalled())
+  })
+
+  it.each([
+    { current: 0, action: '下一份', expected: 2 },
+    { current: 2, action: '上一份', expected: 0 },
+  ])('skips missing originals when choosing $action and preserves the original array index', async ({ current, action, expected }) => {
+    const mixed = [documents[0], { doc_code: 'NO-ORIGINAL', pdf_file: null }, documents[2]]
+    const onSelectDocument = vi.fn()
+    renderViewer({ mode: 'browse', documents: mixed, source: { ...mixed[current], page: 1 }, onSelectDocument })
+    await waitFor(() => expect(screen.getByText(`${current + 1} / 3`)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    expect(onSelectDocument).toHaveBeenCalledExactlyOnceWith(expected)
+  })
+
+  it('disables both directions when surrounding materials have no originals', async () => {
+    const mixed = [{ doc_code: 'EMPTY-FIRST', pdf_file: null }, documents[1], { doc_code: 'EMPTY-LAST', pdf_file: null }]
+    renderViewer({ mode: 'browse', documents: mixed })
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
+    expect((screen.getByRole('button', { name: '上一份' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '下一份' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('labels and disables missing originals in the document picker', async () => {
+    const mixed = [documents[0], { doc_code: 'EMPTY', label: '缺原件材料', pdf_file: null }, documents[2]]
+    const onSelectDocument = vi.fn()
+    renderViewer({ mode: 'browse', documents: mixed, source: { ...mixed[0], page: 1 }, onSelectDocument })
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '切换原件' }))
+    const option = await screen.findByText('缺原件材料（无原件）')
+    expect(option.closest('.ant-select-item-option')?.classList.contains('ant-select-item-option-disabled')).toBe(true)
+    fireEvent.click(option)
+    expect(onSelectDocument).not.toHaveBeenCalled()
   })
 })

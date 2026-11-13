@@ -47,6 +47,22 @@ describe('real supplement workflow', () => {
     ]))
   })
 
+  it('replacement entry binds the selected current document rather than the uploaded filename', async () => {
+    vi.mocked(api.parseFiles).mockResolvedValue(parsed)
+    const onChange = vi.fn()
+    const target: DocumentOut = { id: 22, doc_code: 'PI-CURRENT-22', type_code: 'PAYMENT_INSTRUCTION', fields: {} }
+    const view = render(<App><SupplementDocuments code="CASE" existing={[target]} replacementTarget={target}
+      disabled={false} onChange={onChange} onBusy={vi.fn()} onSource={vi.fn()} autoParse /></App>)
+    fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: {
+      files: [new File(['synthetic replacement bytes'], 'unrelated filename.pdf', { type: 'application/pdf' })],
+    } })
+    await waitFor(() => expect(api.parseFiles).toHaveBeenCalledTimes(1), { timeout: 10000 })
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({
+      doc_code: 'PAYMENT_INSTRUCTION-01', replaces_doc_code: 'PI-CURRENT-22', parse_run_id: 'receipt',
+    })]), { timeout: 10000 })
+    expect(api.supplementTask).not.toHaveBeenCalled()
+  })
+
   it('切换任务后不把旧解析提交给新任务', async () => {
     let finish!: (value: ParseResult) => void
     vi.mocked(api.parseFiles).mockReturnValue(new Promise(resolve => { finish = resolve }))
@@ -206,23 +222,23 @@ describe('real supplement workflow', () => {
       const supp = useSupplement('CASE', vi.fn(), messages, undefined, 'before')
       return <><SupplementDocuments code="CASE" existing={[{ id: 1, doc_code: 'PI1', type_code: 'PAYMENT_INSTRUCTION', fields: {} }]}
         disabled={supp.supping} autoParse onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={vi.fn()} />
-        <button disabled={supp.parsing || supp.supping} onClick={() => void supp.doSupplement()}>确认提交并开始审核</button></>
+        <button disabled={supp.parsing || supp.supping} onClick={() => void supp.doSupplement()}>保存材料与说明</button></>
     }
     const view = render(<App><Workflow /></App>)
     fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [new File(['synthetic'], '新支付指令.pdf')] } })
-    await screen.findByText('识别完成，共 1 份补件单据，尚未提交审核', {}, { timeout: 10000 })
+    await screen.findByText('识别完成，共 1 份补件单据，尚未保存', {}, { timeout: 10000 })
     expect(api.supplementTask).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('新支付指令.pdf · 支付指令'))
     fireEvent.change(screen.getByLabelText('金额'), { target: { value: '13.01' } })
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '新支付指令.pdf补件方式' }))
     fireEvent.click(await screen.findByText('替换 PI1'))
-    await waitFor(() => expect((screen.getByText('确认提交并开始审核') as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(screen.getByText('确认提交并开始审核'))
+    await waitFor(() => expect((screen.getByText('保存材料与说明') as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByText('保存材料与说明'))
     await waitFor(() => expect(messages.warning).toHaveBeenCalled())
     expect(api.supplementTask).toHaveBeenLastCalledWith('CASE', expect.objectContaining({ input_digest: 'before',
       documents: [expect.objectContaining({ replaces_doc_code: 'PI1', parse_run_id: 'receipt', fields: { amount: '13.01' } })] }))
-    fireEvent.click(screen.getByText('确认提交并开始审核'))
-    await waitFor(() => expect(messages.success).toHaveBeenCalledWith('补件已保存并提交审核，请查看后台处理进度'))
+    fireEvent.click(screen.getByText('保存材料与说明'))
+    await waitFor(() => expect(messages.success).toHaveBeenCalledWith('材料已保存，原审核结果待更新；可在审核页发起重审'))
     expect(vi.mocked(api.supplementTask).mock.calls[1][1]).toEqual(vi.mocked(api.supplementTask).mock.calls[0][1])
     expect(api.supplementTask).toHaveBeenCalledTimes(2)
     expect(api.parseFiles).toHaveBeenCalledTimes(1)

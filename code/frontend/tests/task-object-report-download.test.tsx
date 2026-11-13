@@ -5,9 +5,12 @@ import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import { oldRuleResults, syntheticFinding, syntheticRun } from './fixtures/synthetic-review'
 import serverVersions from './fixtures/review-version.synthetic.json'
+import type { TaskMailSnapshot } from '../src/views/task-object/taskMailTypes'
 import type { BusinessReviewVersion } from '../src/types'
 
-const { downloadProcessReport, businessReview, taskDetail, getResults, refreshParsing } = vi.hoisted(() => ({
+const authRole = vi.hoisted(() => ({ value: 'reviewer' }))
+const { downloadProcessReport, businessReview, taskDetail, getResults, refreshParsing, completeTask, exportExcel, mailGet, httpGet } = vi.hoisted(() => ({
+  completeTask: vi.fn(), exportExcel: vi.fn(), mailGet: vi.fn(), httpGet: vi.fn(),
   downloadProcessReport: vi.fn(),
   businessReview: vi.fn(),
   taskDetail: vi.fn(),
@@ -17,26 +20,35 @@ const { downloadProcessReport, businessReview, taskDetail, getResults, refreshPa
 
 vi.mock('@/api', async importOriginal => ({
   ...await importOriginal<typeof import('@/api')>(),
+  http: { get: httpGet },
   api: {
     businessReview,
     taskDetail,
     getResults,
     refreshParsing,
+    completeTask,
     downloadBusinessReviewProcessReport: downloadProcessReport,
   },
 }))
 
 vi.mock('@/stores/auth', () => ({
-  useAuthStore: (selector: (state: { role: string; displayName: string }) => unknown) =>
-    selector({ role: 'reviewer', displayName: '测试审核员' }),
+  useAuthStore: Object.assign((selector: (state: { role: string; displayName: string }) => unknown) =>
+    selector({ role: authRole.value, displayName: '测试审核员' }), { getState: () => ({ token: 'isolated-token', role: authRole.value }) }),
 }))
+vi.mock('@/supportingExport', () => ({ downloadSupportingMaterialsExcel: exportExcel }))
+vi.mock('@/views/task-object/taskMailApi', () => ({ taskMailApi: { get: mailGet, version: vi.fn(), save: vi.fn(), sync: vi.fn(), review: vi.fn() } }))
 
+vi.mock('@/views/task-object/WorkbenchAssistant', () => ({ default: () => null }))
 vi.mock('@/components/PdfSourceViewer', () => ({ default: () => null }))
-vi.mock('@/business-review/SupplementDocuments', () => ({ default: () => null }))
-vi.mock('@/views/task-object/MaterialSidebar', () => ({ default: () => null }))
+vi.mock('@/business-review/SupplementDocuments', () => ({ default: (props: { replacementTarget?: { doc_code: string } }) => <div data-testid="material-upload">{props.replacementTarget?.doc_code ?? 'new-material'}</div> }))
+vi.mock('@/views/task-object/MaterialSidebar', async importOriginal => ({
+  ...await importOriginal<typeof import('@/views/task-object/MaterialSidebar')>(),
+  default: (props: { canManageMaterials?: boolean; onAddMaterial?: () => void }) => props.canManageMaterials ? <button onClick={props.onAddMaterial}>新增材料测试入口</button> : null,
+}))
 vi.mock('@/views/task-object/ParsingEvidencePanel', () => ({ default: () => null }))
-const panelSnapshot = vi.hoisted(() => ({ changed: null as null | ((run: typeof syntheticRun) => void) }))
-vi.mock('@/views/task-object/BusinessReviewPanel', () => ({ default: (props: { onReviewChanged: (run: typeof syntheticRun) => void }) => {
+const panelSnapshot = vi.hoisted(() => ({ changed: null as null | ((run: typeof syntheticRun) => void), review: null as null | typeof syntheticRun }))
+vi.mock('@/views/task-object/BusinessReviewPanel', () => ({ default: (props: { review: typeof syntheticRun; onReviewChanged: (run: typeof syntheticRun) => void }) => {
+  panelSnapshot.review = props.review
   panelSnapshot.changed = props.onReviewChanged
   return null
 } }))
@@ -109,116 +121,114 @@ function expectActive(key: string) {
   return panel!
 }
 
-describe('TaskObjectView report download', () => {
+// The previous suite exercised a removed final tab, locally fabricated mail and
+// process-report UI. This suite follows the integrated two-tab workspace and the
+// persisted mail contract; transport cancellation remains in api-cancel-silent.
+const task = { id: 6, task_code: '2026-0006', status: 'to_recheck', borrower: '测试客户',
+  customer_name: '测试客户', customer_no: 'C-0006', drawdown_currency: 'CNY',
+  drawdown_amount: '100', documents: [], result_counts: {} }
+const mail: TaskMailSnapshot = {
+  current: { id: 7, task_id: 6, parent_version_id: null, review_run_id: 6, input_hash: 'saved-mail-input',
+    findings_hash: 'saved-findings', origin: 'maker', actor_id: 1, changes_summary: '已保存正式邮件',
+    created_at: '2026-11-10T12:00:00Z', language: 'zh', recipient: 'isolated@example.test',
+    subject: '已保存主题', body: '已保存的正式正文，不从当前结论临时拼接。' },
+  versions: [], current_review: { run_id: 6, input_hash: 'saved-mail-input', findings_hash: 'saved-findings', is_current: true },
+  task_input_hash: 'saved-mail-input', sync_status: 'synced', sync_error: null,
+  reviewed: false, review_record: null, can_edit: false, can_review: true,
+}
+async function ready() {
+  await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+  await waitFor(() => expect(panelSnapshot.review).not.toBeNull())
+}
+
+describe('integrated task workspace and its saved exports', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    taskDetail.mockResolvedValue({
-      id: 6, task_code: '2026-0006', status: 'to_recheck', borrower: '测试客户',
-      customer_name: '测试客户', customer_no: 'C-0006', drawdown_currency: 'CNY',
-      drawdown_amount: '100', documents: [], result_counts: {},
-    })
-    getResults.mockResolvedValue([])
-    businessReview.mockResolvedValue({
-      run_id: 1,
-      status: 'needs_review',
-      is_current: true,
-      findings: [],
-    })
-    downloadProcessReport.mockResolvedValue({ text: async () => '<html><body>report</body></html>' } as Blob)
-    Object.defineProperty(URL, 'createObjectURL', {
-      configurable: true,
-      value: vi.fn(() => 'blob:test-report'),
-    })
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      configurable: true,
-      value: vi.fn(),
-    })
+    authRole.value = 'reviewer'; panelSnapshot.review = null; panelSnapshot.changed = null
+    taskDetail.mockResolvedValue(structuredClone(task)); getResults.mockResolvedValue([])
+    businessReview.mockResolvedValue({ ...syntheticRun, task_code: task.task_code,
+      findings: [syntheticFinding('pass')] })
+    mailGet.mockResolvedValue(structuredClone(mail)); exportExcel.mockResolvedValue(undefined)
+    httpGet.mockImplementation(async (url: string) => ({ data: url.endsWith('/associations')
+      ? { task_code: task.task_code, required: false, confirmed: false, status: 'not_required', groups: [], materials: [], events: [] }
+      : [] }))
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:test-export') })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   })
 
-  it.each(['recorded', 'legacy'] as const)('version binding: exports the backend %s DTO through the actual page', async kind => {
+  it('material modal opens from the material entry even before any review exists', async () => {
+    authRole.value = 'operator'
+    taskDetail.mockResolvedValue({ ...task, status: 'pending' })
+    businessReview.mockRejectedValue(new Error('no review response yet'))
+    mountTask('/tasks/2026-0006')
+    fireEvent.click(await screen.findByRole('button', { name: '新增材料测试入口' }))
+    expect(await screen.findByRole('dialog', { name: '新增材料或补充说明' })).toBeTruthy()
+    expect(screen.getByTestId('material-upload').textContent).toBe('new-material')
+    expect(screen.getByText('当前材料版本未取得，请刷新后再操作。')).toBeTruthy()
+  })
+
+  it.each(['recorded', 'legacy'] as const)('exports the saved mail identity even when current rule metadata is %s', async kind => {
     const binding = serverVersions[kind] as BusinessReviewVersion
-    const mailClicks: { connected: boolean; filename: string }[] = []
-    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) {
-      mailClicks.push({ connected: this.isConnected, filename: this.download })
-    })
-    businessReview.mockResolvedValue({ ...syntheticRun, task_code: serverVersions.task_code,
-      run_id: binding.run_id, input_hash: binding.input_hash, review_version: binding,
-      findings: [syntheticFinding('needs_review', 'version-binding')] })
+    businessReview.mockResolvedValue({ ...syntheticRun, run_id: 45, review_version: binding,
+      findings: [syntheticFinding('needs_review', 'newer-review')] })
     mountTask('/tasks/2026-0006?tab=final')
-    await screen.findByText(`草稿依据：审核记录 #6；${kind === 'recorded' ? '已记录规则版本' : '规则版本未记录或无效'}`)
-    await waitFor(() => expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value)
-      .toContain('当前理由 version-binding'))
-    fireEvent.click(screen.getByRole('button', { name: /下载邮件草稿 .eml/ }))
-    expect(mailClicks).toContainEqual({ connected: true, filename: 'feedback-2026-0006.eml' })
-    const blob = vi.mocked(URL.createObjectURL).mock.calls.at(-1)![0] as Blob
+    const body = await screen.findByRole('textbox', { name: '正式邮件正文' }) as HTMLTextAreaElement
+    await waitFor(() => expect(body.value).toBe(mail.current!.body))
+    expect(body.readOnly).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '下载邮件草稿 .eml' }))
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1)
+    const link = vi.mocked(HTMLAnchorElement.prototype.click).mock.instances[0] as HTMLAnchorElement
+    expect(link.download).toBe('2026-0006-mail-v7.eml')
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob
     const eml = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = () => reject(reader.error)
-      reader.readAsText(blob)
+      const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsText(blob)
     })
     expect(eml).toContain('X-Unsent: 1')
-    expect(eml).toContain(`X-HBCN-Review-Run: ${binding.run_id}`)
-    expect(eml).toContain(`X-HBCN-Review-Input-Hash: ${binding.input_hash}`)
-    expect(eml).toContain(`X-HBCN-Review-Binding-Hash: ${binding.binding_hash}`)
-    expect(eml).toContain(`X-HBCN-Review-Rule-Snapshot-Status: ${binding.rule_snapshot_status}`)
-    expect(eml).toContain(`X-HBCN-Review-Rule-Snapshot-Hash: ${binding.rule_snapshot_hash ?? 'unknown'}`)
+    expect(eml).toContain('X-HBCN-Review-Run: 6')
+    expect(eml).toContain('X-HBCN-Review-Input-Hash: saved-mail-input')
+    expect(eml).toContain('X-HBCN-Review-Rule-Snapshot-Status: not_recorded')
+    expect(eml).not.toContain('X-HBCN-Review-Run: 45')
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-export')
     expect(downloadProcessReport).not.toHaveBeenCalled()
   })
 
-  it('补件链接直接进入最终回复页，不要求用户手动寻找补件入口', async () => {
-    taskDetail.mockResolvedValue({
-      id: 6, task_code: '2026-0006', status: 'need_supplement', borrower: '隔离补件客户',
-      review_comment: '请补充已退回的材料', documents: [], result_counts: {},
-    })
-    businessReview.mockResolvedValue({
-      ...syntheticRun, run_id: 5, task_code: '2026-0006',
-      findings: [syntheticFinding('needs_review', 'pending-supplement')],
-    })
-    mountTask('/tasks/2026-0006?tab=final')
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    await waitFor(() => expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）'))
-    expect(screen.getByText('退回待补件')).toBeTruthy()
-    expect(document.querySelector('.task-review-current-status')?.textContent).toContain('1 项待核实')
-    expect((screen.getByRole('button', { name: /审核通过，归档/ }) as HTMLButtonElement).disabled).toBe(true)
-    expect(downloadProcessReport).not.toHaveBeenCalled()
+  it('keeps only two tabs and embeds the saved reply in the review page', async () => {
+    mountTask('/tasks/2026-0006?tab=final'); await ready()
+    expectActive('review')
+    expect(document.querySelectorAll('[role="tab"]')).toHaveLength(2)
+    expect(screen.queryByRole('tab', { name: /回复邮件/ })).toBeNull()
+    expect(await screen.findByRole('textbox', { name: '正式邮件正文' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '回复邮件' })).toBeTruthy()
   })
 
-  it('详情读取失败不渲染空任务，刷新后恢复', async () => {
+  it('shows a read failure and disables case actions until detail is refreshed', async () => {
     taskDetail.mockRejectedValue(new Error('isolated read unavailable'))
-    mountTask('/tasks/2026-0006?tab=final')
-    await screen.findByText('任务详情暂不可用')
-    expect(screen.queryByText('客户待核实')).toBeNull()
-    expect(screen.queryByRole('button', { name: /审核通过，归档/ })).toBeNull()
-    taskDetail.mockResolvedValue({
-      id: 6, task_code: '2026-0006', status: 'need_supplement', borrower: '读取恢复的客户',
-      documents: [], result_counts: {},
-    })
+    mountTask(); await screen.findByText('任务详情暂不可用')
+    expect((screen.getByRole('button', { name: /关闭归档/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '导出明细' }) as HTMLButtonElement).disabled).toBe(true)
+    taskDetail.mockResolvedValue(task)
     fireEvent.click(screen.getByRole('button', { name: '刷新任务详情' }))
-    await waitFor(() => expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）'))
-    expect(screen.getByText('退回待补件')).toBeTruthy()
-    expect(screen.queryByText('任务详情暂不可用')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('任务详情暂不可用')).toBeNull())
+    expect((screen.getByRole('button', { name: '导出明细' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('规则结果读取失败保留材料和独立审核，只刷新失败结果', async () => {
+  it('refreshes only failed rule reads while retaining independent mail and review', async () => {
     getResults.mockRejectedValue(new Error('isolated results timeout'))
-    mountTask('/tasks/2026-0006?tab=final')
-    await screen.findByText('原规则核对结果暂不可用，任务材料和业务审核仍可查看')
-    expect(screen.queryByText('任务详情暂不可用')).toBeNull()
-    expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）')
-    const detailReads = taskDetail.mock.calls.length
-    const reviewReads = businessReview.mock.calls.length
+    mountTask(); await screen.findByText('规则比对读取失败')
+    expect(await screen.findByRole('textbox', { name: '正式邮件正文' })).toBeTruthy()
+    const detailReads = taskDetail.mock.calls.length, reviewReads = businessReview.mock.calls.length
     getResults.mockResolvedValue([])
     fireEvent.click(screen.getByRole('button', { name: '刷新核对结果' }))
-    await waitFor(() => expect(screen.queryByText('原规则核对结果暂不可用，任务材料和业务审核仍可查看')).toBeNull())
-    expect(taskDetail).toHaveBeenCalledTimes(detailReads)
-    expect(businessReview).toHaveBeenCalledTimes(reviewReads)
+    await waitFor(() => expect(screen.queryByText('规则比对读取失败')).toBeNull())
+    expect(taskDetail).toHaveBeenCalledTimes(detailReads); expect(businessReview).toHaveBeenCalledTimes(reviewReads)
   })
 
-  it('统一后端状态：字段重识别queued只确认受理，不误判无结果为失败', async () => {
-    const detail = { id: 6, task_code: '2026-0006', status: 'to_recheck', borrower: '隔离合成', documents: [], result_counts: {} }
-    const snapshot = { is_current: false, findings: [], advisories: {}, decision_model: {
+  it('accepts queued field recognition without reporting a missing-result failure', async () => {
+    authRole.value = 'operator'
+    const detail = { ...task, status: 'pending' }
+    taskDetail.mockResolvedValue(detail)
+    const snapshot = { ...syntheticRun, is_current: false, findings: [], decision_model: {
       status: 'partial', threshold: .9, field_resolution: { errors: [{ code: 'ISOLATED_PREVIOUS_ERROR' }] },
     } }
     businessReview.mockResolvedValue(snapshot)
@@ -227,242 +237,106 @@ describe('TaskObjectView report download', () => {
       businessReview.mockResolvedValue({ ...snapshot, execution })
       return { status: 'queued', task: detail, task_code: detail.task_code, task_id: detail.id, changed: false, execution }
     })
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('parsing-evidence'))
-    fireEvent.click(await screen.findByRole('button', { name: '重新识别字段' }))
-    await screen.findByText('服务端执行状态：排队中')
+    mountTask(); await ready(); fireEvent.click(tab('parsing-evidence'))
+    fireEvent.click(await screen.findByRole('button', { name: '重新识别并继续审核' }))
+    await screen.findByText('已排队，等待后台处理')
     expect(refreshParsing).toHaveBeenCalledExactlyOnceWith('2026-0006', undefined)
-    expect((screen.getByRole('button', { name: '重新识别字段' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '重新识别并继续审核' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByText(/未收到可确认的 AI 字段处理结果/)).toBeNull()
-  })
-
-  it('顶部、最终提示和草稿使用当前持久审核，原规则仍明确保留 (isolated synthetic)', async () => {
-    businessReview.mockResolvedValue({ ...syntheticRun, task_code: '2026-0006' })
-    getResults.mockResolvedValue(oldRuleResults)
-    const view = mountTask()
-    await waitFor(() => expect(view.container.querySelector('.task-review-current-status')?.textContent)
-      .toContain('4 项通过 · 3 项不通过 · 2 项不适用 · 31 项待核实'))
-    expect(view.container.querySelector('.task-review-current-status')?.textContent).not.toContain('7 项')
-    expect(view.container.querySelector('.review-rule-count')?.textContent).toContain('显示')
-    fireEvent.click(tab('final'))
-    expect(await screen.findByText(/当前审核存在 3 项不通过，31 项待核实/)).toBeTruthy()
-    await waitFor(() => expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value).toContain('当前理由 fail-0'))
-    expect((screen.getByLabelText('邮件正文') as HTMLTextAreaElement).value).not.toContain('旧字段缺失')
-    expect(screen.queryByText(/存在 7 项不通过/)).toBeNull()
   })
 
   it.each([
     { name: '原规则fail计数不阻挡当前结果', raw: oldRuleResults, findings: [syntheticFinding('pass')], current: true, disabled: false },
     { name: '原规则空表不另设门槛', raw: [], findings: [syntheticFinding('pass')], current: true, disabled: false },
-    { name: '后端未要求处置不从fail再裁决', raw: oldRuleResults,
-      findings: [{ ...syntheticFinding('fail'), requires_resolution: false }], current: true, disabled: false },
-    { name: '硬边界原因仍阻挡', raw: [],
-      findings: [{ ...syntheticFinding('pass'), completion_blocked_reason: '隔离硬边界原因' }], current: true, disabled: true },
+    { name: '后端未要求处置不从fail再裁决', raw: oldRuleResults, findings: [{ ...syntheticFinding('fail'), requires_resolution: false }], current: true, disabled: false },
+    { name: '硬边界原因仍阻挡', raw: [], findings: [{ ...syntheticFinding('pass'), completion_blocked_reason: '隔离硬边界原因' }], current: true, disabled: true },
     { name: '后端未处置项仍阻挡', raw: [], findings: [syntheticFinding('needs_review')], current: true, disabled: true },
     { name: '失效审核版本仍阻挡', raw: [], findings: [syntheticFinding('pass')], current: false, disabled: true },
     { name: '空审核结果不认定完成', raw: [], findings: [], current: true, disabled: true },
-  ])('单轮减法：终审按钮遵循当前版本与后端原因：$name', async ({ raw, findings, current, disabled }) => {
-    businessReview.mockResolvedValue({ ...syntheticRun, status: disabled ? 'needs_review' : 'ready_for_approval',
-      is_current: current, findings })
+  ])('归档遵循当前版本与后端原因：$name', async ({ raw, findings, current, disabled }) => {
+    businessReview.mockResolvedValue({ ...syntheticRun, status: disabled ? 'needs_review' : 'ready_for_approval', is_current: current, findings })
     getResults.mockResolvedValue(raw)
-    const view = mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    await waitFor(() => expect(view.container.querySelector('.task-review-current-status')?.textContent)
-      .toContain(current && findings.length ? '当前审核：' : '尚无当前有效审核结论'))
-    fireEvent.click(tab('final'))
-    expect((screen.getByRole('button', { name: /审核通过，归档/ }) as HTMLButtonElement).disabled).toBe(disabled)
-    if (findings.some(finding => finding.completion_blocked_reason)) {
-      expect(screen.getByText(/当前审核仍有 1 项待处置/)).toBeTruthy()
-    }
+    mountTask(); await ready()
+    expect((screen.getByRole('button', { name: /关闭归档/ }) as HTMLButtonElement).disabled).toBe(disabled)
+    expect(completeTask).not.toHaveBeenCalled()
+  })
+
+  it('records archive only after the checker explicitly confirms the dialog', async () => {
+    completeTask.mockResolvedValue({ ...task, status: 'completed' })
+    mountTask(); await ready()
+    fireEvent.click(screen.getByRole('button', { name: /关闭归档/ }))
+    const dialog = await screen.findByRole('dialog', { name: '关闭并归档当前任务' })
+    expect(completeTask).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '确认归档' }))
+    await waitFor(() => expect(completeTask).toHaveBeenCalledExactlyOnceWith('2026-0006', ''))
+    expect(dialog.textContent).toContain('此操作不执行实际放款')
   })
 
   it('does not let an earlier parent GET replace a newer panel snapshot', async () => {
     const pending: ((run: typeof syntheticRun) => void)[] = []
     businessReview.mockImplementation(() => new Promise(resolve => pending.push(resolve)))
-    const view = mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    await waitFor(() => expect(pending.length).toBeGreaterThan(0))
-    fireEvent.click(screen.getByText(/审核结论、证据与处置/))
+    mountTask(); await waitFor(() => expect(pending.length).toBeGreaterThan(0))
     await waitFor(() => expect(panelSnapshot.changed).toBeTypeOf('function'))
-    const newer = { ...syntheticRun, run_id: 46, task_code: '2026-0006', findings: [syntheticRun.findings[0]] }
+    const newer = { ...syntheticRun, run_id: 46, task_code: task.task_code, findings: [syntheticFinding('pass')] }
     act(() => panelSnapshot.changed!(newer))
-    expect(view.container.querySelector('.task-review-current-status')?.textContent).toContain('1 项通过 · 0 项不通过')
-    await act(async () => { pending.forEach(resolve => resolve({ ...syntheticRun, task_code: '2026-0006' })) })
-    expect(view.container.querySelector('.task-review-current-status')?.textContent).toContain('1 项通过 · 0 项不通过')
-  })
-  it('calls the process-report API from the enabled final-tab button', async () => {
-    mountTask()
-
-    await waitFor(() => expect(businessReview).toHaveBeenCalledWith('2026-0006', { silent: false }))
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('final'))
-
-    const button = [...document.querySelectorAll<HTMLButtonElement>('.ant-tabs-tabpane-active button')]
-      .find((candidate) => candidate.textContent?.includes('下载审核过程报告（含未决项）'))
-    expect(button).toBeDefined()
-    expect(button?.disabled).toBe(false)
-    fireEvent.click(button!)
-
-    await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006', { silent: true }))
-    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    expect(panelSnapshot.review?.run_id).toBe(46)
+    await act(async () => { pending.forEach(resolve => resolve({ ...syntheticRun, task_code: task.task_code })) })
+    expect(panelSnapshot.review?.run_id).toBe(46)
+    expect(panelSnapshot.review?.findings).toEqual(newer.findings)
   })
 
-  it('未核实或旧版结果不禁用含未决过程报告入口', async () => {
-    businessReview.mockResolvedValue({ run_id: 1, status: 'needs_review', is_current: false, findings: [], decision_model: { status: 'pending' } })
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('final'))
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.ant-tabs-tabpane-active button')]
-      .filter(button => button.textContent?.includes('审核过程报告（含未决项）'))
-    expect(buttons).toHaveLength(2)
-    expect(buttons.every(button => !button.disabled)).toBe(true)
-    fireEvent.click(buttons.find(button => button.textContent?.includes('下载'))!)
-    await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006', { silent: true }))
+  it.each([true, false])('exports only the HSBC Excel when review current=%s', async current => {
+    businessReview.mockResolvedValue({ ...syntheticRun, is_current: current })
+    mountTask(); await ready()
+    expect(screen.getAllByRole('button', { name: '导出明细' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '导出明细' }))
+    await waitFor(() => expect(exportExcel).toHaveBeenCalledExactlyOnceWith('2026-0006'))
+    expect(downloadProcessReport).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /审核过程报告/ })).toBeNull()
   })
 
-  it('previews the process report in a sandboxed dialog and releases its blob on close', async () => {
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('final'))
-
-    const button = screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ })
-    fireEvent.click(button)
-
-    await waitFor(() => expect(downloadProcessReport).toHaveBeenCalledWith('2026-0006', { silent: true, signal: expect.any(AbortSignal) }))
-    const dialog = await screen.findByRole('dialog')
-    await waitFor(() => expect(dialog.querySelector('iframe')).not.toBeNull())
-    const frame = dialog.querySelector<HTMLIFrameElement>('iframe[title="审核过程报告预览"]')
-    expect(frame).not.toBeNull()
-    expect(frame?.getAttribute('sandbox')).toBe('')
-    expect(dialog.contains(screen.getByText('审核过程报告（含未决项）'))).toBe(true)
-
-    fireEvent.click(dialog.querySelector<HTMLButtonElement>('.ant-modal-close')!)
-    await waitFor(() => expect(document.querySelector('iframe[title="审核过程报告预览"]')).toBeNull())
+  it('disables the Excel button during export and lets a failed export be retried', async () => {
+    let reject!: (error: Error) => void
+    exportExcel.mockReturnValueOnce(new Promise((_resolve, rejectNext) => { reject = rejectNext }))
+    mountTask(); await ready()
+    fireEvent.click(screen.getByRole('button', { name: '导出明细' }))
+    expect((screen.getByRole('button', { name: '导出中…' }) as HTMLButtonElement).disabled).toBe(true)
+    // Ant Design's message handle is thenable. The exporter catch returns it,
+    // so its finally runs after the toast closes; advance that UI timer only.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => reject(new Error('isolated export failed')))
+      expect(screen.getByText('isolated export failed')).toBeTruthy()
+      await act(async () => { await vi.advanceTimersByTimeAsync(3500) })
+    } finally { vi.useRealTimers() }
+    fireEvent.click(screen.getByRole('button', { name: '导出明细' }))
+    await waitFor(() => expect(exportExcel).toHaveBeenCalledTimes(2))
   })
 
-  it('shows a visible error when process report preview fails', async () => {
-    downloadProcessReport.mockRejectedValueOnce(new Error('network'))
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('final'))
-    fireEvent.click(screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ }))
-
-    const error = await screen.findByText('network')
-    expect((await screen.findByRole('dialog')).contains(error)).toBe(true)
-  })
-
-  it('加载中可关闭取消，重新打开后旧请求迟到不能覆盖新报告', async () => {
-    let finishOld!: (value: Blob) => void
-    downloadProcessReport.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve }))
-    mountTask('/?tab=final')
-    const button = await screen.findByRole('button', { name: /查看审核过程报告（含未决项）/ })
-    fireEvent.click(button)
-    const dialog = await screen.findByRole('dialog')
-    expect(dialog.textContent).toContain('正在读取审核过程报告')
-    const signal = downloadProcessReport.mock.calls[0][1].signal as AbortSignal
-    fireEvent.click(dialog.querySelector<HTMLButtonElement>('.ant-modal-close')!)
-    expect(signal.aborted).toBe(true)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    fireEvent.click(button)
-    await waitFor(() => expect(document.querySelector('iframe')?.getAttribute('srcdoc')).toContain('report'))
-    await act(async () => finishOld({ text: async () => 'OLD REPORT' } as Blob))
-    expect(document.querySelector('iframe')?.getAttribute('srcdoc')).not.toContain('OLD REPORT')
-    expect(downloadProcessReport).toHaveBeenCalledTimes(2)
-  })
-
-  it('离开页面中止预览，迟到下载不会弹出文件', async () => {
-    let finishPreview!: (value: Blob) => void
-    let finishDownload!: (value: Blob) => void
-    downloadProcessReport.mockReturnValueOnce(new Promise(resolve => { finishPreview = resolve }))
-      .mockReturnValueOnce(new Promise(resolve => { finishDownload = resolve }))
-    const view = mountTask('/?tab=final')
-    fireEvent.click(await screen.findByRole('button', { name: /查看审核过程报告（含未决项）/ }))
-    const signal = downloadProcessReport.mock.calls[0][1].signal as AbortSignal
-    fireEvent.click(screen.getByRole('button', { name: /下载审核过程报告（含未决项）/ }))
-    view.unmount()
-    expect(signal.aborted).toBe(true)
-    await act(async () => {
-      finishPreview({ text: async () => 'OLD REPORT' } as Blob)
-      finishDownload(new Blob(['OLD DOWNLOAD']))
-    })
-    expect(URL.createObjectURL).not.toHaveBeenCalled()
-    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
-  })
-
-  it('无审核批次时报告尚未生成，查看和下载均不发请求', async () => {
+  it('can export current materials without any previous review run', async () => {
     businessReview.mockResolvedValue({ status: 'not_run', is_current: false, findings: [] })
-    mountTask()
-    await screen.findByText('审核过程报告尚未生成，请等待首轮审核结果。')
-    expect(screen.queryByText(/可查看或下载含未决项的过程报告/)).toBeNull()
-    fireEvent.click(tab('final'))
-    for (const action of ['查看', '下载']) {
-      const button = screen.getByRole('button', { name: new RegExp(`${action}审核过程报告（尚未生成）`) }) as HTMLButtonElement
-      expect(button.disabled).toBe(true)
-      fireEvent.click(button)
-    }
-    expect(downloadProcessReport).not.toHaveBeenCalled()
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it.each(['查看', '下载'])('%s遇到无审核记录409时解释等待审核，不误导刷新', async action => {
-    const json = JSON.stringify({ detail: '尚无审核记录可导出过程报告' })
-    // jsdom Blob lacks text(); preserve the browser Blob contract for the binary error response.
-    const data = Object.assign(new Blob([json], { type: 'application/json' }), { text: async () => json })
-    downloadProcessReport.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 409'), {
-      isAxiosError: true, response: { status: 409, data },
-    }))
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('final'))
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`${action}审核过程报告（含未决项）`) }))
-    await screen.findByText('审核过程报告尚未生成，请等待首轮审核结果。')
-    expect(screen.queryByText(/请刷新状态后再操作/)).toBeNull()
-  })
-
-  it('报告请求遇到已归档409时保留最终报告指引', async () => {
-    downloadProcessReport.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 409'), {
-      isAxiosError: true, response: { status: 409, data: { detail: '已归档任务请下载最终审核报告' } },
-    }))
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    fireEvent.click(tab('final'))
-    fireEvent.click(screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ }))
-    await screen.findByText('已归档任务请下载最终审核报告')
-    expect(screen.queryByText('审核过程报告尚未生成，请等待首轮审核结果。')).toBeNull()
-  })
-
-  it('switches all three controlled tabs and their panels with native DOM clicks', async () => {
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    expect(expectActive('review').querySelector('.tbo')).not.toBeNull()
-
-    for (const key of ['parsing-evidence', 'review', 'final', 'review', 'parsing-evidence', 'final']) {
-      act(() => tab(key).click())
-      await waitFor(() => expectActive(key))
-      expect(!!expectActive(key).querySelector('.tbo')).toBe(key === 'review')
-    }
-    expect(expectActive('final').textContent).toContain('下载审核过程报告（含未决项）')
+    mountTask(); await ready()
+    fireEvent.click(screen.getByRole('button', { name: '导出明细' }))
+    await waitFor(() => expect(exportExcel).toHaveBeenCalledExactlyOnceWith('2026-0006'))
     expect(downloadProcessReport).not.toHaveBeenCalled()
   })
 
-  it('keeps the chosen tab when the pending review snapshot arrives', async () => {
+  it('switches both controlled tabs and keeps the mail in the review panel', async () => {
+    mountTask(); await ready()
+    for (const key of ['parsing-evidence', 'review', 'parsing-evidence', 'review']) {
+      act(() => tab(key).click()); expectActive(key)
+    }
+    expect(expectActive('review').querySelector('.review-mail-footer')).not.toBeNull()
+    expect(await screen.findByRole('textbox', { name: '正式邮件正文' })).toBeTruthy()
+  })
+
+  it('keeps the selected parsing tab when the pending review arrives', async () => {
     let finishReview!: (value: typeof syntheticRun) => void
     businessReview.mockImplementation(() => new Promise(resolve => { finishReview = resolve }))
-    mountTask()
-    await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
-    act(() => tab('final').click())
-    expectActive('final')
-    const pendingButton = screen.getByRole('button', { name: /查看审核过程报告（待确认）/ }) as HTMLButtonElement
-    expect(pendingButton.disabled).toBe(true)
-    fireEvent.click(pendingButton)
-    expect(downloadProcessReport).not.toHaveBeenCalled()
-
-    await act(async () => { finishReview({ ...syntheticRun, findings: [] }) })
-    expectActive('final')
-    const button = screen.getByRole('button', { name: /查看审核过程报告（含未决项）/ }) as HTMLButtonElement
-    expect(button.disabled).toBe(false)
-    act(() => tab('parsing-evidence').click())
+    mountTask(); await waitFor(() => expect(document.querySelector('.ant-card-loading')).toBeNull())
+    act(() => tab('parsing-evidence').click()); expectActive('parsing-evidence')
+    await act(async () => finishReview(syntheticRun))
     expectActive('parsing-evidence')
+    act(() => tab('review').click()); expectActive('review')
   })
 })

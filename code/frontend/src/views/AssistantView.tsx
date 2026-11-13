@@ -260,7 +260,13 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const [filesOpen, setFilesOpen] = useState(false)
   const [activeTool, setActiveTool] = useState('聊天')
   const panel = useRef<HTMLElement>(null)
-  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  const [attachmentUploads, setAttachmentUploads] = useState<ReadonlyMap<number,number>>(()=>new Map())
+  const uploadingAttachment = assistant.activeId!==null && (attachmentUploads.get(assistant.activeId)||0)>0
+  const setAttachmentUploading = (sessionId:number, uploading:boolean) => setAttachmentUploads(current=>{
+    const next=new Map(current),count=Math.max(0,(current.get(sessionId)||0)+(uploading?1:-1))
+    if(count)next.set(sessionId,count);else next.delete(sessionId)
+    return next
+  })
   const [stoppingRun, setStoppingRun] = useState<string | null>(null)
   const [stopError, setStopError] = useState<{ sessionId: number; message: string } | null>(null)
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
@@ -582,7 +588,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
           {workbench && !assistant.loading && !assistant.capabilities?.configured && <AssistantNotice type="warning" title="模型服务状态待确认" detail={assistant.capabilities?.message || '暂未确认模型服务状态。'} action={<Button size="small" onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}
           {!workbench && !assistant.loading && !assistant.capabilities?.configured && <AssistantNotice type="warning" title="暂未确认助手服务状态" detail={assistant.capabilities?.message || '暂未确认助手服务状态，请重新检查。'}
             action={<Button size="small" icon={<ReloadOutlined />} onClick={() => void assistant.refreshCapabilities()}>重新检查</Button>} />}
-          {!workbench && messageMode==='问 AI'&&<ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled||Boolean(assistant.activeRun)} onUploading={setUploadingAttachment} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`}/>}
+          {!workbench && messageMode==='问 AI'&&<ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled||Boolean(assistant.activeRun)} uploading={uploadingAttachment} onUploading={setAttachmentUploading} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`}/>}
           {workbench && references.length > 0 && <div className="hy-composer-references" aria-label="待发送引用">{references.map(item => <Tag key={item.key} closable title={item.text} onClose={() => setReferences(items => items.filter(reference => reference.key !== item.key))}><FileTextOutlined /> {item.label}</Tag>)}</div>}
           <Sender value={draft} onChange={setDraft} onSubmit={uploadingAttachment?undefined:(value) => submit(value)} onCancel={assistant.stop}
             loading={assistant.sending} disabled={assistant.loading || assistant.switching || uploadingAttachment}
@@ -597,7 +603,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
                 <Button block size="small" aria-label="引用当前材料或比对项" disabled={!context} icon={<FileTextOutlined />} onClick={() => { if (context) addReference(context); setFilesOpen(false) }}>引用当前材料或比对项</Button>
                 <Button block size="small" aria-label="引用选中文字" disabled={!selectedText} icon={<PlusOutlined />} onClick={() => { addReference({key:'selection:'+selectedText,label:'选中文字',text:selectedText}); setFilesOpen(false) }}>引用选中文字</Button>
                 {selectedText && <blockquote>{selectedText}</blockquote>}
-                <ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled || Boolean(assistant.activeRun)} onUploading={setUploadingAttachment} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`} />
+                <ConversationFiles sessionId={assistant.activeId} ensureSession={assistant.prepareWorkspace} disabled={disabled || Boolean(assistant.activeRun)} uploading={uploadingAttachment} onUploading={setAttachmentUploading} revision={`${assistant.messages.length}:${assistant.sending}:${assistant.activeRun?.id||''}`} />
               </div>}><Button type="text" size="small" icon={<PaperClipOutlined />} aria-label="引用与附件" title="引用当前材料、选中文字，或添加附件" /></Popover>
               <Dropdown trigger={['click']} menu={{items:[{key:'organize',label:'AI 整理咨询稿',disabled:!draft.trim() || disabled || uploadingAttachment || waitingForRun}],onClick:({key})=>{if(key==='organize')submit(draft,true)}}}><Button type="text" size="small" aria-label="更多咨询操作" title="更多操作" icon={<MoreOutlined />} /></Dropdown>
               <Tooltip title="Enter 发送，Shift + Enter 换行。引用不会自动发送；可将答复带入输入框修改后再发给协作成员。附件支持 PDF、Excel、CSV、TXT、JSON，暂不支持图片。聊天仅解释，不操作审核流程。"><Button type="text" size="small" aria-label="输入与引用说明" icon={<InfoCircleOutlined />} /></Tooltip>

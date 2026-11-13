@@ -21,6 +21,8 @@ def _completion_cause(finding):
 
 
 def blocking_reason(finding):
+    if finding.get("pending_review"):
+        return "材料已修改，本项尚未重新审核"
     # Initial AI results can explain a different input/unit/scope. Final
     # approval still requires a recorded disposition of original hard failures.
     if finding.get('hard_rule_difference') and not finding.get('resolution'):

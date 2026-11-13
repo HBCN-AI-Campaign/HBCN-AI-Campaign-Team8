@@ -4,12 +4,13 @@ import { runInNewContext } from "node:vm"
 import { APPROVED_MODELS, providerModels } from "./model-config"
 
 test("approved model uses catalog context and keeps the project's output cap", () => {
-  expect(APPROVED_MODELS).toEqual(["deepseek-v4.1-flash", "glm-5.3"])
+  expect(APPROVED_MODELS).toEqual(["deepseek-v4.1-flash", "glm-5.3", "qwen3.8-flash"])
   expect(providerModels("deepseek-v4.1-flash")).toEqual({
     "deepseek-v4.1-flash": { name: "deepseek-v4.1-flash", limit: { context: 1_000_000, output: 32_000 } },
     "glm-5.3": { name: "glm-5.3", limit: { context: 1_000_000, output: 32_000 } },
+    "qwen3.8-flash": { name: "qwen3.8-flash", limit: { context: 1_000_000, output: 32_000 } },
   })
-  for (const id of ["", "qwen3.8-flash", "deepseek-v4-flash", "deepseek-v4.1-flash-typo"]) {
+  for (const id of ["", "qwen3.8-max", "deepseek-v4-flash", "deepseek-v4.1-flash-typo"]) {
     expect(() => providerModels(id)).toThrow("Unapproved runtime model")
   }
 })
@@ -18,7 +19,8 @@ test("actual getHost passes model limits to SDK creation and caches the host", a
   // Execute the actual function without index.ts's workspace/server bootstrap.
   // The SDK factory is an in-memory capture; no SDK host, sockets or model calls exist.
   const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8")
-  const getHost = source.slice(source.indexOf("function getHost() {"), source.indexOf("function sendSse("))
+  const getHostTs = source.slice(source.indexOf("function getHost() {"), source.indexOf("function sendSse("))
+  const getHost = new Bun.Transpiler({ loader: "ts" }).transformSync(getHostTs)
   expect(getHost.startsWith("function getHost() {")).toBe(true)
   const calls: Array<{ config: { content: string } }> = []
   const registrations: Array<Record<string, any>> = []
@@ -28,6 +30,7 @@ test("actual getHost passes model limits to SDK creation and caches the host", a
     permissions: [], businessPermissions: [], BUSINESS_RESULT_TOOL: 'submit_business_review_result',
     EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search", runtimePlugin: () => ({}), workspace: "offline-workspace",
     PKULAW_SERVER: "pkulaw-law-search", PKULAW_URL: "https://example.invalid/mcp-law-search-service",
+    waitForMcpCatalog: async () => ({ ready: true }),
     pkulawToken: "offline-placeholder", ragBaseURL: "http://127.0.0.1:8011", ragServiceToken: "offline-placeholder",
     OpenCode: { create: (options: { config: { content: string } }) => { calls.push(options); return host } } }
   const first = runInNewContext(getHost + "\ngetHost()", context)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { api } from '@/api'
-import type { BusinessReviewRun } from '@/types'
+import type { BusinessReviewRun, ExecutionInfo } from '@/types'
 
 /** One task-page snapshot for the summary, review panel and supplement version. */
 export function useBusinessReview(code: string, autoLoad = true) {
@@ -19,14 +19,17 @@ export function useBusinessReview(code: string, autoLoad = true) {
     version.current += 1
     // A mutation response supersedes reads started before that mutation.
     pending.current = null
-    pollingCode.current = ['queued', 'running'].includes(review.execution?.status ?? '') ? code : null
+    pollingCode.current = review.execution?.recovery_pending === true || ['queued', 'running'].includes(review.execution?.status ?? '') ? code : null
     setState({ code, review, loading: false, error: false })
   }, [code])
 
-  const load = useCallback(async (silent = false, afterChange = false): Promise<BusinessReviewRun | null> => {
+  const load = useCallback(async (silent = false, afterChange = false, acceptedExecution?: ExecutionInfo | null): Promise<BusinessReviewRun | null> => {
     if (currentCode.current !== code) return null
     const requestVersion = ++version.current
-    if (afterChange) { pending.current = null; pollingCode.current = null }
+    if (afterChange) {
+      pending.current = null
+      pollingCode.current = acceptedExecution?.recovery_pending === true || ['queued', 'running'].includes(acceptedExecution?.status ?? '') ? code : null
+    }
     if (!silent) setState(previous => ({ code,
       review: previous.code === code && !afterChange ? previous.review : null,
       loading: true, error: false }))
@@ -36,7 +39,7 @@ export function useBusinessReview(code: string, autoLoad = true) {
     try {
       const review = await request.promise
       if (requestVersion !== version.current || currentCode.current !== code) return null
-      pollingCode.current = ['queued', 'running'].includes(review.execution?.status ?? '') ? code : null
+      pollingCode.current = review.execution?.recovery_pending === true || ['queued', 'running'].includes(review.execution?.status ?? '') ? code : null
       setState({ code, review, loading: false, error: false })
       return review
     } catch (error) {
@@ -71,7 +74,7 @@ export function useBusinessReview(code: string, autoLoad = true) {
     try {
       const execution = await api.executionProgress(code)
       if (currentCode.current !== code || requestVersion !== version.current) return
-      if (!execution || !['queued', 'running'].includes(execution.status)) {
+      if (!execution || (execution.recovery_pending !== true && !['queued', 'running'].includes(execution.status))) {
         // Publish conclusions only after fetching the final committed review.
         await load(true)
         return

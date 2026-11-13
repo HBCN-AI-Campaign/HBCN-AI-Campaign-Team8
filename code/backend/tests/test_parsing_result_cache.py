@@ -78,6 +78,18 @@ class ResultCacheTests(unittest.TestCase):
         self.assertEqual(reused["source_sha256"], first["documents"][0]["source_sha256"])
         self.assertEqual(reused["doc_code"], "DRAWDOWN_INSTRUCTION-01")
 
+    def test_refresh_only_budget_preserves_cache_but_regional_ocr_change_reparses(self):
+        counter, fake = counting_document()
+        run_parse(self.settings(selective_visual_call_budget=2), self.upload, fake, "a" * 32)
+        reused=run_parse(self.settings(selective_visual_call_budget=0), self.upload, fake, "b" * 32)
+        self.assertEqual(counter["calls"],1)
+        self.assertTrue(reused["documents"][0]["cache"]["reused"])
+        self.assertEqual(reused["documents"][0]["cache"]["from_run_id"],"a" * 32)
+        changed=run_parse(self.settings(selective_visual_call_budget=0,regional_retry_pages=3),
+                          self.upload, fake, "c" * 32)
+        self.assertEqual(counter["calls"],2)
+        self.assertNotIn("cache",changed["documents"][0])
+
     def test_reused_document_carries_this_runs_upload_identity(self):
         counter, fake = counting_document()
         run_parse(self.settings(), self.upload, fake, "a" * 32)
@@ -182,9 +194,15 @@ class ResultCacheTests(unittest.TestCase):
         version = context_version(self.settings(), SCHEMA_VERSION, "DRAWDOWN_INSTRUCTION")
         cache.store(digest, "textin", "qwen3.8-flash", version, {"document": {"a": 1}})
         result = dict(documents=[dict(source_sha256=digest, type_code="DRAWDOWN_INSTRUCTION")])
-        with patch("app.parsing.jobs._write"), \
+        with patch("app.parsing.jobs._sessions"), \
+             patch("app.parsing.jobs._service") as service, \
              patch("app.parsing.config.get_settings", return_value=self.settings()):
             saved = jobs.save_completed(result, 7)
+        service.return_value.import_completed_execution.assert_called_once()
+        imported=service.return_value.import_completed_execution.call_args.kwargs
+        self.assertEqual(imported["execution_id"],saved["parse_run_id"])
+        self.assertEqual(imported["owner_id"],7)
+        self.assertEqual(imported["result"]["documents"],result["documents"])
         record = cache.load(digest, "textin", "qwen3.8-flash", version)
         self.assertEqual(record["run_id"], saved["parse_run_id"])
 

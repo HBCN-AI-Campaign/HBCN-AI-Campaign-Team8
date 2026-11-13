@@ -37,13 +37,13 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
             change_scope = review_scope(latest_review_run(db, task.id), task, rule_snapshot)
         else:
             batch += f':resume:{change_scope["source_run_id"]}'
-    if (change_scope or {}).get('kind') == 'rules':
+    if (change_scope or {}).get('kind') in {'rules', 'full'}:
         import json
         batch += ':partial:' + json.dumps(change_scope, sort_keys=True)
     from .incremental import code_version
     # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
     # than appending a 64-character version to an already nonempty task key.
-    batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}'.encode()).hexdigest()
+    batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}'.encode()).hexdigest()
     row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage=stage,
         task_id=task.id, batch_id=batch, input_version=version,
         payload={'actor_id': actor_id, 'advance_stage': advance_stage, 'document_id': document_id,

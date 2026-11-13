@@ -18,25 +18,37 @@ def changed_rule_ids(previous, snapshot):
     return changed
 
 
-def review_scope(previous, task, snapshot, rule_ids=(), finding_ids=()):
-    """A current saved run is needed to keep the rest of a partial result."""
+def review_scope(previous, task, snapshot, rule_ids=(), finding_ids=(), *,
+                 review_mode='auto', supplemental_info=''):
+    """An explicit command can review current inputs without auto-running on save."""
     from .service import input_fingerprint
-    if not previous or previous.input_hash != input_fingerprint(task):
+    if not previous:
         if finding_ids or rule_ids:
-            raise ValueError('审核结果已过期或尚未生成，请刷新并更新受影响项后再单项重审；未启动全案审核')
+            raise ValueError('尚无审核结果，请先开始初审')
         return None
+    if review_mode == 'all':
+        return {'kind': 'full', 'parse_document_ids': [], 'force_review': True, 'source_run_id': previous.id}
     instances = set(finding_ids)
     unknown = instances - {row['finding_id'] for row in previous.findings or []}
     if unknown:
         raise LookupError('所选审核项不属于当前审核结果：' + '、'.join(sorted(unknown)))
-    # A specific instance request must not turn into every payment using its
-    # rule. Automatic rule updates remain available through the original {}.
     selected = set(rule_ids) | (set() if instances else changed_rule_ids(previous, snapshot))
-    if not selected and not instances:
+    changed = previous.input_hash != input_fingerprint(task)
+    pending = (getattr(task, 'association_data', None) or {}).get('pending_review_changes') or {}
+    model_changed = snapshot.get('review_model') != ((previous.decision_model or {}).get('rule_settings_snapshot') or {}).get('review_model')
+    # Unknown legacy changes and association edits can affect grouping globally.
+    if not instances and not selected and not changed and review_mode != 'affected' and not (model_changed and snapshot.get('review_model')):
         return None
-    return {'kind': 'rules', 'rule_ids': sorted(selected), 'source_run_id': previous.id,
-            'finding_ids': sorted(instances),
-            'parse_document_ids': []}
+    scope = {'kind': 'rules', 'rule_ids': sorted(selected), 'source_run_id': previous.id,
+             'finding_ids': sorted(instances), 'parse_document_ids': [],
+             'supplemental_info': supplemental_info.strip(), 'input_changed': changed}
+    if not instances and model_changed and snapshot.get('review_model'):
+        scope['shared_facility_context_changed'] = True
+    if not instances and changed:
+        scope['changed_document_codes'] = pending.get('doc_codes') or []
+        scope['shared_facility_context_changed'] = bool(scope.get('shared_facility_context_changed') or pending.get('association_changed') or not pending.get('doc_codes'))
+        scope['changed_document_types'] = pending.get('document_types') or []
+    return scope
 
 
 def select_findings(findings, previous, scope, snapshot, task=None):
@@ -80,6 +92,7 @@ def select_findings(findings, previous, scope, snapshot, task=None):
         # Editable field dependencies and actual evidence reads may go beyond
         # the original source workbook's static document-type list.
         revision = snapshot['rules'].get(finding['rule_id']) or {}
+        dependency_types = {ref['document_type'] for ref in revision.get('dependencies') or []}
         for ref in revision.get('dependencies') or []:
             dependency_codes.update(by_type.get(ref['document_type'], set()))
         dependency_codes.update(cited_codes((prior or {}).get('related_fields') or []))
@@ -87,17 +100,30 @@ def select_findings(findings, previous, scope, snapshot, task=None):
         dependency_codes.update(cited_codes(((prior or {}).get('c1_review') or {}).get('trace') or []))
         if (prior is None or finding['finding_id'] in instances or finding['rule_id'] in requested
                 or bool(changed_docs & dependency_codes)
+                or bool(set(scope.get('changed_document_types') or []) & dependency_types)
+                or (not instances and (prior or {}).get('pending_review'))
                 or scope.get('shared_facility_context_changed')
                 or finding.get('transaction_scope') != prior.get('transaction_scope')):
             selected.append(finding)
         else:
-            retained.append(deepcopy(prior))
+            kept = deepcopy(prior)
+            if scope.get('input_changed') and finding.get('reuse_basis') != prior.get('reuse_basis'):
+                kept.update(pending_review=True, status='needs_review', requires_resolution=True,
+                            reason='材料已修改，本项尚未重新审核；请重审本项或全部重新审核。',
+                            why='材料已修改，本项尚未重新审核；请重审本项或全部重新审核。',
+                            risk_level=None, resolution=None)
+            retained.append(kept)
     return selected, retained
 
 
 def evaluate_selected(task, findings, previous, scope, snapshot, valid_location):
     from .c1_workflow import run_c1
     selected, retained = select_findings(findings, previous, scope, snapshot, task)
+    note = scope.get('supplemental_info', '').strip()
+    if note:
+        for finding in selected:
+            if finding['finding_id'] in scope.get('finding_ids', []):
+                finding['supplemental_info'] = note
     # Batch only the selected questions; the SDK still has every authorized
     # original as evidence. No previous C1 answer is supplied as an expectation.
     outputs = [run_c1(task, selected, valid_location,
@@ -111,12 +137,14 @@ def evaluate_selected(task, findings, previous, scope, snapshot, valid_location)
         if row.get('c1_review'):
             retained_ids.append(row['finding_id'])
     findings[:] = [merged[row['finding_id']] for row in findings]
-    rows = [row['c1_review'] for row in findings if row.get('c1_review')]
+    rows = [{**row['c1_review'], **({'status': 'needs_review'} if row.get('pending_review') else {})}
+            for row in findings if row.get('c1_review')]
     decided = sum(row.get('status') in {'pass', 'fail', 'not_applicable'} for row in rows)
     decision = deepcopy(previous.decision_model or {})
     for key in ('resume_source_run_id', 'resumed_finding_ids', 'resume_scope'):
         decision.pop(key, None)
     decision.update(status='completed' if decided == len(rows) else 'partial',
+        review_model=(snapshot or {}).get('review_model'),
         executed_nodes=sum(row.get('stage') != 'skipped' for row in rows),
         decided_nodes=decided, unknown_nodes=len(rows) - decided,
         retryable=any(row.get('service_error') for row in rows),

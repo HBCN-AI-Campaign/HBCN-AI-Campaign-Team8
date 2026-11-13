@@ -32,7 +32,7 @@ async function rag(run: any, response: unknown, status = 200, fetchError = false
     Plugin: { define: (definition: unknown) => definition }, activeRuns: new Map([["session-synthetic", run]]),
     resolve: (directory: string) => directory,
     BUSINESS_RESULT_TOOL: "submit_business_review_result", businessResultSchema: {},
-    WORKSPACE_TOOL: "file_workspace", workspaceInput: {}, EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search",
+    WORKSPACE_TOOL: "file_workspace", workspaceInput: {}, EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search", PUBLIC_FX_TOOL: "read_public_fx_reference",
     ragBaseURL: "https://synthetic.invalid", ragServiceToken: "synthetic-token",
     boundedInteger: (value: string, fallback: number, min: number, max: number) => {
       const n = Number(value); return Number.isInteger(n) && n >= min && n <= max ? n : fallback

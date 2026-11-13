@@ -329,7 +329,7 @@ def update_task_association_mode(
 ):
     from datetime import datetime, timezone
     from ..business_review.associations import association_out
-    from ..business_review.execution import enqueue_review, latest_execution
+    from ..business_review.execution import latest_execution
     task = _get_task(db, task_code)
     _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
@@ -337,16 +337,11 @@ def update_task_association_mode(
         raise HTTPException(409, '已归档任务不能修改关联确认方式')
     if bool(task.association_confirmation_required) != payload.required:
         data = deepcopy(task.association_data or {})
-        waiting = data.get('status') == 'awaiting_confirmation'
         events = list(data.get('events') or [])
         events.append({'action': 'association_mode_changed', 'actor_id': user.id,
             'at': datetime.now(timezone.utc).isoformat(), 'required': payload.required})
         task.association_confirmation_required = payload.required
         task.association_data = {**data, 'required': payload.required, 'events': events}
-        if not payload.required and waiting:
-            enqueue_review(db, task, user.id, advance_stage=True,
-                           change_scope={'kind': 'associations', 'parse_document_ids': []})
-            task.association_data = {**task.association_data, 'status': 'reviewing'}
         db.commit()
     return association_out(task, latest_review_run(db, task.id), latest_execution(db, task.id))
 
@@ -362,10 +357,22 @@ def update_task_associations(
     if task.status == models.TaskStatus.COMPLETED:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不能修改材料关联")
     from ..business_review.associations import update_receipt, association_out
+    from ..business_review.pending_changes import record_input_change
     should_confirm = bool(payload.confirm or not task.association_confirmation_required)
-    task.association_data = update_receipt(task, payload.groups, user.id, confirm=should_confirm,
-                                          latest_run=latest_review_run(db, task.id))
-    if task.association_confirmation_required and not payload.confirm:
+    pending = deepcopy((task.association_data or {}).get('pending_review_changes'))
+    data = update_receipt(task, payload.groups, user.id, confirm=should_confirm,
+                          latest_run=latest_review_run(db, task.id))
+    from ..business_review.transaction_groups import association_payload
+    import hashlib, json
+    basis = hashlib.sha256(json.dumps(association_payload(task), ensure_ascii=False, sort_keys=True,
+                                      default=str).encode()).hexdigest()
+    data['input_basis'] = basis
+    data['receipt'] = {**data['receipt'], 'input_basis': basis}
+    if pending:
+        data['pending_review_changes'] = pending
+    task.association_data = data
+    record_input_change(db, task, user.id, {'kind': 'associations', 'parse_document_ids': []})
+    if not payload.run_review or (task.association_confirmation_required and not payload.confirm):
         db.commit()
         return association_out(task, latest_review_run(db, task.id))
     if settings.BUSINESS_EXECUTION_MODE == 'postgres':
@@ -498,8 +505,8 @@ def update_document_fields(
 
     修改后：
     - 重建 fields dict 触发 JSON 列更新；
-    - 立即自动重跑规则核对（无需手动触发），needs_recheck 保持 False；
-    - 返回最新 TaskDetail（含刷新后的核对结果）。
+    - 仅保存识别更正，原审核保留并标记待更新；
+    - 用户从审核结果页显式发起重审。
     """
     task = _get_task(db, task_code)
     _require_maker_owner(task, user)
@@ -525,15 +532,14 @@ def update_document_fields(
                   "at": datetime.now(timezone.utc).isoformat()} for item in payload.updates)
     doc.fields = {**doc.fields, "_field_edits": edits}
 
-    # Save corrections and continue the existing field/rule/C1 chain together.
+    # Save facts first; a separate, explicit review action pays for AI work.
     db.flush()
     if input_fingerprint(task) != old_digest:
-        orchestration.run_and_persist(db, task, actor_id=user.id,
-            change_scope={'kind': 'fields', 'doc_codes': [doc.doc_code],
+        from ..business_review.pending_changes import record_input_change
+        record_input_change(db, task, user.id,
+            {'kind': 'fields', 'doc_codes': [doc.doc_code],
                           'field_keys': [item.field_key for item in payload.updates],
                           'parse_document_ids': []})
-        if settings.BUSINESS_EXECUTION_MODE != 'postgres':
-            task.needs_recheck = False
     db.commit()
     db.refresh(task)
 
@@ -591,7 +597,7 @@ def create_field_verifications(
     - `absent_in_source` / `masked_in_source` 必须带 `source_ref`，且**只解除"阻断比对"、
       不得作为通过依据**——消费该字段的规则应给 WARN/未核验，不得 PASS；
     - 每次写入留 actor / 时间 / 依据说明 / 出处，**不许无痕覆盖**；
-    - 写入后自动重跑核对（与更正字段值同一行为）。
+    - 写入后保留原审核并标记待更新，由经办人显式重审。
     """
     task = _get_task(db, task_code)
     _require_maker_owner(task, user)
@@ -624,12 +630,11 @@ def create_field_verifications(
 
     eager_load_verifications(db, task)
     if input_fingerprint(task) != old_digest:
-        orchestration.run_and_persist(db, task, actor_id=user.id,
-            change_scope={'kind': 'verification', 'doc_codes': [doc.doc_code],
+        from ..business_review.pending_changes import record_input_change
+        record_input_change(db, task, user.id,
+            {'kind': 'verification', 'doc_codes': [doc.doc_code],
                           'field_keys': [item.field_key for item in payload],
                           'parse_document_ids': []})
-        if settings.BUSINESS_EXECUTION_MODE != 'postgres':
-            task.needs_recheck = False
     db.commit()
     db.refresh(task)
     return get_task_detail(task_code, db=db, user=user, include_audit=True)
@@ -752,7 +757,7 @@ def supplement_task(
     # 仅业务经办人可补件
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
-    """经办人提交当前版本的真实补件，自动完成字段与 C1 初审并留痕。"""
+    """保存当前版本的真实补件并留痕；业务审核另行显式启动。"""
     task = _get_task(db, task_code)
     _require_maker_owner(task, user)
     task = lock_task_inputs(db, task)
@@ -782,34 +787,81 @@ def supplement_task(
     audit = models.BusinessReviewEvent(run_id=anchor.id, task_id=task.id, actor_id=user.id,
         action="supplement", reason=payload.note.strip() or "未填写理由", detail=deepcopy(supplement_detail))
     db.add(audit)
-    unchanged = False
-    if not supplement_detail['changes'] and anchor.input_hash == supplement_detail['current_digest']:
-        from ..rule_management.service import capture_snapshot
-        prior_rules = (anchor.decision_model or {}).get('rule_settings_snapshot') or {}
-        unchanged = bool(prior_rules.get('snapshot_hash')) and (
-            prior_rules['snapshot_hash'] == capture_snapshot(db)['snapshot_hash'])
+    unchanged = not supplement_detail['changes']
     if unchanged:
         # A note changes the supplement history, not the reviewed facts or mail.
         supplement_detail.update(review_pending=False, review_run_id=anchor.id, reused_run_id=anchor.id)
         audit.detail = deepcopy(supplement_detail)
-        task.needs_recheck = False
+        task.needs_recheck = anchor.input_hash != supplement_detail['current_digest']
         task.status = previous_status
     else:
-        orchestration.run_and_persist(db, task, actor_id=user.id,
-            advance_stage=True,
-            change_scope={'kind': 'supplement', 'changes': [
+        from ..business_review.pending_changes import record_input_change
+        record_input_change(db, task, user.id,
+            {'kind': 'supplement', 'doc_codes': sorted(changed_codes), 'changes': [
                 {key: change.get(key) for key in ('doc_code', 'field', 'replaces')}
                 for change in supplement_detail['changes']],
                 'parse_document_ids': [doc.id for doc in task.documents if any(
                     change['doc_code'] == doc.doc_code and 'pdf_file' in change
                     for change in supplement_detail['changes'])]})
-    if settings.BUSINESS_EXECUTION_MODE != 'postgres':
-        review = anchor if unchanged else latest_review_run(db, task.id)
-        supplement_detail.update(current_digest=review.input_hash, review_run_id=review.id, review_pending=False)
-        audit.run_id, audit.detail = review.id, supplement_detail
-    if settings.BUSINESS_EXECUTION_MODE != 'postgres':
-        task.needs_recheck = False
-        task.status = previous_status if unchanged else models.TaskStatus.AI_REVIEWING
+    db.commit()
+    db.refresh(task)
+    return _task_out(task)
+
+
+@router.delete('/{task_code}/documents/{doc_id}', response_model=TaskOut)
+def remove_task_document(task_code: str, doc_id: int, db: Session = Depends(get_db),
+                         user: User = Depends(require_role(Role.OPERATOR))):
+    """Remove from current inputs; keep original files and a source-bound audit."""
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    if task.status in (models.TaskStatus.TO_RECHECK, models.TaskStatus.COMPLETED):
+        raise HTTPException(409, '任务已提交终审或已归档，当前不可删除材料')
+    document = next((doc for doc in task.documents if doc.id == doc_id), None)
+    if document is None:
+        raise HTTPException(404, '单据不存在')
+    eager_load_verifications(db, task)
+    from ..business_review.adapter import document_sha256
+    from ..business_review.associations import task_association_receipt
+    from ..business_review.pending_changes import record_input_change
+    from datetime import datetime, timezone
+    old = deepcopy({'document_id': document.id, 'doc_code': document.doc_code,
+        'type_code': getattr(document.type_code, 'value', document.type_code),
+        'pdf_file': document.pdf_file, 'fields': document.fields, 'field_sources': document.field_sources,
+        'supplement_id': document.supplement_id,
+        'field_verifications': [{key: getattr(row, key) for key in
+            ('id', 'field_key', 'basis_note', 'source_ref', 'actor_id')} | {
+                'status': getattr(row.status, 'value', row.status), 'created_at': row.created_at.isoformat()}
+            for row in document.field_verifications]})
+    # Existing historical-original authorization consumes supplement snapshots.
+    # Bind legacy originals to their actual bytes in this audit only.
+    if actual_sha := document_sha256(document.pdf_file):
+        old['fields'] = {**(old['fields'] or {}), '_parsing': {
+            **((old['fields'] or {}).get('_parsing') or {}), 'source_sha256': actual_sha}}
+    anchor = latest_review_run(db, task.id)
+    if anchor is None:
+        anchor = create_review_run(db, task, actor_id=user.id, run_models=False)
+    prior_digest = input_fingerprint(task)
+    association, receipt = task_association_receipt(task, anchor)
+    receipt = deepcopy(receipt or {})
+    receipt['groups'] = [dict(group, relations=[edge for edge in group.get('relations') or []
+        if edge.get('from_doc_id') != doc_id and edge.get('to_doc_id') != doc_id])
+        for group in receipt.get('groups') or [] if group.get('payment_doc_id') != doc_id]
+    receipt['unassigned_document_ids'] = [identity for identity in receipt.get('unassigned_document_ids') or []
+                                          if identity != doc_id]
+    task.association_data = {**association, 'receipt': receipt}
+    task.documents.remove(document)
+    task.status = models.TaskStatus.PENDING
+    db.flush()
+    scope = {'kind': 'documents', 'doc_codes': [old['doc_code']],
+             'document_types': [old['type_code']], 'parse_document_ids': []}
+    record_input_change(db, task, user.id, scope)
+    db.add(models.BusinessReviewEvent(task_id=task.id, run_id=anchor.id, actor_id=user.id,
+        action='supplement', reason='从本案当前材料移除；保留历史原件，不启动审核',
+        detail={'kind': 'document_removed', 'previous_digest': prior_digest,
+                'current_digest': input_fingerprint(task), 'previous_documents': [old],
+                'changes': [{**scope, 'removed_document_id': doc_id}], 'review_pending': True,
+                'at': datetime.now(timezone.utc).isoformat()}))
     db.commit()
     db.refresh(task)
     return _task_out(task)
@@ -987,7 +1039,8 @@ def run_business_review(
     if unknown:
         raise HTTPException(422, detail='所选规则不存在：' + '、'.join(sorted(unknown)))
     try:
-        scope = review_scope(previous, task, snapshot, payload.rule_ids, payload.finding_ids)
+        scope = review_scope(previous, task, snapshot, payload.rule_ids, payload.finding_ids,
+                             review_mode=payload.review_mode, supplemental_info=payload.supplemental_info)
     except LookupError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
     except ValueError as exc:

@@ -36,6 +36,64 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('dashboard independent reads and command boundaries (isolated)', () => {
+  it.each([false, true])('FE-001 reviewer has no create action (hasTasks=%s)', async (hasTasks) => {
+    useAuthStore.setState({ role: 'reviewer' })
+    vi.mocked(api.listTasks).mockResolvedValue(hasTasks ? [task] : [])
+    mount()
+    await act(async () => {})
+    expect(screen.queryByText('发起审核')).toBeNull()
+    expect(screen.queryByText('发起第一笔审核')).toBeNull()
+    if (hasTasks) expect(screen.getByText(task.task_code)).toBeTruthy()
+    else expect(screen.getByText('暂无可查看的审核任务，待经办人提交后可在此查看')).toBeTruthy()
+  })
+
+  it('FE-001 operator keeps both create actions and navigation', async () => {
+    mount()
+    await act(async () => {})
+    expect(screen.getByText('发起审核')).toBeTruthy()
+    fireEvent.click(screen.getByText('发起第一笔审核').closest('button')!)
+    expect(screen.getByTestId('dashboard-location').textContent).toBe('/create')
+  })
+
+  it('FE-001 reviewer filtered empty state still clears filters', async () => {
+    useAuthStore.setState({ role: 'reviewer' })
+    vi.mocked(api.listTasks).mockResolvedValue([task])
+    mount()
+    await act(async () => {})
+    fireEvent.click(within(screen.getByLabelText('流程数量总览')).getByText('已完成').closest('button')!)
+    expect(screen.getByText('没有符合筛选条件的任务')).toBeTruthy()
+    fireEvent.click(screen.getByText('清除全部筛选').closest('button')!)
+    expect(screen.getByText(task.task_code)).toBeTruthy()
+  })
+
+  it('distinguishes real review terminal states from the business stage in task rows', async () => {
+    const execution = { id: 'isolated-review', job_id: 1, stage: 'review' as const,
+      status: 'completed' as const, attempts: 1, retryable: false, recovery_pending: false }
+    vi.mocked(api.listTasks).mockResolvedValue([
+      { ...task, task_code: 'ENDED', status: 'ai_reviewing', execution },
+      { ...task, task_code: 'FAILED', status: 'ai_reviewing', execution: { ...execution, status: 'failed' } },
+      { ...task, task_code: 'INTERRUPTED', status: 'ai_reviewing', execution: { ...execution, status: 'interrupted' } },
+      { ...task, task_code: 'RECOVERING', status: 'ai_reviewing', execution: { ...execution, status: 'interrupted', recovery_pending: true } },
+      { ...task, task_code: 'RUNNING', status: 'ai_reviewing', execution: { ...execution, status: 'running' } },
+      { ...task, task_code: 'QUEUED', status: 'ai_reviewing', execution: { ...execution, status: 'queued' } },
+      { ...task, task_code: 'UNKNOWN', status: 'ai_reviewing', execution: null },
+      { ...task, task_code: 'CHECKER', status: 'to_recheck', execution },
+      { ...task, task_code: 'ARCHIVED', status: 'completed', execution },
+      { ...task, task_code: 'PARSE', status: 'ai_reviewing', execution: { ...execution, stage: 'parse' } },
+    ])
+    mount()
+    await screen.findByText('ENDED')
+    const expected: Record<string, string> = { ENDED: '审核已结束，待处理', FAILED: '审核执行失败',
+      INTERRUPTED: '审核执行已中断', RECOVERING: '等待恢复审核', RUNNING: '智能审核中',
+      QUEUED: '智能审核中', UNKNOWN: '智能审核中', CHECKER: '待复核', ARCHIVED: '已完成', PARSE: '智能审核中' }
+    for (const [code, label] of Object.entries(expected)) {
+      const row = screen.getByText(code).closest('tr')!
+      expect(within(row).getByText(label)).toBeTruthy()
+      expect(within(row).getByRole('button', { name: '查看详情' })).toBeTruthy()
+    }
+    expect(api.continueParseTask).not.toHaveBeenCalled()
+  })
+
   it('uses the same status condition for overview and search rather than intersecting hidden tabs', async () => {
     vi.mocked(api.listTasks).mockResolvedValue([
       { ...task, task_code: 'REVIEW-TASK', status: 'to_recheck' },
@@ -43,11 +101,11 @@ describe('dashboard independent reads and command boundaries (isolated)', () => 
     ])
     mount()
     await screen.findByText('REVIEW-TASK')
-    fireEvent.click(within(screen.getByLabelText('流程数量总览')).getByRole('button', { name: /待复核/ }))
+    fireEvent.click(within(screen.getByLabelText('流程数量总览')).getByText('待复核').closest('button')!)
     expect(screen.queryByText('COMPLETED-TASK')).toBeNull()
-    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.mouseDown(screen.getByRole('combobox', { hidden: true }))
     fireEvent.click(await screen.findByText('已完成', { selector: '.ant-select-item-option-content' }))
-    fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }))
+    fireEvent.click(screen.getByText(/^查\s*询$/).closest('button')!)
     expect(await screen.findByText('COMPLETED-TASK')).toBeTruthy()
     expect(screen.queryByText('REVIEW-TASK')).toBeNull()
   })
@@ -106,10 +164,11 @@ describe('dashboard independent reads and command boundaries (isolated)', () => 
     vi.mocked(api.continueParseTask).mockReturnValue(pending.promise)
     mount()
     await act(async () => {})
-    fireEvent.click(screen.getByRole('button', { name: '继续保存' }))
-    fireEvent.click(screen.getByRole('button', { name: /刷新任务/ }))
+    // These unique labels avoid repeated full-page Ant Design style calculations.
+    fireEvent.click(screen.getByText('继续保存').closest('button')!)
+    fireEvent.click(screen.getByText('刷新任务').closest('button')!)
     await act(async () => {})
-    const button = screen.getByRole('button', { name: /继续保存/ }) as HTMLButtonElement
+    const button = screen.getByText('继续保存').closest('button')!
     expect(button.disabled).toBe(true)
     fireEvent.click(button)
     expect(api.continueParseTask).toHaveBeenCalledTimes(1)

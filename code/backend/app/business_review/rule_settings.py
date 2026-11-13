@@ -39,6 +39,7 @@ def snapshot_receipt(snapshot):
     if snapshot is None:
         return {'status': 'not_recorded', 'snapshot_hash': None}
     return dict(status='recorded', format=snapshot['format'], snapshot_hash=snapshot['snapshot_hash'],
+                review_model=snapshot.get('review_model', 'deepseek-v4.1-flash'),
                 versions={key: dict(version=row['version'], content_hash=row['content_hash'])
                           for key, row in snapshot['rules'].items()})
 

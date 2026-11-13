@@ -63,6 +63,18 @@ def task_association_receipt(task, latest_run=None):
         receipt = restore_legacy_relation_ids(receipt, [
             {'doc_id': doc.id, 'doc_code': doc.doc_code,
              'type_code': getattr(doc.type_code, 'value', doc.type_code)} for doc in task.documents])
+        # A saved receipt can predate a newly added PI. Expose its empty group
+        # for the same manual editor without inventing edges or replacing old ones.
+        groups = receipt.get('groups') or []
+        represented = {group.get('payment_doc_id') for group in groups}
+        for doc in task.documents:
+            if (getattr(doc.type_code, 'value', doc.type_code) == 'PAYMENT_INSTRUCTION'
+                    and doc.id not in represented):
+                groups.append({'scope_id': 'payment:' + doc.doc_code, 'payment_doc_id': doc.id,
+                    'relations': [], 'unmatched_references': [], 'value_origin': 'unknown',
+                    'verification_status': 'missing', 'reason': '新增支付指令，尚未设置材料关联。',
+                    'reminder': [], 'evidence_refs': [], 'source_verification': 'not_independently_verified'})
+        receipt['groups'] = groups
     return data, receipt if isinstance(receipt, dict) else None
 
 

@@ -145,12 +145,14 @@ def run_c1(task, findings, valid_location, *, review_all=True, previous_findings
         return {'status': 'not_configured', 'version': VERSION, 'runs': [], 'calls': [], 'skipped': [
             {'rule_id': f['rule_id'], 'code': 'disabled', 'reason': 'C1未启用'} for f in findings]}
     from .c1_rule_review import review_rules
-    client = C1Client()
+    client = C1Client(review_model=(rule_snapshot or {}).get("review_model", "deepseek-v4.1-flash"),
+                      allow_escalation="review_model" not in (rule_snapshot or {}))
     output = review_rules(task, findings, client, previous_findings=previous_findings, rule_snapshot=rule_snapshot)
     rows = (output or {}).get('items', {})
     executed = [r for r in rows.values() if r.get('stage') != 'skipped']
     decided = sum(r.get('status') in {'pass', 'fail', 'not_applicable'} for r in executed)
     return {'status': 'completed' if decided == len(rows) else 'partial', 'version': VERSION,
+        'review_model': client.review_model,
         'executed_nodes': len(executed), 'decided_nodes': decided, 'unknown_nodes': len(rows)-decided,
         'provisional_nodes': 0, 'runs': [output] if output else [], 'calls': client.calls,
         'retryable': any(r.get('service_error') for r in rows.values()),

@@ -57,6 +57,9 @@ class ParserSettings(BaseSettings):
     # Ordinary image extraction keeps its smaller default page context.
     max_vision_pages_per_call: int = Field(default=3, ge=1, le=6)
     regional_retry_pages: int = Field(default=2, ge=0, le=4)
+    # Reading existing source images performs no OCR. Keep its call budget
+    # independent so an OCR-cache replay can still resolve visual selections.
+    selective_visual_call_budget: int = Field(default=2, ge=0, le=4)
     visual_correction_fields: int = Field(default=6, ge=0, le=8)
     max_structure_calls: int = Field(default=10, ge=0, le=24)
     max_terms_calls: int = Field(default=8, ge=0, le=24)

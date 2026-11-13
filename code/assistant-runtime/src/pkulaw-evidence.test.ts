@@ -42,7 +42,7 @@ test("reviewed contract -> actual SDK hook -> model-visible receipt -> actual SS
   const plugin = runInNewContext(fragment("function runtimePlugin(", "function getHost()") + "\nruntimePlugin()", {
     Plugin: { define: (value: unknown) => value }, activeRuns: runs, attachPkulawReceipt,
     BUSINESS_RESULT_TOOL: "submit_business_review_result", businessResultSchema: {}, WORKSPACE_TOOL: "file_workspace", workspaceInput: {},
-    EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search",
+    EVIDENCE_TOOL: "read_authorized_evidence", RAG_TOOL: "rag_search", PUBLIC_FX_TOOL: "read_public_fx_reference",
     resolve: (directory: string) => directory,
   })
   await plugin.setup({ location: { directory: 'synthetic-location' }, tool: {

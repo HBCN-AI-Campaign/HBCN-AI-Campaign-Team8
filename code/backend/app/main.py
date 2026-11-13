@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .config import UPLOAD_DIR as _UPLOAD_DIR
 from .database import Base, engine, verify_business_schema
+from .routers import review_models
 from .routers import assistant, assistant_rag, auth, customers, files, glossary, materials, parsing, rule_management, tasks, workbench_mail, supporting_export
 
 
@@ -33,6 +34,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(review_models.router)
 app.include_router(auth.router)
 app.include_router(customers.router)
 app.include_router(tasks.router)

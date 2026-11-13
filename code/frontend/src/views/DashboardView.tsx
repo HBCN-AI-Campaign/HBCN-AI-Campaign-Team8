@@ -284,7 +284,16 @@ export default function DashboardView() {
     {
       title: '状态（节点）',
       width: 120,
-      render: (_, row) => <Tag color={statusType(row.status)}>{statusText(row.status, role)}</Tag>,
+      render: (_, row) => {
+        const execution = row.execution
+        if (row.status === 'ai_reviewing' && execution && ['review', 'refresh'].includes(execution.stage)) {
+          if (execution.recovery_pending) return <Tag color="processing">等待恢复审核</Tag>
+          if (execution.status === 'completed') return <Tag color="warning">审核已结束，待处理</Tag>
+          if (execution.status === 'failed') return <Tag color="error">审核执行失败</Tag>
+          if (execution.status === 'interrupted') return <Tag color="warning">审核执行已中断</Tag>
+        }
+        return <Tag color={statusType(row.status)}>{statusText(row.status, role)}</Tag>
+      },
     },
     {
       title: '操作',
@@ -331,7 +340,7 @@ export default function DashboardView() {
             title="导出当前筛选的全部任务行（跨分页），不包含材料明细或原件"
             onClick={() => downloadFilteredTaskList(filteredTasks)}>导出清单</Button>
           <Button icon={<ReloadOutlined />} loading={loading || runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>
+          {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
         </Space>
       </div>
 
@@ -455,10 +464,11 @@ export default function DashboardView() {
           locale={{ emptyText: loading ? '正在加载任务…' : loadError ? '任务数据暂不可用' : (
             <Empty description={hasFilters ? '没有符合筛选条件的任务'
               : runs.length ? '暂无可显示的审核任务，请查看上方材料处理记录' : runsLoading ? '正在核对上传处理记录，请稍候'
-                : runsError ? '上传状态待确认，请先刷新处理记录' : '暂无审核任务'}>
+                : runsError ? '上传状态待确认，请先刷新处理记录' : isOperator ? '暂无审核任务'
+                  : '暂无可查看的审核任务，待经办人提交后可在此查看'}>
               {hasFilters ? <Button onClick={resetSearch}>清除全部筛选</Button>
-                : !runs.length && !runsError && !runsLoading ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
-                  : <span className="muted">提交材料后，任务会显示在这里。</span>}
+                : !runs.length && !runsError && !runsLoading && isOperator ? <Button type="primary" onClick={() => navigate('/create')}>发起第一笔审核</Button>
+                  : isOperator && <span className="muted">提交材料后，任务会显示在这里。</span>}
             </Empty>
           ) }}
         />

@@ -27,7 +27,7 @@ test('ordinary chat passes the authorized connection and current evidence state 
     const run={mode:'chat',source_policy:'auto',knowledge:config,knowledge_state:{evidence:[],referenceOffset:2}}
     const added:any[]=[],calls:any[]=[]
     const context={Plugin:{define:(x:any)=>x},activeRuns:new Map([['fixture',run]]),resolve:(x:any)=>x,
-      BUSINESS_RESULT_TOOL:'submit_business_review_result',businessResultSchema:{},WORKSPACE_TOOL:'file_workspace',workspaceInput:{},EVIDENCE_TOOL:'read_authorized_evidence',RAG_TOOL:'rag_search',
+      BUSINESS_RESULT_TOOL:'submit_business_review_result',businessResultSchema:{},WORKSPACE_TOOL:'file_workspace',workspaceInput:{},EVIDENCE_TOOL:'read_authorized_evidence',RAG_TOOL:'rag_search',PUBLIC_FX_TOOL:'read_public_fx_reference',
       boundedInteger:()=>4, searchKnowledge:async(...args:any[])=>{calls.push(args);return{content:'fixture',metadata:{result_count:1}}}}
     const plugin=runInNewContext(fragment('function runtimePlugin(','function getHost()')+'\nruntimePlugin()',context)
     await plugin.setup({location:{directory:'fixture'},tool:{list:async()=>[],hook:async()=>({}),transform:async(fn:any)=>fn({add:(tool:any)=>added.push(tool)})}})

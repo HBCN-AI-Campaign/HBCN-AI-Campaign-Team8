@@ -1,0 +1,126 @@
+{
+  "synthetic": true,
+  "request_id": "1234567890abcdef1234567890abcdef",
+  "payload": {
+    "task_id": 42,
+    "task_version": "synthetic-version",
+    "items": [
+      {
+        "id": "R1"
+      }
+    ]
+  },
+  "rag_response": {
+    "evidence": [
+      {
+        "content": "Synthetic rule: lending requires a signed agreement.\nScope is overseas loans.",
+        "document_id": "synthetic-doc",
+        "document_name": "Synthetic policy",
+        "page": 3,
+        "metadata": {
+          "scope": "business_rules",
+          "chunk_id": "synthetic-chunk",
+          "source_url": "https://synthetic.invalid/policy"
+        }
+      }
+    ],
+    "warnings": []
+  },
+  "tool_result": {
+    "query": "Synthetic lending requirement",
+    "passage_count": 1,
+    "passages": [
+      {
+        "document": "Synthetic policy",
+        "document_id": "synthetic-doc",
+        "metadata": {
+          "scope": "business_rules",
+          "chunk_id": "synthetic-chunk",
+          "source_url": "https://synthetic.invalid/policy"
+        },
+        "page": 3,
+        "score": null,
+        "excerpt": "Synthetic rule: lending requires a signed agreement.\nScope is overseas loans.",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "chunk_id": "synthetic-chunk",
+        "source_url": "https://synthetic.invalid/policy",
+        "reader_url": null,
+        "excerpt_start": 0,
+        "excerpt_end": 77,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "external_source_ref": "EXT-e1d20745f238401294150b1e86cadd0c-1"
+      }
+    ],
+    "warnings": [],
+    "citation_note": "外部引用使用本次返回的external_source_ref、真实page及逐字text；这是片段，不能视作全文。无来源标识的片段尚不能作为已核验引用。"
+  },
+  "events": [
+    {
+      "event": "model_trace",
+      "trace": {
+        "operation": "rule_review",
+        "model": "deepseek-v4.1-flash",
+        "route": "opencode-sdk",
+        "evidence_reads": []
+      }
+    },
+    {
+      "event": "model_trace",
+      "trace": {
+        "runtime_event": "external_source_receipts",
+        "schema_version": 1,
+        "request_id": "1234567890abcdef1234567890abcdef",
+        "run_id": "e1d20745f238401294150b1e86cadd0c",
+        "task_id": 42,
+        "task_version": "synthetic-version",
+        "sources": [
+          {
+            "document": "Synthetic policy",
+            "document_id": "synthetic-doc",
+            "page": 3,
+            "score": null,
+            "excerpt": "Synthetic rule: lending requires a signed agreement.\nScope is overseas loans.",
+            "content_scope": "excerpt",
+            "is_full_text": false,
+            "chunk_id": "synthetic-chunk",
+            "source_url": "https://synthetic.invalid/policy",
+            "reader_url": null,
+            "excerpt_start": 0,
+            "excerpt_end": 77,
+            "range_unit": "unicode_codepoints",
+            "truncated": false,
+            "source_ref": "EXT-e1d20745f238401294150b1e86cadd0c-1",
+            "tool_name": "rag_search",
+            "tool_call_id": "call-real-sdk-context",
+            "scope": "business_rules",
+            "status": "completed",
+            "text_sha256": "7aced682dbba464162d690993a0e01ad288a78d0d51f4451aea834e3f46bef76"
+          }
+        ],
+        "lookups": [
+          {
+            "tool_name": "rag_search",
+            "tool_call_id": "call-real-sdk-context",
+            "status": "completed",
+            "passage_count": 1,
+            "registered_count": 1
+          }
+        ]
+      }
+    }
+  ],
+  "item": {
+    "id": "R1",
+    "status": "pass",
+    "reason": "符合所引条款；其他适用条件仍须独立核对。",
+    "evidence_refs": [
+      {
+        "external_source_ref": "EXT-e1d20745f238401294150b1e86cadd0c-1",
+        "page": 3,
+        "text": "lending requires a signed agreement."
+      }
+    ]
+  }
+}

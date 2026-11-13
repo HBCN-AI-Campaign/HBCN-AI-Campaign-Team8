@@ -92,6 +92,7 @@ class TaskAssociationGroupIn(BaseModel):
 class TaskAssociationUpdateIn(BaseModel):
     groups: list[TaskAssociationGroupIn]
     confirm: bool = False
+    run_review: bool = False
 
 
 class TaskAssociationModeIn(BaseModel):
@@ -298,6 +299,8 @@ class ParseResult(BaseModel):
 class BusinessReviewRunIn(BaseModel):
     rule_ids: list[str] = Field(default_factory=list)
     finding_ids: list[str] = Field(default_factory=list)
+    review_mode: Literal['auto', 'affected', 'all'] = 'auto'
+    supplemental_info: str = Field(default='', max_length=8000)
 
 
 class BusinessReviewResolutionIn(BaseModel):

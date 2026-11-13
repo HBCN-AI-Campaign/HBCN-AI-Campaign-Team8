@@ -27,7 +27,7 @@ def kind(doc):
 
 def business_fields(doc):
     # Same value column as the workbench; do not choose a candidate in an exporter.
-    return {key: row['value'] for key, row in field_decisions(doc).items()}
+    return {key: row['working_value'] for key, row in field_decisions(doc).items()}
 
 
 def text(value):
@@ -209,7 +209,7 @@ def build_supporting_workbook(task, run, current_digest):
         else:
             notes.append('关联多份提款指令，未合并提款金额；详见页面。')
         pf=fields[payment.id]
-        rows[0][0][4:8]=[first(pf,'payment_date','debit_date','date'),first(pf,'payee'),first(pf,'currency'),first(pf,'amount')]
+        rows[0][0][4:8]=[first(pf,'payment_date'),first(pf,'payee'),first(pf,'currency'),first(pf,'amount')]
         message=summaries[f'payment:{payment.id}']['message'] if current else state+'；本次仅列当前材料，未采用历史评论或关联。'
         if payment.id not in groups:
             notes.append('尚无本支付的已保存材料关联；未归属材料在下方独立列出。')

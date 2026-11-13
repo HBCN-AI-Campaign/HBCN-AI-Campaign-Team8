@@ -230,7 +230,8 @@ class ExternalCitationTests(unittest.TestCase):
         return trace, ref
 
     def test_law_search_and_article_receipts_reach_sse_and_c1_as_external_excerpts(self):
-        for tool in ("pkulaw-law-search_search_article", "pkulaw-law-search_get_article"):
+        for tool in ("pkulaw-law-search_search_article", "pkulaw-law-search_get_article",
+                     "pkulaw-law-search_search_laws", "pkulaw-law-search_search_law_articles"):
             with self.subTest(tool=tool):
                 trace, ref = self.law_receipt(tool)
                 item = {**self.item, "evidence_refs": [ref]}

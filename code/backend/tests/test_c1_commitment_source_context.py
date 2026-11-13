@@ -15,20 +15,18 @@ RID = 'DRAWDOWN__COMMITMENT_TEXT'
 
 class CommitmentSourceContextTests(unittest.TestCase):
     def source_context(self):
-        return {'doc_code': 'DD-01', 'source_sha256': 'synthetic-source-hash',
-            'pages': [{'page': 3, 'blocks': [
-                {'id': 'p3b1', 'text': '2. We confirm that:',
-                 'bbox': [0.1, 0.1, 0.8, 0.2], 'method': 'synthetic_ocr'},
-                {'id': 'p3b2', 'text': 'The requested loan is used for working capital.',
-                 'bbox': None, 'method': 'synthetic_ocr'}]},
-                {'page': 4, 'blocks': [{'id': 'p4b1', 'text': 'Continuation of confirmation.',
-                                      'bbox': None, 'method': 'synthetic_ocr'}]}]}
+        from app.parsing.original_text_context import original_text_context
+        return original_text_context('a' * 64, [
+            {'page': 3, 'text': '2. We confirm that:\nThe requested loan is used for working capital.',
+             'method': 'stored_ocr'},
+            {'page': 4, 'text': 'Continuation of confirmation.', 'method': 'stored_ocr'}], 4)
 
     def test_current_receipt_source_reaches_actual_sdk_with_missing_fixed_field(self):
         source = self.source_context()
         document = SimpleNamespace(doc_code='DD-01', type_code='DRAWDOWN_INSTRUCTION',
-            pdf_file=None, field_sources={}, field_verifications=[], fields={
-                'commitment': None, '_parsing': {'source_context': {'obsolete': True}},
+            pdf_file='uploads/synthetic.pdf', field_sources={}, field_verifications=[], fields={
+                'commitment': None, '_parsing': {'run_id': 'synthetic-run',
+                    'source_sha256': 'a' * 64, 'source_context': source},
                 '_parsing_current': {'source_context': source, 'fields': {
                     'commitment': {'status': 'missing', 'machine': {
                         'value': None, 'issues': ['RULE_FIELD_NOT_INSTANTIATED']}}}},
@@ -49,13 +47,19 @@ class CommitmentSourceContextTests(unittest.TestCase):
 
         client = C1Client()
 
-        with patch('app.business_review.c1.run_business_analysis', side_effect=sdk):
+        with patch('app.business_review.c1.run_business_analysis', side_effect=sdk), \
+             patch('app.business_review.adapter.document_path', return_value='synthetic-path'), \
+             patch('app.parsing.cache.file_digest', return_value='a' * 64), \
+             patch('app.business_review.adapter.document_page_count', return_value=4), \
+             patch('app.parsing.cache.ResultCache.load_original_text', return_value=None):
             review_rules(case, findings, client)
         self.assertEqual(len(captured), 1)
         received = captured[0]['authorized_evidence']['documents'][0]
         self.assertEqual(captured[0]['visible_document_codes'], ['DD-01'])
         self.assertNotIn('documents', captured[0])
-        self.assertEqual(received['source_context'], source)
+        self.assertEqual(received['source_context']['pages'], source['pages'])
+        self.assertEqual(received['source_context']['coverage'], 'partial')
+        self.assertEqual(received['source_context']['missing_pages'], [1, 2])
         self.assertIsNone(received['fields']['commitment'])
         self.assertEqual(document.fields, original)
         self.assertEqual(findings[0]['status'], 'needs_review')

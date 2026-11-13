@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Switch, Tooltip } from 'antd'
+import { Alert, Button, Empty, Input, Modal, Select, Space, Switch, Tooltip } from 'antd'
 import { DownOutlined, EyeOutlined, RightOutlined } from '@ant-design/icons'
 import type { BusinessReviewFinding, CheckResult, DocumentOut, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { typeLabel } from '@/utils'
@@ -29,6 +29,10 @@ interface Props {
   onSelectRisk?: (doc: DocumentOut, filter: RiskFilter) => void
   association?: TaskAssociationOut | null
   canEditAssociation?: boolean
+  canManageMaterials?: boolean
+  onAddMaterial?: () => void
+  onReplaceMaterial?: (doc: DocumentOut) => void
+  onRemoveMaterial?: (doc: DocumentOut) => void
   associationLoading?: boolean
   associationError?: string
   onSaveAssociation?: (payload: TaskAssociationUpdate) => Promise<void>
@@ -37,23 +41,24 @@ interface Props {
 
 export default function MaterialSidebar({ documents, nodes, supports, selectedId, onSelect, onOpenOriginal, onSelectAll,
   association, canEditAssociation = false, associationLoading = false, associationError,
-  onSaveAssociation, onAssociationModeChange }: Props) {
+  onSaveAssociation, onAssociationModeChange, canManageMaterials = false, onAddMaterial, onReplaceMaterial, onRemoveMaterial }: Props) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
   const [choices, setChoices] = useState<Record<number, number[]>>({})
   const [saving, setSaving] = useState(false)
   const [changingMode, setChangingMode] = useState(false)
-  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [associationOpen, setAssociationOpen] = useState(false)
+  const [saveError, setSaveError] = useState('')
   useEffect(() => {
-    setChoices(Object.fromEntries((association?.groups ?? []).map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
-  }, [association])
+    if (!associationOpen) setChoices(Object.fromEntries((association?.groups ?? []).map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
+  }, [association, associationOpen])
   const editable = canEditAssociation && !!association && !associationLoading && !saving && !changingMode
   const dirty = !!association?.groups.some(group => {
     const current = choices[group.payment_doc_id] ?? group.material_doc_ids
     return current.length !== group.material_doc_ids.length || current.some(id => !group.material_doc_ids.includes(id))
   })
-  const waiting = !!association?.required && !association.confirmed
+  const waiting = !!association && (association.status === 'awaiting_confirmation' || association.required && !association.confirmed)
 
   const tree = useMemo(() => {
     const facilities = nodes.filter(node => node.kind === 'facility' && node.doc)
@@ -61,7 +66,7 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
     const payments = nodes.filter(node => node.kind === 'payment' && node.doc).map(node => {
       const group = association?.groups.find(group => group.payment_doc_id === node.doc!.id)
       if (!group) return node
-      const ids = choices[group.payment_doc_id] ?? group.material_doc_ids
+      const ids = group.material_doc_ids
       return { ...node, associationSaved: true, matchedSupports: supports.filter(item => ids.includes(item.doc.id)) }
     })
     const used = new Set([...facilities, ...drawdowns, ...payments].map(node => node.doc!.id))
@@ -113,16 +118,6 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
     return roots
   }, [documents, nodes, supports, association, choices, editable])
 
-  function moveMaterial(id: number, paymentId: number | null) {
-    if (!editable || !supports.some(item => item.doc.id === id)) return
-    setChoices(previous => Object.fromEntries(association!.groups.map(group => [group.payment_doc_id,
-      [...(previous[group.payment_doc_id] ?? group.material_doc_ids).filter(value => value !== id),
-        ...(group.payment_doc_id === paymentId ? [id] : [])]])))
-    if (paymentId !== null) setCollapsed(previous => {
-      const next = new Set(previous); next.delete(`doc-${paymentId}`); return next
-    })
-  }
-
   const term = query.trim().toLocaleLowerCase()
   const filterTree = (items: TreeItem[]): TreeItem[] => items.flatMap(item => {
     const children = item.children ? filterTree(item.children) : undefined
@@ -154,6 +149,7 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
   }
 
   return <div className="material-sidebar mt-sidebar">
+    {canManageMaterials && <Button type="primary" block onClick={onAddMaterial}>新增材料</Button>}
     <div className="mt-toolbar">
       <strong>{new Set(documents.map(doc => doc.id)).size} 份材料</strong>
       <Input.Search aria-label="搜索材料" placeholder="搜索材料" allowClear size="small" value={query} onChange={event => setQuery(event.target.value)} />
@@ -169,31 +165,10 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
         const selected = Boolean(doc && selectedId === doc.id)
         const hasChildren = Boolean(item.children?.length)
         const isCollapsed = collapsed.has(item.key) && !term
-        const payment = doc?.type_code === 'PAYMENT_INSTRUCTION' && association?.groups.some(group => group.payment_doc_id === doc.id)
-        const acceptsDrop = editable && (payment || item.key === 'unassigned')
-        const draggable = editable && !!doc && supports.some(support => support.doc.id === doc.id)
         return <div
           key={item.key}
           ref={node => setRowRef(item.key, node)}
-          className={`mt-tree-row${selected ? ' selected' : ''}${doc ? ' material' : ' group'}${dropTarget === item.key ? ' drop-target' : ''}`}
-          draggable={draggable}
-          onDragStart={event => {
-            if (!draggable || !doc) { event.preventDefault(); return }
-            event.dataTransfer.setData('application/x-material-id', String(doc.id))
-            event.dataTransfer.effectAllowed = 'move'
-          }}
-          onDragOver={event => {
-            if (acceptsDrop && event.dataTransfer.types.includes('application/x-material-id')) {
-              event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTarget(item.key)
-            }
-          }}
-          onDragLeave={() => setDropTarget(null)}
-          onDragEnd={() => setDropTarget(null)}
-          onDrop={event => {
-            if (!acceptsDrop) return
-            event.preventDefault(); setDropTarget(null)
-            moveMaterial(Number(event.dataTransfer.getData('application/x-material-id')), payment ? doc!.id : null)
-          }}
+          className={`mt-tree-row${selected ? ' selected' : ''}${doc ? ' material' : ' group'}`}
           role="treeitem"
           aria-level={depth + 1}
           aria-expanded={hasChildren ? !isCollapsed : undefined}
@@ -234,6 +209,10 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
           </button> : <span className="mt-caret-placeholder" />}
           <span className="mt-tree-label">{item.label}</span>
           {doc && !doc.pdf_file && <span className="mt-no-original">无原件</span>}
+          {doc && canManageMaterials && <Space className="mt-material-actions" size={12} onClick={event => event.stopPropagation()}>
+            <Button type="link" size="small" aria-label={`替换${item.label}`} onClick={() => onReplaceMaterial?.(doc)}>替换</Button>
+            <Button type="link" size="small" danger aria-label={`删除${item.label}`} onClick={() => onRemoveMaterial?.(doc)}>删除</Button>
+          </Space>}
           {doc && <Tooltip title={doc.pdf_file ? '打开原件' : '该材料没有原件 PDF'}>
             <Button type="text" size="small" className="mt-open-original" aria-label={`打开原件：${item.label}`}
               disabled={!doc.pdf_file || !onOpenOriginal}
@@ -251,16 +230,44 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
           setChangingMode(true)
           try { await onAssociationModeChange?.(!checked) } finally { setChangingMode(false) }
         }} /> 关联完成后自动继续审核</label>
-      {editable && <span className="muted">拖动材料到对应支付，或移回未关联区。</span>}
       {(associationLoading || !canEditAssociation) && <span className="muted">{associationLoading ? '处理中，完成后可调整关联。' : '当前为只读查看。'}</span>}
-      {canEditAssociation && <Button type="primary" block loading={saving || associationLoading}
-        disabled={changingMode || (!dirty && !waiting) || !onSaveAssociation}
-        onClick={async () => {
-          setSaving(true)
-          try { await onSaveAssociation?.({ groups: association.groups.map(group => ({
-            payment_doc_id: group.payment_doc_id, material_doc_ids: choices[group.payment_doc_id] ?? group.material_doc_ids,
-          })), confirm: true }) } finally { setSaving(false) }
-        }}>{waiting ? '确认关联并继续' : '保存关联并重新审核'}</Button>}
+      {canEditAssociation && <Button block disabled={!editable} onClick={() => {
+        setChoices(Object.fromEntries(association.groups.map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
+        setSaveError(''); setAssociationOpen(true)
+      }}>设置材料关联</Button>}
+      {waiting && canEditAssociation && <Button type="primary" block disabled={!editable} onClick={() => {
+        setChoices(Object.fromEntries(association.groups.map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
+        setSaveError(''); setAssociationOpen(true)
+      }}>确认关联并继续审核</Button>}
+      <Modal title="设置材料关联" open={associationOpen} destroyOnHidden
+        onCancel={() => { if (!saving) setAssociationOpen(false) }} maskClosable={!saving} closable={!saving}
+        okText={waiting ? '确认关联并继续审核' : '保存关联'} cancelText="取消" confirmLoading={saving}
+        okButtonProps={{ disabled: !editable || (!dirty && !waiting) || !onSaveAssociation }}
+        cancelButtonProps={{ disabled: saving }}
+        onOk={async () => {
+          if (!onSaveAssociation) return
+          setSaving(true); setSaveError('')
+          try {
+            await onSaveAssociation({ groups: association.groups.map(group => ({
+              payment_doc_id: group.payment_doc_id, material_doc_ids: choices[group.payment_doc_id] ?? group.material_doc_ids,
+            })), confirm: true, run_review: waiting })
+            setAssociationOpen(false)
+          } catch { setSaveError('关联保存未完成，请重试；当前选择已保留。') }
+          finally { setSaving(false) }
+        }}>
+        <p>为每笔支付选择支持材料。同一材料可以用于多笔支付；授信和提款材料仍按全案审核。</p>
+        {!association.groups.length && <Alert type="info" message="当前没有支付指令分组，可先新增支付指令材料。" />}
+        {association.groups.map(group => <div key={group.payment_doc_id} style={{ marginBottom: 16 }}>
+          <strong>支付指令 · {group.payment_doc_code}</strong>
+          <Select mode="multiple" showSearch optionFilterProp="searchText" aria-label={`${group.payment_doc_code}关联材料`}
+            placeholder="选择合同、订单、发票、运单或报关材料" style={{ width: '100%', marginTop: 8 }}
+            disabled={saving} value={choices[group.payment_doc_id] ?? group.material_doc_ids}
+            options={association.materials.map(material => ({ value: material.doc_id, label: material.label,
+              searchText: material.search_text || material.label }))}
+            onChange={ids => setChoices(previous => ({ ...previous, [group.payment_doc_id]: ids }))} />
+        </div>)}
+        {saveError && <Alert type="error" showIcon message={saveError} />}
+      </Modal>
     </div>}
   </div>
 }

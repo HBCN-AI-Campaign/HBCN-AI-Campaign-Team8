@@ -7,6 +7,24 @@ import { syntheticFinding } from './fixtures/synthetic-review'
 
 afterEach(cleanup)
 
+it('shows a retry explanation for an explicitly invalid result without exposing raw item codes or changing state', () => {
+  const finding = { ...syntheticFinding('needs_review'), finding_id: 'failed', rule_name: '付款条件',
+    why: 'invalid_items:R31S01__payment:PAYMENT-01', reason: 'invalid_items:R31S01__payment:PAYMENT-01',
+    c1_review: { status: 'needs_review' as const, service_error: 'invalid_sdk_item' } }
+  const refresh = vi.fn(), changed = vi.fn()
+  const run: BusinessReviewRun = { run_id: 8, status: 'needs_review', is_current: true, advisories: {},
+    decision_model: { status: 'completed', threshold: .9 }, findings: [finding] }
+  render(<ConfigProvider><App><BusinessReviewPanel code="INVALID" review={run} loading={false}
+    focusFindingId="failed" canReview={false} onRefresh={refresh} onReviewChanged={changed} />
+  </App></ConfigProvider>)
+  expect(screen.getByText('AI 返回的结果不完整，请重新审核本项。')).toBeTruthy()
+  expect(screen.queryByText(/invalid_items:|invalid_sdk_item/)).toBeNull()
+  expect(screen.queryByText('高风险')).toBeNull()
+  expect(finding.status).toBe('needs_review')
+  expect(refresh).not.toHaveBeenCalled()
+  expect(changed).not.toHaveBeenCalled()
+})
+
 it('focuses existing findings, preserves manual collapse and clears on run change without requests', async () => {
   const refresh = vi.fn()
   const changed = vi.fn()

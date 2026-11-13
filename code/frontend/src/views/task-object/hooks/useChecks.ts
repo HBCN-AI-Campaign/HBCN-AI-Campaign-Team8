@@ -50,6 +50,16 @@ export function useChecks(code: string, message: MessageInstance) {
     setLoadError(false)
     setDetailState(next)
   }, [code])
+  // A background refresh may apply only until a newer write or page read starts.
+  const captureDetailRefresh = useCallback(() => {
+    const version = loadVersion.current
+    const current = generation.current
+    return (fresh: TaskDetail): boolean => {
+      if (currentCode.current !== code || current !== generation.current || version !== loadVersion.current) return false
+      setDetail(fresh)
+      return true
+    }
+  }, [code, setDetail])
   const [running, setRunning] = useState(false)
   const [acting, setActing] = useState(false)
 
@@ -255,6 +265,7 @@ export function useChecks(code: string, message: MessageInstance) {
   return {
     detail,
     setDetail,
+    captureDetailRefresh,
     results,
     loading,
     loadError,

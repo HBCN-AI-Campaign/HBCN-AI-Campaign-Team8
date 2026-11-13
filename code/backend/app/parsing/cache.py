@@ -126,6 +126,9 @@ def context_version(cfg, schema_version, type_code):
     """Invalidate results when classification or parsing settings change; never persist secrets."""
     values = cfg.model_dump(mode="json", exclude={
         "ocr_token", "vision_api_key", "result_cache_enabled", "result_cache_dir", "runs_dir",
+        # Only the existing-task image refresh uses this budget. Its own
+        # source basis records it; it must not invalidate full parse/OCR reuse.
+        "selective_visual_call_budget",
     })
     material = json.dumps([schema_version, type_code, values], sort_keys=True, ensure_ascii=False)
     return schema_version + ":context-v1:" + hashlib.sha256(material.encode()).hexdigest()

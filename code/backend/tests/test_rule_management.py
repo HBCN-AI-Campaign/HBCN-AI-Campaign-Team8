@@ -220,14 +220,12 @@ class RuleManagementTests(unittest.TestCase):
         self.assertEqual(self.client.get(base).status_code, 401)
         read = self.client.get(base, headers=self.headers(self.operator))
         self.assertEqual(read.status_code, 200)
-        self.assertFalse(read.json()["can_edit"])
+        self.assertTrue(read.json()["can_edit"])
         row = self.client.get(base + "/" + self.rule_id, headers=self.headers()).json()
         body = self.edit(row).model_dump()
-        self.assertEqual(self.client.post(base + "/" + self.rule_id + "/versions",
-            json=body, headers=self.headers(self.operator)).status_code, 403)
-        saved = self.client.post(base + "/" + self.rule_id + "/versions", json=body, headers=self.headers())
+        saved = self.client.post(base + "/" + self.rule_id + "/versions", json=body, headers=self.headers(self.operator))
         self.assertEqual(saved.status_code, 201)
-        self.assertEqual(saved.json()["audit"]["actor_id"], self.reviewer.id)
+        self.assertEqual(saved.json()["audit"]["actor_id"], self.operator.id)
         self.assertEqual(self.client.post(base + "/" + self.rule_id + "/versions",
             json=body, headers=self.headers()).status_code, 409)
         self.assertEqual(len(self.client.get(base + "/" + self.rule_id + "/versions",

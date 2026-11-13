@@ -15,7 +15,8 @@ export default function ExecutionProgress({ execution, readError = false, materi
 }) {
   const [now, setNow] = useState(Date.now())
   const progress = execution.progress
-  const active = ['queued', 'running'].includes(execution.status)
+  const recovering = execution.recovery_pending === true
+  const active = recovering || ['queued', 'running'].includes(execution.status)
   useEffect(() => {
     if (!active) return
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -27,14 +28,14 @@ export default function ExecutionProgress({ execution, readError = false, materi
   const fieldGroups = progress?.phase === 'field_resolution_groups'
   const unit = fieldGroups ? '组字段整理' : execution.stage === 'parse' ? '份文件' : '个审核批次'
   const showCount = progress?.total != null && progress.total > 0 && progress.completed != null
-  const label = execution.status === 'queued' ? '已排队，等待后台处理'
+  const label = recovering ? '等待后台恢复，无需重复提交' : execution.status === 'queued' ? '已排队，等待后台处理'
     : progress?.label || ({ parse: '正在解析材料', submit: '正在保存解析结果', review: '正在审核材料', refresh: '正在更新解析' }[execution.stage])
   return <Alert type="info" showIcon style={{ marginBottom: 12 }} message={label}
     description={<div aria-label="执行进度" style={{ fontSize: 13 }}>
       {showCount && <div>{execution.stage === 'parse' && !fieldGroups ? '已处理' : '已完成'} {progress.completed}／{progress.total} {unit}</div>}
       {!!progress?.active?.length && <div style={{ marginTop: 4 }}>
         {progress.active.map(item => <div key={item.id}>
-          正在处理：{item.label}{!!item.materials?.length && ` · ${item.materials.map(materialLabel).join('、')}`}
+          {recovering ? '上次处理中' : '正在处理'}：{item.label}{!!item.materials?.length && ` · ${item.materials.map(materialLabel).join('、')}`}
         </div>)}
       </div>}
       {progress?.last_completed && <div style={{ marginTop: 4 }}>最近完成：{progress.last_completed.label}

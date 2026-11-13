@@ -310,8 +310,11 @@ export default function PdfSourceViewer({
     return documents.findIndex((doc) => doc.pdf_file === pdfFile)
   }, [documents, pdfFile])
 
+  const previousIndex = documents?.reduce((previous, doc, index) => index < currentIndex && doc.pdf_file ? index : previous, -1) ?? -1
+  const nextIndex = currentIndex < 0 ? -1 : documents?.findIndex((doc, index) => index > currentIndex && !!doc.pdf_file) ?? -1
+
   const switchDocument = (index: number) => {
-    if (index < 0 || !documents || index >= documents.length) return
+    if (index < 0 || !documents?.[index]?.pdf_file) return
     onSelectDocument?.(index)
   }
 
@@ -428,7 +431,8 @@ export default function PdfSourceViewer({
             aria-label="切换原件"
             options={documents.map((doc, index) => ({
               value: index,
-              label: doc.label || `原件 ${index + 1}`,
+              label: `${doc.label || `原件 ${index + 1}`}${doc.pdf_file ? '' : '（无原件）'}`,
+              disabled: !doc.pdf_file,
             }))}
           />
         ) : (
@@ -436,14 +440,14 @@ export default function PdfSourceViewer({
         )}
         {documents && documents.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Button size="small" disabled={currentIndex <= 0} onClick={() => switchDocument(currentIndex - 1)}>
+            <Button size="small" disabled={previousIndex < 0} onClick={() => switchDocument(previousIndex)}>
               上一份
             </Button>
             <span style={{ fontSize: 13, color: '#64748b' }}>
               {currentIndex + 1} / {documents.length}
             </span>
-            <Button size="small" disabled={currentIndex < 0 || currentIndex >= documents.length - 1}
-              onClick={() => switchDocument(currentIndex + 1)}>
+            <Button size="small" disabled={nextIndex < 0}
+              onClick={() => switchDocument(nextIndex)}>
               下一份
             </Button>
           </div>
@@ -453,18 +457,18 @@ export default function PdfSourceViewer({
             <span style={{ fontWeight: 600, color: '#334155' }}>第 {hitPage} 页</span>
             {numPages > 1 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Button size="small" disabled={curPage <= 1} onClick={() => goto(curPage - 1)}>
+                <Button size="small" disabled={loading || !pdfDocRef.current || curPage <= 1} onClick={() => goto(curPage - 1)}>
                   上一页
                 </Button>
                 <span style={{ fontSize: 13, color: '#64748b' }}>
                   {curPage} / {numPages}
                 </span>
-                <Button size="small" disabled={curPage >= numPages} onClick={() => goto(curPage + 1)}>
+                <Button size="small" disabled={loading || !pdfDocRef.current || curPage >= numPages} onClick={() => goto(curPage + 1)}>
                   下一页
                 </Button>
               </div>
             )}
-            <Button size="small" type="link" onClick={() => { void goto(hitPage); focusHit() }}>
+            <Button size="small" type="link" disabled={loading || !pdfDocRef.current} onClick={() => { void goto(hitPage); focusHit() }}>
               回到命中页
             </Button>
           </>
@@ -479,7 +483,11 @@ export default function PdfSourceViewer({
       <div className={sidePanel ? 'pdf-evidence-comparison' : undefined}>
       <Spin spinning={loading}>
         {error ? (
-          <div style={{ padding: 40, color: '#ef4444', fontSize: 14 }}>{error}</div>
+          <div style={{ padding: 40, color: '#ef4444', fontSize: 14 }}>
+            <div>{error}</div>
+            {pdfFile && <Button style={{ marginTop: 12 }} loading={loading} disabled={loading}
+              onClick={() => { void loadPdf() }}>重试读取原件</Button>}
+          </div>
         ) : browsing ? (
           pageStack
         ) : (

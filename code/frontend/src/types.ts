@@ -84,6 +84,7 @@ field_sources?: Record<string, FieldSource>
   /** New parser/verification projection; older tasks omit these fields. */
   field_decisions?: Record<string, {
     value?: unknown
+    working_value?: unknown
     value_origin?: 'code' | 'ai' | 'human' | 'unknown'
     reason?: string | null
     confidence?: number | null
@@ -175,6 +176,9 @@ export interface BusinessReviewResolution {
 }
 
 export interface BusinessReviewFinding {
+  pending_review?: boolean
+  supplemental_info?: string
+  rule_revision?: { rule_id: string; version: number; description: string; ai_prompt: string; [key: string]: unknown }
   finding_id: string
   tier: string
   rule_id: string
@@ -481,6 +485,7 @@ export interface TaskAssociationOut {
 }
 
 export interface TaskAssociationUpdate {
+  run_review?: boolean
   groups: Array<{ payment_doc_id: number; material_doc_ids: number[] }>
   confirm?: boolean
 }

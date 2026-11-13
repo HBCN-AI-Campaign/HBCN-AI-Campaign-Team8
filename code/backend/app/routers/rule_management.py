@@ -32,7 +32,7 @@ def rules(db: Session = Depends(get_db), user: User = Depends(get_current_user))
     except service.CatalogUnavailable as exc:
         raise translate(exc) from exc
     return dict(items=rows, count=len(rows), group_count=len({row["rule_no"] for row in rows}),
-                can_edit=user.role == Role.REVIEWER, save_reexecutes_tasks=False)
+                can_edit=user.is_active and user.role in {Role.REVIEWER, Role.OPERATOR}, save_reexecutes_tasks=False)
 
 
 @router.get("/fields")
@@ -67,7 +67,7 @@ def rule(rule_id: str, db: Session = Depends(get_db), user: User = Depends(get_c
 
 @router.post("/{rule_id}/versions", status_code=201)
 def save(rule_id: str, payload: RuleEdit, db: Session = Depends(get_db),
-         user: User = Depends(require_role(Role.REVIEWER))):
+         user: User = Depends(get_current_user)):
     try:
         row = service.save_revision(db, rule_id, payload, user)
         db.commit()

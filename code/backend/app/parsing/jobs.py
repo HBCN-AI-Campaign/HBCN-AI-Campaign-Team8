@@ -359,6 +359,9 @@ def verified_document(document,owner_id,*,db=None,receipt_cache=None):
             evidence_selection=evidence if selected_source is not None else None)
     fields["_parsing"]=dict(run_id=run["id"],source_sha256=original["source_sha256"],schema_version=original["schema_version"],
         fields=audit,unresolved_required=unresolved,unresolved_fields=pending,document_errors=original.get("issues",[]))
+    from .original_text_context import original_text_context
+    fields['_parsing']['source_context'] = original_text_context(
+        original['source_sha256'], original.get('ocr_text_pages') or [], original.get('page_count'))
     if original.get('classification'):
         from copy import deepcopy
         fields['_parsing']['classification']=deepcopy(original['classification'])

@@ -49,13 +49,18 @@ interface Props {
   onReviewChanged: (review: BusinessReviewRun) => void
   onProcessingFinished?: () => Promise<void>
   retrySlotId?: string
+  supplementalNotes?: Record<string, string>
+  onSupplementalNoteChange?: (findingId: string, value: string) => void
 }
 
-export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId }: Props) {
+export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId, supplementalNotes: controlledNotes, onSupplementalNoteChange }: Props) {
   const { message } = App.useApp()
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
+  const [resolutionRunId, setResolutionRunId] = useState<number | null>(null)
   const [reason, setReason] = useState('')
+  const [localSupplementalNotes, setLocalSupplementalNotes] = useState<Record<string, string>>({})
+  const supplementalNotes = controlledNotes ?? localSupplementalNotes
   const [activeKeys, setActiveKeys] = useState<string[]>([])
   const explain = (text: string) => glossary ? <GlossaryText text={text} index={glossary} /> : text
   const defaultExpandedKeys = JSON.stringify(review?.is_current ? review.findings.filter(finding =>
@@ -68,7 +73,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   }, [focusFindingId, focusRequest, code, review?.run_id])
   const generation = useRef(0)
   useEffect(() => {
-    setResolving(null); setReason(''); setActing(false)
+    setResolving(null); setResolutionRunId(null); setReason(''); setLocalSupplementalNotes({}); setActing(false)
     return () => { generation.current += 1 }
   }, [code])
   const [retrySlotEl, setRetrySlotEl] = useState<HTMLElement | null>(null)
@@ -84,7 +89,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     find()
   }, [retrySlotId, code, review?.run_id])
 
-  const runReview = async (findingId?: string) => {
+  const runReview = async (findingId?: string, reviewMode?: 'affected' | 'all') => {
     if (acting) return
     const current = generation.current
     const startedRunId = review?.run_id ?? null
@@ -92,8 +97,11 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     message.info('已提交审核请求，请等待返回；勿重复提交')
     try {
       const next = findingId
-        ? await api.runBusinessReview(code, undefined, [findingId])
-        : await api.runBusinessReview(code)
+        ? supplementalNotes[findingId]?.trim()
+          ? await api.runBusinessReview(code, undefined, [findingId], { supplemental_info: supplementalNotes[findingId].trim() })
+          : await api.runBusinessReview(code, undefined, [findingId])
+        : reviewMode ? await api.runBusinessReview(code, undefined, undefined, { review_mode: reviewMode })
+          : await api.runBusinessReview(code)
       if (current !== generation.current) return
       onReviewChanged(next)
       message.success(['queued', 'running'].includes(next.execution?.status ?? '')
@@ -139,9 +147,15 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     }
   }
 
+  const resolutionFinding = review?.findings.find(finding => finding.finding_id === resolving?.finding_id)
+  const canSaveResolution = Boolean(resolving && resolutionRunId != null && review?.run_id === resolutionRunId
+    && review.is_current && canReview && resolutionFinding?.requires_resolution
+    && !resolutionFinding.resolution_blocked_reason && resolutionFinding.status === resolving.status)
+
   const submit = async () => {
-    if (!resolving) return
+    if (!resolving || !canSaveResolution || acting || executing || preparing) return
     const current = generation.current
+    const startedRunId = review?.run_id
     setActing(true)
     try {
       const action = resolving.status === 'fail' ? 'approve_exception' : 'acknowledge'
@@ -151,7 +165,25 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
       message.success('审核处置和理由已记录')
       setResolving(null)
     } catch {
-      // The shared API interceptor displays the server error.
+      if (current !== generation.current) return
+      let recovered: BusinessReviewRun | null = null
+      try {
+        // Read independently: a failed parent refresh can unmount this reason draft.
+        recovered = await api.businessReview(code, { silent: true })
+      } catch {
+        // The write may have committed; keep the draft without repeating it.
+      }
+      if (current !== generation.current) return
+      if (!resolving.resolution && recovered?.is_current && recovered.run_id === startedRunId
+        && recovered.findings.some(finding => finding.finding_id === resolving.finding_id && finding.resolution)) {
+        onReviewChanged(recovered)
+        setResolving(null)
+        message.warning('保存响应未确认，已读取服务端处置记录；请核对记录，未重复提交。')
+      } else {
+        message.warning(resolving.resolution
+          ? '处置修改结果未确认，新理由草稿已保留；请先核对服务端记录，勿重复提交。'
+          : '处置保存结果未确认，理由草稿已保留；请先刷新核对，勿重复提交。')
+      }
     } finally {
       if (current === generation.current) setActing(false)
     }
@@ -164,7 +196,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   const current = review.is_current
   const executionFailures = review.findings.filter(finding => aiExecutionError(finding)).length
   const modelStatus = review.decision_model.status
-  const executing = ['queued', 'running'].includes(review.execution?.status ?? '')
+  const executing = review.execution?.recovery_pending === true || ['queued', 'running'].includes(review.execution?.status ?? '')
   const preparing = ['parse', 'submit'].includes(review.execution?.stage ?? '')
   const retryable = review.execution?.retryable
     || (current && (review.retryable ?? (['partial', 'failed', 'error', 'interrupted', 'unknown'].includes(modelStatus) || executionFailures > 0)))
@@ -172,18 +204,19 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   const items = review.findings.filter(finding => !findingIds || findingIds.includes(finding.finding_id)).map((finding, index) => {
     const risk = current ? findingRisk(finding) : null
     const executionError = aiExecutionError(finding)
+    const invalidResult = executionError === 'invalid_sdk_item'
     const advisory = review.advisories[finding.finding_id]
     const hasReviewRefs = Boolean(finding.evidence_refs?.length)
     const evidence = reviewEvidenceRows(hasReviewRefs ? finding.evidence_refs : finding.evidence, current ? documents : [])
     const candidateEvidence = reviewEvidenceRows(finding.candidate_reference?.evidence, current ? documents : [])
     const evidenceRows = [...evidence, ...candidateEvidence.map(row => ({ ...row, text: `待核实：${row.text}` }))]
     const sourceNotes = [...new Set(evidenceRows.map(row => row.sourceNote).filter(Boolean))]
-    const conclusion = finding.reason?.trim() || finding.why?.trim() || ''
-    const notes = [...new Set([finding.risk_reason, finding.why,
+    const conclusion = invalidResult ? '' : finding.reason?.trim() || finding.why?.trim() || ''
+    const notes = [...new Set([finding.risk_reason, invalidResult ? undefined : finding.why,
       ...(Array.isArray(finding.reminder) ? finding.reminder : [finding.reminder]), finding.suggestion]
       .map(value => value?.trim()).filter((value): value is string => Boolean(value && value !== conclusion)))]
     const diagnostics = finding.c1_review?.analysis_diagnostics ?? []
-    const canResolve = canReview && current && finding.requires_resolution && !finding.resolution
+    const canResolve = canReview && current && finding.requires_resolution
       && !finding.resolution_blocked_reason
     const renderEvidence = (rows: ReturnType<typeof reviewEvidenceRows>) => <Table
       className="review-evidence-table" size="small" pagination={false}
@@ -207,7 +240,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
       </Space>,
       children: <Space id={`business-finding-${finding.finding_id}`} direction="vertical" size={8} style={{ width: '100%' }}>
         {executionError && <Alert type="warning" showIcon banner className="review-compact-alert"
-          message={<span>AI 执行失败，本项暂无完整结果<span className="review-compact-alert-hint"><details><summary>查看执行说明</summary>{executionError}</details></span></span>} />}
+          message={<span>AI 执行失败，本项暂无完整结果<span className="review-compact-alert-hint"><details><summary>查看执行说明</summary>{invalidResult ? 'AI 返回的结果不完整，请重新审核本项。' : executionError}</details></span></span>} />}
         {current && !risk && !executionError && !findingNotApplicable(finding) && !isParsingDiagnostic(finding)
           && <Typography.Text type="secondary">本项风险尚未评定。</Typography.Text>}
         {conclusion && <Typography.Paragraph className="review-finding-conclusion">{explain(conclusion)}</Typography.Paragraph>}
@@ -236,31 +269,52 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
               {diagnostics.map((item, index) => <p key={index}>{item.message}</p>)}
             </details>}
           </details>}
-        {(canResolve || finding.resolution || (canReview && !isParsingDiagnostic(finding))) && <details className="review-finding-details">
-          <summary>{finding.resolution ? '已登记处置 · 查看记录' : '处置与记录'}</summary>
-          {finding.resolution && <p>{finding.resolution.actor_name} · {finding.resolution.recorded_at} · {finding.resolution.reason || '未填写理由'}</p>}
-          {canResolve && <Button size="small" danger={finding.status === 'fail'} icon={<CheckOutlined />}
-            onClick={() => { setResolving(finding); setReason('') }}>
-            {finding.status === 'fail' ? '登记例外审批' : '确认已核实'}</Button>}
-          {canReview && !isParsingDiagnostic(finding) && <Button size="small" icon={<ReloadOutlined />}
-            title="重新审核当前审核项及其必要关联检查"
-            loading={acting} disabled={acting || executing || preparing} onClick={() => void runReview(finding.finding_id)}>
-            重新审核本项</Button>}
+        {finding.pending_review && <Typography.Text type="warning">材料已修改，本项待重新审核。</Typography.Text>}
+        {canReview && !isParsingDiagnostic(finding) && <>
+          <Input.TextArea aria-label="补充本项信息" rows={2} maxLength={8000}
+            value={supplementalNotes[finding.finding_id] ?? ''}
+            placeholder="补充本项信息（可选），将随本项重新审核交给AI判断，不修改全局规则"
+            disabled={acting || executing || preparing}
+            onChange={event => onSupplementalNoteChange
+              ? onSupplementalNoteChange(finding.finding_id, event.target.value)
+              : setLocalSupplementalNotes(notes => ({ ...notes, [finding.finding_id]: event.target.value }))} />
+          <Space wrap>
+            {canResolve && <Button size="small" danger={finding.status === 'fail'} icon={<CheckOutlined />}
+              disabled={acting || executing || preparing}
+              onClick={() => { setResolving(finding); setResolutionRunId(review.run_id ?? null); setReason(finding.resolution?.reason ?? '') }}>
+              {finding.resolution ? '修改处置' : finding.status === 'fail' ? '登记例外审批' : '确认已核实'}</Button>}
+            <Button size="small" icon={<ReloadOutlined />} title="使用当前材料及补充信息重新审核本项"
+              loading={acting} disabled={acting || executing || preparing} onClick={() => void runReview(finding.finding_id)}>
+              重新审核本项</Button>
+          </Space>
+        </>}
+        {finding.supplemental_info && <details className="review-finding-details"><summary>本次补充信息</summary><p>{finding.supplemental_info}</p></details>}
+        {finding.resolution && <details className="review-finding-details">
+          <summary>已登记处置 · 查看记录</summary>
+          <p>{finding.resolution.actor_name} · {finding.resolution.recorded_at} · {finding.resolution.reason || '未填写理由'}</p>
         </details>}
       </Space>,
     }
   })
 
-  const resolutionEditor = resolving && <Card size="small" title={resolving.status === 'fail' ? '登记例外审批' : '确认人工核实'} style={{ marginTop: 12 }}>
-    <Typography.Paragraph>{resolving.rule_name}：{resolving.why}</Typography.Paragraph>
-    <Input.TextArea value={reason} rows={3} maxLength={2000} placeholder="处置理由（可空）" onChange={(event) => setReason(event.target.value)} />
+  const resolutionEditor = resolving && <Card size="small" title={resolving.resolution ? '修改已登记处置' : resolving.status === 'fail' ? '登记例外审批' : '确认人工核实'} style={{ marginTop: 12 }}>
+    {!canSaveResolution && <Alert type="warning" showIcon style={{ marginBottom: 8 }}
+      message="审核版本或处置状态已更新，旧理由草稿未提交；请核对当前结果后重新打开处置。" />}
+    <Typography.Paragraph>{resolving.rule_name}：{aiExecutionError(resolving) === 'invalid_sdk_item'
+      ? 'AI 返回的结果不完整，请重新审核本项。' : resolving.why}</Typography.Paragraph>
+    <Input.TextArea value={reason} rows={3} maxLength={2000} disabled={acting} placeholder="处置理由（可空）" onChange={(event) => setReason(event.target.value)} />
     <Space style={{ marginTop: 8 }}>
-      <Button type="primary" loading={acting} onClick={() => void submit()}>保存处置</Button>
+      <Button type="primary" loading={acting} disabled={!canSaveResolution || acting || executing || preparing} onClick={() => void submit()}>保存处置</Button>
       <Button onClick={() => setResolving(null)}>取消</Button>
     </Space>
   </Card>
 
   return <div>
+    {!inline && !hideExecution && canReview && !executing && !preparing && review.run_id && <div className="review-primary-action">
+      {!current && <Typography.Text type="warning">材料已修改，原审核结果待更新。 </Typography.Text>}
+      <Space><Button loading={acting} disabled={acting} onClick={() => void runReview(undefined, 'affected')}>重审受影响项</Button>
+        <Button loading={acting} disabled={acting} onClick={() => void runReview(undefined, 'all')}>全部重新审核</Button></Space>
+    </div>}
     {!inline && !hideExecution && !executing && (review.updated_rule_ids?.length ?? 0) > 0 &&
       <div className="review-primary-action"><Typography.Text type="secondary">
         有{review.updated_rule_ids!.length}项规则已更新，可重新审核对应项</Typography.Text>

@@ -19,9 +19,9 @@ class VersionConflict(ValueError):
 
 
 def require_editor(actor):
-    if (not actor.is_active or actor.role != Role.REVIEWER
+    if (not actor.is_active or actor.role not in {Role.REVIEWER, Role.OPERATOR}
             or type(actor.id) is not int or actor.id < 1):
-        raise PermissionError("仅现有复核角色可维护规则")
+        raise PermissionError("经办人或复核人可维护规则")
 
 
 def require_ready(db):
@@ -124,6 +124,8 @@ def capture_snapshot(db):
     """Call once at explicit review submission, then persist in execution payload."""
     rows = list_rules(db)  # one SQL query fixes the set of all current revisions
     rules = {row["rule_id"]: row for row in rows}
+    from ..review_model_settings import selected_model
     return {"format": "rule-settings-snapshot/1", "rules": rules,
+            "review_model": selected_model(db),
             "snapshot_hash": digest({key: [row["version"], row["content_hash"]]
                                      for key, row in sorted(rules.items())})}

@@ -14,7 +14,7 @@ from html import unescape
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-VERSION = "c1-material-groups-v4-four-workers-20261105"
+VERSION = "c1-material-groups-v5-original-pages-20261112"
 
 ANALYSIS_ISSUE_MESSAGES = {
     "incomplete_group_result": "SDK子规则结果缺失或格式不完整",
@@ -39,6 +39,8 @@ class C1Client:
     """Execution receipts for this review; all inference uses the shared SDK."""
     calls: list = field(default_factory=list)
     authorized_documents: list | None = None
+    review_model: str = "deepseek-v4.1-flash"
+    allow_escalation: bool = True
 
 
 def run_business_analysis(operation, payload, *, model):
@@ -333,7 +335,8 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
     except (ValueError, TypeError):
         context = {"context": state}
     rows = {q.id: {"value": None, "status": "needs_review", "stage": "sdk",
-        "route": "deepseek", "model": "deepseek-v4.1-flash", "confidence": None,
+        "route": "deepseek" if client.review_model == "deepseek-v4.1-flash" else "selected_model",
+        "model": client.review_model, "confidence": None,
         "reason": "", "reminder": [], "evidence_refs": [], "trace": [],
         "risk_level": None, "risk_reason": None, "related_fields": []} for q in questions}
     definitions = {r.get("rule_id"): r for r in context.get("rules", [])}
@@ -467,13 +470,13 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
         return sdk_trace["request_chars"]
 
     primary = [(q, definitions.get(q.id)) for q in questions]
-    request_chars = execute(questions, review_payload(context, primary, "deepseek"), "deepseek-v4.1-flash")
+    request_chars = execute(questions, review_payload(context, primary, rows[questions[0].id]["route"]), client.review_model)
     # No probability threshold, retry loop or missing-material escalation.
     complex_items = [(q, definitions.get(q.id)) for q in questions
         if rows[q.id].get("status") == "needs_review"
         and rows[q.id].get("review_issue") == "complex_reasoning"
         and not rows[q.id].get("service_error")]
-    if complex_items:
+    if complex_items and client.allow_escalation and client.review_model == "deepseek-v4.1-flash":
         batch = complex_items
         payload = review_payload(context, batch, 'glm_escalation')
         previous = {q.id: deepcopy(rows[q.id]) for q, _ in batch}

@@ -52,9 +52,9 @@ class ScopedRuleReviewTests(unittest.TestCase):
             scope = review_scope(self.previous, self.task, self.snapshot, ['ONE'])
         self.assertEqual(scope['rule_ids'], ['ONE', 'TWO'])
         with patch('app.business_review.service.input_fingerprint', return_value='different'):
-            with self.assertRaises(ValueError):
-                review_scope(self.previous, self.task, self.snapshot, ['ONE'])
-            self.assertIsNone(review_scope(self.previous, self.task, self.snapshot))
+            scope = review_scope(self.previous, self.task, self.snapshot, ['ONE'])
+            self.assertTrue(scope['input_changed'])
+            self.assertTrue(review_scope(self.previous, self.task, self.snapshot)['shared_facility_context_changed'])
 
     def test_user_added_dependencies_and_actual_evidence_reads_are_included(self):
         from app.business_review.scoped_review import select_findings
@@ -113,8 +113,9 @@ class ScopedRuleReviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review_scope(None, self.task, self.snapshot, finding_ids=['ONE'])
         with patch('app.business_review.service.input_fingerprint', return_value='changed'):
-            with self.assertRaises(ValueError):
-                review_scope(self.previous, self.task, self.snapshot, finding_ids=['ONE'])
+            scope = review_scope(self.previous, self.task, self.snapshot, finding_ids=['ONE'])
+            self.assertEqual(scope['finding_ids'], ['ONE'])
+            self.assertTrue(scope['input_changed'])
 
     def test_queued_instance_version_or_membership_drift_never_calls_c1(self):
         scope = {'kind': 'rules', 'source_run_id': 8, 'finding_ids': ['ONE']}
@@ -228,8 +229,6 @@ class InstanceRunRouteTests(unittest.TestCase):
             execute.reset_mock()
             for payload, digest, expected_status in [
                 (BusinessReviewRunIn(finding_ids=['unknown']), 'saved', 422),
-                (BusinessReviewRunIn(finding_ids=['ONE:PAY-A']), 'changed', 409),
-                (BusinessReviewRunIn(rule_ids=['ONE']), 'changed', 409),
             ]:
                 fingerprint.return_value = digest
                 with self.assertRaises(HTTPException) as error:

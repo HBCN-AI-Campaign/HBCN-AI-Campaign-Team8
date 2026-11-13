@@ -105,14 +105,15 @@ it('removes only submitted references and preserves later draft and references o
   const view = render(content('A'))
   const input = screen.getByPlaceholderText('输入问题或补充背景…') as HTMLTextAreaElement
   fireEvent.change(input, {target:{value:'第一条问题'}})
-  fireEvent.click(screen.getByRole('button',{name:'引用与附件'}))
-  fireEvent.click(await screen.findByRole('button',{name:'引用当前材料或比对项'}))
-  fireEvent.click(screen.getByRole('button',{name:'发送消息'}))
+  // Use the controls' explicit labels rather than scanning every Ant Design role.
+  fireEvent.click(screen.getByLabelText('引用与附件'))
+  fireEvent.click(await screen.findByLabelText('引用当前材料或比对项'))
+  fireEvent.click(screen.getByLabelText('发送消息'))
   const accepted = controls.send.mock.calls[0][1] as () => void
   view.rerender(content('B'))
   fireEvent.change(input, {target:{value:'下一条问题'}})
-  fireEvent.click(screen.getByRole('button',{name:'引用与附件'}))
-  fireEvent.click(await screen.findByRole('button',{name:'引用当前材料或比对项'}))
+  fireEvent.click(screen.getByLabelText('引用与附件'))
+  fireEvent.click(await screen.findByLabelText('引用当前材料或比对项'))
   expect(screen.getByLabelText('待发送引用').textContent).toContain('材料A')
   expect(screen.getByLabelText('待发送引用').textContent).toContain('材料B')
   act(() => accepted())

@@ -9,6 +9,8 @@ import { prepareBusinessEvidence, queryBusinessEvidence, createExternalReceipts,
 import { attachPkulawReceipt } from "./pkulaw-evidence"
 import { finalAnswer } from './final-answer'
 import { BUSINESS_RESULT_TOOL, businessResultSchema } from './business-result'
+import { createBusinessToolInputCapture, recordBusinessToolFailure } from './business-tool-diagnostic'
+import { PUBLIC_FX_TOOL, readPublicFxReference, type PublicFxInput } from './public-fx'
 import { WORKSPACE_TOOL, parseWorkspace, executeWorkspace, workspaceInput, workspacePrompt, type FileWorkspace } from './file-workspace'
 import { executionWarning } from './execution-warning'
 import { compactionTrace } from './compaction-trace'
@@ -100,7 +102,9 @@ const permissions = [
   { action: `${PKULAW_SERVER}_search_law_articles`, resource: "*", effect: "allow" },
 ] as const
 
-const businessPermissions = [...permissions, { action: BUSINESS_RESULT_TOOL, resource: '*', effect: 'allow' as const }]
+const businessPermissions = [...permissions,
+  { action: PUBLIC_FX_TOOL, resource: '*', effect: 'allow' as const },
+  { action: BUSINESS_RESULT_TOOL, resource: '*', effect: 'allow' as const }]
 
 function configured() {
   return Boolean(apiKey && baseURL && modelID && sharedToken && APPROVED_MODELS.includes(modelID))
@@ -266,6 +270,27 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
               content: JSON.stringify({ evidence: run.evidence }),
               metadata: { result_count: run.evidence.filter((item) => item.type !== "expert").length },
             }
+          },
+        })
+        tools.add({
+          name: PUBLIC_FX_TOOL,
+          description: '按给定日期和币对读取CFETS公开参考报价，保留原方向、单位及来源；仅提供报价，不计算金额，不证明合同适用银行价、主体对应或可用余额。无该日或币对时据实返回，其他独立审核继续。',
+          input: {
+            type: 'object',
+            properties: {
+              business_date: { type: 'string', description: '所需报价日期YYYY-MM-DD，依据本笔材料和适用条款选择；不默认今天或到期日。' },
+              source_currency: { type: 'string', description: '本次比较的源币种，三位大写ISO代码。' },
+              target_currency: { type: 'string', description: '本次比较的目标币种，三位大写ISO代码；仅支持直接CNY币对，返回原报价方向。' },
+            },
+            required: ['business_date', 'source_currency', 'target_currency'],
+            additionalProperties: false,
+          } as const,
+          options: { codemode: false, permission: PUBLIC_FX_TOOL },
+          async execute(input, toolContext) {
+            const run = activeRuns.get(toolContext.sessionID)
+            if (run?.mode !== 'business') throw new Error('本轮没有业务审核上下文')
+            const result = await readPublicFxReference(input as PublicFxInput, run.external_receipts, toolContext.id)
+            return { content: JSON.stringify(result), metadata: { status: result.status, rate_type: 'public_reference' } }
           },
         })
         tools.add({
@@ -572,6 +597,9 @@ async function handleRun(request: Request) {
         let deadline: ReturnType<typeof setTimeout> | undefined
         let pumpPromise: Promise<void> | undefined
         const toolNames = new Map<string, string>()
+        const diagnosticContext = { request_id: input!.external_receipts?.request_id,
+          run_id: input!.external_receipts?.run_id, session_id: session.id }
+        const toolInputCapture = createBusinessToolInputCapture(Bun.env.ASSISTANT_TOOL_RAW_DIAGNOSTICS_DIR, diagnosticContext)
         const sendTool = (tool: Record<string, unknown>) => {
           sendSse(controller, "tool", { tool })
           // The business adapter persists model_trace, not chat tool events.
@@ -599,6 +627,11 @@ async function handleRun(request: Request) {
             }
             if (event.type === "session.tool.input.started") {
               toolNames.set(event.data.id, event.data.name)
+              toolInputCapture?.start(event.data.id, event.data.name)
+            } else if (event.type === "session.tool.input.delta") {
+              toolInputCapture?.delta(event.data.id, event.data.delta)
+            } else if (event.type === "session.tool.input.ended") {
+              toolInputCapture?.end(event.data.id, event.data.text)
             } else if (event.type === "session.execution.started") {
               sendSse(controller, "step", {
                 step: { key: "compose", label: "生成审核建议", detail: "调用汇丰模型生成审核建议", status: "running" },
@@ -606,6 +639,7 @@ async function handleRun(request: Request) {
             } else if (event.type === "session.tool.called") {
               sendTool({ name: toolNames.get(event.data.id) || "unknown", status: "running" })
             } else if (event.type === "session.tool.success") {
+              toolInputCapture?.discard(event.data.id)
               const name = toolNames.get(event.data.id) || "unknown"
               sendTool({ name, status: "completed",
                 ...(name === RAG_TOOL && input!.mode === 'chat' ? { result_count: input!.knowledge_state.evidence.length } : {}),
@@ -621,6 +655,8 @@ async function handleRun(request: Request) {
                 return
               }
             } else if (event.type === "session.tool.failed") {
+              await toolInputCapture?.failed(event.data.id)
+              await recordBusinessToolFailure(event, toolNames.get(event.data.id) || "unknown", Bun.env.ASSISTANT_TOOL_DIAGNOSTICS_PATH, diagnosticContext)
               sendTool({ name: toolNames.get(event.data.id) || "unknown", status: "error" })
             } else if (event.type === "session.execution.succeeded") {
               const ruleReview = input!.mode === 'business' && input!.operation === 'rule_review'

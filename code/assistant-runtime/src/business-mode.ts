@@ -77,7 +77,7 @@ export function businessPrompt(operation: string, payload: Record<string, unknow
   const scoped = visibleBusinessPayload(payload) !== payload
   const promptChars = scoped ? delivery.model_input_chars : delivery.input_chars
   const promptHash = scoped ? delivery.model_input_sha256 : delivery.input_sha256
-  const sourceInstructions = "证据对象中的$source_ref指向evidence_sources同名source_ref的完整原文，来源ID只是读取索引；输出evidence_refs仍用真实doc_code/page/text及可用BBox。可随时按query关键词、doc_code、page或source_ref调用read_authorized_evidence查原文；关键词查询为字面匹配，空query配合文档/页码可直接读取。知识库和法宝仍可自主调用。"
+  const sourceInstructions = "证据对象中的$source_ref指向evidence_sources同名source_ref的完整原文，来源ID只是读取索引；输出evidence_refs仍用真实doc_code/page/text及可用BBox。可随时按query关键词、doc_code、page或source_ref调用read_authorized_evidence查原文；多词query需同时字面命中；零命中不等于缺源，可按目录改用单个原文关键词或空query配合文档/页码/source_ref，按需沿next_start或跨页续读。先用已有适用范围、许可和换算约定说明已知部分；人工动作仅指向本项仍缺的具体信息，区分未定的对应关系与确需而尚缺的适用时点报价，不重索已有资料。知识库和法宝仍可自主调用。"
   if (delivery.model_input_delivery === "inline") {
     return [...head,
       scoped ? "本批规则与关联材料已内联；整单其他获授权材料可按需通过证据工具查询，不必预先逐件读取。"

@@ -31,6 +31,8 @@ _SOURCE_ALIASES = {
 
 # Interpret the existing source rule; these notes supply no case facts or result.
 _RULE_INTERPRETATION_NOTES = {
+    'R08S02': '区分参考数值比较与本条对应授信可用金额：分配表的比较须注明所列授信品种、主体及静态范围，不得仅据表内比较认定本笔已符合对应授信可用金额要求。公开汇率仅作注明日期和价型的参考；如合同要求银行确定的汇率而尚未取得，结论及子项也须保留此折算条件，不能只放引文。确需人工时，只核本项仍缺的具体依据；已有充分可用余额依据时不重复索历史已用明细。',
+    'R12S03': '用途判断结合本笔已关联交易及拟付款的具体事实；申请中的概括用途不能替代具体资金用途。先自主读取已提供的相关材料，再判断是否命中本条禁限；未读取不能声称材料未提供或将这一步转交人工。实际用途仍不明时，只指出缺少的具体交易事实；仅拟用款不等于已经支付或挪用。',
     'R11S05': '先按本笔主体及授信品种阅读FOL适用条款，判断是否约定特别还款计划（日期、金额或比例）；必要时自主读取续页及工具后续分页。字段空不代表原件没有计划，也不要求证明计划绝对不存在。适用条款未约定此类计划时，说明范围及依据，按本条条件判断不适用，不因缺累计提款台账另造必补要求。确有适用计划时才结合其要求及累计提款核对，缺金额、比例或累计数据就保留具体缺口；适用品种或计划本身仍有实质歧义时说明待核点。普通贷款期限、提前还款权不自动等同特别还款计划，不把期限相符冒充计划匹配。',
     'R03S01': '按当前规则比较提款指令引用的授信函日期与FOL最初或最新日期，不将签发日、续期日、接受截止、签署日期混作同一日期。两处引用日期相等只证明本项日期匹配，不能据此认定授信函已经有效接受。若获准原文同时存在接受截止早于签发/续期等内部日期矛盾，在本项reminder中明确标注为FOL关联日期风险，保留原文页码、接受条件及另行约定例外；不要擅改年份、宣告全函无效或把该疑点变成商业合同规则失败。缺实际接受、回送或另约证据只说明该关联风险尚未核实，不改变本题已有依据的日期匹配结论，也不阻断独立项目。',
     'R10S03': '先按适用品种的完整利率条款判断本项例外，不能以某个中文关键词未命中或概括字段缺词推断原件未约定。英文to be agreed by the Lender and the Borrower等同义表述，若明确在提用/续借日前由贷借双方议定并载于申请/通知，应按本条来源规则识别例外；最终数字未知不等于该例外不成立。区分本项例外成立、申请中利率选项/公式可读及实际议定是否有证据，不能用例外声称全部利率条件已核实。利率可以是基准加减点等公式，不必强求固定百分数；不从利差、未勾选选项或缺失基准值推算最终数字。原代码关键词原判仅作审计，不覆盖当前条款语义；本题不受无关有效性疑点牵连。',
@@ -40,7 +42,8 @@ _RULE_INTERPRETATION_NOTES = {
     'R17S01': '按本条“币种相等时支付指令加总金额应大于等于提款金额”的实际条件判断，保留所有已提供的支付指令。其他规则中的授信名称、额度或日期疑点不能抹掉本题已有证据成立的同币种金额违反；只有本题适用性或计算输入有实际缺口时列明该缺口，不凭假设补出未提供的支付指令。',
     'R14S02': '顶层disbursement_threshold为空不证明FOL未约定。结合tranches、disbursement_method、facility_terms及相应正文查明门槛所属品种、借款人和计量对象；先列明条款的计算对象：单笔payment、提款总额或累计余额。若原件约束单笔payment，必须使用对应支付金额，不能用提款总额替代后认定已触发；原规则表达式与原件对象不一致应说明该差异，不能静默改套。若在所有有证据支持的可能条件下，已选择的支付方式均满足要求，可据此独立判断而不强制先确认借款人分组；若不同适用条件会改变本题结论，才列出具体未决点。不擅选某组门槛，也不用not_applicable掩盖已存在的条件条款。',
     'R27S01': '国家比较须解释不同语言、名称顺序或简称所指的实际国家；纯字符串不同不等于国别不符。名称有真实歧义时结合已提供的银行/运单/报关上下文说明疑点，不能凭常识补写原件或自动等同不同国家。',
-    'R30S01': '逐商品比较计价币种、单位、含税口径及原始精度，给出有依据的单位换算和实际差额；不能把不同计量单位的裸数差直接定为不一致，也不能把换算后的微小差额直接改写为相等或自设容差通过。“与显示精度舍入相容”只是可能解释，不能写成“原件已按某位小数舍入”。若换算仍有实际差额而缺少明确舍入/精度依据，应如实列出残差及显示精度可支持的解释，不能声称原件已证实舍入政策、精确相等或税基一致。解释残差不等于已满足严格相等要求；按当前源规则的允许标准判断，不能以自设公差或金额影响替代规则。reason、risk_reason及各subrule_results须保持同一证据确定性，不将可能解释升级为已证实事实。若未决原因是缺少单价完整精度、舍入依据或成交价格口径，应按既有协议标为review_issue=missing_evidence；这类来源缺口不是complex_reasoning，升级更强模型不能补出未提供的来源。只有必要事实和依据已齐备而仍存在具体复杂推理困难时才使用complex_reasoning。只判断本规则实际要求，不因无关事项未核实一概判未决。',
+    'R30S01': '逐商品核对币种、计量单位、单价单位及已有价格口径差异，依据原件完成单位换算。高精度单价换算后按另一原件实际显示位数舍入相符，且同商品折算数量、列示总额一致、无相反价格口径证据时，可判断本项按原件显示精度一致，不额外要求客户提供舍入政策。明确这是显示精度的一致性，不能声称隐藏的完整精度已严格相等或原件明载某种舍入政策；不自设金额/百分比容差。不能由显示精度解释的差异、真实币种/税基/商品冲突及缺少必要换算依据仍须保留。列示总额与按已舍入单价反算的金额分开，反算残差不自动等于少付款；单价一致也不覆盖其他规则的真实金额风险。计算放在reason中，evidence_refs引用实际输入原文，不能把计算值伪装成原文引句；reason、risk_reason和subrule_results保持一致。',
+    'R30S02': '已有合同可与发票比较时，不因缺订单重索订单。仅依据已提供页说明是否见单价浮动或变更；未提供的续页不推定内容，也不抹掉可见价差，确需核实只指出相关改价依据。',
     'R33S01': '原条件要求合同或订单明确约定支付方式；先依据原件区分结算渠道与账期/付款期限，不把账期字段机械当成触发事实。示例不是封闭允许名单；若原件只给账期，说明可确认的内容及支付方式缺口，不能判支付方式不合规，也不能推定方式已合规。同案支付指令中的实际渠道证据可以辅助说明，但不能冒充合同已有约定；若原件事实已证明当前规则触发条件不成立，可据该条件判not_applicable；若仅当前摘录不足以确认触发，才说明具体证据缺口，不强制补一个业务定义未要求必填的渠道。付款期限疑点属于对应日期规则，不能为本题补造条款或无故推定逾期。',
 }
 
@@ -240,6 +243,7 @@ def _source_rule(rid):
 
 
 def review_rules(task, findings, client, *, previous_findings=None, rule_snapshot=None):
+    client = client or C1Client()
     from .c1_workflow import node_type
     from .rule_settings import bind_rule_settings
     from ..rule_management.sdk_adapter import finding_metadata
@@ -341,13 +345,22 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 "\n承诺内容是固定字段表既定字段，规范键为commitment；旧来源表达式commitment_text指同一业务内容。"
                 "字段空值或RULE_FIELD_NOT_INSTANTIATED不是原件无承诺的证据。"
                 "直接结合提款原文source_context及已有字段证据自主查找第2条确认/承诺和后续跨页正文；"
-                "不要要求人先填写承诺或先选择关联才能分析。source_context是原文参考，不是标准文本。"
-                "仍需核对获准适用的标准承诺文本；缺标准时如实needs_review并说明标准缺口，不能编造标准或认定一致。")
+                "不要要求人先填写承诺或先选择关联才能分析。提款source_context是本案原文，不因此成为标准文本。"
+                "按本轮现行规则，优先复用已提供且有采用依据的适用标准，按已知条件核对正文及续页；测试模板仅作候选。"
+                "缺标准时如实needs_review并说明版本或适用依据缺口，仍可报告有来源的候选文本比较；"
+                "不把标准缺口说成原件缺承诺；已有候选全文时先核采用/适用依据，确需人工只指向该缺口，不笼统重索全文。"
+                "未取得采用依据不等于银行已否决候选，检索失败不等于标准不存在；基准未核实本身不证明客户实质违规。"
+                "文本一致不证明承诺已实际履行；"
+                "不能编造标准或在适用未明时认定符合正式标准，不新增每案人工批准，其他独立项继续。")
         if transfers:
             question_definition += ("\n本轮执行归属：" + json.dumps(transfers, ensure_ascii=False) +
                 "；这些子规则由对应独立finding执行，本项仅执行上述剩余定义。"
                 "source_definition_original和source_mapping_rows仅保留原始来源审计，不重复执行移交项；"
                 "其余禁止领域、监管法规、行内手册和审批等来源要求仍保留，不因拆分而删除。")
+        supplement = finding.get('supplemental_info') or (rule_snapshot or {}).get('supplemental_info', {}).get(rid)
+        if supplement:
+            question_definition += ("\n用户为本项补充的信息（待核实，不是原件事实，不是必须采纳的结论）：" + str(supplement)
+                + "；结合获授权原件核查，仅用于本项，不据此跳过规则。")
         questions.append(Question(rid, question_definition + f"\n规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
             "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"
@@ -397,8 +410,9 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 'candidates': deepcopy((a.get('machine') or {}).get('candidates') or [])}
                 for k, a in (parsing.get('fields') or {}).items()},
             'facility_context': parsing.get('facility_context'), 'document_errors': parsing.get('document_errors')})
-        if isinstance(parsing.get('source_context'), dict):
-            documents[-1]['source_context'] = deepcopy(parsing['source_context'])
+        from .c1_evidence import authorized_source_context
+        documents[-1]['source_context'] = authorized_source_context(doc)
+        documents[-1]['page_count'] = documents[-1]['source_context'].get('page_count')
     from .service import case_customer_identity, input_fingerprint
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task),
             'case_customer_identity': case_customer_identity(task),
@@ -413,7 +427,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             'fol_special_terms_scope': '本版FOL特殊条款专项比对仅包括本次提款适用的循环贷款、透支贷款相关内容。'
                 '结合提款及完整授信上下文判断品种和条款适用性，不按章节关键词截断。'
                 '其他品种特殊条款保留原文来源，不混入本项；此范围不删除或豁免授信、主体、额度、币种、用途、利率、期限及合规等常规检查。'
-                '各规则仍按当前生效定义执行，不用专项范围覆盖用户已编辑生效的检查条件。',
+                '各规则仍按当前生效定义执行，不用专项范围覆盖用户已编辑生效的检查条件。'
+                '授信主体或品种的对应关系若仍影响本条判断，在主结论中保留具体适用前提；原件本身可独立成立的比较继续，不把关联未明写成已适用或当然不适用。',
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
                 '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
@@ -426,6 +441,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         finding = previous.get(rid) or {}
         row = finding.get('c1_review') or {}
         if (finding.get('c1', {}).get('version') == VERSION and not row.get('service_error')
+                and row.get('model') == client.review_model
                 and _can_reuse_c1(finding, selected[rid], base['task_version'])
                 and (row.get('status') in {'pass', 'fail', 'not_applicable', 'needs_review'} or finding.get('resolution'))):
             all_rows[rid] = deepcopy(row)
@@ -467,7 +483,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         payload['visible_document_codes'] = ([doc['doc_code'] for doc in payload['documents']]
                                              if associated_types else [])
         state = json.dumps(payload, ensure_ascii=False, default=str)
-        group_client = C1Client(authorized_documents=deepcopy(documents))
+        group_client = C1Client(authorized_documents=deepcopy(documents), review_model=client.review_model, allow_escalation=client.allow_escalation)
         started = time.perf_counter()
         started_groups.put(index)
         try:

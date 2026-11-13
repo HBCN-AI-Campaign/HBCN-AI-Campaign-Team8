@@ -440,10 +440,12 @@ export const api = {
     return data
   },
 
-  async runBusinessReview(code: string, ruleIds?: string[], findingIds?: string[]): Promise<BusinessReviewRun> {
+  async runBusinessReview(code: string, ruleIds?: string[], findingIds?: string[], options?: {
+    review_mode?: 'affected' | 'all'; supplemental_info?: string
+  }): Promise<BusinessReviewRun> {
     const { data } = await http.post<BusinessReviewRun>(
       `/api/tasks/${encodeURIComponent(code)}/business-review/run`,
-      findingIds?.length ? { finding_ids: findingIds } : ruleIds?.length ? { rule_ids: ruleIds } : {},
+      { ...(findingIds?.length ? { finding_ids: findingIds } : ruleIds?.length ? { rule_ids: ruleIds } : {}), ...options },
       { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
     return data
@@ -481,6 +483,11 @@ export const api = {
       `/api/tasks/${encodeURIComponent(code)}/supplement`, payload,
       { timeout: BUSINESS_PROCESSING_TIMEOUT_MS },
     )
+    return data
+  },
+
+  async removeTaskDocument(code: string, documentId: number): Promise<TaskOut> {
+    const { data } = await http.delete<TaskOut>(`/api/tasks/${encodeURIComponent(code)}/documents/${documentId}`)
     return data
   },
 

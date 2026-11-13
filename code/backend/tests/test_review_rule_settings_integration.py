@@ -108,6 +108,27 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         with self.sessions() as db:
             return db.scalars(select(models.BusinessReviewRun).order_by(models.BusinessReviewRun.id.desc())).first()
 
+    def test_supplemental_item_information_survives_queue_into_model_and_result(self):
+        self.edit()
+        self.execute(self.accept())
+        first = self.latest()
+        note = 'Synthetic user-provided calendar source, must be verified'
+        with self.sessions() as db:
+            task = db.get(models.ReviewTask, self.task_id)
+            finding = next(f for f in first.findings if f['rule_id'] == 'R17S01')
+            request = enqueue_review(db, task, 101, change_scope={
+                'kind': 'rules', 'source_run_id': first.id,
+                'finding_ids': [finding['finding_id']], 'rule_ids': [],
+                'parse_document_ids': [], 'supplemental_info': note})
+            db.commit()
+            request_id = request.id
+        self.sdk_calls.clear()
+        self.execute(request_id)
+        self.assertTrue(self.sdk_calls)
+        self.assertIn(note, self.sdk_calls[0]['items'][0]['definition'])
+        saved = next(f for f in self.latest().findings if f['rule_id'] == 'R17S01')
+        self.assertEqual(saved['supplemental_info'], note)
+
     def test_queue_identity_contains_snapshot_and_same_settings_are_idempotent(self):
         self.edit()
         first = self.accept()

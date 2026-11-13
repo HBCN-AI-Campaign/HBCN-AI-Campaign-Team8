@@ -62,7 +62,11 @@ COUNTRY = spec("country_of_departure", "启运国", aliases=("启运国", "Count
 PAYCOUNTRY = spec("payee_bank_country", "收款行国家", aliases=("收款行国家", "Beneficiary Bank Country", "Country/Territory"),
                   note="贷款去向取收款银行区域的Country/Territory，不取汇款人同名地址；国家不能填入收款人或销售方公司名。")
 FIELDS = {
-    "FACILITY_LETTER": [B, spec("lender_branch", "贷款人分行", aliases=("贷款人", "Lender")),
+    "FACILITY_LETTER": [B, spec("lender_branch", "贷款人分行", aliases=("贷款人", "Lender"),
+        note="保留原件贷款人的完整法定主体及其行事分支范围、条件和例外，不将带限定的贷款人定义缩为裸银行名。"
+             "区分正文贷款人定义与签署落款简称，不因落款只写主体而删去正文已有范围；没有具体经办分行不等于贷款人主体缺失。"
+             "仅按本件实际表述保留特定分行或泛指分支范围，不补造未写明的范围、不从其他文件借入分行、不把借款人或关联银行当贷款人。"
+             "行事范围不等于已确认本笔具体经办分行获得授权；原件未载或多处实质冲突时保留实际可读内容和具体疑点，不猜定分行。"),
         spec("facility", "授信品种", required=True,
              note="区分原文总称与具体授信品种；保留真实适用范围及多个品种关系，不为缩短展示将具体品种改成笼统总称。"), spec("facility_amount", "授信额度", "money", required=True),
         spec("allowed_currencies", "允许币种", "list", required=True,
@@ -79,7 +83,9 @@ FIELDS = {
                   "保留原件编号和层级，不将总额度、各品种额度、共享组额度或借款人分配额度互相替代。")],
     "DRAWDOWN_INSTRUCTION": [DDB, spec("date", "申请日期", "date", ("日期", "Date")),
         spec("lender_branch", "贷款人分行"), spec("facility_letter_date", "授信函日期", "date"), C, A,
-        spec("tranche", "拟使用授信段"), spec("facility", "拟使用授信", required=True),
+        spec("tranche", "拟使用授信段"), spec("facility", "拟使用授信", required=True,
+             note="保留原件拟使用授信的完整名称及其币种、额度上限和适用范围限定，不只留下品种标题。"
+                  "授信额度上限不等于本次提款金额，不将该限定写入amount；不从其他文件补造限定或授信对应，字段提取不替代适用性审核。"),
         spec("drawdown_date", "拟提款日", "date", ("拟授信使用日", "拟提款日", "Proposed Utilization Date"), True),
         spec("maturity_date", "到期日", "date", ("到期日", "Maturity Date"), True),
         spec("interest_period", "利息期", visual=True,
@@ -106,7 +112,11 @@ FIELDS = {
              "保留原文大写及疑似OCR错词；结合图像核清后可返回修正工作值并解释改字。与小写数值相同不是独立核实，不能因此隐藏候选冲突或反造大写；无法看清的有效部分保留疑点，不猜补。"),
         spec("payee", "收款人", required=True), spec("payee_account", "收款账号", "account", required=True),
         spec("payment_account", "汇款人账号", "account",
-             note="按字段识别（授信部分）业务映射，核对表单右侧付款账号；不得取收款人账号或同名其他账号。"), spec("remitter_name", "汇款人", required=True),
+             aliases=("账号", "账户", "付款账号", "支付账号", "Account No./Credit Card No.",
+                      "账号 Account No./Credit Card No.", "账户 Account No./Credit Card No."),
+             note="按字段识别（授信部分）业务映射，以本件印刷账号标签定位，核对右邻值格及同一行的表格边界。"
+                  "金额大写的手写续行可能与账号或币种OCR串栏；结合原图、原文及本件候选中的归属线索辨别，不因标签后OCR为空就认定账号未填写。"
+                  "只取本件该账号栏有依据的值，不取收款人账号或同名其他账号，不以其他单据或审核结论补值，不将金额本身的数字或币种误作账号；真实无值或归属不明仍保留空值及具体疑点。"), spec("remitter_name", "汇款人", required=True),
         PAYCOUNTRY, spec("payment_date", "付款日期", "date",
             note="分别识别付款日期、扣款日期和申请日期，缺值不代表等同。仅有明确字段业务映射和本件适用依据时可用派生工作值，说明来源与推导，不冒充原件直接填写值；无依据保留null。"), spec("purpose", "汇款附言"),
         # 诸葛字段总览列出、我方先前未抽取的支付指令字段；只做识别落表，是否用以规则为准。
@@ -132,5 +142,18 @@ FIELDS = {
         spec("proforma_invoice_no", "形式发票号"), GOODS, D, A, C, QTY, QUNIT, UNIT, PUNIT, COUNTRY,
         spec("destination", "目的地", aliases=("目的地", "Port of Discharge", "Destination")), ITEMS],
     "PROFORMA_INVOICE": [spec("invoice_no", "发票号"), CN, ON, GOODS, D, SELLER, BUYER, A, C,
-        QTY, QUNIT, UNIT, PUNIT, ITEMS, PAYCOUNTRY, spec("payment_terms", "付款条款", aliases=("Payment", "Payment Terms", "Terms of Payment"))],
+        QTY, QUNIT, UNIT, PUNIT,
+        dict(ITEMS, note=ITEMS['note']+
+             "description保留同一商品行的实际品名、型号、规格和尺寸及原文单位；分列信息可带原标签组合，不因没有独立尺寸字段而省略。"
+             "保留原尺寸顺序和表达，不计算尺寸或将其乘入数量；多商品各归本行，不混入其他行、包装或合计，不从其他文件补造。"
+             "原件未载规格尺寸时不添加，读取不清或归属冲突保留具体疑点。"),
+        dict(PAYCOUNTRY, label="贷款去向（收货国家）",
+             note="本文件按固定业务字段表读取Port of discharge对应的收货国家；保留本件原文角色和来源。"
+                  "兼容字段名payee_bank_country不表示此值是收款银行国家，不能用银行Country/Territory或销售方注册国替代。"
+                  "仅按本件原文取值；原文未载或含义不清时保留具体缺口，不从其他单据补造。"
+                  "另有明确银行国家时保留其原文证据和角色，不覆盖本字段的收货国家。"),
+        spec("payment_terms", "付款条款", aliases=("Payment", "Payment Terms", "Terms of Payment"),
+             note="识别本件实际付款或结算的方式、工具、账期、起算及条件，保留O/A、T/T等表述的完整适用上下文。"
+                  "区分独立贸易术语与付款条款，不因本件只有贸易术语就将其当作付款条件；同句包含真实付款约定时保留其付款内容和必要上下文。"
+                  "只按本件原文取值，不从合同或其他文件补入；本件未载付款约定则保留空值并说明，不据此新增每张发票必须载有付款条款的要求，也不推断其他审核项通过。")],
 }

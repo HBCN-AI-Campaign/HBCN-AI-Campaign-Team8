@@ -16,6 +16,7 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 from typing import Any, Literal
 from decimal import Decimal
+from datetime import date, datetime
 from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -183,6 +184,14 @@ def _business_instructions(operation: str) -> str:
         "explanation does not become an established fact in a subrule or risk label. When equality is required, "
         "distinguish exact equality, compatibility with the displayed precision and an unexplained residual; "
         "judge which the current source rule actually permits without silently replacing its standard. "
+        "When the current rule allows a comparison at the documents' displayed precision, use that precision "
+        "and the corroborating quantity and stated total; do not invent a requirement for a separate rounding-policy "
+        "certificate. Keep unexplained differences and contrary price-basis evidence visible. Calculations belong "
+        "in reason; evidence_refs must quote the actual input passages, not a reformatted number or computed result. "
+        "Reference data explicitly supplied in the current versioned rule definition may support reasoning; "
+        "identify its source and scope in reason when relevant. It is rule context, not a client-original excerpt "
+        "or a completed external lookup: do not place a calendar summary, bare URL or invented document code "
+        "in evidence_refs for it. Cite the actual transaction date/currency source there and preserve the rule version. "
         "Apply calculated results to the initial judgment according to the source rule; "
         "hypothetical exceptions without evidence cannot negate an established violation. "
         "If applicability or calculation inputs are genuinely missing, identify the specific missing facts. "
@@ -241,9 +250,56 @@ def _safe_json_failure(answer: str, exc: json.JSONDecodeError) -> dict[str, Any]
     }
 
 
-_LAW_RECEIPT_TOOLS = frozenset({"pkulaw-law-search_search_article", "pkulaw-law-search_get_article"})
+_LAW_RECEIPT_TOOLS = frozenset({"pkulaw-law-search_search_article", "pkulaw-law-search_get_article",
+                                "pkulaw-law-search_search_laws", "pkulaw-law-search_search_law_articles"})
 _LAW_METADATA_FIELDS = ("gid", "title", "doc_no", "timeliness", "effectiveness",
                         "issue_department", "issue_date", "implementation_date", "lib")
+_PUBLIC_FX_TOOL = "read_public_fx_reference"
+_PUBLIC_FX_SCOPE_NOTE = "公开中间价参考；非本笔银行适用价、主体对应或可用余额证明。"
+_PUBLIC_FX_METADATA_FIELDS = ("rate_type", "rate_date", "requested_business_date", "base_currency",
+                              "quote_currency", "base_units", "quote_units", "source_pair",
+                              "source_sha256", "retrieved_at", "source_locator", "scope_note")
+
+
+def _public_fx_source_valid(source: dict[str, Any]) -> bool:
+    metadata = source.get("provider_metadata")
+    if (source.get("scope") != "public_fx" or source.get("source_type") != "cfets_public_reference"
+            or source.get("page") is not None or not isinstance(metadata, dict)
+            or not all(isinstance(metadata.get(key), str) for key in _PUBLIC_FX_METADATA_FIELDS)):
+        return False
+    rate_date, pair = metadata["rate_date"], metadata["source_pair"]
+    match = re.fullmatch(r"(?:(\d+))?([A-Z]{3})/([A-Z]{3})", pair)
+    if (not re.fullmatch(r"\d{4}-\d{2}-\d{2}", rate_date)
+            or rate_date != metadata["requested_business_date"] or match is None
+            or metadata["rate_type"] != "public_reference"
+            or metadata["scope_note"] != _PUBLIC_FX_SCOPE_NOTE
+            or not re.fullmatch(r"[a-f0-9]{64}", metadata["source_sha256"])
+            or not re.fullmatch(r"records\[\d+\]\.values\[(\d+)\] with data\.head\[\1\]", metadata["source_locator"])):
+        return False
+    units, base, quote = match.groups()
+    if (base == quote or "CNY" not in (base, quote)
+            or (base, quote) != (metadata["base_currency"], metadata["quote_currency"])):
+        return False
+    for key in ("base_units", "quote_units"):
+        if not re.fullmatch(r"\d+(?:\.\d+)?", metadata[key]) or Decimal(metadata[key]) <= 0:
+            return False
+    if Decimal(metadata["base_units"]) != Decimal(units or "1"):
+        return False
+    try:
+        date.fromisoformat(rate_date)
+        acquired = datetime.fromisoformat(metadata["retrieved_at"].replace("Z", "+00:00"))
+        if acquired.tzinfo is None:
+            return False
+    except (ValueError, TypeError):
+        return False
+    url = ("https://www.chinamoney.com.cn/ags/ms/cm-u-bk-ccpr/CcprHisNew"
+           f"?startDate={rate_date}&endDate={rate_date}&currency=&pageNum=1&pageSize=10")
+    excerpt = (f"CFETS人民币汇率中间价 {rate_date}：{metadata['base_units']} {base} = "
+               f"{metadata['quote_units']} {quote}。{_PUBLIC_FX_SCOPE_NOTE}")
+    return (source.get("source_url") == url and source.get("reader_url") == url
+            and source.get("excerpt") == excerpt
+            and source.get("document_id") == f"cfets:{rate_date}:{pair}"
+            and source.get("document") == f"CFETS人民币汇率中间价 {rate_date} {pair}")
 
 
 def _law_source_url_valid(value: Any) -> bool:
@@ -264,6 +320,8 @@ def _external_source_scope_valid(source: dict[str, Any]) -> bool:
     tool = source.get("tool_name")
     if tool == "rag_search":
         return source.get("scope") == "business_rules"
+    if tool == _PUBLIC_FX_TOOL:
+        return _public_fx_source_valid(source)
     if not isinstance(tool, str) or tool not in _LAW_RECEIPT_TOOLS:
         return False
     metadata = source.get("provider_metadata")
@@ -301,7 +359,7 @@ def _external_sources(payload: dict[str, Any], trace: list[dict[str, Any]], requ
         return {}
     calls = {(row["tool_name"], row["tool_call_id"]) for row in lookups if isinstance(row, dict)
              and isinstance(row.get("tool_name"), str)
-             and row["tool_name"] in {"rag_search", *_LAW_RECEIPT_TOOLS}
+             and row["tool_name"] in {"rag_search", _PUBLIC_FX_TOOL, *_LAW_RECEIPT_TOOLS}
              and row.get("status") == "completed" and isinstance(row.get("tool_call_id"), str)
              and row["tool_call_id"].strip()}
     accepted, seen, duplicates = {}, set(), set()

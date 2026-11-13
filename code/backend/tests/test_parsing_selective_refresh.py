@@ -119,8 +119,12 @@ class SelectiveRefreshTests(unittest.TestCase):
         doc=dict(doc_code='DRAW',type_code=bound.type_code,source_sha256=self.digest,
                  pdf_file=bound.pdf_file,page_count=4,fields=fields)
         for layer in ('_parsing','_parsing_current'):
-            rate=bound.fields[layer]['fields']['interest_rate']['machine']
-            rate['ai_resolution_basis']=_field_resolution_basis(doc,rate,definitions['interest_rate'])
+            # Only commitment is stale in this fixture; keep other revised
+            # definitions current so they do not create unrelated pending work.
+            for key,definition in definitions.items():
+                if key != 'commitment' and definition.get('semantic_revision'):
+                    machine=bound.fields[layer]['fields'][key]['machine']
+                    machine['ai_resolution_basis']=_field_resolution_basis(doc,machine,definition)
         return SimpleNamespace(id=9,documents=[bound]),dict(documents=[doc])
 
     def test_borrowers_only_new_image_sources_reach_sdk_and_persist_reuse(self):
@@ -186,7 +190,7 @@ class SelectiveRefreshTests(unittest.TestCase):
         return task,receipt
 
     def test_rate_new_pixels_replace_old_work_then_reuse_without_duplicate_context_calls(self):
-        self.cfg.regional_retry_pages=1
+        self.cfg.selective_visual_call_budget=1
         task,receipt=self.rate();bound=task.documents[0]
         original=deepcopy(bound.fields['_parsing'])
         result=self.execute(task,receipt)
@@ -205,7 +209,7 @@ class SelectiveRefreshTests(unittest.TestCase):
         for pages_per_call,budget in ((1,1),(2,0)):
             with self.subTest(pages_per_call=pages_per_call,budget=budget):
                 self.cfg.max_vision_pages_per_call=pages_per_call
-                self.cfg.regional_retry_pages=budget
+                self.cfg.selective_visual_call_budget=budget
                 task,receipt=self.rate()
                 result=self.execute(task,receipt)
                 self.assertEqual(self.wires,[])
@@ -213,6 +217,16 @@ class SelectiveRefreshTests(unittest.TestCase):
                 item=next(i for i in self.sdk[-1]['items'] if i['id']=='DRAW:interest_rate')
                 self.assertIn('VISUAL_SOURCE_CALL_BUDGET_EXCEEDED',item['gaps'])
                 self.assertIn('DRAW:interest_rate',result['field_resolution']['attempted_ids'])
+
+    def test_disabling_regional_ocr_does_not_disable_existing_source_visual_read(self):
+        self.cfg.regional_retry_pages=0
+        task,receipt=self.rate()
+        self.execute(task,receipt)
+        self.assertEqual(len(self.wires),1)
+        self.assertEqual(self.render_calls,[[1,2]])
+        rate=next(f for f in self.sdk[0]['documents'][0]['fields'] if f['key']=='interest_rate')
+        self.assertEqual(rate['selective_visual']['status'],'completed')
+        self.assertEqual(self.cfg.regional_retry_pages,0)
 
     def test_revised_rate_definition_retries_legacy_null_but_keeps_other_current_null(self):
         task,receipt=self.commitment();bound=task.documents[0]
@@ -260,10 +274,10 @@ class SelectiveRefreshTests(unittest.TestCase):
     def test_render_failure_keeps_work_other_field_continues_and_retry_is_possible(self):
         self.fail_page=1;old=deepcopy(self.task.documents[0].fields['borrowers'])
         result=self.execute();self.assertEqual(self.wires,[])
-        # Currency, obligation and interest-period decisions need current definitions.
+        # Currency, lender scope, obligation and interest-period decisions need current definitions.
         # Identify the failing field by ID, independently of SDK item order.
         items={item['id']:item for item in self.sdk[0]['items']}
-        self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency',
+        self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency','FOL:lender_branch',
                                     'FOL:commitment','FOL:interest_period',
                                     'FOL:borrowers','FOL:facility_terms'})
         self.assertEqual({key for key,item in items.items()
@@ -353,7 +367,7 @@ class SelectiveRefreshTests(unittest.TestCase):
         result=self.execute()
         self.assertEqual(self.wires,[]);self.assertEqual(self.render_calls,[])
         items={item['id']:item for item in self.sdk[0]['items']}
-        self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency',
+        self.assertEqual(set(items),{'FOL:allowed_currencies','FOL:utilization_currency','FOL:lender_branch',
                                     'FOL:commitment','FOL:interest_period',
                                     'FOL:borrowers','FOL:facility_terms'})
         self.assertEqual({key for key,item in items.items()

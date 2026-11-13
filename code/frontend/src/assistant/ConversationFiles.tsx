@@ -33,12 +33,15 @@ async function request(path: string, options?: RequestInit) {
   return response
 }
 
-export function ConversationFiles({sessionId, ensureSession, disabled, revision, onUploading}: {
-  sessionId: number|null; ensureSession:()=>Promise<number|null>; disabled: boolean; revision: string; onUploading?:(value:boolean)=>void
+export function ConversationFiles({sessionId, ensureSession, disabled, revision, uploading, onUploading}: {
+  sessionId: number|null; ensureSession:()=>Promise<number|null>; disabled: boolean; revision: string
+  uploading: boolean; onUploading:(sessionId:number,value:boolean)=>void
 }) {
   const [files, setFiles] = useState<ConversationFile[]>([])
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [preparing, setPreparing] = useState<{sessionId:number|null}|null>(null)
+  const uploads = useRef(new Set<number|null>())
+  const busy = uploading || Boolean(preparing && preparing.sessionId===sessionId)
   const [refresh, setRefresh] = useState(0)
   const current = useRef(sessionId)
   current.current = sessionId
@@ -52,26 +55,37 @@ export function ConversationFiles({sessionId, ensureSession, disabled, revision,
   },[sessionId,revision,refresh])
 
   async function upload(file: File) {
-    setBusy(true);onUploading?.(true);setError('')
+    if(disabled || uploading || uploads.current.has(sessionId))return
+    const preparation={sessionId}
+    let lockedId=sessionId,notified=false
+    uploads.current.add(lockedId);setPreparing(preparation);setError('')
     let id = sessionId
     try {
       id ??= await ensureSession()
       if (id === null) throw new Error('创建会话失败，请重试')
+      uploads.current.delete(lockedId);lockedId=id;uploads.current.add(id)
+      onUploading(id,true);notified=true
+      setPreparing(value=>value===preparation?null:value)
       const form = new FormData();form.append('file',file)
       await request(base(id),{method:'POST',body:form})
       if(current.current===id)setRefresh(value=>value+1)
     } catch(cause){if(current.current===id)setError(cause instanceof Error?cause.message:'附件上传失败')}
-    finally{setBusy(false);onUploading?.(false)}
+    finally{
+      uploads.current.delete(lockedId)
+      setPreparing(value=>value===preparation?null:value)
+      if(notified && id!==null)onUploading(id,false)
+    }
   }
 
   async function download(file: ConversationFile) {
     if(sessionId===null)return
+    setError('')
     try{
       const response = await request(`${base(sessionId)}/${file.id}`)
       const blob = await response.blob(), url = URL.createObjectURL(blob)
       const link=document.createElement('a');link.href=url;link.download=file.name;link.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-    }catch(cause){setError(cause instanceof Error?cause.message:'附件下载失败')}
+    }catch(cause){if(current.current===sessionId)setError(cause instanceof Error?cause.message:'附件下载失败')}
   }
 
   return <div aria-label="会话附件" style={{paddingBlock:8}}>

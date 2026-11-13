@@ -88,7 +88,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
             changed_codes = refreshed['changed_documents']
             if previous is not None and change_scope is not None and changed_codes:
                 change_scope = deepcopy(change_scope)
-                if change_scope.get('kind') != 'rules':
+                if change_scope.get('kind') not in {'rules', 'full'}:
                     change_scope.update(kind='rules', rule_ids=[])
                 change_scope['changed_document_codes'] = sorted(set(
                     (change_scope.get('changed_document_codes') or []) + changed_codes))
@@ -151,7 +151,7 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
         old = {f['finding_id']: f for f in current.findings or []}
         for finding in findings:
             prior = old.get(finding['finding_id'], {})
-            if finding.get('reused_from_run_id') == current.id:
+            if finding.get('reused_from_run_id') == current.id and not finding.get('pending_review'):
                 finding['resolution'] = deepcopy(prior.get('resolution'))
             elif prior.get('resolution'):
                 finding.update(previous_resolution=deepcopy(prior['resolution']),
@@ -169,6 +169,10 @@ def persist_snapshot_review(db, snapshot, digest, previous, results, evaluation,
         ))
         persisted.append(r)
     review = create_review_run(db, task, results=results, actor_id=actor_id, evaluation=evaluation)
+    if not any(f.get('pending_review') for f in findings):
+        data = deepcopy(task.association_data or {})
+        data.pop('pending_review_changes', None)
+        task.association_data = data
     if current and decision.get('reused_run_id') == current.id:
         reused = {f['finding_id'] for f in findings if f.get('reused_from_run_id') == current.id}
         review.advisories = {key: deepcopy(value) for key, value in (current.advisories or {}).items()

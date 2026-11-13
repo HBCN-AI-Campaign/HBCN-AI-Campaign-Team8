@@ -32,11 +32,12 @@ describe('material candidate navigation (offline)', () => {
     expect(screen.queryByText(/商业合同 1/)).toBeNull()
   })
 
-  it('moves a document between payments and back to unassigned, saving actual IDs only on confirmation', async () => {
+  it('opens an explicit picker, shares material across payments, and saves only on confirmation', async () => {
     const material = support({ ...doc(3), pdf_file: 'uploads/original.pdf' })
     const nodes = [payment(1, [material]), payment(2, [])]
-    const association: TaskAssociationOut = { task_code: 'fixture', required: true, confirmed: false,
-      status: 'awaiting_confirmation', materials: [], unassigned_document_ids: [], groups: nodes.map((node, i) => ({
+    const association: TaskAssociationOut = { task_code: 'fixture', required: false, confirmed: false,
+      status: 'saved', materials: [{ doc_id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', label: '合同A', fields: {} }],
+      unassigned_document_ids: [], groups: nodes.map((node, i) => ({
         scope_id: String(i), payment_doc_id: node.doc!.id, payment_doc_code: node.doc!.doc_code,
         material_doc_ids: i === 0 ? [3] : [], relations: [],
       })) }
@@ -44,25 +45,46 @@ describe('material candidate navigation (offline)', () => {
     render(<MaterialSidebar documents={[...nodes.map(n => n.doc!), material.doc]} nodes={nodes} supports={[material]}
       association={association} canEditAssociation onSaveAssociation={save} onOpenOriginal={open}
       selectedId={null} onSelect={select} />)
-    const transfer = { setData: vi.fn(), getData: () => '3', types: ['application/x-material-id'], effectAllowed: '', dropEffect: '' }
-    const materialRow = () => screen.getByText(/商业合同/).closest('[role="treeitem"]')!
-    expect(materialRow().getAttribute('draggable')).toBe('true')
+    expect(screen.getByText(/商业合同/).closest('[role="treeitem"]')?.hasAttribute('draggable')).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: /打开原件：商业合同/ }))
     expect(open).toHaveBeenCalledWith(material.doc); expect(select).not.toHaveBeenCalled()
-    fireEvent.dragStart(materialRow(), { dataTransfer: transfer })
-    const destination = screen.getAllByText(/支付指令/)[1].closest('[role="treeitem"]')!
-    fireEvent.dragOver(destination, { dataTransfer: transfer }); fireEvent.drop(destination, { dataTransfer: transfer })
+    fireEvent.click(screen.getByRole('button', { name: '设置材料关联' }))
+    const boxes = screen.getAllByRole('combobox')
+    fireEvent.mouseDown(boxes[1])
+    const options = await screen.findAllByText('合同A')
+    fireEvent.click(options[options.length - 1])
     expect(save).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '确认关联并继续' }))
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ confirm: true, groups: [
-      { payment_doc_id: 1, material_doc_ids: [] }, { payment_doc_id: 2, material_doc_ids: [3] },
+    fireEvent.click(screen.getByRole('button', { name: '保存关联' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ confirm: true, run_review: false, groups: [
+      { payment_doc_id: 1, material_doc_ids: [3] }, { payment_doc_id: 2, material_doc_ids: [3] },
     ] }))
-    await waitFor(() => expect(screen.getByRole('button', { name: '确认关联并继续' }).disabled).toBe(false))
-    fireEvent.drop(screen.getByText('未关联支付的材料').closest('[role="treeitem"]')!, { dataTransfer: transfer })
-    fireEvent.click(screen.getByRole('button', { name: '确认关联并继续' }))
-    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ confirm: true, groups: [
-      { payment_doc_id: 1, material_doc_ids: [] }, { payment_doc_id: 2, material_doc_ids: [] },
-    ] }))
+  })
+
+  it('canceling relation editing keeps the original tree and never saves', async () => {
+    const material = support(doc(3)), node = payment(1, [material])
+    const association: TaskAssociationOut = { task_code: 'fixture', required: true, confirmed: false,
+      status: 'awaiting_confirmation', materials: [{ doc_id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', label: '合同A', fields: {} }],
+      unassigned_document_ids: [], groups: [{ scope_id: 'p', payment_doc_id: 1, payment_doc_code: 'P1', material_doc_ids: [3], relations: [] }] }
+    const save = vi.fn().mockResolvedValue(undefined)
+    render(<MaterialSidebar documents={[node.doc!, material.doc]} nodes={[node]} supports={[material]}
+      association={association} canEditAssociation onSaveAssociation={save} selectedId={null} onSelect={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '设置材料关联' }))
+    fireEvent.click(screen.getByRole('button', { name: /取\s*消/ }))
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '确认关联并继续审核' }))
+    const buttons = screen.getAllByRole('button', { name: '确认关联并继续审核' })
+    fireEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ run_review: true, confirm: true })))
+  })
+
+  it('exposes add/replace/delete without requiring review results', () => {
+    const item = doc(3), add = vi.fn(), replace = vi.fn(), remove = vi.fn()
+    render(<MaterialSidebar documents={[item]} nodes={[]} supports={[support(item)]} selectedId={null}
+      onSelect={vi.fn()} canManageMaterials onAddMaterial={add} onReplaceMaterial={replace} onRemoveMaterial={remove} />)
+    fireEvent.click(screen.getByRole('button', { name: '新增材料' }))
+    fireEvent.click(screen.getByRole('button', { name: /替换商业合同/ }))
+    fireEvent.click(screen.getByRole('button', { name: /删除商业合同/ }))
+    expect(add).toHaveBeenCalledOnce(); expect(replace).toHaveBeenCalledWith(item); expect(remove).toHaveBeenCalledWith(item)
   })
 
   it('keeps read-only materials undraggable and inverts the auto-continue switch to the existing required flag', async () => {
@@ -75,7 +97,7 @@ describe('material candidate navigation (offline)', () => {
     const props = { documents: [node.doc!, material.doc], nodes: [node], supports: [material], selectedId: null,
       onSelect: vi.fn(), association, onAssociationModeChange: mode }
     const { rerender } = render(<MaterialSidebar {...props} />)
-    expect(screen.getByText(/商业合同/).closest('[role="treeitem"]')?.getAttribute('draggable')).toBe('false')
+    expect(screen.getByText(/商业合同/).closest('[role="treeitem"]')?.hasAttribute('draggable')).toBe(false)
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
     rerender(<MaterialSidebar {...props} canEditAssociation />)
     fireEvent.click(screen.getByRole('switch'))

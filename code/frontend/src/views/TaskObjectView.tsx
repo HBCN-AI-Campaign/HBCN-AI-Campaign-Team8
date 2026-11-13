@@ -12,12 +12,14 @@ import {
   Input,
   Modal,
   Space,
+  Spin,
   Splitter,
   Select,
   Table,
   Tabs,
   Tag,
   Tooltip,
+  Typography,
 } from 'antd'
 import {
   ArrowLeftOutlined,
@@ -96,17 +98,32 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all')
   const [focusRequest, setFocusRequest] = useState(0)
   const [focusedFindingId, setFocusedFindingId] = useState<string | null>(null)
+  const [reviewNoteDrafts, setReviewNoteDrafts] = useState<{ code: string; notes: Record<string, string> }>({ code, notes: {} })
+  const supplementalNotes = reviewNoteDrafts.code === code ? reviewNoteDrafts.notes : {}
+  const changeSupplementalNote = (findingId: string, value: string) => {
+    if (pageCode.current !== code) return
+    setReviewNoteDrafts(previous => ({ code, notes: {
+      ...(previous.code === code ? previous.notes : {}), [findingId]: value,
+    } }))
+  }
+  useEffect(() => { setReviewNoteDrafts({ code, notes: {} }) }, [code])
   const [linkedFindingIds, setLinkedFindingIds] = useState<string[]>([])
   const [detailsModalOpen, setDetailsModalOpen] = useState(false)
   const [supplementModalOpen, setSupplementModalOpen] = useState(false)
+  const [replacementTarget, setReplacementTarget] = useState<DocumentOut | null>(null)
+  const [supplementKey, setSupplementKey] = useState(0)
+  const [rerunning, setRerunning] = useState(false)
+  useEffect(() => { setRerunning(false) }, [code])
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
   const [assistantCollapsed, setAssistantCollapsed] = useState(false)
   const [assistantExpanded, setAssistantExpanded] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
+  useEffect(() => { setExportingExcel(false) }, [code])
   const [association, setAssociation] = useState<TaskAssociationOut | null>(null)
   const [associationLoading, setAssociationLoading] = useState(false)
   const [associationError, setAssociationError] = useState('')
   const associationRequest = useRef(0)
+  const associationRefresh = useRef(0)
   useEffect(() => {
     setAssociation(null); setAssociationError(''); associationRequest.current += 1
   }, [code])
@@ -121,6 +138,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   }, [assistantExpanded])
   useEffect(() => {
     setSelectedDocumentId(null)
+    setSupplementModalOpen(false); setReplacementTarget(null)
     setSelectedField(null)
     setRiskFilter('all')
     setFocusedFindingId(null)
@@ -134,6 +152,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const {
     detail,
     setDetail,
+    captureDetailRefresh,
     results,
     loading,
     loadError,
@@ -146,10 +165,20 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     doComplete,
   } = checks
   const taskReady = detail?.task_code === code && !loadError
+  const canEditFields = canEdit && detail?.status !== 'completed'
+  const setLoadingInert = (node: HTMLDivElement | null) => { node?.toggleAttribute('inert', loading) }
   const reviewExecution = review?.execution ?? (detail?.task_code === code ? detail.execution : null) ?? null
+  const waitingForRecovery = reviewExecution?.recovery_pending === true
+  const reviewFailureCount = review?.is_current
+    ? review.findings.filter(finding => finding.c1_review?.service_error).length : 0
+  const updatedRuleCount = new Set(review?.updated_rule_ids ?? []).size
   const incompleteExecutionLabel = taskReady && detail?.status !== 'completed'
-    ? reviewExecution?.status === 'failed' ? '审核未完成'
-      : reviewExecution?.status === 'interrupted' ? '审核已中断' : null
+    ? waitingForRecovery ? '等待后台恢复审核'
+      : reviewExecution?.status === 'failed' ? '审核未完成'
+      : reviewExecution?.status === 'interrupted' ? '审核已中断'
+        : detail?.status === 'ai_reviewing' && reviewExecution?.status === 'completed'
+          ? reviewFailureCount > 0 ? '审核已结束，部分检查未完成' : '审核已结束，待处理'
+          : null
     : null
   useEffect(() => {
     if (!code) return
@@ -162,21 +191,31 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
     return () => { associationRequest.current += 1 }
   }, [code, review?.run_id, detail?.association_status, reviewExecution?.status])
-  const reviewFailureCount = review?.is_current
-    ? review.findings.filter(finding => finding.c1_review?.service_error).length : 0
-  const serverProcessing = ['queued', 'running'].includes(reviewExecution?.status ?? '')
+  const serverProcessing = waitingForRecovery || ['queued', 'running'].includes(reviewExecution?.status ?? '')
 
   const pdf = usePdfLocator(detail, message)
+  const viewedDocument = pdf.pdfSource?.pdf_file
+    ? detail?.documents.find(document => document.doc_code === pdf.pdfSource?.doc_code
+      && document.pdf_file === pdf.pdfSource?.pdf_file)
+    : undefined
   const supp = useSupplement(code, (d, supplemented) => {
     setDetail(d)
     void refreshResults().catch(() => {})
     if (!supplemented) void loadReview(false, true)
   }, message, (accepted, hasMaterialChanges) => {
     setDetail(previous => previous?.task_code === code ? { ...previous, ...accepted } : previous)
+    setSupplementModalOpen(false)
     setActiveTab(hasMaterialChanges ? 'parsing-evidence' : 'review')
     void loadReview(false, true)
   }, reviewLoaded && detail?.status !== 'to_recheck' && detail?.status !== 'completed'
-    ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '')
+    ? review.current_supplement_digest ?? review.current_input_digest ?? '' : '', () => {
+    const applyDetail = captureDetailRefresh()
+    return (fresh, supplemented) => {
+      if (!applyDetail(fresh)) return
+      void refreshResults().catch(() => {})
+      if (!supplemented) void loadReview(false, true)
+    }
+  })
 
   // 对象链路图 + 支付指令↔支持性材料匹配 + 节点状态灯
   const graph = useObjectGraph(detail, results, association, review)
@@ -199,8 +238,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     previousExecution.current = { code, execution }
     if (previous?.code === code && previous.execution
       && (previous.execution.id !== execution.id
-        || (['queued', 'running'].includes(previous.execution.status)
-          && !['queued', 'running'].includes(execution.status)))) void load().catch(() => {})
+        || ((previous.execution.recovery_pending === true || ['queued', 'running'].includes(previous.execution.status))
+          && !(execution.recovery_pending === true || ['queued', 'running'].includes(execution.status))))) void load().catch(() => {})
   }, [code, review?.execution, load])
 
   // ======= Tab 1：规则审核结果 =======
@@ -263,11 +302,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       ])
       if (!isCurrentPage(generation)) return
       accepted = true
-      setDetail(updated) // 后端已自动重跑核对
+      setDetail(updated) // 保存事实，显式重审另行进行
       setEditRow(null)
       const [rows, snapshot] = await Promise.all([refreshResults(), loadReview(false, true)])
       if (isCurrentPage(generation)) {
-        if (rows && snapshot) message.success('字段已保存，请查看后台审核状态')
+        if (rows && snapshot) message.success('字段已保存，原审核结果待更新；可在审核页发起重审')
         else message.warning('字段已保存，审核状态暂未刷新；请刷新查看，勿重复保存。')
       }
     } catch {
@@ -281,7 +320,28 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }
   }
 
-  /** 核对面板里就地改完值后提交：先存新值（后端会自动重跑核对），再按原口径尝试确认。
+  // 写回执决定保存是否完成；全案状态读取在后台更新，不作为人工核实前置。
+  const refreshFieldViews = () => {
+    const generation = pageGeneration.current
+    void Promise.allSettled([refreshResults(), loadReview(false, true)]).then(([rows, snapshot]) => {
+      if (!isCurrentPage(generation)) return
+      if (rows.status === 'rejected' || rows.value == null || snapshot.status === 'rejected' || snapshot.value == null) {
+        message.warning('字段操作已保存，部分状态暂未刷新；请刷新查看，勿重复提交。')
+      }
+    })
+  }
+
+  const recoverFieldViews = () => {
+    const generation = pageGeneration.current
+    const recoveryDetail = detail
+    // load()会令外层Card切换loading并卸载字段草稿；恢复只读不能丢掉未确认的编辑。
+    void api.taskDetail(code).then(fresh => {
+      if (isCurrentPage(generation)) setDetail(previous => previous === recoveryDetail ? fresh : previous)
+    }).catch(() => { /* 原错误提示保持，读取失败不重复写入。 */ })
+    void loadReview(false, true)
+  }
+
+  /** 核对面板里就地改完值后提交：先保存新值，再以服务器当前值记录人工核实。
    *  以前是先弹窗写"文件里的原始值"再保存，列表里显示的却是整理成人话的版本，两边对不上；
    *  现在值和显示就在同一处，存下去的就是看到的。 */
   const saveFieldAndConfirm = async (document: DocumentOut, row: FieldRow, value: unknown) => {
@@ -297,36 +357,40 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       if (!isCurrentPage(generation)) return
       accepted = true
       setDetail(updated)
-      const refreshed = await Promise.all([refreshResults(), loadReview(false, true)])
-        .then(([rows, snapshot]) => rows != null && snapshot != null, () => false)
-      if (!isCurrentPage(generation)) return
-      if (refreshed) message.success('新值已保存；核实状态与后台审核结果分别显示')
-      else message.warning('字段已保存，部分状态暂未刷新；请刷新查看。')
+      message.success('新值已保存，正在记录人工核实；原审核结果待更新')
       const fresh = updated.documents.find((item) => item.id === document.id) ?? document
-      await confirmParsedField(fresh, row)
+      await confirmParsedField(fresh, row, false)
     } catch {
       if (!isCurrentPage(generation)) return
-      await refreshSnapshot(true)
-      if (!isCurrentPage(generation)) return
-      message.warning(accepted ? '新值已保存，后续核实或状态刷新未完成；请刷新查看。'
+      message.warning(accepted ? '新值已保存，人工核实未完成；请核对后再操作。'
         : '字段保存响应未确认，已尝试读取最新结果；未重复提交，请核对后再操作。')
-      if (!accepted) throw new Error('FIELD_SAVE_UNCONFIRMED')
+      if (!accepted) {
+        recoverFieldViews()
+        throw new Error('FIELD_SAVE_UNCONFIRMED')
+      }
     } finally {
+      if (accepted && isCurrentPage(generation)) refreshFieldViews()
       if (inlineCommand.current === operation) inlineCommand.current = null
     }
   }
 
-  const confirmParsedField = async (document: DocumentOut, row: FieldRow) => {
+  const confirmParsedField = async (document: DocumentOut, row: FieldRow, refresh = true) => {
     const generation = pageGeneration.current
     if (!isCurrentPage(generation)) return
-    const source = fieldSource(document, row.key, row.machine.source)
-    if (!source?.page || !source.bbox) {
-      message.warning('缺少有效原文定位信息，暂无法确认该值')
-      return
-    }
+    const edited = Array.isArray(document.fields?._field_edits)
+      && document.fields._field_edits.some((edit: { field_key?: string }) => edit.field_key === row.key)
+    // 改值后decision可能仍回退旧machine来源；只有显式当前来源可作为新值定位。
+    const source = document.field_sources?.[row.key] ?? (edited ? null : fieldSource(document, row.key, row.machine.source))
+    const box = source?.bbox
+    const located = Number.isInteger(source?.page) && (source?.page ?? 0) > 0
+      && Array.isArray(box) && box.length === 4 && box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
+      && box[2] > box[0] && box[3] > box[1]
     let accepted = false
     try {
-      const current = document.fields?.[row.key]
+      const decision = document.field_decisions?.[row.key]
+      const valueKey = decision && (['working_value', 'effective_value', 'value'] as const)
+        .find(key => Object.prototype.hasOwnProperty.call(decision, key))
+      const current = valueKey ? decision![valueKey] : document.fields?.[row.key]
       if (current == null || current === '') {
         message.warning('当前尚无已保存的工作值，候选保持待核实。可在字段编辑中查改，不影响初审及含未决报告。')
         return
@@ -334,23 +398,24 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       const updated = await api.verifyDocumentFields(code, document.id, [{
         field_key: row.key,
         status: 'confirmed',
-        basis_note: '已在原件证据中核对',
-        source_ref: `第${source.page}页 ${source.bbox.join(',')}`,
+        basis_note: located ? '已在原件证据中核对' : '人工核实当前工作值',
+        source_ref: located ? `第${source?.page}页 ${box!.join(',')}` : '',
       }])
       if (!isCurrentPage(generation)) return
       accepted = true
       setDetail(updated)
-      const [rows, snapshot] = await Promise.all([refreshResults(), loadReview(false, true)])
-      if (isCurrentPage(generation)) {
-        if (rows && snapshot) message.success('字段核实已记录，请查看后台审核状态')
-        else message.warning('字段核实已记录，审核状态暂未刷新；请刷新查看，勿重复确认。')
-      }
+      message.success('字段核实已记录，原审核结果待更新；可在审核页发起重审')
     } catch {
       if (!isCurrentPage(generation)) return
-      await refreshSnapshot(true)
-      if (isCurrentPage(generation)) message.warning(accepted
-        ? '字段核实已记录，部分状态暂未刷新；请刷新查看，勿重复确认。'
-        : '字段核实响应未确认，已尝试读取最新结果；未重复提交。')
+      if (refresh) {
+        message.warning(accepted
+          ? '字段核实已记录，部分状态暂未刷新；请刷新查看，勿重复确认。'
+          : '字段核实响应未确认，已尝试读取最新结果；未重复提交。')
+        if (!accepted) recoverFieldViews()
+      }
+      throw new Error('FIELD_CONFIRM_UNCONFIRMED')
+    } finally {
+      if (accepted && refresh && isCurrentPage(generation)) refreshFieldViews()
     }
   }
 
@@ -380,7 +445,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       if (!isCurrentPage(generation)) return
       accepted = true
       setDetail(response.task)
-      const [rows, snapshot] = await Promise.all([refreshResults(), loadReview(false, true)])
+      if (response.execution) previousExecution.current = { code, execution: response.execution }
+      const [rows, snapshot] = await Promise.all([refreshResults(), loadReview(false, true, response.execution)])
       if (!isCurrentPage(generation)) return
       if (!rows || !snapshot) {
         setFieldResolutionError('字段处理接口已返回，审核状态暂未刷新；请刷新任务核对结果，勿重复提交。')
@@ -423,7 +489,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       title: '值',
       dataIndex: 'value',
       render: (v: string, row) => {
-        const editable = canEdit && !!(row.source?.doc_id && row.source?.field_key)
+        const editable = canEditFields && !!(row.source?.doc_id && row.source?.field_key)
         return (
           <span className="rule-value-cell">
             <span className={row.flag === 'bad' ? 'badvalue' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{reviewDisplayText(v)}</span>
@@ -459,6 +525,15 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   // 各类核对集中展示；按材料筛选时保留缺少关联元数据的全案规则。
   const selectedMaterial = detail?.documents?.find((doc) => doc.id === selectedDocumentId)
+  useEffect(() => {
+    if (!taskReady || !detail) return
+    if (selectedDocumentId != null && !detail.documents.some(document => document.id === selectedDocumentId)) {
+      setSelectedDocumentId(null)
+    }
+    if (selectedField && !detail.documents.some(document => document.id === selectedField.docId)) {
+      setSelectedField(null)
+    }
+  }, [detail, taskReady, selectedDocumentId, selectedField])
   const persistedFieldErrors = [
     ...reviewFieldErrors,
     ...(selectedMaterial ? [selectedMaterial] : detail?.documents ?? []).flatMap(doc =>
@@ -619,13 +694,19 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     const findings = findingsForRule([r.rule_id])
     const expanded = findings.some(finding => finding.finding_id === focusedFindingId
       || ['high', 'medium'].includes(findingRisk(finding) ?? ''))
+    const revisions = [...new Map(reviewFindings.filter(finding => finding.rule_id === r.rule_id)
+      .flatMap(finding => finding.rule_revision ? [[`${finding.rule_revision.rule_id}:${finding.rule_revision.version}`, finding.rule_revision] as const] : [])).values()]
     const content = <div className="sub-rule" key={r.rule_id}>
       {count === 1 && r.rule_name.trim() !== groupName.trim() &&
       <div className="sub-rule-head">
         <span className="rname">{r.rule_name}</span>
       </div>}
       <details className="review-rule-basis"><summary>适用规则</summary>
-        <p>{r.rule_text || '本项未提供规则正文。'}</p>
+        {revisions.length ? revisions.map(revision => <div key={`${revision.rule_id}:${revision.version}`}>
+          <strong>{revision.rule_id} · 版本 {revision.version}</strong>
+          <p>{revision.description || '本轮未保存规则说明。'}</p>
+          {revision.ai_prompt && <p>AI检查提示：{revision.ai_prompt}</p>}
+        </div>) : <><strong>{r.rule_id}</strong><p>{review?.run_id ? '本轮未保存规则版本正文，不能以当前规则代替历史依据。' : r.rule_text || '本项未提供规则正文。'}</p></> }
       </details>
       {r.why && !(reviewVerified && relatedFindings.some(finding => finding.rule_id === r.rule_id)) && (
         <div className="why">
@@ -642,6 +723,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       )}
       {review && relatedFindings.some(finding => finding.rule_id === r.rule_id) && <BusinessReviewPanel
         inline
+        supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
         glossary={glossary}
         hasComparisonTable={Boolean(r.detail?.length)}
         comparisonTable={r.detail?.length > 0 ? <Table<RowData> columns={detailColumns}
@@ -699,14 +781,33 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     />
   ) : <Empty description="暂无对应检查结果" />
 
+  function refreshAssociationViews(includeReview: boolean) {
+    const generation = pageGeneration.current
+    const request = ++associationRefresh.current
+    const previousDetail = detail
+    const current = () => isCurrentPage(generation) && request === associationRefresh.current
+    const reviewRead = includeReview ? loadReview(false, true) : Promise.resolve(true)
+    const detailRead = api.taskDetail(code).then(fresh => {
+      if (current()) setDetail(previous => previous === previousDetail ? fresh : previous)
+      return true
+    }).catch(() => false)
+    // setDetail invalidates pending result reads, so refresh results afterwards.
+    const resultsRead = includeReview ? detailRead.then(() => current() ? refreshResults() : null) : Promise.resolve(true)
+    void Promise.allSettled([detailRead, resultsRead, reviewRead]).then(reads => {
+      if (current() && reads.some(read => read.status === 'rejected' || read.value == null || read.value === false)) {
+        message.warning('关联操作已保存，部分状态暂未刷新；请刷新查看，勿重复提交。')
+      }
+    })
+  }
+
   async function changeAssociationMode(required: boolean) {
     const request = ++associationRequest.current
     try {
       const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations/mode`, { required })
       if (request !== associationRequest.current) return
       setAssociation(response.data); setAssociationError('')
-      await load()
-      message.success(required ? '后续审核将在材料关联完成后等待确认。' : '后续审核自动继续；如正在等待确认，已提交继续审核。')
+      message.success('关联确认方式已保存；本次未启动审核。')
+      refreshAssociationViews(false)
     } catch (error) {
       if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联确认方式保存失败，请重试。'))
     }
@@ -718,11 +819,68 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       const response = await http.put<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`, payload)
       if (request !== associationRequest.current) return
       setAssociation(response.data); setAssociationError('')
-      await Promise.all([load(), loadReview(false, true)])
-      message.success(response.data.status === 'awaiting_confirmation' ? '材料关联已保存，等待确认。' : '材料关联已保存，已提交审核。')
+      message.success(payload.run_review ? '材料关联已确认，已提交审核。' : '材料关联已保存，原审核结果待更新。')
+      refreshAssociationViews(true)
     } catch (error) {
       if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '关联保存未完成，请重试。'))
+      throw error
     }
+  }
+
+  const openMaterials = (target: DocumentOut | null = null) => {
+    setReplacementTarget(target); setSupplementKey(value => value + 1); setSupplementModalOpen(true)
+  }
+  const removeMaterial = (document: DocumentOut) => {
+    const generation = pageGeneration.current
+    Modal.confirm({ title: `删除${materialDisplayName(document, detail?.documents ?? [])}？`,
+      content: '仅从本案当前材料中移除，历史原件和记录保留。原审核结果将标记待更新，不会自动启动审核。',
+      okText: '删除材料', okButtonProps: { danger: true }, cancelText: '取消',
+      async onOk() {
+        if (!isCurrentPage(generation)) return
+        let accepted = false
+        try {
+          const receipt = await api.removeTaskDocument(code, document.id)
+          accepted = true
+          if (!isCurrentPage(generation)) return
+          setDetail(previous => previous ? { ...previous, ...receipt,
+            documents: previous.documents.filter(item => item.id !== document.id) } : previous)
+          if (selectedDocumentId === document.id) { setSelectedDocumentId(null); setSelectedField(null) }
+          message.success('材料已移出本案，原审核结果待更新')
+          await Promise.all([load(), loadReview(false, true)])
+          const response = await http.get<TaskAssociationOut>(`/api/tasks/${encodeURIComponent(code)}/associations`)
+          if (isCurrentPage(generation)) setAssociation(response.data)
+        } catch (error) {
+          if (isCurrentPage(generation)) {
+            if (accepted) message.warning('材料已移除，页面刷新未完成，请刷新后查看最新状态。')
+            else message.error(apiErrorMessage(error, '材料删除未确认，请刷新后核对。'))
+          }
+          if (!accepted) throw error
+        }
+      },
+    })
+  }
+  const rerunReview = async (mode: 'affected' | 'all') => {
+    if (rerunning || serverProcessing) return
+    const generation = pageGeneration.current
+    setRerunning(true)
+    try {
+      const result = await api.runBusinessReview(code, undefined, undefined, { review_mode: mode })
+      if (!isCurrentPage(generation)) return
+      applyReview(result); message.success('已提交审核，请查看执行进度')
+      await load().catch(() => {
+        if (isCurrentPage(generation)) message.warning('审核已提交，任务详情暂未刷新；请以执行进度为准，勿重复提交。')
+      })
+    } catch {
+      if (!isCurrentPage(generation)) return
+      // A lost response cannot tell us whether the server accepted the POST.
+      // Recover by reading once; never submit another review automatically.
+      const snapshot = await loadReview(false, true)
+      if (!isCurrentPage(generation)) return
+      message.warning(snapshot
+        ? '审核请求未正常返回，已读取服务端状态；请以执行进度为准，勿重复提交。'
+        : '审核响应未确认，请稍后刷新查看，勿重复提交。')
+    }
+    finally { if (isCurrentPage(generation)) setRerunning(false) }
   }
 
   const materialTree = (
@@ -731,7 +889,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <h3>{detail?.customer_name_zh || detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
             {detail?.customer_name_en && <p className="muted">{detail.customer_name_en}</p>}
             <p className="muted">客户号：{detail?.customer_no || '未提供'}</p>
-            <MaterialSidebar documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
+            <MaterialSidebar key={code} documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
+              canManageMaterials={canSupplement && taskReady && !serverProcessing}
+              onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
               association={association} associationError={associationError}
               canEditAssociation={canEdit && taskReady && detail?.status !== 'completed'}
               associationLoading={associationLoading || serverProcessing}
@@ -747,7 +907,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const rulesTab = (
     <>
-      <BusinessReviewPanel glossary={glossary} compact statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
+      <BusinessReviewPanel glossary={glossary} compact hideExecution statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
+        supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
         onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
         onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }}
         retrySlotId="review-retry-slot" />
@@ -755,10 +916,13 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         onRefresh={() => { void loadReview() }} refreshing={reviewLoading}
         retrySlotId="review-retry-slot"
         onExport={() => {
+          const generation = pageGeneration.current
           setExportingExcel(true)
           void downloadSupportingMaterialsExcel(code)
-            .catch(error => message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')))
-            .finally(() => setExportingExcel(false))
+            .catch(error => {
+              if (isCurrentPage(generation)) return message.error(apiErrorMessage(error, '材料明细导出失败，请重试。'))
+            })
+            .finally(() => { if (isCurrentPage(generation)) setExportingExcel(false) })
         }} exporting={exportingExcel} exportDisabled={!taskReady}
         paymentMaterialIds={new Map(graph.nodes.filter(node => node.kind === 'payment' && node.doc)
           .map(node => [node.doc!.id, (node.matchedSupports ?? []).map(support => support.doc.id)]))}
@@ -817,6 +981,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </section>}
       <BusinessReviewPanel
         compact
+        supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
         glossary={glossary}
         hideExecution
         code={code}
@@ -865,7 +1030,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         type="warning"
         showIcon
         style={{ marginBottom: 14 }}
-        message="请根据退回意见补充材料或说明。材料变更后重新审核，仅补说明会保留已有结果。"
+        message="保存新增或替换材料后，原审核结果待更新。请在审核页选择重审；仅补说明保留已有结果。"
       />
 
       {detail?.review_comment && (
@@ -894,7 +1059,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         {!supp.inputDigest && (
           <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="当前材料版本未取得，请刷新后再操作。" />
         )}
-        <SupplementDocuments code={code} existing={detail?.documents ?? []}
+        <SupplementDocuments key={supplementKey} code={code} existing={detail?.documents ?? []} replacementTarget={replacementTarget}
           disabled={supp.supping} autoParse
           onChange={supp.setSuppDocuments} onBusy={supp.setParsing} onSource={pdf.locateRow} />
       </Card>
@@ -932,7 +1097,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         disabled={!supp.inputDigest || supp.supping || supp.parsing}
         onClick={() => void supp.doSupplement()}
       >
-        确认提交补充
+        保存材料与说明
       </Button>
     </>
   )
@@ -946,7 +1111,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           catch (error) { message.error(apiErrorMessage(error, '补件入口暂不可用，请重试。')) }
         }}>去补件</Button>}
       {canSupplement && <Button size="small" type="primary" icon={<PaperClipOutlined />}
-        onClick={() => setSupplementModalOpen(true)}>去补件</Button>}
+        onClick={() => openMaterials()}>去补件</Button>}
       <span id="mail-refresh-slot" className="mail-refresh-slot" />
     </Space>
   )
@@ -966,11 +1131,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           size="small" bordered pagination={false} />
         <p className="attach-tip">下载原件后按需要手动添加到邮件，系统不自动发送。</p>
       </div>}
-      {canSupplement && <Modal title="补充材料或说明" open={supplementModalOpen} footer={null}
-        width="min(760px, 94vw)" onCancel={() => setSupplementModalOpen(false)}
-        styles={{ body: { maxHeight: '70vh', overflow: 'auto' } }}>
-        {supplementForm}
-      </Modal>}
+
     </>
   )
 
@@ -980,7 +1141,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       <Modal title="审核明细" open={detailsModalOpen} onCancel={() => setDetailsModalOpen(false)}
         footer={null} width="min(1100px, 92vw)" styles={{ body: { maxHeight: '72vh', overflow: 'auto' } }}
         destroyOnHidden={false}>
-        {detailsContent}
+        <div ref={setLoadingInert} aria-busy={loading}>{detailsContent}</div>
       </Modal>
       <section className="review-mail-footer" aria-label="回复邮件" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
         <header className="workbench-section-heading review-mail-heading">
@@ -1020,9 +1181,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           showIcon
           style={{ marginBottom: 12 }}
           message="字段识别存在技术失败"
-          description="已有结果与原文证据保留；可重新识别失败材料。"
-          action={canEdit && <Button size="small" type="primary" loading={resolvingFieldsWithAi}
-            disabled={refreshingParsing || serverProcessing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别字段</Button>}
+          description={canEditFields ? '已有结果与原文证据保留；可重新识别失败材料。'
+            : '已有结果与原文证据保留，可查看诊断与原件。'}
+          action={canEditFields && <Button size="small" type="primary" loading={resolvingFieldsWithAi}
+            disabled={refreshingParsing || serverProcessing} onClick={() => void resolveFieldsWithAi(selectedMaterial?.id)}>重新识别并继续审核</Button>}
         />}
         {!!persistedFieldErrors.length && <Collapse size="small" items={[{
           key: 'field-errors', label: '字段处理技术诊断',
@@ -1041,8 +1203,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
         onBrowseDocument={pdf.browseDocument}
         onRelatedReview={(document, row) => selectField(document, row.key, row.label)}
-        onSaveField={canEdit ? (document, row, value) => saveFieldAndConfirm(document, row, value) : undefined}
-        onConfirmField={canEdit ? (document, row) => void confirmParsedField(document, row) : undefined} />
+        onSaveField={canEditFields ? (document, row, value) => saveFieldAndConfirm(document, row, value) : undefined}
+        onConfirmField={canEditFields ? (document, row) => confirmParsedField(document, row) : undefined} />
         </div>
       </div>,
     },
@@ -1118,10 +1280,16 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             {canReview && <Tooltip title={detail?.status !== 'to_recheck' && detail?.status !== 'completed'
               ? '请先由经办人提交终审，再复核邮件并归档。' : undefined}>
               <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status !== 'to_recheck' || reviewPending > 0}
-              loading={acting} icon={<CheckOutlined />} onClick={() => Modal.confirm({
-                title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',
-                okText: '确认归档', cancelText: '取消', onOk: doComplete,
-              })}>关闭归档</Button></Tooltip>}
+              loading={acting} icon={<CheckOutlined />} onClick={() => {
+                const generation = pageGeneration.current
+                Modal.confirm({
+                  title: '关闭并归档当前任务', content: '将按当前审核版本记录归档。此操作不执行实际放款。',
+                  okText: '确认归档', cancelText: '取消', async onOk() {
+                    if (!isCurrentPage(generation)) return
+                    await doComplete()
+                  },
+                })
+              }}>关闭归档</Button></Tooltip>}
             {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
         </Space>
       </div>
@@ -1129,13 +1297,13 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
         message="当前审核状态读取失败，暂时无法确认结论"
         action={<Button onClick={() => void loadReview()}>刷新当前审核</Button>} />}
-      {!reviewReadError && reviewExecution && ['queued', 'running'].includes(reviewExecution.status) &&
+      {!reviewReadError && reviewExecution && serverProcessing &&
         <ExecutionProgress execution={reviewExecution} readError={progressError} materialLabel={name => {
           const documents = detail?.documents ?? []
           const doc = documents.find(item => item.doc_code === name || item.pdf_file?.split(/[\\/]/).pop() === name)
           return doc ? materialDisplayName(doc, documents) : name
         }} />}
-      {!reviewReadError && reviewExecution && ['failed', 'interrupted'].includes(reviewExecution.status) && <Alert
+      {!reviewReadError && reviewExecution && !serverProcessing && ['failed', 'interrupted'].includes(reviewExecution.status) && <Alert
         style={{ marginBottom: 12 }} showIcon type={reviewExecution.retryable ? 'warning' : 'info'}
         message={reviewExecution.status === 'failed' && reviewExecution.stage === 'review' && reviewFailureCount > 0
           ? `服务端执行状态：${reviewFailureCount} 项 AI 执行失败，已有审核结果已保存`
@@ -1146,17 +1314,31 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         </>} />}
       {!reviewVerified && !reviewReadError && <Alert style={{ marginBottom: 12 }} type="warning"
         message={reviewLoading ? '正在读取审核状态。'
-          : review?.run_id ? '当前材料尚未完成本轮审核，导出Excel将说明评论缺口。'
+          : review?.run_id ? '材料已修改，原审核结果待更新。'
           : '尚无审核结果，可导出当前材料明细。'} />}
         </div>
+      {canEdit && taskReady && detail?.status !== 'completed' && <Space wrap style={{ marginBottom: 12 }}>
+        <Button type="primary" loading={rerunning} disabled={serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+          onClick={() => void rerunReview('affected')}>{review?.run_id ? '重审受影响项' : '开始审核'}</Button>
+        <Button loading={rerunning} disabled={serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+          onClick={() => void rerunReview('all')}>全部重新审核</Button>
+      </Space>}
+      {taskReady && updatedRuleCount > 0 && <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+        有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
+      </Typography.Paragraph>}
       <Splitter className="workbench-columns">
         <Splitter.Panel defaultSize={220} min={170} max="30%" collapsible>
           {materialTree}
         </Splitter.Panel>
         <Splitter.Panel min="50%">
       <section id="task-review-panel" className="task-reference-review workbench-center" aria-label="材料比对与复核">
-        <Card loading={loading}>
-          <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
+        <Card>
+          {loading && <span role="status">正在刷新任务…</span>}
+          <Spin spinning={loading}>
+            <div ref={setLoadingInert} aria-busy={loading}>
+              <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
+            </div>
+          </Spin>
         </Card>
       </section>
         </Splitter.Panel>
@@ -1180,30 +1362,43 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           const document = detail?.documents?.find(doc => doc.doc_code === item.doc_code)
           return { ...item, label: document ? materialDisplayName(document, detail?.documents ?? []) : item.label }
         })} onSelectDocument={pdf.selectDocument}
-        onDownload={() => { const doc = detail?.documents?.find(item => item.doc_code === pdf.pdfSource?.doc_code); if (doc) void downloadDoc(doc) }}
-        sidePanel={<ParsingEvidencePanel key={pdf.pdfSource?.doc_code ?? 'none'} documents={(detail?.documents ?? []).filter(item => item.doc_code === pdf.pdfSource?.doc_code)}
+        onDownload={pdf.pdfSource?.pdf_file ? () => downloadDoc({
+          doc_code: pdf.pdfSource?.doc_code || '原件', pdf_file: pdf.pdfSource?.pdf_file,
+        }) : undefined}
+        sidePanel={viewedDocument ? <ParsingEvidencePanel key={`${viewedDocument.doc_code}:${viewedDocument.pdf_file}`} documents={[viewedDocument]}
           onLocate={pdf.locateRow} onBrowseDocument={pdf.browseDocument}
-          onSaveField={canEdit ? saveFieldAndConfirm : undefined}
-          onConfirmField={canEdit ? (document, row) => void confirmParsedField(document, row) : undefined} />} />
+          onSaveField={canEditFields ? saveFieldAndConfirm : undefined}
+          onConfirmField={canEditFields ? (document, row) => confirmParsedField(document, row) : undefined} />
+          : <Alert type="info" showIcon message="当前查看的原件不对应当前材料的识别字段。可继续查看或下载；如需核对当前材料，请关闭此窗口后从材料栏打开。" />} />
 
 
       {/* 经办人字段更正弹窗 */}
+      {canSupplement && <Modal title={replacementTarget ? `替换${materialDisplayName(replacementTarget, detail?.documents ?? [])}` : '新增材料或补充说明'} open={supplementModalOpen} footer={null}
+        width="min(760px, 94vw)" onCancel={() => setSupplementModalOpen(false)}
+        styles={{ body: { maxHeight: '70vh', overflow: 'auto' } }}>
+        {supplementForm}
+      </Modal>}
       <Modal
         title={`更正字段：${editRow?.label ?? ''}`}
         open={!!editRow}
-        onCancel={() => setEditRow(null)}
+        onCancel={() => { if (!savingEdit) setEditRow(null) }}
         onOk={() => void saveEdit()}
         confirmLoading={savingEdit}
-        okText="保存并重新核对"
+        cancelButtonProps={{ disabled: savingEdit }}
+        closable={!savingEdit}
+        maskClosable={!savingEdit}
+        keyboard={!savingEdit}
+        okText="保存修改"
         cancelText="取消"
         width={760}
         destroyOnHidden
       >
         <p className="muted" style={{ marginBottom: 8 }}>
-          修改抓取到的识别值。内容较长（多个借款人、多行地址、明细行）时可直接换行书写，输入框会随内容自动变高。保存后系统将自动重新核对并刷新判定结果。
+          修改抓取到的识别值。内容较长（多个借款人、多行地址、明细行）时可直接换行书写，输入框会随内容自动变高。保存后保留原审核结果，可在审核页选择重审受影响项或全部重新审核。
         </p>
         <Input.TextArea
           value={editValue}
+          readOnly={savingEdit}
           onChange={(e) => setEditValue(e.target.value)}
           autoSize={{ minRows: 4, maxRows: 16 }}
           style={{ fontSize: 13, lineHeight: 1.7, wordBreak: 'break-word' }}

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { cp, mkdtemp, rm } from "node:fs/promises"
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { PUBLIC_FX_TOOL } from './public-fx'
 
 const toolName = "read_authorized_evidence"
 const evidenceMarker = "AUTHORIZED_EVIDENCE_MARKER"
@@ -35,6 +36,112 @@ function responseChunk(delta: Record<string, unknown>, finishReason: string | nu
 }
 
 describe("OpenCode assistant runtime", () => {
+  test('SDK ended input retains failed submit text privately and discards successful input', async () => {
+    const root = import.meta.dir.replace(/[\\/]src$/, '')
+    const directory = await mkdtemp(join(tmpdir(), 'hbcn-sdk-input-ended-'))
+    const rawDirectory = join(directory, 'raw')
+    const diagnosticPath = join(directory, 'minimal.private.jsonl')
+    const malformed = '{"items":[{"id":"receipt-rule","reason":"PRIVATE_RAW_原句😀","status":fail}]}'
+    const invalid = '{"items":[{"id":"receipt-rule","reason":"PRIVATE_SCHEMA_VALUE","status":"invented"}]}'
+    const probes = [
+      { name: 'MALFORMED', raw: malformed, valid: false, errorType: 'tool.input-json', requestID: 'a'.repeat(32) },
+      { name: 'INVALID_ARGUMENTS', raw: invalid, valid: true, errorType: 'tool.execution', requestID: 'b'.repeat(32) },
+      { name: 'VALID', raw: JSON.stringify(receipt), valid: true, errorType: null, requestID: 'c'.repeat(32) },
+    ]
+    const providerRequests: unknown[] = []
+    const observations: unknown[] = []
+    const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      if (new URL(request.url).pathname !== '/v1/chat/completions') return new Response(null, { status: 404 })
+      const body = await request.json() as { model?: string; messages?: Array<{ role?: string; content?: string }> }
+      providerRequests.push(body)
+      const text = JSON.stringify(body.messages)
+      const probe = probes.find(value => text.includes(`RESULT_RECEIPT_PROBE ${value.name}`))!
+      expect(probe).toBeDefined()
+      if ((body.messages || []).some(message => message.role === 'tool')) return new Response(chunks([
+        responseChunk({ content: 'Offline probe ended.' }, 'stop'),
+      ]), { headers: { 'Content-Type': 'text/event-stream' } })
+      return new Response(chunks([responseChunk({ tool_calls: [{ index: 0, id: 'call-ended-' + probe.name,
+        type: 'function', function: { name: resultTool, arguments: probe.raw } }] }, 'tool_calls')]),
+        { headers: { 'Content-Type': 'text/event-stream' } })
+    } })
+    const child = Bun.spawn([process.execPath, 'run', 'src/index.ts'], { cwd: root, env: {
+      ...Bun.env, AI_API_KEY: 'test-hsbc-key', AI_BASE_URL: `http://127.0.0.1:${model.port}/v1`,
+      AI_MODEL: 'deepseek-v4.1-flash', ASSISTANT_RUNTIME_TOKEN: 'runtime-test-token',
+      ASSISTANT_RUNTIME_HOST: '127.0.0.1', ASSISTANT_RUNTIME_PORT: '0',
+      ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS: '1', AI_REQUEST_TIMEOUT_MS: '10000',
+      PKULAW_MCP_TOKEN: '', RAG_BASE_URL: '', RAG_SERVICE_TOKEN: '', NODE_PATH: '',
+      ASSISTANT_TOOL_DIAGNOSTICS_PATH: diagnosticPath, ASSISTANT_TOOL_RAW_DIAGNOSTICS_DIR: rawDirectory,
+    }, stdout: 'pipe', stderr: 'pipe' })
+    let stdout = '', stderr = ''
+    const output = (async () => { for await (const chunk of child.stdout) stdout += new TextDecoder().decode(chunk) })()
+    const errors = (async () => { for await (const chunk of child.stderr) stderr += new TextDecoder().decode(chunk) })()
+    try {
+      const start = Date.now()
+      let port: number | undefined
+      while (Date.now() - start < 20_000 && !port) {
+        port = Number(stdout.match(/listening on [^:]+:(\d+)/)?.[1]) || undefined
+        if (!port) await Bun.sleep(100)
+      }
+      expect(port, `runtime did not start: ${stdout}\n${stderr}`).toBeDefined()
+      for (const probe of probes) {
+        const response = await fetch(`http://127.0.0.1:${port}/runs`, { method: 'POST',
+          headers: { Authorization: 'Bearer runtime-test-token', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ assistant_protocol: 2, mode: 'business', operation: 'rule_review',
+            business_request_id: probe.requestID, model: 'deepseek-v4.1-flash',
+            message: 'Offline receipt probe', instructions: `RESULT_RECEIPT_PROBE ${probe.name}`,
+            conversation: [], evidence: [], business_payload: { items: [{ id: 'receipt-rule' }] } }) })
+        expect(response.status).toBe(200)
+        const sse = await response.text()
+        const events = sse.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => JSON.parse(line.slice(5)))
+        const result = events.find(event => event.event === 'assistant_result')
+        expect(result?.structured).toEqual(probe.errorType ? null : receipt)
+        expect(sse).not.toMatch(/PRIVATE_RAW|PRIVATE_SCHEMA_VALUE/)
+        const files = await readdir(rawDirectory)
+        const summaries = await Promise.all(files.filter(name => name.endsWith('.summary.private.json'))
+          .map(async name => ({ name, value: JSON.parse(await readFile(join(rawDirectory, name), 'utf8')) })))
+        const match = summaries.find(row => row.value.request_id === probe.requestID)
+        if (probe.errorType) {
+          expect(events.some(event => event.event === 'tool' && event.tool.name === resultTool && event.tool.status === 'error')).toBe(true)
+          expect(match).toBeDefined()
+          const summary = match!.value
+          const raw = await readFile(join(rawDirectory, match!.name.replace('.summary.private.json', '.raw.private.txt')))
+          expect(raw.equals(Buffer.from(probe.raw, 'utf8'))).toBe(true)
+          expect(summary).toMatchObject({ tool_call_id: 'call-ended-' + probe.name,
+            request_id: probe.requestID, chars: probe.raw.length, parse: { valid: probe.valid } })
+          expect(typeof summary.session_id).toBe('string')
+          expect(summary.session_id.length).toBeGreaterThan(0)
+          const trace = events.find(event => event.event === 'model_trace' && event.trace.request_id === probe.requestID)?.trace
+          expect(summary.run_id).toBe(trace?.run_id)
+          const rows = (await readFile(diagnosticPath, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+          expect(rows.find(row => row.tool_call_id === summary.tool_call_id)).toMatchObject({
+            request_id: summary.request_id, run_id: summary.run_id, session_id: summary.session_id,
+            type: probe.errorType, executed: false,
+          })
+          expect(JSON.stringify(rows)).not.toMatch(/PRIVATE_RAW|PRIVATE_SCHEMA_VALUE/)
+          observations.push({ scenario: probe.name, summary, exact_utf8_argument_bytes: true, sse_leaked_arguments: false })
+        } else {
+          expect(match).toBeUndefined()
+          expect(summaries).toHaveLength(2)
+          expect(files).toHaveLength(4)
+          expect(events.some(event => event.event === 'tool' && event.tool.name === resultTool && event.tool.status === 'completed')).toBe(true)
+          observations.push({ scenario: probe.name, successful_input_discarded: true })
+        }
+        await writeFile(join(directory, probe.name + '.sse.private.txt'), sse)
+      }
+    } finally {
+      child.kill()
+      model.stop(true)
+      await Promise.race([child.exited, Bun.sleep(3_000)])
+      await Promise.allSettled([output, errors])
+      // Optional test-only artifacts contain synthetic provider inputs, never live credentials.
+      if (Bun.env.DIAGNOSTIC_TEST_ARTIFACT_DIR) {
+        await writeFile(join(directory, 'observations.private.json'), JSON.stringify({ observations, providerRequests }, null, 2))
+        await cp(directory, Bun.env.DIAGNOSTIC_TEST_ARTIFACT_DIR, { recursive: true, errorOnExist: true, force: false })
+      }
+      await rm(directory, { recursive: true, force: true, maxRetries: 4 })
+    }
+  }, 60_000)
+
   for (const packaged of [false, true]) {
   test(`${packaged ? 'isolated release bundle' : 'source'} runs the authorized evidence tool and rejects unauthenticated calls`, async () => {
     const root = import.meta.dir.replace(/[\\/]src$/, "")
@@ -454,7 +561,7 @@ describe("OpenCode assistant runtime", () => {
         { query: "policy question", scope: "business_rules", top_k: 2 },
         { query: "policy failure", scope: "business_rules", top_k: 2 },
       ])
-      for (const catalog of retrievalCatalogs) expect(catalog.sort()).toEqual([...exposedTools, resultTool].sort())
+      for (const catalog of retrievalCatalogs) expect(catalog.sort()).toEqual([...exposedTools, PUBLIC_FX_TOOL, resultTool].sort())
 
       for (const scenario of ['VALID', 'GLM', 'NO_SUBMISSION', 'INVALID_ARGUMENTS', 'ACK_FAILURE', 'ACK_STALL']) {
         const start = receiptModels.length
@@ -577,7 +684,7 @@ describe("OpenCode assistant runtime", () => {
         ...Bun.env,
         AI_API_KEY: "test-hsbc-key",
         AI_BASE_URL: "http://127.0.0.1:1/v1",
-        AI_MODEL: "qwen3.8-flash",
+        AI_MODEL: "qwen3.8-max",
         ASSISTANT_RUNTIME_TOKEN: "runtime-test-token",
         ASSISTANT_RUNTIME_PORT: "0",
       },

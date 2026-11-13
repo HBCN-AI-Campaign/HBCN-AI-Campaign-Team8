@@ -187,7 +187,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
             </Typography.Text>
           </div>
           {historical && <Alert type="info" message="正在查看不可变的历史版本，仅可读取。" />}
-          {!canEdit && <Alert type="info" message="当前账号可查看规则；维护操作需要现有复核角色。" />}
+          {!canEdit && <Alert type="info" message="当前账号可查看规则；维护操作需要经办人或复核人角色。" />}
           <Form<EditorValues> form={form} layout="vertical" disabled={!editable} onFinish={save}>
             <div className="rule-settings-options">
               <Form.Item name="importance" label="重要性（规则基准）" rules={[{ required: true }]}>

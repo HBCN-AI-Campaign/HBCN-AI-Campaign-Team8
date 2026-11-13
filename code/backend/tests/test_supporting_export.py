@@ -85,6 +85,7 @@ class SupportingExportTests(unittest.TestCase):
         self.assertEqual(s['D3'].value,100)
         self.assertIsNone(s['D4'].value)
         self.assertEqual(s['B3'].data_type,'d')
+        self.assertEqual(s['E3'].value.date().isoformat(),'2026-11-04')
         self.assertEqual(s['AH3'].value,'主体核对：请核实收款主体；补充说明')
         self.assertTrue(all(s.cell(r,34).value is None for r in range(4,7)))
         self.assertEqual(s['B1'].value,'提款日期')
@@ -119,6 +120,50 @@ class SupportingExportTests(unittest.TestCase):
         self.assertIn('尚无审核结果',s['AH3'].value)
         self.assertIsNone(s['I3'].value)
         self.assertTrue(any(s.cell(r,9).value=='C-01' and s.cell(r,34).value=='本材料尚未明确对应支付。' for r in range(3,s.max_row+1)))
+
+    def test_bound_absent_and_masked_fields_do_not_export_retained_old_values(self):
+        from app.business_review.verifications import record
+        for raw_status in ('absent_in_source', 'masked_in_source'):
+            with self.subTest(status=raw_status):
+                with self.factory() as db:
+                    task=db.get(models.ReviewTask,self.task_id)
+                    record(db,task=task,doc_id=self.ids['PI'],field_key='amount',
+                        status=models.VerificationStatus(raw_status),
+                        source_ref='隔离原件第1页',actor=db.get(models.User,self.owner))
+                    db.commit()
+                # A second request also exercises the read-digest cache path.
+                for _ in range(2):
+                    sheet,response=self.workbook()
+                    self.assertIsNone(sheet.active['H3'].value)
+                    self.assertEqual(response.headers['X-Review-Is-Current'],'false')
+                with self.factory() as db:
+                    self.assertEqual(db.get(models.Document,self.ids['PI']).fields['amount'],'100.00')
+                    self.assertEqual(db.query(models.BusinessReviewRun).count(),1)
+        with self.factory() as db:
+            self.assertEqual(db.query(models.FieldVerification).count(),2)
+
+    def test_export_uses_explicit_machine_working_value_including_zero(self):
+        with self.factory() as db:
+            doc=db.get(models.Document,self.ids['PI'])
+            doc.fields={**doc.fields,'_parsing':{'fields':{
+                'amount':{'machine':{'effective_value':0}},
+                'payee':{'machine':{'effective_value':'当前采用的收款人'}}}}}
+            db.commit()
+        sheet,response=self.workbook()
+        self.assertEqual(sheet.active['H3'].value,0)
+        self.assertEqual(sheet.active['F3'].value,'当前采用的收款人')
+        self.assertEqual(response.headers['X-Review-Is-Current'],'false')
+
+    def test_missing_payment_date_does_not_become_debit_or_application_date(self):
+        with self.factory() as db:
+            doc=db.get(models.Document,self.ids['PI'])
+            doc.fields={**doc.fields,'payment_date':None,'debit_date':'2026-10-12',
+                'date':'2026-10-11','application_date':'2026-10-11'}
+            db.commit()
+        sheet,_=self.workbook()
+        self.assertIsNone(sheet.active['E3'].value)
+        with self.factory() as db:
+            self.assertEqual(db.get(models.Document,self.ids['PI']).fields['debit_date'],'2026-10-12')
 
     def test_explicit_shared_reference_is_marked_without_summing_or_allocating(self):
         with self.factory() as db:

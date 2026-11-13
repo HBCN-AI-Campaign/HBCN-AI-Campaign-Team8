@@ -104,7 +104,7 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
             page_count=document.get('page_count') or max(anchors)
             if type(page_count) is not int or page_count<max(anchors):
                 fail('VISUAL_SOURCE_PAGE_OUT_OF_RANGE');continue
-            budget=cfg.max_structure_calls if key=='borrowers' else cfg.regional_retry_pages
+            budget=cfg.max_structure_calls if key=='borrowers' else cfg.selective_visual_call_budget
             contexts={n:_context(n,page_count,cfg.max_vision_pages_per_call) for n in anchors}
             if key=='borrowers':
                 definition=next(d for d in STRUCTURED_FIELDS if d['key']==key)

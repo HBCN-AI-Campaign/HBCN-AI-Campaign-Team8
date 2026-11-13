@@ -44,7 +44,7 @@ class LegacyAssociationEditTests(unittest.TestCase):
         self.assertEqual(result['groups'][0]['reason'], 'Original AI doubt')
         self.assertEqual(task.association_data['receipt'], receipt)
 
-    def test_mode_change_keeps_facts_and_resumes_only_when_waiting(self):
+    def test_mode_change_keeps_facts_without_implicitly_submitting_review(self):
         from app.routers.tasks import update_task_association_mode
         from app.schemas import TaskAssociationModeIn
         task = self.task()
@@ -61,9 +61,8 @@ class LegacyAssociationEditTests(unittest.TestCase):
             enqueue.assert_not_called()
             task.association_data = {**task.association_data, 'status': 'awaiting_confirmation'}
             update_task_association_mode('LEGACY', TaskAssociationModeIn(required=False), db, maker)
-            enqueue.assert_called_once_with(db, task, maker.id, advance_stage=True,
-                change_scope={'kind': 'associations', 'parse_document_ids': []})
-            self.assertEqual(task.association_data['status'], 'reviewing')
+            enqueue.assert_not_called()
+            self.assertEqual(task.association_data['status'], 'awaiting_confirmation')
             self.assertEqual(len(task.association_data['events']), 2)
             with self.assertRaises(HTTPException) as denied:
                 update_task_association_mode('LEGACY', TaskAssociationModeIn(required=True), db,
