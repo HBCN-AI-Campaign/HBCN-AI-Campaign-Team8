@@ -184,7 +184,12 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
             if supported and external:
                 item['verification_note'] = '已匹配获准外部来源回执摘录（仅核实摘录来源，不代表业务结论已核实）'
             elif supported:
-                item['verification_note'] = '已匹配原件 OCR 引文（仅核实文字来源，不代表业务结论已核实）'
+                quote = _normalise_quote(ref.get('text') or ref.get('quote'))
+                matches = [method for source, page, _, method in _source_spans(by_code[ref.get('doc_code')])
+                           if quote in source and (ref.get('page') is None or page == ref.get('page'))]
+                native = all(method in {'pdf_text', 'native_text'} for method in matches)
+                item['source_kind'] = 'original_native_quote' if native else 'original_ocr_quote'
+                item['verification_note'] = ('已匹配原件 PDF 文字层引文' if native else '已匹配原件 OCR 引文') + '（仅核实文字来源，不代表业务结论已核实）'
             else:
                 doc = by_code.get(ref.get('doc_code'))
                 candidates = _source_spans(doc) if doc else []

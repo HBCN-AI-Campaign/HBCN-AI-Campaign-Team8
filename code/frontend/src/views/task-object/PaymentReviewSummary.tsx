@@ -76,8 +76,9 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
       return true
     })
       .sort((left, right) => (right.risk ? riskRank[right.risk] : 0) - (left.risk ? riskRank[left.risk] : 0))
-    const previewCount = points[0]?.text.length > 180 ? 1 : Math.min(2, points.length)
-    return { key: section.key, scope, ids, points, previewCount,
+    const visiblePoints = review?.is_current ? points.filter(point => point.risk !== 'low') : points
+    const foldedPoints = review?.is_current ? points.filter(point => point.risk === 'low') : []
+    return { key: section.key, scope, ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
@@ -101,15 +102,18 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
         <button type="button" className="prs-brief-link" onClick={() => navigate(group.ids)}>
           <span className="prs-group-heading"><strong>{group.scope}</strong><span className="prs-brief-scope">{group.ids.length}项明细</span>
             {group.risk && <span className={`prs-risk prs-risk-${group.risk}`}>{riskLabels[group.risk]}</span>}</span>
-          <span className="prs-brief-text">{group.points.slice(0, group.previewCount).map(point => point.text.length > 180
-            ? `${point.text.slice(0, 180)}…` : point.text).join('；')}</span>
-          <span className="prs-brief-arrow" aria-hidden="true">›</span>
+          <span className="prs-brief-scope">查看本组明细</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
         </button>
-        {(group.points.length > group.previewCount || group.points.some(point => point.text.length > 180)) &&
-          <details className="prs-other-points"><summary>{group.points.some(point => point.text.length > 180)
-            ? `完整审核要点 ${group.points.length} 项` : `其余审核要点 ${group.points.length - group.previewCount} 项`}</summary>
-            {group.points.slice(group.points.some(point => point.text.length > 180) ? 0 : group.previewCount).map(point =>
+        {group.visiblePoints.map(point => <button key={point.key} type="button" className="prs-brief-link prs-summary-point"
+          onClick={() => navigate(point.finding_ids)}>
+          {point.risk && <span className={`prs-risk prs-risk-${point.risk}`}>{riskLabels[point.risk]}</span>}
+          <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
+        </button>)}
+        {group.foldedPoints.length > 0 &&
+          <details className="prs-other-points"><summary>{`低风险其他项 ${group.foldedPoints.length} 项`}</summary>
+            {group.foldedPoints.map(point =>
               <button key={point.key} type="button" className="prs-brief-link" onClick={() => navigate(point.finding_ids)}>
+                <span className="prs-risk prs-risk-low">{riskLabels.low}</span>
                 <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
               </button>)}
           </details>}

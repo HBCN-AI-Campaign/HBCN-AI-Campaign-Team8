@@ -49,7 +49,7 @@ import { useSupplement } from './task-object/hooks/useSupplement'
 import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import MaterialSidebar, { materialDisplayName } from './task-object/MaterialSidebar'
 import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
-import PaymentReviewSummary from './task-object/PaymentReviewSummary'
+import TaskBusinessOverview from './task-object/TaskBusinessOverview'
 import WorkbenchAssistant from './task-object/WorkbenchAssistant'
 import TaskMailPanel from './task-object/TaskMailPanel'
 import SubmitReviewAction from './task-object/SubmitReviewAction'
@@ -115,7 +115,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [rerunning, setRerunning] = useState(false)
   useEffect(() => { setRerunning(false) }, [code])
   const [attachmentsOpen, setAttachmentsOpen] = useState(false)
-  const [assistantCollapsed, setAssistantCollapsed] = useState(false)
+  const [assistantCollapsed, setAssistantCollapsed] = useState(true)
   const [assistantExpanded, setAssistantExpanded] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
   useEffect(() => { setExportingExcel(false) }, [code])
@@ -912,7 +912,17 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
         onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }}
         retrySlotId="review-retry-slot" />
-      <PaymentReviewSummary documents={detail?.documents ?? []} review={review}
+      <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId} selectedField={selectedField}
+        review={review} checks={currentChecks} loading={loading}
+        onSelectField={selectField} onSelectDocument={selectMaterial} onViewDocument={pdf.viewDoc}
+        onLocateEvidence={pdf.locateRow} onSelectFinding={findingId => showReview(reviewFindings.find(item => item.finding_id === findingId))}
+        onSelectFindings={ids => {
+          setLinkedFindingIds(ids)
+          if (ids.length) showReview(reviewFindings.find(item => item.finding_id === ids[0]))
+          else setDetailsModalOpen(true)
+        }}
+        paymentMaterialIds={new Map(graph.nodes.filter(node => node.kind === 'payment' && node.doc)
+          .map(node => [node.doc!.id, (node.matchedSupports ?? []).map(support => support.doc.id)]))}
         onRefresh={() => { void loadReview() }} refreshing={reviewLoading}
         retrySlotId="review-retry-slot"
         onExport={() => {
@@ -924,13 +934,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             })
             .finally(() => { if (isCurrentPage(generation)) setExportingExcel(false) })
         }} exporting={exportingExcel} exportDisabled={!taskReady}
-        paymentMaterialIds={new Map(graph.nodes.filter(node => node.kind === 'payment' && node.doc)
-          .map(node => [node.doc!.id, (node.matchedSupports ?? []).map(support => support.doc.id)]))}
-        selectedDocumentId={selectedDocumentId} onSelectFindings={ids => {
-          setLinkedFindingIds(ids)
-          if (ids.length) showReview(reviewFindings.find(item => item.finding_id === ids[0]))
-          else setDetailsModalOpen(true)
-        }} />
+      />
     </>
   )
 

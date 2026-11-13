@@ -39,11 +39,14 @@ it('shows one source paragraph per payment with corresponding detail targets and
   render(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
   expect(document.querySelectorAll('.prs-brief-list > li')).toHaveLength(2)
   const first = screen.getByRole('button', { name: /第1笔支付/ })
-  expect(first.textContent).toContain('需核实 a；需核实 b')
   expect(first.textContent).toContain('高风险')
   expect(first.textContent).not.toContain('需核实 c')
   fireEvent.click(first)
   expect(onSelectFindings).toHaveBeenLastCalledWith(['a', 'b'])
+  const pointA = screen.getByRole('button', { name: /需核实 a/ })
+  expect(pointA.textContent).toContain('高风险')
+  fireEvent.click(pointA)
+  expect(onSelectFindings).toHaveBeenLastCalledWith(['a'])
   fireEvent.click(screen.getByRole('button', { name: '深度思考' }))
   expect(onSelectFindings).toHaveBeenLastCalledWith([])
 })
@@ -77,14 +80,20 @@ it('keeps long payment issues compact while preserving every full point and targ
     transaction_scope: { payment_doc_id: 1 }, status: 'needs_review', risk_level: index === 5 ? 'high' : 'medium',
     reason: `具体问题${index}：${'真实业务结论'.repeat(40)}`,
   }))
+  rows[4].risk_level = 'low'
   const onSelectFindings = vi.fn()
   render(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
   const link = screen.getByRole('button', { name: /第1笔支付/ })
-  expect(link.textContent).toContain('具体问题5')
-  expect(link.textContent!.length).toBeLessThan(230)
+  expect(link.textContent).not.toContain('具体问题')
+  const visiblePoints = document.querySelectorAll('.prs-summary-point')
+  expect(visiblePoints).toHaveLength(5)
+  for (const row of rows.filter(row => row.risk_level !== 'low')) {
+    expect(screen.getByRole('button', { name: new RegExp(`具体问题${row.finding_id.split('-')[1]}`) }).textContent).toContain(row.reason)
+  }
   const detail = document.querySelector('.prs-other-points') as HTMLDetailsElement
   expect(detail.open).toBe(false)
-  for (const row of rows) expect(detail.textContent).toContain(row.reason)
+  expect(detail.textContent).toContain(rows[4].reason)
+  expect(detail.textContent).not.toContain(rows[0].reason)
   fireEvent.click(link)
   expect(onSelectFindings).toHaveBeenCalledWith(rows.map(row => row.finding_id))
 })

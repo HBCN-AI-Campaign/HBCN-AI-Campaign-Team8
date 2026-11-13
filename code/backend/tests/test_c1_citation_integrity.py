@@ -147,6 +147,31 @@ class CitationIntegrityTests(unittest.TestCase):
         self.assertNotIn('bbox', invalid)
         self.assertEqual(invalid['url'], valid['url'])
 
+    def test_native_quote_classification_uses_matched_page_and_method_not_document_kind(self):
+        from app.business_review.c1 import _annotate_evidence_refs
+        document = self.document()
+        document['source_context'] = {'source_kind': 'mixed_original_pages', 'pages': [
+            {'page': 29, 'text': 'Native second page source sentence.', 'method': 'pdf_text',
+             'block_id': 'native-page:synthetic:p29', 'text_origin': 'native_pdf_text'}]}
+        refs = [self.ref(), self.ref(page=29, text='Native second page source sentence.',
+                                    block_id='model-supplied-id-is-not-a-new-matching-gate')]
+        annotated = _annotate_evidence_refs(refs, [document])
+        self.assertEqual([r['verification_status'] for r in annotated], ['verified', 'verified'])
+        self.assertEqual([r['source_kind'] for r in annotated], ['original_ocr_quote', 'original_native_quote'])
+        self.assertIn('PDF 文字层', annotated[1]['verification_note'])
+        self.assertIn('不代表业务结论已核实', annotated[1]['verification_note'])
+
+    def test_same_quote_on_different_pages_uses_actual_matching_page(self):
+        from app.business_review.c1 import _annotate_evidence_refs
+        document = self.document()
+        document['source_context'] = {'pages': [
+            {'page': 29, 'text': self.ref()['text'], 'method': 'native_text',
+             'block_id': 'native-page:synthetic:p29'}]}
+        native = _annotate_evidence_refs([self.ref(page=29)], [document])[0]
+        ocr = _annotate_evidence_refs([self.ref()], [document])[0]
+        self.assertEqual(native['source_kind'], 'original_native_quote')
+        self.assertEqual(ocr['source_kind'], 'original_ocr_quote')
+
     def test_unverified_nested_source_cannot_reach_pdf_locator(self):
         from app.business_review.c1 import _annotate_evidence_refs
         ref = self.ref(text='Invented wording', source={'doc_code': 'FOL', 'page': 28,

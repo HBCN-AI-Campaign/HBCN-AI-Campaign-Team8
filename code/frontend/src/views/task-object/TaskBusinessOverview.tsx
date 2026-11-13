@@ -19,6 +19,14 @@ export interface TaskBusinessOverviewProps {
   onViewDocument: (docId: number) => void
   onLocateEvidence?: (source: FieldSource) => void
   onSelectFinding?: (findingId: string) => void
+  onSelectFindings?: (findingIds: string[]) => void
+  paymentMaterialIds?: Map<number, number[]>
+  onRefresh?: () => void
+  refreshing?: boolean
+  onExport?: () => void
+  exporting?: boolean
+  exportDisabled?: boolean
+  retrySlotId?: string
 }
 
 const labels: Record<string, string> = {
@@ -37,6 +45,7 @@ const labels: Record<string, string> = {
   tranches: '授信段明细', borrower_allocations: '借款人授信分配',
 }
 const requiredDrawdown = ['borrower', 'amount', 'currency', 'payment_account', 'date', 'drawdown_date', 'maturity_date', 'purpose', 'interest_period', 'interest_rate', 'disbursement_method']
+const overviewKeys = new Set(['borrower', 'borrower_name', 'facility', 'amount', 'currency', 'drawdown_date', 'purpose'])
 const groups = ['主体', '金额与账户', '日期', '条款']
 const subject = new Set(['borrower', 'borrower_name', 'lender_branch', 'seller', 'buyer', 'remitter_name', 'payee', 'contract_no', 'order_no', 'invoice_no', 'bill_of_lading_no', 'proforma_invoice_no'])
 function groupFor(key: string) {
@@ -76,15 +85,26 @@ function keysFor(doc: DocumentOut) {
   }
   return [...keys]
 }
+function overviewFieldsFor(doc: DocumentOut) {
+  const fields = keysFor(doc).filter(key => overviewKeys.has(key))
+  return fields.filter(key => key !== 'borrower' || !fields.includes('borrower_name'))
+}
 
 export default function TaskBusinessOverview({ detail, selectedDocumentId, selectedField, review, checks, loading,
-  onSelectField, onSelectDocument, onViewDocument, onLocateEvidence, onSelectFinding }: TaskBusinessOverviewProps) {
+  onSelectField, onSelectDocument, onViewDocument, onLocateEvidence, onSelectFinding, onSelectFindings,
+  paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: TaskBusinessOverviewProps) {
   const selected = detail?.documents.find(doc => doc.id === selectedDocumentId)
   const drawdowns = detail?.documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION') ?? []
   const documents = selectedDocumentId == null ? drawdowns : selected ? [selected] : []
   const payments = detail?.documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION') ?? []
   const findings = review?.is_current ? review.findings : []
   const showPayments = selectedDocumentId == null || selected?.type_code === 'DRAWDOWN_INSTRUCTION'
+  const overviewDrawdowns = selectedDocumentId == null ? drawdowns : selected && selected.type_code === 'DRAWDOWN_INSTRUCTION' ? [selected] : []
+  const overviewPayments = showPayments ? payments : selected && selected.type_code === 'PAYMENT_INSTRUCTION' ? [selected] : []
+  const overviewKeysByDocument = new Map<number, Set<string>>()
+  for (const doc of overviewDrawdowns) overviewKeysByDocument.set(doc.id, new Set(overviewFieldsFor(doc)))
+  const paymentOverviewKeys = ['remitter_name', 'payee', 'amount', 'currency', 'payment_date', 'purpose']
+  for (const doc of overviewPayments) overviewKeysByDocument.set(doc.id, new Set(paymentOverviewKeys))
   function field(doc: DocumentOut, key: string, compact = false) {
     const label = labelFor(doc, key)
     const related = findingsForScopeWithChecks(findings, checks, { docId: doc.id, fieldKey: key })
@@ -110,33 +130,48 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       {selected && <button type="button" className="tbo-original" disabled={!selected.pdf_file} onClick={() => onViewDocument(selected.id)}>{selected.pdf_file ? '查看原件' : '无原件'}</button>}
     </header>
     <div className="tbo-body">
+      {(overviewDrawdowns.length > 0 || overviewPayments.length > 0 || (detail && selectedDocumentId == null && !drawdowns.length)) &&
+        <section className="tbo-business-overview" aria-label="业务概况">
+          <h2>业务概况</h2>
+          {overviewDrawdowns.map(doc => {
+            const keys = overviewFieldsFor(doc)
+            return <article key={doc.id} className="tbo-overview-drawdown">
+              <div className="tbo-document-heading"><strong>{typeLabel(doc.type_code)}</strong><span>{doc.doc_code}</span></div>
+              <div className="tbo-fields">{keys.map(key => field(doc, key))}</div>
+            </article>
+          })}
+          {detail && selectedDocumentId == null && !drawdowns.length &&
+            <p className="tbo-fallback">任务信息（非材料字段）：借款人 {detail.borrower || '未识别'} · 提款金额 {detail.drawdown_amount == null ? '未识别' : `${detail.drawdown_currency || ''} ${moneyText(detail.drawdown_amount)}`}</p>}
+          {overviewPayments.length > 0 && <div className="tbo-payments"><h3>支付概况 <span>{overviewPayments.length} 份支付指令材料</span></h3>
+            <div className="tbo-table-wrap"><table><thead><tr><th>支付材料</th><th>汇款人</th><th>收款人</th><th>金额 / 币种</th><th>付款日期</th><th>用途</th></tr></thead>
+              <tbody>{overviewPayments.map(doc => <tr key={doc.id}><td><button type="button" className="tbo-payment-link" onClick={() => onSelectDocument(doc)}>{doc.doc_code || typeLabel(doc.type_code)}</button></td>
+                {['remitter_name', 'payee', 'amount', 'payment_date', 'purpose'].map(key => <td key={key}>
+                  {key === 'amount' ? <div className="tbo-money-cell">{field(doc, key, true)}{field(doc, 'currency', true)}</div> : field(doc, key, true)}
+                </td>)}
+              </tr>)}</tbody></table></div>
+          </div>}
+        </section>}
       <PaymentReviewSummary documents={detail?.documents ?? []} review={review} checks={checks}
         selectedDocumentId={selectedDocumentId} onViewDocument={onViewDocument} onSelectDocument={onSelectDocument}
-        onLocateEvidence={onLocateEvidence} onSelectFinding={onSelectFinding} />
+        onLocateEvidence={onLocateEvidence} onSelectFinding={onSelectFinding} onSelectFindings={onSelectFindings}
+        paymentMaterialIds={paymentMaterialIds} onRefresh={onRefresh} refreshing={refreshing}
+        onExport={onExport} exporting={exporting} exportDisabled={exportDisabled} retrySlotId={retrySlotId} />
       <details className="tbo-trace">
         <summary>字段关联追溯 · 识别值与关联检查</summary>
       {loading && <p className="tbo-note" role="status">正在加载业务材料…</p>}
       {!loading && !detail && <p className="tbo-note">暂无任务材料</p>}
       {review && !review.is_current && <p className="tbo-note">审核结果非当前材料版本，字段风险暂未评定。</p>}
       {detail && !documents.length && <p className="tbo-note">{selectedDocumentId == null ? '暂无提款指令材料' : '当前材料不存在或已移除'}</p>}
-      {detail && selectedDocumentId == null && !drawdowns.length && <div className="tbo-fallback">任务信息（非材料字段）：借款人 {detail.borrower || '未识别'} · 提款金额 {detail.drawdown_amount == null ? '未识别' : `${detail.drawdown_currency || ''} ${moneyText(detail.drawdown_amount)}`}</div>}
       {documents.map(doc => <article key={doc.id} className="tbo-document">
         <div className="tbo-document-heading"><h2>{typeLabel(doc.type_code)}</h2><span>{doc.doc_code}</span>
           {!selected && <button type="button" className="tbo-original" disabled={!doc.pdf_file} onClick={() => onViewDocument(doc.id)}>{doc.pdf_file ? '查看原件' : '无原件'}</button>}
         </div>
-        {groups.map(group => { const keys = keysFor(doc).filter(key => groupFor(key) === group)
+        {groups.map(group => { const overviewKeysForDocument = overviewKeysByDocument.get(doc.id) ?? new Set<string>()
+          const keys = keysFor(doc).filter(key => groupFor(key) === group && !overviewKeysForDocument.has(key))
           return keys.length ? <div className="tbo-group" key={group}><h3>{group}</h3><div className="tbo-fields">{keys.map(key => field(doc, key))}</div></div> : null
         })}
-        {!keysFor(doc).length && <p className="tbo-note">暂无已识别字段</p>}
+        {!keysFor(doc).some(key => !overviewKeysByDocument.get(doc.id)?.has(key)) && <p className="tbo-note">暂无其他字段关联追溯</p>}
       </article>)}
-      {detail && showPayments && <div className="tbo-payments"><h3>全案支付明细 <span>{payments.length} 份支付指令材料</span></h3>
-        <div className="tbo-table-wrap"><table><thead><tr><th>支付材料</th><th>汇款人</th><th>收款人</th><th>金额 / 币种</th><th>付款日期</th><th>用途</th></tr></thead>
-          <tbody>{payments.map(doc => <tr key={doc.id}><td><button type="button" className="tbo-payment-link" onClick={() => onSelectDocument(doc)}>{doc.doc_code || typeLabel(doc.type_code)}</button></td>
-            {['remitter_name', 'payee', 'amount', 'payment_date', 'purpose'].map(key => <td key={key}>
-              {key === 'amount' ? <div className="tbo-money-cell">{field(doc, key, true)}{field(doc, 'currency', true)}</div> : field(doc, key, true)}
-            </td>)}
-          </tr>)}{!payments.length && <tr><td colSpan={6} className="tbo-note">暂无支付指令材料</td></tr>}</tbody></table></div>
-      </div>}
       </details>
     </div>
   </section>

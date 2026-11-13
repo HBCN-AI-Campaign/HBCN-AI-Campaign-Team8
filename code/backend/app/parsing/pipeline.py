@@ -34,6 +34,25 @@ def _chunks(items,size,overlap=0):
     return chunks
 
 
+def _visual_observations(raw, pages, source_sha256):
+    """Bind visual transcriptions to actual input images, never to OCR blocks."""
+    images={page.number:hashlib.sha256(page.image).hexdigest() for page in pages}
+    observations=[]
+    for item in raw if isinstance(raw,list) else []:
+        if (not isinstance(item,dict) or type(item.get('page')) is not int
+                or item['page'] not in images or not isinstance(item.get('text'),str)
+                or not item['text'].strip()
+                or item.get('visual_state') not in {'clear','selected','unselected','deleted','ambiguous'}):
+            continue
+        observations.append(dict(label=item.get('label') if isinstance(item.get('label'),str) else '',
+            text=item['text'],page=item['page'],visual_state=item['visual_state'],
+            reason=item.get('reason') if isinstance(item.get('reason'),str) else '',
+            source_sha256=source_sha256,image_sha256=images[item['page']],
+            method='vision_image',source_kind='model_visual_observation',text_origin='model_transcription',
+            block_id=None,bbox=None))
+    return observations
+
+
 def _valid_bbox(box):
     return (isinstance(box,list) and len(box)==4 and
         all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in box) and
@@ -1312,6 +1331,9 @@ def _resolve_parse_fields_serial(result, runner=None):
             errors.append({'doc_code':document['doc_code'],'code':'FIELD_SOURCE_CONTEXT_UNAVAILABLE',
                            'exception_type':type(exc).__name__})
         request_document=deepcopy(document)
+        # Non-field visual facts belong to later document review, not a changed
+        # fixed-field SDK request or its retained decision basis.
+        request_document.pop('visual_observations',None)
         if redeciding:
             # Old SDK values/reasons, including projected rule values and failed
             # attempts, are history. Only original parser evidence enters anew.
@@ -1559,7 +1581,12 @@ class ParsingPipeline:
             provider=None;outcome={}
             try:
                 provider=self._provider_factory() if self._parallel_semantic else self.semantic
-                outcome['raw']=provider.extract(job['context'],tcode,deepcopy(specs),visual=visual)
+                if visual and callable(getattr(provider,'extract_with_observations',None)):
+                    envelope=provider.extract_with_observations(job['context'],tcode,deepcopy(specs))
+                    outcome['raw']=envelope['fields']
+                    outcome['observations']=envelope.get('observations')
+                else:
+                    outcome['raw']=provider.extract(job['context'],tcode,deepcopy(specs),visual=visual)
             except Exception as exc:outcome['error']=exc
             finally:
                 if provider is not None:
@@ -1828,10 +1855,15 @@ class ParsingPipeline:
         overlap=int(any(s.get('visual_context')=='continuation' for s in specs))
         vision_chunks=(mapping_chunks if semantic_plan is not None else
                        _chunks([p for p in pages if p.number in visual_pages],self.cfg.max_vision_pages_per_call,overlap))
+        source_sha256=hashlib.sha256(path.read_bytes()).hexdigest()
+        visual_observations=[]
         for chunk,outcome in self._candidate_batches(vision_chunks,tcode,specs,visual=True,filename=filename,total_pages=len(pages)):
             try:
                 if outcome.get('error') is not None:raise outcome['error']
                 raw=outcome['raw']
+                for observation in _visual_observations(outcome.get('observations'),chunk,source_sha256):
+                    if observation not in visual_observations:
+                        visual_observations.append(observation)
                 visual_by_key=defaultdict(list)
                 for candidate in raw:
                     if not isinstance(candidate,dict):
@@ -1942,7 +1974,8 @@ class ParsingPipeline:
         return dict(doc_code="",type_code=tcode,type_label=TYPE_LABELS[tcode],source_filename=filename,
             pdf_file=pdf_url,fields=fields,status="needs_review" if unresolved or pending or report_errors else "ready",
             issues=report_errors,unresolved_required=unresolved,page_count=len(pages),
-            source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION,
+            source_sha256=source_sha256,schema_version=SCHEMA_VERSION,
+            **({'visual_observations':visual_observations} if visual_observations else {}),
             regional_attempts=regional_attempts,
             structure_attempts=structure_attempts,
             page_parallelism=dict(phases=self._page_timings,semantic_plan=semantic_plan),

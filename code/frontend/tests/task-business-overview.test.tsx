@@ -20,8 +20,19 @@ it('switches material without retaining first drawdown values', () => {
   expect(screen.queryByText('支付明细')).toBeNull()
   expect(screen.getByText('未识别')).toBeTruthy()
 })
+it('keeps FOL fields in trace when they are not part of the drawdown overview', () => {
+  const fol = { id: 40, type_code: 'FACILITY_LETTER', doc_code: 'FOL', fields: { amount: '授信金额原值', purpose: '授信用途原文' } }
+  const p = props({ detail: { ...detail, documents: [...detail.documents, fol] } as TaskDetail, selectedDocumentId: 40 })
+  render(<TaskBusinessOverview {...p} />)
+  fireEvent.click(screen.getByText('字段关联追溯 · 识别值与关联检查'))
+  const amount = screen.getByRole('button', { name: /金额 授信金额原值/ })
+  expect(screen.getByRole('button', { name: /用途 授信用途原文/ })).toBeTruthy()
+  fireEvent.click(amount)
+  expect(p.onSelectField).toHaveBeenCalledWith(fol, 'amount', '金额')
+})
 it('retains exact highest risk and unrated findings, and emits field identity', () => {
-  const findings = ['high', null].map(risk => ({ evidence: [], risk_level: risk,
+  const findings = ['high', null].map((risk, index) => ({ finding_id: `F${index}`, rule_id: `R0${index}`,
+    rule_name: `规则 ${index}`, dimension: 'A', status: 'needs_review', evidence: [], risk_level: risk,
     related_fields: [{ doc_id: 10, field_key: 'amount' }] })) as BusinessReviewFinding[]
   const review = { is_current: true, findings } as BusinessReviewRun
   const p = props({ review })

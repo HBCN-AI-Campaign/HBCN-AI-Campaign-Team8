@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     BUSINESS_REVIEW_DECISION_RELEASE: str = ""
     BUSINESS_REVIEW_DECISION_API_KEY: SecretStr = SecretStr("")
     BUSINESS_REVIEW_C1_ENABLED: bool = False
+    # Explicit Demo deployment opt-in; test templates are not ordinary bank standards.
+    DEMO_COMMITMENT_BASELINE_ENABLED: bool = False
     # 业务初审模型研判总开关（SharedAIJudgment）。从 .env 读取；
     # 关闭时语义规则不调用模型，保持纯规则结论。
     BUSINESS_REVIEW_LLM_ENABLED: bool = False

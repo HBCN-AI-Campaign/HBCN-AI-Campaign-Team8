@@ -31,6 +31,7 @@ _SOURCE_ALIASES = {
 
 # Interpret the existing source rule; these notes supply no case facts or result.
 _RULE_INTERPRETATION_NOTES = {
+    'R06S02': '依本轮正式表述条件，比较申请实际填写的完整授信描述及改变含义的限定，不以仅产品相同或另条币种/金额检查代替本项。文字匹配不证明本申请适用该主体/授信；仅有对应疑点时保留具体前提，描述上限不当本次提款额，不跨币种裸比或由描述差异推定超额。',
     'R08S02': '区分参考数值比较与本条对应授信可用金额：分配表的比较须注明所列授信品种、主体及静态范围，不得仅据表内比较认定本笔已符合对应授信可用金额要求。公开汇率仅作注明日期和价型的参考；如合同要求银行确定的汇率而尚未取得，结论及子项也须保留此折算条件，不能只放引文。确需人工时，只核本项仍缺的具体依据；已有充分可用余额依据时不重复索历史已用明细。',
     'R12S03': '用途判断结合本笔已关联交易及拟付款的具体事实；申请中的概括用途不能替代具体资金用途。先自主读取已提供的相关材料，再判断是否命中本条禁限；未读取不能声称材料未提供或将这一步转交人工。实际用途仍不明时，只指出缺少的具体交易事实；仅拟用款不等于已经支付或挪用。',
     'R11S05': '先按本笔主体及授信品种阅读FOL适用条款，判断是否约定特别还款计划（日期、金额或比例）；必要时自主读取续页及工具后续分页。字段空不代表原件没有计划，也不要求证明计划绝对不存在。适用条款未约定此类计划时，说明范围及依据，按本条条件判断不适用，不因缺累计提款台账另造必补要求。确有适用计划时才结合其要求及累计提款核对，缺金额、比例或累计数据就保留具体缺口；适用品种或计划本身仍有实质歧义时说明待核点。普通贷款期限、提前还款权不自动等同特别还款计划，不把期限相符冒充计划匹配。',
@@ -361,6 +362,21 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         if supplement:
             question_definition += ("\n用户为本项补充的信息（待核实，不是原件事实，不是必须采纳的结论）：" + str(supplement)
                 + "；结合获授权原件核查，仅用于本项，不据此跳过规则。")
+        if finding['rule_id'] in {'DRAWDOWN__COMMITMENT_TEXT', 'R15S01'} and settings.DEMO_COMMITMENT_BASELINE_ENABLED:
+            source = Path(__file__).resolve().parents[4] / 'database' / 'material' / 'demo_commitment_templates.json'
+            try:
+                demo_baseline = json.loads(source.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                question_definition += '\n已启用Demo承诺基准，但配置正文读取失败；如实说明该来源缺口，其他独立项继续。'
+            else:
+                question_definition += (
+                    '\n本Demo用户已明确采用以下两份确切测试版模板作为承诺文本比较基准，'
+                    '不再逐案索采用批准、认证或重复全文；此采用只限Demo，不表示银行正式版本已核定。'
+                    '按本申请语言及原文条件比较承诺正文和续页；模板中的空白申请值不是应填答案，'
+                    '不将不同语言模板的措辞差异当作客户修改。保留真实适用条件，文本比较不证明实际履行。'
+                    '上文针对尚无采用依据候选的要求不适用于这两份已采用的Demo基准。'
+                    '以下为独立模板来源，不是客户原件，不伪作本案原件引文：'
+                    + json.dumps(demo_baseline, ensure_ascii=False))
         questions.append(Question(rid, question_definition + f"\n规则《{finding.get('rule_name', rid)}》：独立判断本项业务要求是否满足。"
             "原规则结果是计算输入而非终点；识别输入、单位、主体或条款错误可解释后改判。"
             "输出pass/fail/needs_review/not_applicable；提醒另列，缺BBox和候选冲突不自动等于无法判断。"

@@ -1,0 +1,84 @@
+{
+  "schema": "demo-commitment-template-sources/1",
+  "adoption_scope": "demo_only",
+  "adoption_basis": "user_instruction_20261113",
+  "adoption_evidence_status": "user_adopted_demo_comparison_baseline",
+  "bank_adoption_decision": "unknown",
+  "source_identity_note": "用户为本Demo采用的真实测试版空白模板；不是已核定银行正式版本，不是客户原件。",
+  "documents": [
+    {
+      "doc_code": "R15-REF-TEST-BLANK-ZH",
+      "language": "zh",
+      "source_filename": "测试版授信使用申请书 中文空白.pdf",
+      "source_sha256": "955221218416fbc75f5e76c021baaf894e60dab4e00ad0e46f3eb7fcb3653a0a",
+      "official_version": null,
+      "effective_date": null,
+      "extraction_kind": "previously_extracted_pdf_native_text",
+      "page_count": 4,
+      "source_role": "demo_adopted_test_blank_template",
+      "pages": [
+        {
+          "page": 1,
+          "text": "授信使用申请书\n日期：___________________\n致：AA银行(中国)有限公司____________分行/支行(“贷款人”)\n我司谨提及贷款人和我司及(如适用)其他相关方于______年____月____日订立的银行授信函\n(经不时修订、转让、补充、展期或重述)(“授信函”)，该授信函对我司有约束力且可执行。\n本函为授信函项下的授信使用申请书。除非本授信使用申请书中另有定义，本授信使用申请书\n中使用的术语应具有授信函所规定的相应含义。\n1. 我司希望按照以下条款提取一笔贷款(“待提贷款”)：\n(a) 拟授信使用日：______年____月____日\n(b) 拟使用的授信段(如适用，请按授信函中的相关授信段填写)：_________\n(c) 拟使用的授信(请按授信函中的相关授信名称填写)：__________________\n(d) 币种：____________________________\n(e) 金额：____________________________\n(f) 利息期：\n☐ 1个月\n☐ 3个月\n☐ 6个月\n☐ 其他(请写明)：_________\n(g) 利率：利率按以下第_____项计算：\n(i) 固定利率\n☐(适用于人民币授信使用)年利率_____% (该年利率相当于中国的全国银行\n间同业拆借中心于______年____月____日公布的☐ 1年期 / ☐ 5年期LPR，\n☐另加 / ☐ 另减年利率_____%)\n☐(适用于外币授信使用)年利率_____%\n(ii) 下列勾选的基准利率的_____% ：\n☐ SHIBOR\n☐ EURIBOR\n☐ HIBOR\n☐ TIBOR\n- 1\nINTERNAL",
+          "text_sha256": "d3752f431db4cd0094d1a0f905518bb0e10ab8c0ad3fc060e1dd2e4bfdacfff0",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        },
+        {
+          "page": 2,
+          "text": "(iii) ☐ LPR，人民币贷款的期限品种：[1]/[5]年。就本授信使用申请书项下的待\n提贷款而言，本授信使用申请书中使用的“LPR”具有授信函所规定的相应含\n义；或（若授信函未就LPR作出定义）“LPR”指中国的全国银行间同业拆借\n中心在授信使用每一利息期首日公布或（如该日没有公布）该日之前最新公\n布的上述期限品种的人民币贷款的贷款市场报价利率。\n☐ SHIBOR\n☐ EURIBOR\n☐ HIBOR\n☐ TIBOR\n☐ SOFR简单参考利率(隔夜)或(视情况而定，可能被定义为)SOFR参考利\n率(隔夜)\n☐ SOFR复合参考利率(隔夜)\n☐ SOFR参考利率(定期)\n☐ SONIA参考利率(隔夜)\n☐ TONAR参考利率\n☐ TORF参考利率\n☐ €STR参考利率\n☐ BOE基准利率\n☐ 另加年利率_____%\n□ 另减年利率_____%\n(iv) 其他(请写明)：_____________________________\n(h) 到期日：______年____月____日\n(i) 用途(请在授信函约定的用途范围内填写)：________________________________\n(适用于待提贷款用于购买车辆且将按照借款人自主支付(具体见授信函)方式发放)\n拟购车辆为：\n(i) □自用\n□商用\n(ii) □新能源汽车（包括插电式混合动力（含增程式）汽车、纯电动汽车和燃料\n电池汽车）\n□传统能源汽车\n(j) 放款指示：请将待提贷款的款项发放至如下账户：\n____________________________\n(k) 支付方式：请按如下方式(具体见授信函)发放待提贷款的款项：\n☐ 银行受托支付\n是否向我司关联方支付： ☐是 / ☐否\n- 2\nINTERNAL",
+          "text_sha256": "9999ab219a0095c25aa9383e49adbb2f97b7300cf4c58acba601c0860d00cd0b",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        },
+        {
+          "page": 3,
+          "text": "☐ 借款人自主支付\n2. 我司兹此确认：\n(a) 授信函项下适用于待提贷款的各项先决条件已得到满足，且在待提贷款的授信使\n用日将仍然满足；\n(b) 授信函项下未曾发生也不存在任何违约(或(若适用)违约事件)，亦不会因待提贷款\n的授信使用而发生任何违约(或(若适用)违约事件)；\n(c) 我司为待提贷款所提供的发票(如有)为首次用作融资的支持性文件，且不会被重\n复提供给其它银行以取得任何形式的融资；\n(d) 我司有完全的责任确保待提贷款实际用途符合授信函和本授信使用申请书载明\n的用途，并且与贷款支付相关支持文件相互匹配；且\n(e) 待提贷款的款项将用于我司和交易对手方之间真实合法的业务需求，不会被用于\n无真实合法交易背景下的资金流转；并且在任何情况下均不会回流至我司。\n本授信使用申请书不可撤销，且一旦被贷款人接受即与授信函一同构成针对待提贷款的协议。\n若本授信使用申请书与授信函不一致，就待提贷款而言，以本授信使用申请书为准。\n[本段仅适用于Non-NBFI 借款人的流动资金贷款授信]我司承诺并确认，授信函项下使用的、\n拟用于流动资金用途的贷款款项均按照授信函规定被用于真实的流动资金用途，并遵守中国\n法律法规有关授信资金使用的规定。我司不得将授信资金用于股东分红，以及金融资产、固定\n资产、股权等投资，或用于证券市场、期货市场、房地产市场，或将资金进行转贷或用于票据\n解付；不得用于国家禁止生产、经营的领域和用途，中国法律法规另有规定的除外。在不损害\n贷款人在授信函项下的任何权利的前提下，一旦发生任何贷款违反用途规定被挪用，贷款人有\n权采取要求我司整改、调整贷款风险分类、提前收回贷款、调整贷款支付方式、调整贷款利率、\n收取罚息、压降授信额度、停止或中止贷款发放等相应措施，并追究我司的相应法律责任。\n[本段仅适用于Non-NBFI借款人营业范围包括房地产开发且待提贷款非用于房地产开发用途]\n我司承诺并确认待提贷款资金不会用于新建/在建房地产开发用途，当前我司没有在建房地产\n开发项目，且没有其他房地产开发项目计划。一旦发生任何违反本条款所述内容的情形，即构\n成授信函项下的违约事件。\n[本段仅适用于借款人为非银行金融机构的同业借款]我司承诺并确认，授信函项下使用的、拟\n用于我司资金需求的贷款款项均按照授信函规定被用于真实用途，并遵守中国法律法规有关\n授信资金使用的规定。我司不得将授信资金用于股东分红，以及金融资产、固定资产、股权等\n投资，或用于证券市场、期货市场、房地产市场，或将资金[如借款人经营范围包括贷款发放\n或融资的，则不适用括号中内容][进行转贷或]用于票据解付；不得用于国家禁止生产、经营的\n领域和用途，中国法律法规另有规定的除外。在不损害贷款人在授信函项下的任何权利的前提\n下，一旦发生任何贷款违反用途规定被挪用，贷款人有权采取要求我司整改、调整贷款风险分\n类、提前收回贷款、调整贷款支付方式、调整贷款利率、收取罚息、压降授信额度、停止或中\n止贷款发放等相应措施，并追究我司的相应法律责任。我司确认知晓待提贷款资金来源于贷款\n人的表内资金，且我司进一步承诺并确认待提贷款资金不会被用于偿还任何金融机构以其表\n外资金向我司发放的同业借款。\n此致。\n- 3\nINTERNAL",
+          "text_sha256": "6adc386762a988d838cb9654aca625db630a11270342254b43c83b7eeefa13b7",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        },
+        {
+          "page": 4,
+          "text": "__________________________________\n__________________________________\n授权签字人签章\n(公章)\n- 4\nINTERNAL",
+          "text_sha256": "c58d21276c3ebb18a628f7c0b83cd1cd8825538aa7af285eb61d55f78cc45d8f",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        }
+      ]
+    },
+    {
+      "doc_code": "R15-REF-TEST-BLANK-EN",
+      "language": "en",
+      "source_filename": "测试版授信使用申请书 英语空白.pdf",
+      "source_sha256": "8d66d6eae047cc1559e61c874482a7b64fc8321656905cfdaf01697696d9520e",
+      "official_version": null,
+      "effective_date": null,
+      "extraction_kind": "previously_extracted_pdf_native_text",
+      "page_count": 4,
+      "source_role": "demo_adopted_test_blank_template",
+      "pages": [
+        {
+          "page": 1,
+          "text": "Utilization Request\nDate: ___________________\nTo: AA Bank (China) Company Limited, _____________ Branch/Sub-branch (the \"Lender\")\nWe refer to the facility letter dated _____________________ between (among the others, if\napplicable) the Lender and us (as amended, novated, supplemented, renewed, extended or restated\nfrom time to time, the \"Facility Letter\"), which binds and is enforceable against us.\nThis is a Utilization Request. Unless otherwise defined in this Utilization Request, the terms used\nherein shall have the same meaning as defined in the Facility Letter.\n1. We wish to utilise a Loan on the following terms (the \"Requested Loan\"):\n(a) Proposed Utilization Date: _________________________\n(b) Tranche to be utilized (If applicable, please refer to the relevant Facility Tranche\nunder the Facility Letter): _____________________________\n(c) Facility to be utilized (Please refer to the relevant Facility name under the Facility\nLetter): _____________________________\n(d) Currency: ____________________________\n(e) Amount: ____________________________\n(f) Interest Period:\n☐ 1 month\n☐ 3 months\n☐ 6 months\n☐ Other (Please specify):_________\n(g) Interest Rate: as set out in paragraph _____ below:\n(i) Fixed Rate\n☐(for Utilization in RMB)_____% per annum (equal to the LPR published by\nthe National Interbank Funding Center of the PRC on __________________,\nfor RMB loans with a term of ☐ 1 year / ☐ 5 years, ☐ plus/ ☐ minus _____%\nper annum)\n☐(for Utilization in Foreign Currency)_____% per annum\n(ii) _____% of:\n☐ SHIBOR\n☐ EURIBOR\n☐ HIBOR\n☐ TIBOR\n- 1\nINTERNAL",
+          "text_sha256": "8ab0f08b3d45d18e849787f7ec7a97d8be61ee6ee06a5716d687a9a6d82527b0",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        },
+        {
+          "page": 2,
+          "text": "(iii) ☐ LPR, for RMB loans with a term of [1]/[5] years. In relation to the\nRequested Loan under this Utilization Request, “LPR” used herein has the same\nmeaning as defined in the Facility Letter; or (if there is no LPR definition\nprovided in the Facility Letter) “LPR” means the loan prime rate published by\nthe National Interbank Funding Center of the PRC on the first day of each\nInterest Period applicable to the Utilization, or (if there is no such rate published\non such date) such rate most recently published before such date, for RMB\nloans with the above term.\n☐ SHIBOR\n☐ EURIBOR\n☐ HIBOR\n☐ TIBOR\n☐ SOFR Simple Reference Rate (Overnight) or (as the case may be) SOFR\nReference Rate (Overnight) if so defined\n☐ SOFR Compounded Reference Rate (Overnight)\n☐ SOFR Reference Rate (Term)\n☐ SONIA Reference Rate (Overnight)\n☐ TONAR Reference Rate\n☐ TORF Reference Rate\n☐ €STR Reference Rate\n☐ BOE Base Rate\n☐ plus _____% per annum\n☐ minus _____% per annum\n(iv) Other (Please specify): _____________________________\n(h) Maturity Date: ____________________________\n(i) Purpose (Please specify within the loan purpose scope under the Facility\nLetter):____________________________________\n(Applicable if the Requested Loan is for the purpose of purchasing vehicles and to be\ndisbursed in accordance with the \"Disbursement by the Borrower\" approach as\ndetailed in the Facility Letter) The/Each vehicle to be purchased is:\n(i) ☐ for self-use\n☐ for commercial use\n(ii) ☐ a new energy vehicle (including Plug-In-Hybrid Electric Vehicles (including\nExtended Range Vehicles), Pure Electric Vehicles, and Fuel-Cell Vehicles)\n☐ a traditional energy vehicle\n(j) Payment Instructions: Please credit the proceeds of the Requested Loan to the\nfollowing account: ____________________________.\n- 2\nINTERNAL",
+          "text_sha256": "08a819b4aea743d2e0b5a1880384a800a0b0dfe77c51d7bd23ade628019ff77b",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        },
+        {
+          "page": 3,
+          "text": "(k) Disbursement: Please credit the proceeds of the Requested Loan in accordance with\nthe following approach as detailed in the Facility Letter:\n☐ Disbursement by the Bank\nWhether the disbursement to be made to our related party(ies): ☐ Yes / ☐ No\n☐ Disbursement by the Borrower\n2. We confirm that:\n(a) each condition precedent under the Facility Letter applicable to the Requested Loan\nis satisfied, and will also be satisfied on the Utilization Date of the Requested Loan;\n(b) no default (or, if applicable, Event of Default) under the Facility Letter has occurred\nor is continuing or would occur as a result of the Utilization of the Requested Loan;\n(c) the invoices (if any) provided for the Requested Loan are used for the first time as\nsupporting documents for financing, and these invoices will not be repeatedly\nprovided to any other bank for any financing in any form;\n(d) we have the full responsibility to ensure that the utilization of the Requested Loan\ncomplies with the loan purpose under the Facility Letter and this Utilization Request\nand matches with the loan disbursement supporting documents; and\n(e) the proceeds of the Requested Loan will be used to meet the genuine and legitimate\nbusiness needs between us and the relevant counterparty, will not be used for any\nfunds flow without genuine and legitimate underlying transactions, and will not in\nany case be transferred back to us.\nThis Utilization Request is irrevocable and once accepted by the Lender, shall constitute a part of\nagreement for the Requested Loan together with the Facility Letter. In case of any conflict between\nthis Utilization Request and the Facility Letter, the provisions in this Utilization Request shall\nprevail in respect of the Requested Loan.\n[This paragraph should be included ONLY for WCL Facility granted to non-NBFI borrower] We\nhereby undertake and confirm that the proceeds of the Loans utilized under the Facility Letter which\nare purported to be utilized for working capital purpose have been used for genuine working capital\npurposes in accordance with the Facility Letter and shall comply with the requirements of the relevant\nPRC laws and regulations on use of such proceeds. We shall not apply the proceeds for dividend\ndistribution, or investment in financial assets, fixed assets or equity, or towards the stock market, the\nfutures market, the real estate market, or apply the proceeds for on-lending or settlement of negotiable\ninstruments; nor shall we apply the proceeds for production/operation-prohibited areas or purposes\nunless otherwise stipulated by PRC laws and regulations. Without prejudice to the Lender’s any right\nunder the Facility Letter, in the event that any Loan is misappropriated in breach of the loan purpose\nprovisions, the Lender has the right to require us to rectify, adjust the loan risk classification, accelerate\nand demand prepayment, adjust the disbursement approach, adjust the interest rate, charge default\ninterest, reduce the Facility amount, cease or suspend disbursement, or take other corresponding\nmeasures, and pursue legal liabilities against us.\n[This paragraph should be included ONLY if the non-NBFI borrower’s business scope includes\nreal estate development and the Requested Loan is not for real estate development purpose] We\nundertake and confirm that the proceeds of the Requested Loan will not be used for any new or\nconstruction-in-progress real estate development purpose, and we do not have real estate\ndevelopment project in progress or any other real estate development project plan. Any breach of\nthis paragragh shall constitute an Event of Default under the Facility Letter.\n- 3\nINTERNAL",
+          "text_sha256": "2b6f715405c6e14c0e66e35ae1e4650d2d6af7a2610bfe124cfc62d1dea85f54",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        },
+        {
+          "page": 4,
+          "text": "[This paragraph should be included ONLY in case of lending to an NBFI borrower]We hereby\nundertake and confirm that the proceeds of the Loans utilized under the Facility Letter which are\npurported to be utilized to meet our capital needs have been used for genuine purposes in accordance\nwith the Facility Letter and shall comply with the requirements of the relevant PRC laws and\nregulations on use of such proceeds. We shall not apply the proceeds for dividend distribution, or\ninvestment in financial assets, fixed assets or equity, or towards the stock market, the futures market,\nthe real estate market, or apply the proceeds for [If the borrower’s business scope includes lending or\nfinancing, the square bracketed language is not applicable][on-lending or] settlement of negotiable\ninstruments; nor shall we apply the proceeds for production/operation-prohibited areas or purposes\nunless otherwise stipulated by PRC laws and regulations. Without prejudice to the Lender’s any right\nunder the Facility Letter, in the event that any Loan is misappropriated in breach of the loan purpose\nprovisions, the Lender has the right to require us to rectify, adjust the loan risk classification, accelerate\nand demand prepayment, adjust the disbursement approach, adjust the interest rate, charge default\ninterest, reduce the Facility amount, cease or suspend disbursement, or take other corresponding\nmeasures, and pursue legal liabilities against us.We acknowledge that the proceeds of the Requested\nLoan are sourced from the Lender's on-balance-sheet funds, and we further undertake and confirm\nthat we will not utilize the proceeds of the Requested Loan towards repayment of any of our existing\ndebt under any lending granted by any financial institution (“同业借款”) sourced from its off-\nbalance-sheet funds.\nYours faithfully\nFor and on behalf of\n__________________________________\n__________________________________\nAuthorized Signature(s) and Company Chop\n- 4\nINTERNAL",
+          "text_sha256": "525a160cd0bcd62878a43ae71d49d5d867d71188637d75b026b912fe637ce40d",
+          "extraction_kind": "previously_extracted_pdf_native_text"
+        }
+      ]
+    }
+  ]
+}

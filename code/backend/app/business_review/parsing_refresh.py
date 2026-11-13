@@ -403,6 +403,17 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
                "field_diagnostics": deepcopy(refreshed.get("field_diagnostics") or [])}
     if 'source_text_issues' in refreshed:
         current['source_text_issues'] = deepcopy(refreshed['source_text_issues'])
+    # A field-only refresh is not a new visual read. Preserve prior same-source
+    # observations; a later completed full visual read can add independent facts.
+    prior=previous if previous.get('source_sha256')==original.get('source_sha256') else original
+    observations=[deepcopy(item) for item in prior.get('visual_observations') or []
+                  if isinstance(item,dict) and item.get('source_sha256')==original.get('source_sha256')]
+    for observation in refreshed.get('visual_observations') or []:
+        if (isinstance(observation,dict) and observation.get('source_sha256')==original.get('source_sha256')
+                and observation not in observations):
+            observations.append(deepcopy(observation))
+    if observations:
+        current['visual_observations']=observations
     if resolution is not None or refreshed.get("field_resolution") or preserved:
         current["field_resolution"] = {"status": "partial_error" if preserved or document_resolution['errors'] else "completed",
             "actor_id": actor_id, "applied_fields": applied, "preserved_fields": preserved,

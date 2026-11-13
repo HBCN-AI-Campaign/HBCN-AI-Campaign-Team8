@@ -51,6 +51,7 @@ class CommitmentSourceContextTests(unittest.TestCase):
              patch('app.business_review.adapter.document_path', return_value='synthetic-path'), \
              patch('app.parsing.cache.file_digest', return_value='a' * 64), \
              patch('app.business_review.adapter.document_page_count', return_value=4), \
+             patch('app.business_review.c1_evidence._native_original_pages', return_value=([], [])), \
              patch('app.parsing.cache.ResultCache.load_original_text', return_value=None):
             review_rules(case, findings, client)
         self.assertEqual(len(captured), 1)

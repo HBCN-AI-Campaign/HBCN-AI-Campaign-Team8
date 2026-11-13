@@ -402,12 +402,19 @@ class OpenAICompatibleVisionProvider:
         )
 
     def extract(self,pages:list[Page],type_code:str,specs:list[dict],*,visual:bool) -> list[dict]:
+        return self._extract(pages,type_code,specs,visual=visual)["fields"]
+
+    def extract_with_observations(self,pages:list[Page],type_code:str,specs:list[dict]) -> dict:
+        """Use the existing full-page visual call, retaining non-field facts too."""
+        return self._extract(pages,type_code,specs,visual=True,observations=True)
+
+    def _extract(self,pages,type_code,specs,*,visual,observations=False):
         # Text mapping still needs OCR blocks. Visual review has an independent
         # image path and must run even when OCR returned no blocks; otherwise the
         # advertised image fallback is unreachable on the very pages it is meant
         # to rescue.
         if not pages or (not any(page.blocks for page in pages) and not visual):
-            return []
+            return {"fields": []}
         if visual:
             self._require_image_capability()
         if not all([self.cfg.vision_base_url,self.cfg.vision_api_key.get_secret_value(),self._model_for(visual)]):
@@ -421,10 +428,13 @@ class OpenAICompatibleVisionProvider:
             for page in pages:
                 content.extend([{"type":"text","text":f"原件第{page.number}页"},
                     {"type":"image_url","image_url":{"url":"data:image/png;base64,"+base64.b64encode(page.image).decode()}}])
-        parsed=self._complete(SYSTEM_PROMPT,content,7000,visual=visual)
+        prompt=SYSTEM_PROMPT
+        if observations:
+            prompt+='''\n本次完整原图抽取另可在同一JSON输出可选observations数组，记录fields未容纳的可见填写、编号、圈选、删除或整组选项事实。每条为{"label":"原文标签","text":"保留原字符的可见内容","page":真实页码,"visual_state":"clear|selected|unselected|deleted|ambiguous","reason":"结合邻近标签、标记和填表说明的简短读法依据"}。只描述本批原图，不补其他页或业务结论；未知或不清楚据实标ambiguous。结合实际标记区分填写的不适用与正文/编号字符；不得把含NA、CNA等字符的编号自动改成不适用，不按固定模板猜选中。保留有意义的邻近备选项及其选择关系，不虚构block_id、BBox或已获人工确认。没有额外事实时可省略observations；原fields仍须按原定义完整抽取。'''
+        parsed=self._complete(prompt,content,7000,visual=visual)
         if not isinstance(parsed,dict) or not isinstance(parsed.get("fields"),list):
             raise ParseError("SEMANTIC_INVALID_RESPONSE")
-        return parsed["fields"]
+        return {"fields": parsed["fields"], **({"observations": parsed.get("observations")} if observations else {})}
 
     def transcribe_region(self,page:Page,spec:dict) -> dict:
         # Deliberately exclude OCR tokens, candidate values, other pages and gold labels.

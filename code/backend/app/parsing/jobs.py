@@ -340,7 +340,6 @@ def verified_document(document,owner_id,*,db=None,receipt_cache=None):
                     continue
                 if not (0<=box[0]<box[2]<=1 and 0<=box[1]<box[3]<=1):
                     continue
-                from copy import deepcopy
                 selected_source=deepcopy(candidate_source)
                 break
         # Unchanged, previously accepted machine facts may keep their existing
@@ -362,8 +361,9 @@ def verified_document(document,owner_id,*,db=None,receipt_cache=None):
     from .original_text_context import original_text_context
     fields['_parsing']['source_context'] = original_text_context(
         original['source_sha256'], original.get('ocr_text_pages') or [], original.get('page_count'))
+    if isinstance(original.get('visual_observations'),list):
+        fields['_parsing']['visual_observations']=deepcopy(original['visual_observations'])
     if original.get('classification'):
-        from copy import deepcopy
         fields['_parsing']['classification']=deepcopy(original['classification'])
     from .rule_fields import project_rule_fields
     fields['_rule_fields'] = project_rule_fields(document.type_code, fields)
