@@ -204,6 +204,33 @@ def _separate_analysis_diagnostics(item, issues):
         review['analysis_diagnostics'] = diagnostics
 
 
+def display_current_suggestion(finding):
+    """Use an explicit completed C1 reminder, retaining the code suggestion as audit.
+
+    An empty reminder is an answer, not permission to resurrect an old handoff.
+    Failed, stale or incomplete reviews and independent hard differences retain
+    their existing suggestions. This detached projection never edits stored rows.
+    """
+    item = dict(finding)
+    review = item.get('c1_review')
+    if (not isinstance(review, dict) or review.get('stage') != 'sdk'
+            or review.get('service_error') or review.get('route') == 'stale_input'
+            or item.get('route') == 'stale_input' or item.get('pending_review')
+            or item.get('hard_rule_difference') or item.get('automation_blocked')
+            or item.get('resolution_review_required')
+            or review.get('status') not in {'pass', 'fail', 'needs_review', 'not_applicable'}
+            or item.get('status') != review.get('status')
+            or not isinstance(review.get('reason'), str) or not review['reason'].strip()
+            or not isinstance(review.get('reminder'), list)
+            or any(not isinstance(value, str) for value in review['reminder'])):
+        return item
+    if 'suggestion' in item:
+        item.setdefault('rule_suggestion_before_c1', item['suggestion'])
+    item['reminder'] = list(review['reminder'])
+    item['suggestion'] = '；'.join(review['reminder'])
+    return item
+
+
 def display_review(findings, decision_model):
     """Drop execution copies, not conclusions, rule originals or source evidence."""
     displayed = []
@@ -232,7 +259,7 @@ def display_review(findings, decision_model):
                 item['completion_blocked_reason'] = blocker
             if 'resolution_blocked_reason' in item:
                 item['resolution_blocked_reason'] = resolution_blocking_reason(item)
-        displayed.append(item)
+        displayed.append(display_current_suggestion(item))
     model = {key: value for key, value in (decision_model or {}).items()
              if key not in {'runs', 'calls', 'reuse_scope'}}
     if isinstance(model.get('field_resolution'), dict):

@@ -168,6 +168,27 @@ def _source_spans(document):
     return [(text, page, block_id, method) for text, page, block_id, method in spans if text]
 
 
+def _is_visual_observation_ref(ref):
+    return (ref.get('source_kind') == 'model_visual_observation'
+            or ref.get('text_origin') == 'model_transcription'
+            or ref.get('method') == 'vision_image')
+
+
+def _visual_observation_records(ref, document):
+    """Match authorized observation provenance, not an independent image check."""
+    context = (document or {}).get('source_context') or {}
+    quote = ref.get('text') or ref.get('quote')
+    return [deepcopy(record) for record in context.get('visual_observations') or []
+        if isinstance(record, dict) and isinstance(quote, str) and quote.strip()
+        and record.get('text') == quote and type(ref.get('page')) is int
+        and record.get('page') == ref['page']
+        and record.get('source_sha256') == context.get('source_sha256')
+        and isinstance(record.get('source_sha256'), str) and len(record['source_sha256']) == 64
+        and isinstance(record.get('image_sha256'), str) and len(record['image_sha256']) == 64
+        and record.get('method') == 'vision_image'
+        and record.get('text_origin') == 'model_transcription']
+
+
 def _annotate_evidence_refs(refs, documents, external_sources=None):
     """Keep each model quotation and attach its source verification for display."""
     if not isinstance(refs, list):
@@ -178,6 +199,30 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
         if isinstance(ref, dict):
             item = deepcopy(ref)
             external = 'external_source_ref' in ref
+            if _is_visual_observation_ref(ref) and not external:
+                # Match an authorized model record, never promote its short text
+                # to an original OCR quotation or an independent visual check.
+                records = _visual_observation_records(ref, by_code.get(ref.get('doc_code')))
+                # Claimed hashes/labels/geometry are not source receipts. All
+                # actual identity and ambiguous same-text labels stay in records.
+                for key in ('source', 'source_sha256', 'image_sha256', 'block_id',
+                            'block_ids', 'method', 'label', 'visual_state'):
+                    item.pop(key, None)
+                item['verification_status'] = 'verified' if records else 'unverified'
+                item['verification_scope'] = 'model_observation_record'
+                item['source_kind'] = 'model_visual_observation' if records else 'unverified_reference'
+                item['text_origin'] = 'model_transcription'
+                item['visual_observation_records'] = records
+                item['verification_note'] = (
+                    '已匹配获准模型视觉观察记录；仅确认同页同文记录存在，不代表具体栏位圈选事实或原件已获独立核实'
+                    if records else '未核实：未匹配获准模型视觉观察记录；不以同文OCR匹配代替视觉来源核实')
+                item['bbox'] = None
+                if records:
+                    item['page'] = records[0]['page']
+                else:
+                    item.pop('page', None)
+                annotated.append(item)
+                continue
             supported = _evidence_refs_supported([ref], documents, external_sources)
             item['verification_status'] = 'verified' if supported else 'unverified'
             item['source_kind'] = ('external_excerpt' if external else 'original_ocr_quote') if supported else 'unverified_reference'
@@ -268,6 +313,10 @@ def _evidence_refs_supported(refs, documents, external_sources=None):
         field_key = ref.get("field_key") or ref.get("field")
         if field_key is not None and field_key not in (document.get("fields") or {}):
             return False
+        if _is_visual_observation_ref(ref):
+            if not _visual_observation_records(ref, document):
+                return False
+            continue
         quote = _normalise_quote(quote)
         if not quote.replace('\0', '').strip():
             return False

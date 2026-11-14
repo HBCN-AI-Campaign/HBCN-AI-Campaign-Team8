@@ -46,6 +46,10 @@ const labels: Record<string, string> = {
 }
 const requiredDrawdown = ['borrower', 'amount', 'currency', 'payment_account', 'date', 'drawdown_date', 'maturity_date', 'purpose', 'interest_period', 'interest_rate', 'disbursement_method']
 const overviewKeys = new Set(['borrower', 'borrower_name', 'facility', 'amount', 'currency', 'drawdown_date', 'purpose'])
+const facilityOverviewKeys = new Set([
+  'borrower', 'lender_branch', 'facility', 'facility_amount', 'allowed_currencies',
+  'utilization_currency', 'term', 'purpose', 'date', 'tranches',
+])
 const groups = ['主体', '金额与账户', '日期', '条款']
 const subject = new Set(['borrower', 'borrower_name', 'lender_branch', 'seller', 'buyer', 'remitter_name', 'payee', 'contract_no', 'order_no', 'invoice_no', 'bill_of_lading_no', 'proforma_invoice_no'])
 function groupFor(key: string) {
@@ -95,14 +99,20 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
   paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: TaskBusinessOverviewProps) {
   const selected = detail?.documents.find(doc => doc.id === selectedDocumentId)
   const drawdowns = detail?.documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION') ?? []
+  const facilities = detail?.documents.filter(doc => doc.type_code === 'FACILITY_LETTER') ?? []
   const documents = selectedDocumentId == null ? drawdowns : selected ? [selected] : []
   const payments = detail?.documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION') ?? []
   const findings = review?.is_current ? review.findings : []
   const showPayments = selectedDocumentId == null || selected?.type_code === 'DRAWDOWN_INSTRUCTION'
   const overviewDrawdowns = selectedDocumentId == null ? drawdowns : selected && selected.type_code === 'DRAWDOWN_INSTRUCTION' ? [selected] : []
+  const overviewFacilities = selectedDocumentId == null ? facilities : selected?.type_code === 'FACILITY_LETTER' ? [selected] : []
   const overviewPayments = showPayments ? payments : selected && selected.type_code === 'PAYMENT_INSTRUCTION' ? [selected] : []
   const overviewKeysByDocument = new Map<number, Set<string>>()
   for (const doc of overviewDrawdowns) overviewKeysByDocument.set(doc.id, new Set(overviewFieldsFor(doc)))
+  for (const doc of overviewFacilities) {
+    overviewKeysByDocument.set(doc.id, new Set(keysFor(doc).filter(key =>
+      facilityOverviewKeys.has(key) && textFor(doc, key) !== '未识别')))
+  }
   const paymentOverviewKeys = ['remitter_name', 'payee', 'amount', 'currency', 'payment_date', 'purpose']
   for (const doc of overviewPayments) overviewKeysByDocument.set(doc.id, new Set(paymentOverviewKeys))
   function field(doc: DocumentOut, key: string, compact = false) {
@@ -130,9 +140,16 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       {selected && <button type="button" className="tbo-original" disabled={!selected.pdf_file} onClick={() => onViewDocument(selected.id)}>{selected.pdf_file ? '查看原件' : '无原件'}</button>}
     </header>
     <div className="tbo-body">
-      {(overviewDrawdowns.length > 0 || overviewPayments.length > 0 || (detail && selectedDocumentId == null && !drawdowns.length)) &&
+      {(overviewFacilities.length > 0 || overviewDrawdowns.length > 0 || overviewPayments.length > 0 || (detail && selectedDocumentId == null && !drawdowns.length)) &&
         <section className="tbo-business-overview" aria-label="业务概况">
           <h2>业务概况</h2>
+          {overviewFacilities.map(doc => {
+            const keys = [...(overviewKeysByDocument.get(doc.id) ?? [])]
+            return keys.length > 0 ? <article key={doc.id} className="tbo-overview-facility">
+              <div className="tbo-document-heading"><strong>{typeLabel(doc.type_code)}</strong><span>{doc.doc_code}</span></div>
+              <div className="tbo-fields">{keys.map(key => field(doc, key))}</div>
+            </article> : null
+          })}
           {overviewDrawdowns.map(doc => {
             const keys = overviewFieldsFor(doc)
             return <article key={doc.id} className="tbo-overview-drawdown">

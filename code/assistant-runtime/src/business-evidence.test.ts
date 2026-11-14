@@ -3,6 +3,35 @@ import { businessEvidenceCatalog, prepareBusinessEvidence, queryBusinessEvidence
 import { businessInputInfo, businessPrompt, readBusinessEvidence } from "./business-mode"
 
 describe("authorized business evidence model view", () => {
+  test("catalog exposes existing visible observations intact alongside conflicting OCR", () => {
+    const observation = { label: "Reference", text: "Alternative", page: 1,
+      visual_state: "selected", reason: "Marked option", method: "vision_image",
+      source_kind: "model_visual_observation", text_origin: "model_transcription",
+      source_pdf_sha256: "synthetic-pdf-sha", page_image_sha256: "synthetic-image-sha",
+      block_id: null, bbox: null }
+    const ocr = { page: 1, text: "Conflicting OCR " + "X".repeat(130_000) }
+    const visible = { doc_code: "PAY", fields: { reference: "OCR working value" },
+      source_context: { visual_observations: [observation], pages: [ocr] } }
+    const payload = { visible_document_codes: ["PAY", "PLAIN"], authorized_evidence: { documents: [
+      visible, { doc_code: "PLAIN", fields: { reference: "unchanged" } },
+      { doc_code: "OTHER", source_context: { visual_observations: [{ ...observation, text: "Hidden observation" }] } },
+    ] } }
+    const before = JSON.stringify(payload)
+    const prepared = prepareBusinessEvidence(payload)
+    expect(businessInputInfo(payload, prepared).model_input_delivery).toBe("catalog")
+    const catalog = businessEvidenceCatalog(payload, prepared)
+    expect(catalog.documents[0].source_context).toEqual({ visual_observations: [observation] })
+    expect(catalog.documents[0].fields).toEqual(visible.fields)
+    expect(catalog.documents[1]).not.toHaveProperty("source_context")
+    const prompt = businessPrompt("rule_review", payload, "schema", prepared)
+    expect(prompt).toContain(JSON.stringify(observation))
+    expect(prompt).not.toContain("Hidden observation")
+    expect(prompt).not.toContain("X".repeat(1000))
+    expect(queryBusinessEvidence(prepared, { doc_code: "PAY", query: "Alternative" }).evidence[0].source).toEqual(observation)
+    expect(queryBusinessEvidence(prepared, { doc_code: "PAY", query: "Conflicting OCR" }).evidence[0].source).toEqual(ocr)
+    expect(JSON.stringify(payload)).toBe(before)
+  })
+
   test("catalog retains numeric document identity for relationship endpoints", () => {
     const documents = [
       { doc_id: 8, doc_code: "PAY-01", type_code: "PAYMENT_INSTRUCTION" },

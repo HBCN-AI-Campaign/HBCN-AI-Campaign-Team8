@@ -94,11 +94,20 @@ def document_summary(doc):
                 'alternative_readings': [{k: c[k] for k in ('value', 'raw_value', 'issues', 'method')
                     if k in c} for c in machine.get('candidates') or []]}
             collect({k: machine[k] for k in ('evidence_refs', 'candidates', 'sources') if k in machine})
+    visual_context = {}
+    if parsing.get('visual_observations') or ((doc.fields or {}).get('_parsing') or {}).get('visual_observations'):
+        from .c1_evidence import authorized_source_context
+        context = authorized_source_context(doc)
+        if context.get('visual_observations'):
+            visual_context = {'source_context': {
+                'source_sha256': context['source_sha256'],
+                'visual_observations': deepcopy(context['visual_observations'])}}
     return {'doc_id': doc.id, 'doc_code': doc.doc_code,
             'type_code': getattr(doc.type_code, 'value', doc.type_code),
             'parse_run_id': parsing.get('run_id'), 'original_sha256': parsing.get('source_sha256'),
             'fields': fields, 'field_decisions': decisions, '_rule_fields': projection,
             'machine_evidence': evidence, 'source_catalog': list(catalog.values()),
+            **visual_context,
             'sources': {k: v for k, v in (doc.field_sources or {}).items() if k in FIELDS}}
 
 
@@ -287,7 +296,8 @@ def resolve_groups(task, *, run_models, previous_run=None):
             if group.get('invalid_relations'):
                 receipt['execution_status'] = 'incomplete'
             from .c1 import _annotate_evidence_refs
-            evidence_docs = [{**d, 'source_context': {'blocks': d['source_catalog']}}
+            evidence_docs = [{**d, 'source_context': {
+                                **d.get('source_context', {}), 'blocks': d['source_catalog']}}
                              for d in by_id.values()]
             for relation in group['relations']:
                 relation['evidence_refs'] = _annotate_evidence_refs(

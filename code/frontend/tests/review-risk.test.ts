@@ -64,6 +64,10 @@ describe('risk validity and exact check bridge', () => {
     expect(findingsForRisk([failed, invalid], 'high', true)).toEqual([])
     expect(findingsForRisk([failed, invalid], 'unrated', true)).toHaveLength(2)
   })
+  it('keeps business risk projection safe when legacy findings omit rule_id', () => {
+    const legacy = { tier: 'sdk', status: 'pass', risk_level: 'low' } as BusinessReviewFinding
+    expect(findingRisk(legacy)).toBe('low')
+  })
   it('does not connect same-type documents or join separate document and field references', () => {
     const item = finding({ rule_id: 'B', risk_level: 'high' })
     const check = { rule_id: 'B', doc1_type: 'payment', doc2_type: 'payment',

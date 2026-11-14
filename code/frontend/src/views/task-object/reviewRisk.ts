@@ -7,7 +7,7 @@ export const riskRank: Record<RiskLevel, number> = { high: 3, medium: 2, low: 1 
 export const riskLabels: Record<RiskLevel, string> = { high: '高风险', medium: '中风险', low: '低风险' }
 
 export function isParsingDiagnostic(finding: Pick<BusinessReviewFinding, 'tier' | 'rule_id'>): boolean {
-  return finding.tier === 'parse_quality' || finding.rule_id === 'PARSING_READY' || finding.rule_id.startsWith('OCR_')
+  return finding.tier === 'parse_quality' || finding.rule_id === 'PARSING_READY' || finding.rule_id?.startsWith('OCR_') === true
 }
 
 export function validRisk(value: unknown): value is RiskLevel {

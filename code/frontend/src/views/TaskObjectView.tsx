@@ -304,10 +304,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       accepted = true
       setDetail(updated) // 保存事实，显式重审另行进行
       setEditRow(null)
+      message.success('字段已保存，原审核结果待更新；审核状态正在刷新。')
       const [rows, snapshot] = await Promise.all([refreshResults(), loadReview(false, true)])
       if (isCurrentPage(generation)) {
-        if (rows && snapshot) message.success('字段已保存，原审核结果待更新；可在审核页发起重审')
-        else message.warning('字段已保存，审核状态暂未刷新；请刷新查看，勿重复保存。')
+        if (!rows || !snapshot) message.warning('字段已保存，审核状态暂未刷新；请刷新查看，勿重复保存。')
       }
     } catch {
       if (!isCurrentPage(generation)) return

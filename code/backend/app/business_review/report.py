@@ -5,6 +5,7 @@ from html import escape
 import json
 import math
 from ..parsing.current import current_parsing
+from .read_projection import display_current_suggestion
 
 
 STATUS_LABELS = {
@@ -178,6 +179,7 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
     finding_rows = []
     for finding in findings:
         is_business = id(finding) in business_ids
+        finding = display_current_suggestion(finding)
         risk_level = _risk_level(finding) if is_business else None
         risk_label = RISK_LABELS.get(risk_level, "未评定")
         risk_badge = (f'<span class="risk risk-{risk_level or "unrated"}">{risk_label}</span>'

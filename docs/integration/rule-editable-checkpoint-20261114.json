@@ -1,0 +1,716 @@
+{
+  "format": "rule-editable-checkpoint/1",
+  "date": "2026-11-14",
+  "scope": "Personal development rule versions; not automatically imported or deployed by Git.",
+  "apply_note": "Compare target editable values with baseline; preserve compatible changes. Save through existing rule version API with the target expected_version. Source version/hash describe provenance only.",
+  "rules": [
+    {
+      "rule_id": "R02S03",
+      "title": "FOL 任一分支行时提示人工检查",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "935eb19ec1c5363fdabfca0e15ecedf74c0d630dc37667c94841cc9d48581338",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "688d950fa41de419da4087aeae82e29ef918253364a96c3da5865928c97a3910",
+      "changed_editable_fields": [
+        "description",
+        "ai_prompt",
+        "importance"
+      ],
+      "baseline_editable_values": {
+        "description": "当 FOL 中表述为『汇丰银行(中国)有限公司(通过任一或多个分支行行事)』时，提示用户人工检查",
+        "ai_prompt": "if FACILITY_LETTER.lender_branch == '汇丰银行(中国)有限公司(通过任一或多个分支行行事)': warn('请用户人工检查分支行')\n当 FOL 中表述为『汇丰银行(中国)有限公司(通过任一或多个分支行行事)』时，提示用户人工检查",
+        "dependencies": [
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "lender_branch"
+          }
+        ],
+        "importance": "low",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "FOL允许通过任一或多个分支行办理时，核实本笔实际授信分支行；已有充分依据先用，未核实时明确查核心系统或向RM确认，并按高风险提示跟进。",
+        "ai_prompt": "当FOL允许通过任一或多个分支行行事时，区分FOL允许范围、本次申请填写的分行和本笔实际授信分行。优先复用已提供且可对应本笔授信的核心系统记录或RM确认，结合其来源和时点核实具体授信分支行；已有充分依据不重复要求人工确认。仅有FOL允许范围或申请填值不能证明本笔实际归属。尚未取得相应依据时，明确提示“需检查核心系统或向RM确认本笔具体授信分支行”，说明仍缺哪项依据，并按本项高风险口径提示跟进；缺依据不等于已证实分行填写错误，不据此自动判不通过或新增审批。FOL已明确指定分支行时，不机械套用任一或多个分支行的人工提示。不得编造核心记录、RM确认或本笔对应关系。",
+        "dependencies": [
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "lender_branch"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R04S02",
+      "title": "提款日不为节假日",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "7be31d019c42698f96a0767468b8a4cc5bad46ba3de12b5a90ed7fdf7d48abb6",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "3a36b8e7a6266b3bbbe60a44a93de6437d5774ee4e51ed56a466e5864f274b96",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "提款日不应为中国及对应币种的节假日",
+        "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "drawdown_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "提款日不应为中国及对应币种的节假日",
+        "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "drawdown_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R05S01",
+      "title": "授信段可为空 / NA（自动支持）",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "00ee54dc19c0bfb6ff071d9d19154742dacd22b0483e053a36f7f664c46d39c7",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "70ba43bdfc9889ba169abcaf2c8e3832b539d41a36d5904ae35ebbe81233b9dc",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "授信段可为空 / NA",
+        "ai_prompt": "DRAWDOWN_INSTRUCTION.tranche may be null / NA\n授信段可为空 / NA",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "tranche"
+          }
+        ],
+        "importance": "low",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "授信段可为空 / NA",
+        "ai_prompt": "DRAWDOWN_INSTRUCTION.tranche may be null / NA。授信段可为空或NA；本项仅核对该允许空值规则。授信段为空不等于授信主体、品种、分户额度或可用余额已核实，这些事项按对应规则独立判断。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "tranche"
+          }
+        ],
+        "importance": "low",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R06S02",
+      "title": "授信内容与 FOL 完全一致",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "2069209d3682ff8cf47c3035b5a56e096e7735b27c808ffef81ea438033726af",
+      "source_current_version": 3,
+      "source_current_full_definition_content_hash": "579f065e3a35e78f6bea83d996ad6894773e73de25667f8123beb9f5b49ff2d1",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "指令中所填授信内容，应在 FOL 对应段落中有完全相同的表述",
+        "ai_prompt": "assert semantic_match(DRAWDOWN_INSTRUCTION.facility, FACILITY_LETTER.facility) exact wording\n指令中所填授信内容，应在 FOL 对应段落中有完全相同的表述\n语义一致校验，不考虑中英文差异\n按明细规则第15行及备注核对拟用授信：不考虑中英文名称差异，先在facility_scopes按提款品种选择对应产品，不把总授信名称或其他承兑/贴现产品当作本次产品。产品、币种、额度和主体分配分别看；不能以人民币/美元额度数字直接比较，也不能仅因译名或循环贷款是多币种授信的允许子集而判不一致。明确矛盾回答no，无法唯一对应回答unknown。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "facility"
+          },
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "facility"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "指令中所填授信内容，应在 FOL 对应段落中有完全相同的表述",
+        "ai_prompt": "assert semantic_match(DRAWDOWN_INSTRUCTION.facility, FACILITY_LETTER.facility) exact wording\n指令中所填授信内容，应在 FOL 对应段落中有完全相同的表述\n语义一致校验，不考虑中英文差异\n本项执行口径：核对申请实际填写的完整授信描述，是否对应FOL中同一适用授信的表述。以下步骤整体执行，不把“可以使用某产品”替代“本栏完整描述是否相符”。\n1. 确定比较对象。表达式中的facility字段是原文定位起点。读取申请授信栏完整文字及跨行续文，保留改变含义的品种、循环性质、承诺性质、主体范围、币种及额度上限等实际已填写限定。工作值、候选值、选值理由和代码原判均是可核查的提取/解释，不能以已选短产品名代替原栏，也不能因提取时把额度拆出就从本项描述中删去。原栏确实只有名称时，不臆造未填写的限定。\n2. 找到FOL对应授信。结合已有产品条款、主体/分配适用范围及真实引用，先自主辨明完整描述指向哪项授信，不默认第一项、最大额度、总授信名称或其他产品。主体仅在影响本条对应时核查；共同适用的条款可独立判断，不因未人工选关联而一律待核。对应确实未定且影响本项时，保留具体未决，不能把该候选写成已经适用。\n3. 比较完整含义。逐一核对原栏中每个实质限定在FOL对应原文中的依据及范围。中英文差异按原有口径核对；上下位表述只有在对应原文支持同一完整含义时才可解释，不能据此省略实际限定；产品属于许可范围、允许某币种或金额可能落在总额度内，只能支持这些许可，不能单独证明完整描述相符。不得用名称对应掩盖其他限定的明确冲突或未决，也不把纯语言/排版差异判错。\n4. 区分本项与独立合规检查。本项核对“所填描述及限定是否有对应依据”，其中的描述上限不等于本次提款金额。实际提款是否超额、可用余额或币种是否允许等独立计算另项执行，不在本项新增；这些另项存在，不免除本项对描述限定及适用授信的核对。不把总额度、产品额度和主体分配额混成同一概念，不跨币种裸比，不从描述差异直接推定超额。\n5. 按本项证据给结论。完整描述及其实际限定有对应依据、影响本项的适用前提已明，才能pass。相同主体/授信/概念和可比口径下存在已证实的实质矛盾则fail。尚无已证矛盾，但完整描述的关键限定或适用对应仍不能确定且影响本项，返回needs_review，说明具体未决；不得先pass再仅在提醒中把本项限定或授信身份交给“另项核实”。明确矛盾回答no对应fail，无法唯一对应回答unknown对应needs_review；not_applicable须有规则与事实的不适用依据。状态和风险不预设，不为缺BBox或旧标签机械改判。\n6. 说明与后续。reason及本子项reason写明完整描述的对应结果、关键限定的依据或差异、影响本项的具体适用前提；evidence_refs引用各自实际原句，不把结论或计算当引文。先用已提供原文自主核对，确需人工时提醒只指向剩余具体缺口，不重索已有材料，不索取本项不需要的历史占用或余额证明。不得编造对应关系，也不把材料未对应自动说成已证实填错。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "facility"
+          },
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "facility"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R10S02",
+      "title": "利率与 FOL 对应利率一致",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "f8e32be3d16ddf80fb55af75693057ea46dce60ea2bf8ea50cb66abe8939ef06",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "08bf946963fd768922c27b5b6e238ddb2c45ff3608b42242a88d4f3813f3a067",
+      "changed_editable_fields": [
+        "description",
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "提款指令的利率值根据不同选项组合而成，应与 FOL 中对应利率一致",
+        "ai_prompt": "assert DRAWDOWN_INSTRUCTION.interest_rate (combined from options) == FACILITY_LETTER.interest_rate\n提款指令的利率值根据不同选项组合而成，应与 FOL 中对应利率一致\n这个字段在文件中实际应该会有很多字段",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "interest_rate"
+          },
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "interest_rate"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "结合适用品种完整利率条款及本组现行议定利率例外，核对提款已选利率组合与FOL对应要求",
+        "ai_prompt": "先自行阅读适用品种完整FOL利率条款及本组当前生效的比对例外，再核对提款已选利率组合与FOL对应要求；本题须独立读取原件，不能依赖另一批或另一题已输出结论。本组当前R10S03正式规则的例外为：若FOL表述适用利率由贷款人和借款人在该贷款授信使用日和（如适用）续借日前确定，并载于该贷款授信使用申请书和（如适用）续借通知书中（agreed by the Lender等同义表述），则忽略该项利率比对。按本次适用品种的实际条款自主判断上述现行例外是否成立；若成立，明确本条等值比对属于该例外，不因FOL没有固定数字或未另附定价确认而重新阻断已被豁免的等值比较；不得据此认定双方已实际议定、银行已批准或最终报价已确定。当前规则若另有明确的实际协议或批准核查要求，或已提供的议定条件与申请存在具体冲突，仍据其实际范围保留风险；没有定价确认只说明该事实未获证明，不凭此推翻现行比对例外，也不额外新增必交材料。例外不成立时，按原件对应基准、期限、加减点或固定利率逐项比较；公式可以成立而最终数字未知，不推算缺失报价。申请公式、期限和加减点结合当前工作值、候选及真实选项原图解释；旧冲突标签或OCR保留未选项本身不能代替具体反证，不无故重复索选。若确有相反笔迹或条款，指出具体位置、差异及影响；区分期限选项的识别问题与实际定价授权缺证。只引用获准真实原文，不将工作值或计算值伪装成逐字引文。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "interest_rate"
+          },
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "interest_rate"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R11S02",
+      "title": "到期日不为节假日",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "b4e2648be235e374a63237fb2fd76a97d8ecf236cf1afc90945a45fb77bd3196",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "8c53d2b61048110a49d26b41e0d0b1e6875765772c221daafc5ec7f18c689a53",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "提款指令上的到期日，不应为本地和对应币种的节假日",
+        "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.maturity_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.maturity_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款指令上的到期日，不应为本地和对应币种的节假日",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "maturity_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "提款指令上的到期日，不应为本地和对应币种的节假日",
+        "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.maturity_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.maturity_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款指令上的到期日，不应为本地和对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "maturity_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R14S02",
+      "title": "超受托支付限额应勾选银行受托支付",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "e00b53914b030112b392910ced9ff284ed2cb065b6422ba2ac7aa0a6628c5c5c",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "ef82d0457f6b2a46fb05843bc18218309f1d177e53fdb342e4b882b1b9fb00ca",
+      "changed_editable_fields": [
+        "description",
+        "ai_prompt",
+        "dependencies"
+      ],
+      "baseline_editable_values": {
+        "description": "当提款金额大于 FOL 约定的受托支付限额时，应当勾选『银行受托支付』",
+        "ai_prompt": "if DRAWDOWN_INSTRUCTION.amount > FACILITY_LETTER.disbursement_threshold: assert DRAWDOWN_INSTRUCTION.disbursement_method == '银行受托支付'\n当提款金额大于 FOL 约定的受托支付限额时，应当勾选『银行受托支付』",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "amount"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "disbursement_method"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "按适用FOL条款的计量对象、借款人及门槛核对提款申请选择的支付方式",
+        "ai_prompt": "先按本次适用的FOL支付条款识别计量对象、所属借款人及授信品种、币种和门槛，再核提款申请选择的支付方式。门槛以单笔payment计时，逐笔使用已有支付指令的对应币种金额；以提款总额或累计余额计时才使用对应数值，不互相替代。DRAWDOWN_INSTRUCTION.amount是提款总额，PAYMENT_INSTRUCTION.amount是对应支付金额；旧source_mapping表达式及代码原判仅供历史和计算审计，不覆盖原件明确的计量对象。从FACILITY_LETTER.disbursement_method、facility_terms、tranches及获准原文识别实际条件，字段空不证明原件未约定。保留不同借款人、品种的真实门槛及适用范围，不擅选其中一组。若当前借款人存在多个有依据的可能适用组，且所选方式在这些条件下都符合，可以只对所选方式给窄结论，不虚称各组门槛均已触发，也不为了本题强制先确认分组；若不同条件会改变结论，则列具体未决点。缺必要币种换算依据、金额或方式选择证据时据实说明，不虚构数值。选择方式符合不证明银行已实际执行支付，不掩盖其他规则的金额覆盖不足或用途风险。reason、risk_reason、reminder及subrule_results采用同一计量对象和确定性；引用真实方式选择和门槛正文，不将提款金额冒充单笔付款。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "amount"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "disbursement_method"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "amount"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "disbursement_method"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R18S01",
+      "title": "支付指令账号与放款指示账号一致",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "38440a3bf6a96b00533e9af4e1c29a039fa5ba149b932094578dcda415a2b6b6",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "00b720ceb1ade1674eca46560a63dd8de09443ab5938c8b7bface37aa52dc153",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "支付指令的账号应与提款指令的放款指示账号一致",
+        "ai_prompt": "assert DRAWDOWN_INSTRUCTION.payment_account == PAYMENT_INSTRUCTION.payment_account\n支付指令的账号应与提款指令的放款指示账号一致",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "payment_account"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "payment_account"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "支付指令的账号应与提款指令的放款指示账号一致",
+        "ai_prompt": "支付指令的账号应与提款指令的放款指示账号一致。结合本次对应单据的当前完整账号、字段决议及各自来源，核对账号数值和栏位归属；不能取收款人账号或借另一单据补值。已由现有证据解释并消解的OCR串栏或旧候选空值，本身不再作为人工重看理由；仍有未解数字、缺位、账号归属或相反读数时，指出具体冲突及其对一致性判断的影响，保留必要核实。机器verified不等于人工或银行核实，也不作为必通过条件，真实不一致不得因已有工作值相同而忽略。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "payment_account"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "payment_account"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R19S01",
+      "title": "汇款人名称与 FOL 借款人一致",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "fc6da62108f016a0bab4ab3c9219839ad7409bd33503f9191f90765123681e2b",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "8ca969a7dff678760e9650de653ed174d605fb42d9ab1a8fd1c22f0abc9e50ae",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "支付指令的汇款人名称，应与 FOL 中的借款人名称一致",
+        "ai_prompt": "assert FACILITY_LETTER.borrower == PAYMENT_INSTRUCTION.remitter_name\n支付指令的汇款人名称，应与 FOL 中的借款人名称一致",
+        "dependencies": [
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "borrower"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "remitter_name"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "支付指令的汇款人名称，应与 FOL 中的借款人名称一致",
+        "ai_prompt": "assert FACILITY_LETTER.borrower == PAYMENT_INSTRUCTION.remitter_name\n支付指令的汇款人名称，应与 FOL 中的借款人名称一致\n\n主体名称核对说明：本项只核对支付指令汇款人与本次适用授信的借款法律主体，不将主体名称比对替代提款品种、额度、用途或最终放款资格判断。\n先读取原件中的汇款人全称、借款人名单及适用条款；存在多个借款人时逐一寻找对应主体，不把整份名单与单个名称作字符串相等比较。结合中英文对照、公司名称变更、原件明确记载的简称或其他可回溯的身份信息理解名称。仅排版、空格、标点、语言表达或有依据的简称差异，不单独判定为不同法律主体；不得仅因名称相似、同一集团或同一地址就认定为同一主体。\n区分“已经证实不同”与“尚不能确认对应”：原件明确表明汇款人为另一法律主体、或明确完整的适用借款人范围排除了该汇款人时，可据实判定不一致并指出对应原文；名单适用范围、全称/简称对应或识别结果仍有实质不确定时，保留具体待核问题，不以未找到精确字符串或身份资料缺口直接推定名称不符。已有原文足以确认对应时按本项给出判断，不因无关资料缺失继续搁置。\n保留实际主体名称差异及来源；任务录入名称、模型候选和用户说明不是原件身份事实的替代，不自动改写原件或关联。结论使用业务语言说明对应关系、已证实差异或未决点，不预设通过或不通过，不将其他规则的问题重复归入本项。",
+        "dependencies": [
+          {
+            "document_type": "FACILITY_LETTER",
+            "field_key": "borrower"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "remitter_name"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R20S01",
+      "title": "订单/运单/发票合同号与商业合同相符",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "1965714c37f92fb861694f8f78c4c6edd983c923cbb3ada14dd0b672671c548e",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "06a57b0e1bdd31cefc1b65530a49959aba66240f0755dfaf4fa5993d8d08d852",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "商业订单、运单、形式发票涉及的合同号，需要和商业合同中的合同号相符",
+        "ai_prompt": "assert COMMERCIAL_ORDER.contract_no == COMMERCIAL_CONTRACT.contract_no and WAYBILL.contract_no == COMMERCIAL_CONTRACT.contract_no and PROFORMA_INVOICE.contract_no == COMMERCIAL_CONTRACT.contract_no\n商业订单、运单、形式发票涉及的合同号，需要和商业合同中的合同号相符",
+        "dependencies": [
+          {
+            "document_type": "COMMERCIAL_CONTRACT",
+            "field_key": "contract_no"
+          },
+          {
+            "document_type": "COMMERCIAL_ORDER",
+            "field_key": "contract_no"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "contract_no"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "contract_no"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "商业订单、运单、形式发票涉及的合同号，需要和商业合同中的合同号相符",
+        "ai_prompt": "assert COMMERCIAL_ORDER.contract_no == COMMERCIAL_CONTRACT.contract_no and WAYBILL.contract_no == COMMERCIAL_CONTRACT.contract_no and PROFORMA_INVOICE.contract_no == COMMERCIAL_CONTRACT.contract_no\n商业订单、运单、形式发票涉及的合同号，需要和商业合同中的合同号相符\n\n区分交易对应的工作推断与合同号相符的判断，结合当前编号、字段决议及各自原件来源，说明现有证据为何足够或不足以判断同号。格式归一化结果不等于原件编号一致的证明，不能猜测字符差异必属OCR或排印，也不因存在字符差异就必然判为不符。只将仍影响本项判断的具体未决列为必要核实，并说明核实会改变什么判断；结论、理由及提醒保持一致。已明确不适用且无相反要求的材料，不再要求人工确认无需填写。机器verified不代表原件或银行独立确认，也不作为必通过条件；按实际事实独立判断风险。",
+        "dependencies": [
+          {
+            "document_type": "COMMERCIAL_CONTRACT",
+            "field_key": "contract_no"
+          },
+          {
+            "document_type": "COMMERCIAL_ORDER",
+            "field_key": "contract_no"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "contract_no"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "contract_no"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R24S03",
+      "title": "文件编号匹配（同编号下检查）",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "fa0395b699c8bbcfd383b219cf1bbb650d79eb2e89dc32abf0518d1091dae20d",
+      "source_current_version": 7,
+      "source_current_full_definition_content_hash": "9f99a5997f1d28b63e4e2236e046dd51e58354721864919a30816958f86d3c22",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "若文件中显示其他文件编号，应在同一编号下进行检查；编号不匹配则说明材料不匹配",
+        "ai_prompt": "if a document references another document's no: check under the same doc_no; if nos mismatch -> materials mismatch\n若文件中显示其他文件编号，应在同一编号下进行检查；编号不匹配则说明材料不匹配\n表述不清，未理解，先不做",
+        "dependencies": [],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "若文件中显示其他文件编号，应在同一编号下进行检查；编号不匹配则说明材料不匹配",
+        "ai_prompt": "本项只核实际载明的跨文件引用，不自行新增所有单据都必须填写同一编号的要求；其他正式规则或原件明确必填时仍依其适用要求处理。先区分完整业务编号、未提供引用的空栏或不适用标记、版式或选择符被OCR拼入的碎片；不得只凭字符中包含NA等片段就判为无编号，实际号码仍须按全文和版面核对。在把疑似编号或未匹配片段认定为错号、缺件或要求人工重看原件前，先主动读取该原件同一编号栏已有的视觉观察、选项/标记状态及其来源说明，与该栏完整OCR文字和版面上下文合并判断。来源目录或首批查询未返回观察正文不代表未提供；按已有来源索引、编号栏标签或续读位置读到相关证据，不停留在首批OCR摘录。视觉转录保留其模型观察身份，不自动优先于OCR，也不当独立原件确认；已有授权范围内的模型观察可用于AI初判，来源核实不等于人工或原件独立确认。引用这类观察时，evidence_refs.text逐字使用所选现有观察的text，观察的reason只作解释，不作原件引文；保留source_kind=model_visual_observation及实际doc_code、page和可得label，缺定位不编造bbox或hash。结合已有OCR与观察保留真实冲突；不能仅因尚无人工独立核实就再次索取已提供且足够的材料。OCR文字匹配只证明文字来源，不能把版式碎片直接当成业务号码。证据足够时自主解释实际标记及引用含义，仍有影响本项的真实不能消歧才列明具体疑点和最小缺据，不重复索取已经提供且足够的内容。\n已载明的真实引用须核其对应目标，错号、目标材料缺失或关系不能唯一确定时保留具体差异、缺件或推断限制。材料工作关联及OCR文字匹配不等于引用编号已一致或原件事实已核实，不因已有工作关系忽略真实反证。保留具体差异字符及各自出处；未获证实的OCR或版式解释不能作为差异已消除的依据。若仍有影响编号匹配的未决差异、需补证才能确认是否同号，结论、理由和提醒应一致，不先断言编号一致或仅属版式差异；结合已有证据说明该差异是否影响本项判断。不因未提供明示编号就认定材料不匹配。",
+        "dependencies": [],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R25S01",
+      "title": "商业合同日期早于等于其他文件日期",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "0374d147cf999bc06a67743b0d1b25d361a9a59f317b04a705ac5fe089ffef00",
+      "source_current_version": 3,
+      "source_current_full_definition_content_hash": "65e084568e8def9abb0419ba2f1b4aee308ce69cca7bcadb7f50905a05346483",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "商业合同日期应当早于等于其他所有文件日期",
+        "ai_prompt": "assert COMMERCIAL_CONTRACT.date <= min(COMMERCIAL_ORDER.date, WAYBILL.shipment_date, CUSTOMS_DECLARATION.date, PROFORMA_INVOICE.date, DRAWDOWN_INSTRUCTION.date, PAYMENT_INSTRUCTION.application_date)\n商业合同日期应当早于等于其他所有文件日期",
+        "dependencies": [
+          {
+            "document_type": "COMMERCIAL_CONTRACT",
+            "field_key": "date"
+          },
+          {
+            "document_type": "COMMERCIAL_ORDER",
+            "field_key": "date"
+          },
+          {
+            "document_type": "CUSTOMS_DECLARATION",
+            "field_key": "date"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "date"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "application_date"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "date"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "shipment_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "商业合同日期应当早于等于其他所有文件日期",
+        "ai_prompt": "assert COMMERCIAL_CONTRACT.date <= min(COMMERCIAL_ORDER.date, WAYBILL.shipment_date, CUSTOMS_DECLARATION.date, PROFORMA_INVOICE.date, DRAWDOWN_INSTRUCTION.date, PAYMENT_INSTRUCTION.application_date)\n商业合同日期应当早于等于其他所有文件日期\n按各文件真实日期及其角色核对本项先后关系，支付指令此处使用申请日期，不以申请日期或扣款日期替代另一规则所需的实际付款日期。数字日期的日月顺序尚未确定时保留原文和合理读法，不为通过而猜定或改写工作值；若所有合理读法对本项先后关系给出相同结论，说明该结论不受该歧义影响，不再为本项要求人工确认日月。若合理读法会改变本项比较结果，或缺少本项必要日期，明确具体未决关系及所需依据。其他规则需要确切日期或存在真实矛盾的提醒仍须保留，本项通过不代表日期已核实或全案通过。\n正文、子项和提醒遵守同一比较范围：已确认不影响本项先后关系的日期歧义，不再以“另行确认”等方式索核；人工动作只针对影响本项的具体日期关系及依据，不重复索核账号等别项信息。其他规则的确切日期缺口由其独立结果保留。",
+        "dependencies": [
+          {
+            "document_type": "COMMERCIAL_CONTRACT",
+            "field_key": "date"
+          },
+          {
+            "document_type": "COMMERCIAL_ORDER",
+            "field_key": "date"
+          },
+          {
+            "document_type": "CUSTOMS_DECLARATION",
+            "field_key": "date"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "date"
+          },
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "application_date"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "date"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "shipment_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R25S02",
+      "title": "支付条款下的日期逻辑合理性",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "d92f7114ed5f1ead97b94e1d2f7f5d1a7cc303aced3188c1e34cc0b667f88081",
+      "source_current_version": 3,
+      "source_current_full_definition_content_hash": "fd1c3bb9f1eeed0141dbfff0ad5a7f46834e0e190497ef90090edbda4c41d7fe",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "根据商业合同 / 订单中的支付条款，判断订单日期、运单运输日期、报关单日期、发票日期的逻辑合理性（如合同约定『具体货物以签发订单为准，款到发货，收货后开具发票』，则订单日期应早于等于运单运输日期早于发票日期）",
+        "ai_prompt": "validate_date_logic_by_payment_terms(COMMERCIAL_CONTRACT.payment_terms): e.g. 款到发货/收货后开票 -> COMMERCIAL_ORDER.date <= WAYBILL.shipment_date <= PROFORMA_INVOICE.date\n根据商业合同 / 订单中的支付条款，判断订单日期、运单运输日期、报关单日期、发票日期的逻辑合理性（如合同约定『具体货物以签发订单为准，款到发货，收货后开具发票』，则订单日期应早于等于运单运输日期早于发票日期）\n文案不固定，是要直接交给大模型还是直接做如的部分？",
+        "dependencies": [
+          {
+            "document_type": "COMMERCIAL_CONTRACT",
+            "field_key": "payment_terms"
+          },
+          {
+            "document_type": "COMMERCIAL_ORDER",
+            "field_key": "date"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "date"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "shipment_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "根据商业合同 / 订单中的支付条款，判断订单日期、运单运输日期、报关单日期、发票日期的逻辑合理性（如合同约定『具体货物以签发订单为准，款到发货，收货后开具发票』，则订单日期应早于等于运单运输日期早于发票日期）",
+        "ai_prompt": "validate_date_logic_by_payment_terms(COMMERCIAL_CONTRACT.payment_terms): e.g. 款到发货/收货后开票 -> COMMERCIAL_ORDER.date <= WAYBILL.shipment_date <= PROFORMA_INVOICE.date\n根据商业合同 / 订单中的支付条款，判断订单日期、运单运输日期、报关单日期、发票日期的逻辑合理性（如合同约定『具体货物以签发订单为准，款到发货，收货后开具发票』，则订单日期应早于等于运单运输日期早于发票日期）\n由模型按本次真实合同/订单的实际支付条款自主判断日期逻辑；上述“款到发货、收货后开票”仅是条件示例，不是所有交易都必须满足的统一日期链，也不增加订单必交要求。遵守同组订单、运单、报关单为非必要文件的口径：只因未提供这些文件，不自动索补或认定日期逻辑有缺口。先识别条款实际引用的事件、日期及适用条件，使用已有获准原文核实可独立比较的关系；若条款明确以某文件或事件为前提，而相关日期确实缺失，仍列明具体条款、未决关系和最小缺证，不能以文件可选为由判通过。已有材料足以支持本项关系且条款未依赖订单时，不再提醒为“完整验证”补订单日期。本项只核支付条款下文件日期关系，不替代提款日与账期、实际付款日与提款日等其他规则的比较；账期超期及实际付款日期缺证等真实风险须分别保留。\n提醒只针对影响本项支付条款日期关系的具体缺口及依据，不重复索核已明确不影响该关系的日期歧义，也不将不同付款概括表述本身认定为日期矛盾或据此要求确认。账期及实际付款日的真实缺口由各自独立结果保留，不因本项通过消除。",
+        "dependencies": [
+          {
+            "document_type": "COMMERCIAL_CONTRACT",
+            "field_key": "payment_terms"
+          },
+          {
+            "document_type": "COMMERCIAL_ORDER",
+            "field_key": "date"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "date"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "shipment_date"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R27S03",
+      "title": "贷款去向国家不涉及制裁国",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "0564913dd86665841e949f2aa73e272adec19f083d6285dfd75f61d72f5894dd",
+      "source_current_version": 3,
+      "source_current_full_definition_content_hash": "3d7e1c04c3178da0d2a901a4dcc876fcdcf152b8460faa90372aeb87b98a828e",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "检查对应国家是否涉及制裁国",
+        "ai_prompt": "check PAYMENT_INSTRUCTION.payee_bank_country / WAYBILL.country_of_departure / WAYBILL.destination not in SANCTIONED_COUNTRIES\n检查对应国家是否涉及制裁国",
+        "dependencies": [
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "payee_bank_country"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "country_of_departure"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "destination"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "检查对应国家是否涉及制裁国",
+        "ai_prompt": "check PAYMENT_INSTRUCTION.payee_bank_country / WAYBILL.country_of_departure / WAYBILL.destination not in SANCTIONED_COUNTRIES\n检查对应国家是否涉及制裁国\n\n先分别确认本笔收款银行所在国家、启运国及目的地的实际来源和角色，不用卸货国代替银行国，也不把国别相同当作制裁筛查通过。\n\n先读取本案FOL中适用的制裁定义、承诺及其续页，保留列举范围、适用机构、时点和“包括但不限于”等限定；结合实际涉及国家，说明在合同明确列举范围内是否命中及所据原文。已提供的合同依据应先使用，不笼统称案内没有制裁依据或要求重复提供。合同列举不是完整或实时权威名单，未命中该列举不等于全面筛查通过。\n\n按适用条款要求的时点和范围，结合实际取得的有效制裁依据继续判断；不要把合同签署时的列举冒充资金使用时的最新范围，也不凭国家常识或没有检索结果认定未受制裁。依据不足时保留具体待核事项，说明已完成的合同范围比较及仍缺的权威范围、时点或适用依据，不抹去已见命中或其他真实风险。仅在证据足以支持本项适用范围时给出通过结论，不把本项国家范围比较扩大为已完成交易对手实体、所有权或全套制裁筛查。\n\n证据不足只表示本项尚未完成核实，不以“未通过”等已证违规措辞描述单纯未决；仅在依据已证实命中适用制裁范围时明确说明该命中。缺证提醒沿用适用条款的资金使用时点，具体列出尚缺的国别依据，不扩大为本条未要求的实体或全交易筛查。",
+        "dependencies": [
+          {
+            "document_type": "PAYMENT_INSTRUCTION",
+            "field_key": "payee_bank_country"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "country_of_departure"
+          },
+          {
+            "document_type": "WAYBILL",
+            "field_key": "destination"
+          }
+        ],
+        "importance": "high",
+        "enabled": true
+      }
+    },
+    {
+      "rule_id": "R30S01",
+      "title": "形式发票单价等于报关单单价",
+      "source_baseline_version": 1,
+      "source_baseline_full_definition_content_hash": "c694f03901fa8a3c9625c27060440542e1e245998e29bc63af77a3c45463330b",
+      "source_current_version": 2,
+      "source_current_full_definition_content_hash": "e0b91c503511f04c2fbbe2e90a8a2d548561e64fc230d4423a2499043187083d",
+      "changed_editable_fields": [
+        "ai_prompt"
+      ],
+      "baseline_editable_values": {
+        "description": "同一套材料中，形式发票的货物单价应等于报关单单价",
+        "ai_prompt": "assert PROFORMA_INVOICE.unit_price == CUSTOMS_DECLARATION.unit_price\n同一套材料中，形式发票的货物单价应等于报关单单价",
+        "dependencies": [
+          {
+            "document_type": "CUSTOMS_DECLARATION",
+            "field_key": "unit_price"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "unit_price"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      },
+      "current_editable_values": {
+        "description": "同一套材料中，形式发票的货物单价应等于报关单单价",
+        "ai_prompt": "assert PROFORMA_INVOICE.unit_price == CUSTOMS_DECLARATION.unit_price\n同一套材料中，形式发票的货物单价应等于报关单单价\n\n先识别同一商品、计价币种、数量单位、单价单位和已有含税口径差异，按原件支持的比例统一单位后再比较。显示位数不同不等于成交价冲突：若高精度单价换算后按另一原件实际显示位数舍入可得到其单价，且同一商品的折算数量及列示总额相符、无相反价格口径证据，可将本项判为按原件显示精度一致，并给出换算依据；无需再要求业务补一份舍入政策。不得声称两份原件的未显示完整精度已精确相等，不设任意百分比/金额容差。若差异不能由实际显示精度解释，或商品、币种、税基、数量/总额存在实质冲突，保留并说明该差异；需要汇率但无来源时不猜汇率。区分列示总额与用已舍入单价反算的金额，不把反算小数残差说成已证实少付款，也不让单价相容掩盖其他真实金额风险。",
+        "dependencies": [
+          {
+            "document_type": "CUSTOMS_DECLARATION",
+            "field_key": "unit_price"
+          },
+          {
+            "document_type": "PROFORMA_INVOICE",
+            "field_key": "unit_price"
+          }
+        ],
+        "importance": "medium",
+        "enabled": true
+      }
+    }
+  ]
+}

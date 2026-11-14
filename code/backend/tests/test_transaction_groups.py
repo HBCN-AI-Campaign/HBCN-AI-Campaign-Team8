@@ -48,6 +48,61 @@ def findings(t):
 
 
 class TransactionGroupsTests(unittest.TestCase):
+    def test_visual_observations_reach_association_without_replacing_ocr(self):
+        t = task()
+        pi = t.documents[0]
+        pi.fields['_parsing'] = {'source_sha256': 'a' * 64,
+            'visual_observations': [{'text': 'receipt marker'}]}
+        observation = {'label': 'reference', 'text': 'visible mark', 'page': 1,
+            'visual_state': 'selected', 'reason': 'image observation',
+            'source_sha256': 'a' * 64, 'image_sha256': 'b' * 64,
+            'source_kind': 'model_visual_observation', 'method': 'vision_image',
+            'text_origin': 'model_transcription'}
+        context = {'source_sha256': 'a' * 64, 'visual_observations': [observation],
+            'pages': [{'page': 1, 'text': 'full page not needed in association'}]}
+        before = copy.deepcopy(pi.fields)
+        with patch('app.business_review.c1_evidence.authorized_source_context', return_value=context):
+            summary = document_summary(pi)
+        self.assertEqual(summary['source_context'], {
+            'source_sha256': 'a' * 64, 'visual_observations': [observation]})
+        self.assertEqual(summary['source_catalog'], [])
+        self.assertEqual(pi.fields, before)
+        summary['source_context']['visual_observations'][0]['text'] = 'changed'
+        self.assertEqual(context['visual_observations'][0]['text'], 'visible mark')
+        with patch('app.business_review.c1_evidence.authorized_source_context') as source:
+            self.assertNotIn('source_context', document_summary(t.documents[1]))
+        source.assert_not_called()
+
+    def test_observation_change_invalidates_reuse_and_preserves_model_source(self):
+        t = task()
+        pi = t.documents[0]
+        pi.fields['_parsing'] = {'visual_observations': [{'text': 'receipt marker'}]}
+        observation = {'label': 'reference', 'text': 'visible mark', 'page': 1,
+            'visual_state': 'selected', 'source_sha256': 'a' * 64,
+            'image_sha256': 'b' * 64, 'method': 'vision_image',
+            'source_kind': 'model_visual_observation', 'text_origin': 'model_transcription'}
+        context = {'source_sha256': 'a' * 64, 'visual_observations': [observation]}
+        answer = output(t)
+        answer['items'][0]['value']['relations'][0]['evidence_refs'] = [{
+            'doc_code': pi.doc_code, 'page': 1, 'text': 'visible mark',
+            'source_kind': 'model_visual_observation'}]
+        with patch('app.business_review.c1_evidence.authorized_source_context', return_value=context), \
+                patch('app.assistant_business.run_business_analysis', return_value=answer):
+            receipt = resolve_groups(t, run_models=True)
+        ref = receipt['groups'][0]['relations'][0]['evidence_refs'][0]
+        self.assertEqual(ref['source_kind'], 'model_visual_observation')
+        self.assertEqual(ref['verification_scope'], 'model_observation_record')
+        self.assertEqual(receipt['groups'][0]['relations'][0]['association_status'], 'supported')
+        old = NS(id=7, decision_model={'transaction_groups': receipt})
+        with patch('app.business_review.c1_evidence.authorized_source_context', return_value=context), \
+                patch('app.assistant_business.run_business_analysis') as sdk:
+            self.assertEqual(resolve_groups(t, run_models=False, previous_run=old)['reused_from_run_id'], 7)
+            observation['visual_state'] = 'ambiguous'
+            changed = resolve_groups(t, run_models=False, previous_run=old)
+            self.assertEqual(changed['execution_status'], 'not_run')
+            self.assertNotEqual(changed['input_basis'], receipt['input_basis'])
+        sdk.assert_not_called()
+
     def test_legacy_schema_recovery_preserves_status_unknowns_and_maker_choices(self):
         from app.business_review.transaction_groups import restore_legacy_relation_ids
         t = task(); documents = [document_summary(d) for d in t.documents]

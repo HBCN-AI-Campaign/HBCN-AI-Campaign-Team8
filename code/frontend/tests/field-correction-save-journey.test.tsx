@@ -189,6 +189,39 @@ describe('旧规则比较表的真实字段更正保存旅程（离线API）', (
     await readSavedField(detailsDialog, '200')
   }, 180000)
 
+  it('PATCH成功后立即确认保存，不等待只读审核刷新', async () => {
+    mount()
+    await ready()
+    const detailsDialog = await openRuleDetails()
+    const { dialog, input } = await openCorrection(detailsDialog)
+    fireEvent.change(input, { target: { value: '200' } })
+
+    const updated = detail('200')
+    const pendingResults = deferred<CheckResult[]>()
+    const pendingReview = deferred<typeof syntheticRun>()
+    api.updateDocFields.mockResolvedValueOnce(structuredClone(updated))
+    api.getResults.mockReturnValueOnce(pendingResults.promise)
+    api.businessReview.mockReturnValueOnce(pendingReview.promise)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改', exact: true }))
+    await screen.findByText('字段已保存，原审核结果待更新；审核状态正在刷新。', {}, { timeout: 10000 })
+    await closed(dialog)
+    expect(api.updateDocFields).toHaveBeenCalledExactlyOnceWith('FL12', 121,
+      [{ field_key: field, value: '200' }])
+    expect(api.verifyDocumentFields).not.toHaveBeenCalled()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+
+    await act(async () => {
+      pendingResults.resolve([structuredClone(rule)])
+      pendingReview.resolve({ ...syntheticRun, task_code: 'FL12', is_current: false, findings: [] })
+      await Promise.all([pendingResults.promise, pendingReview.promise])
+    })
+    await readSavedField(detailsDialog, '200')
+    expect(api.updateDocFields).toHaveBeenCalledTimes(1)
+    expect(api.verifyDocumentFields).not.toHaveBeenCalled()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  }, 180000)
+
   it('明确PATCH失败后只读恢复保留200稿与弹窗，释放等待后可改250并明确重试', async () => {
     mount()
     await ready()

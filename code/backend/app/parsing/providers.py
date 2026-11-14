@@ -13,6 +13,7 @@ import httpx
 from .config import ParserSettings
 from .contracts import Block, InlineObject, Page, ParseError
 from .parallel import ai_request_slot
+from .registry import FIELDS
 
 _OCR_LOCK = threading.Lock()
 
@@ -420,17 +421,40 @@ class OpenAICompatibleVisionProvider:
         if not all([self.cfg.vision_base_url,self.cfg.vision_api_key.get_secret_value(),self._model_for(visual)]):
             raise ParseError("SEMANTIC_MODEL_NOT_CONFIGURED")
         endpoint=safe_endpoint(self.cfg.vision_base_url)
+        # Keep OCR interpretation in the text pass. Payment image transcription
+        # sees the same pixels and real locators, without inheriting merged OCR
+        # table cells or truncated words as the text it is supposed to verify.
+        pixel_transcription=visual and type_code == 'PAYMENT_INSTRUCTION'
+        page_payloads=[self._page_payload(page) for page in pages]
+        if pixel_transcription:
+            for payload in page_payloads:
+                payload['ocr_locators']=[dict(id=block['id'],bbox=block['bbox'])
+                                         for block in payload.pop('blocks')]
         data=dict(type_code=type_code,visual=visual,fields=specs,
-                  image_only=visual and not any(page.blocks for page in pages),
-                  pages=[self._page_payload(page) for page in pages])
+                  image_only=pixel_transcription or (visual and not any(page.blocks for page in pages)),
+                  pages=page_payloads)
+        if observations and type_code == 'PAYMENT_INSTRUCTION':
+            # Payment references are needed by review but are not scalar fields
+            # in the payment schema. Make them explicit reading targets in the
+            # existing observation channel, using the shared identifier vocabulary.
+            data['observation_targets']=[
+                {key: spec[key] for key in ('key','label','aliases')}
+                for spec in FIELDS['PROFORMA_INVOICE']
+                if spec['key'] in {'contract_no','invoice_no'}
+                and spec['key'] not in {field['key'] for field in specs}]
         content=[{"type":"text","text":json.dumps(data,ensure_ascii=False)}]
         if visual:
             for page in pages:
                 content.extend([{"type":"text","text":f"原件第{page.number}页"},
                     {"type":"image_url","image_url":{"url":"data:image/png;base64,"+base64.b64encode(page.image).decode()}}])
         prompt=SYSTEM_PROMPT
+        if pixel_transcription:
+            prompt+='''\n先按fields逐项读取，再补充observations。结合字段标签、表格边界与真实手写续行确定内容归属；同一OCR块覆盖多栏，不表示整块文字属于同一字段。视觉raw_value是本字段的原图转录，不是整块OCR照抄。value与raw_value只保留本字段实际内容，含有依据的跨栏、跨行续文；相邻账号、币种等内容各归其字段，不能因同属一个OCR块而拼接。读法未决时，有可见依据就保留最佳工作候选并具体待核，确无可用读法才置null；已经确认属于邻栏的文字不作为本字段的歧义候选。不得根据其他字段或数值反造本字段文字。'''
+            prompt+='''\n本次ocr_locators仅提供原OCR块的真实ID和位置，不提供OCR读数；大块可覆盖多个字段，其边界不证明某个词或手写续文已结束。按原图实际笔迹逐行读到词尾，保留有依据的跨格续文，不按表格线或预期词语截断、补全。相似字母、数字或词尾确有未决时，raw_value保留所见读法，reason/reminder指出具体疑点，verification_status如实待核；不能因文本符合常见格式、银行名称或熟悉代码就称已核实。只在定位块确实覆盖所读内容时引用其ID，否则block_ids=[]，不造新块或坐标。'''
         if observations:
             prompt+='''\n本次完整原图抽取另可在同一JSON输出可选observations数组，记录fields未容纳的可见填写、编号、圈选、删除或整组选项事实。每条为{"label":"原文标签","text":"保留原字符的可见内容","page":真实页码,"visual_state":"clear|selected|unselected|deleted|ambiguous","reason":"结合邻近标签、标记和填表说明的简短读法依据"}。只描述本批原图，不补其他页或业务结论；未知或不清楚据实标ambiguous。结合实际标记区分填写的不适用与正文/编号字符；不得把含NA、CNA等字符的编号自动改成不适用，不按固定模板猜选中。保留有意义的邻近备选项及其选择关系，不虚构block_id、BBox或已获人工确认。没有额外事实时可省略observations；原fields仍须按原定义完整抽取。'''
+            if data.get('observation_targets'):
+                prompt+='''\nobservation_targets是本文件业务所需的额外读取目标，不是可忽略的示例，也不是新增fields键。逐项查找本批原图：可见的目标栏必须记录到observations，以实际原文标签为label；只在本批确实未见该栏时省略，不从其他文件补值。text保留该栏实际文字；reason分别说明邻近选项文字、圆圈/圆点/勾选等图形及其选择关系，图形标记不要拼成编号字母。OCR可帮助定位，目标文字及标记读法以原图为准；看不清保留ambiguous，不按编号格式或其他字段猜值。原fields仍按原目标逐项读取，额外目标不得替代原字段。'''
         parsed=self._complete(prompt,content,7000,visual=visual)
         if not isinstance(parsed,dict) or not isinstance(parsed.get("fields"),list):
             raise ParseError("SEMANTIC_INVALID_RESPONSE")

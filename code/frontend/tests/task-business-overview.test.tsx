@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import TaskBusinessOverview, { type TaskBusinessOverviewProps } from '@/views/task-object/TaskBusinessOverview'
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, TaskDetail } from '@/types'
 afterEach(cleanup)
@@ -67,4 +67,26 @@ it('shows a rule baseline before AI grading and lets actual AI escalation take p
   expect(button.textContent).toBe('金额12,000.50')
   expect(button.getAttribute('title')).toContain('AI 高风险')
   expect(button.className).toContain('tbo-risk-high')
+})
+
+it('adds only recognized registry facility facts to the existing full-case overview', () => {
+  const fol = { id: 40, type_code: 'FACILITY_LETTER', doc_code: 'FOL', fields: {
+    borrower: '例示借款人', facility: '循环贷款', facility_amount: '60000000',
+    allowed_currencies: ['CNY', 'USD'], utilization_currency: 'CNY或USD', purpose: '营运资金',
+    currency: 'SHOULD_NOT_APPEAR',
+  } }
+  const p = props({ detail: { ...detail, documents: [...detail.documents, fol] } as TaskDetail,
+    selectedDocumentId: null, onSelectFindings: vi.fn(), onExport: vi.fn(), onRefresh: vi.fn() })
+  render(<TaskBusinessOverview {...p} />)
+
+  const overview = screen.getByRole('region', { name: '业务概况' })
+  expect(within(overview).getByRole('button', { name: /授信额度\s*60,000,000/ })).toBeTruthy()
+  expect(within(overview).getByRole('button', { name: /允许币种\s*CNY \/ USD/ })).toBeTruthy()
+  expect(within(overview).getByRole('button', { name: /授信品种\s*循环贷款/ })).toBeTruthy()
+  expect(within(overview).queryByRole('button', { name: /授信期限/ })).toBeNull()
+  expect(screen.queryByText('SHOULD_NOT_APPEAR')).toBeNull()
+  expect(screen.getByRole('button', { name: '导出明细' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy()
+  fireEvent.click(within(overview).getByRole('button', { name: /授信额度/ }))
+  expect(p.onSelectField).toHaveBeenCalledWith(fol, 'facility_amount', '授信额度')
 })

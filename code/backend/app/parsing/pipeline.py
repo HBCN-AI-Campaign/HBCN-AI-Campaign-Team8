@@ -975,13 +975,15 @@ def field_resolution_definitions(type_code):
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
     if type_code=='DRAWDOWN_INSTRUCTION':
-        definitions['interest_rate']['semantic_revision']='selection-group-call-budget-20261105-v5'
+        definitions['interest_rate']['semantic_revision']='selection-group-mark-meaning-and-literal-source-20261113-v8'
         definitions['facility']['semantic_revision']='facility-name-with-qualifiers-20261111'
     if type_code=='PAYMENT_INSTRUCTION':
-        definitions['payment_account']['semantic_revision']='account-label-and-cross-column-source-20261111'
+        definitions['payment_account']['semantic_revision']='account-label-and-cross-column-source-20261114-v2'
+        definitions['payee_bank_code']['semantic_revision']='source-transcription-and-location-meaning-20261113-v2'
         for key in ('application_date','debit_date'):
             definitions[key]['semantic_revision']='date-order-source-20261104'
     if type_code=='PROFORMA_INVOICE':
+        definitions['contract_no']['semantic_revision']='invoice-number-and-independent-date-boundary-20261113'
         definitions['line_items']['semantic_revision']='invoice-description-with-specifications-20261111'
         definitions['payment_terms']['semantic_revision']='invoice-payment-and-trade-roles-20261111'
         definitions['payee_bank_country']['semantic_revision']='invoice-discharge-country-role-20261112'

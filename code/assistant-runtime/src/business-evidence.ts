@@ -198,6 +198,12 @@ export function businessEvidenceCatalog(payload: ObjectValue, prepared: Prepared
         reason: field.reason, scope: field.scope,
       })) : doc.fields,
       field_decisions: doc.field_decisions,
+      // Existing model observations are counterevidence, not new working values.
+      // Keep their identity intact without copying the document's full sources.
+      ...(object(doc.source_context) && Array.isArray(doc.source_context.visual_observations)
+        && doc.source_context.visual_observations.length ? {
+          source_context: { visual_observations: doc.source_context.visual_observations },
+        } : {}),
       // Keep current rule-facing values and known conflicts in the first view.
       // Full provenance stays available through the authorized evidence tools.
       _rule_fields: object(doc._rule_fields) ? Object.fromEntries(
