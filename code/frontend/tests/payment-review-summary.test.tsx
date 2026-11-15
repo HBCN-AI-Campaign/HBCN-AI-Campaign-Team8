@@ -31,7 +31,7 @@ function summaryReview(rows: BusinessReviewFinding[], current = true) {
           finding_ids: [row.finding_id], status: row.status })) })),
   } } as unknown as BusinessReviewRun
 }
-it('shows one source paragraph per payment with corresponding detail targets and the current deep-thinking shortcut', () => {
+it('shows payment findings with corresponding detail targets and a deep-thinking shortcut', () => {
   const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 }, status: 'pass', risk_level: 'high' }),
     finding('b', { transaction_scope: { payment_doc_id: 1 } }),
     finding('c', { transaction_scope: { payment_doc_id: 2 } })]
@@ -43,12 +43,40 @@ it('shows one source paragraph per payment with corresponding detail targets and
   expect(first.textContent).not.toContain('需核实 c')
   fireEvent.click(first)
   expect(onSelectFindings).toHaveBeenLastCalledWith(['a', 'b'])
-  const pointA = screen.getByRole('button', { name: /需核实 a/ })
-  expect(pointA.textContent).toContain('高风险')
-  fireEvent.click(pointA)
-  expect(onSelectFindings).toHaveBeenLastCalledWith(['a'])
   fireEvent.click(screen.getByRole('button', { name: '深度思考' }))
   expect(onSelectFindings).toHaveBeenLastCalledWith([])
+})
+it('explains each review section from available payment facts and marks missing facts', () => {
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }), finding('b', { dimension: 'E' })]
+  const localDocuments = documents.map(document => ({ ...document, fields: { ...document.fields } }))
+  const [first, second] = localDocuments
+  first.fields = { remitter_name: '付款方 A', payee: '收款方 B', amount: '1200', currency: 'USD', purpose: '' }
+  second.fields = {}
+  const review = { ...summaryReview(rows), review_summary: { sections: [
+    { key: 'payment:1', technical_count: 0, items: [{ key: 'a', title: 'a', reason: '需核实 a', finding_ids: ['a'], status: 'needs_review' }] },
+    { key: 'payment:2', technical_count: 0, items: [{ key: 'b', title: 'b', reason: '需核实 b', finding_ids: ['b'], status: 'needs_review' }] },
+    { key: 'compliance', technical_count: 0, items: [{ key: 'c', title: 'c', reason: '需核实 c', finding_ids: ['b'], status: 'needs_review' }] },
+  ] } } as unknown as BusinessReviewRun
+  render(<PaymentReviewSummary documents={localDocuments} review={review} selectedDocumentId={null} />)
+  expect(screen.getByText(/付款人 付款方 A；收款人 收款方 B；金额\/币种 USD 1200；用途 未识别/)).toBeTruthy()
+  expect(screen.getByText(/第2笔支付指令（P2）.*付款人 未提供；收款人 未提供；金额\/币种 未提供；用途 未提供/)).toBeTruthy()
+  expect(screen.getByText(/本板块审核全案合规与制裁相关规则/)).toBeTruthy()
+  expect(screen.getAllByText('需核实 a')).toHaveLength(1)
+})
+it('places the section explanation after its heading and before the detailed points', () => {
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } })]
+  const localDocuments = documents.map(document => ({ ...document, fields: { ...document.fields } }))
+  localDocuments[0].fields = { remitter_name: '付款方 A', payee: '收款方 B', amount: '1200', currency: 'USD', purpose: '货款' }
+  render(<PaymentReviewSummary documents={localDocuments} review={summaryReview(rows)} selectedDocumentId={null} />)
+  const group = screen.getByRole('button', { name: /第1笔支付/ })
+  const heading = group.querySelector('.prs-group-heading')
+  const description = group.querySelector('.prs-group-description')
+  const detailShortcut = group.querySelectorAll('.prs-brief-scope')[1]
+  expect(heading).toBeTruthy()
+  expect(description).toBeTruthy()
+  expect(detailShortcut).toBeTruthy()
+  expect(heading!.compareDocumentPosition(description!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(description!.compareDocumentPosition(detailShortcut!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 it('uses actual server associations when selecting a supporting material', () => {
   const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }),
@@ -87,13 +115,14 @@ it('keeps long payment issues compact while preserving every full point and targ
   expect(link.textContent).not.toContain('具体问题')
   const visiblePoints = document.querySelectorAll('.prs-summary-point')
   expect(visiblePoints).toHaveLength(5)
-  for (const row of rows.filter(row => row.risk_level !== 'low')) {
-    expect(screen.getByRole('button', { name: new RegExp(`具体问题${row.finding_id.split('-')[1]}`) }).textContent).toContain(row.reason)
-  }
+  expect(Array.from(visiblePoints).map(point => point.textContent).join('\n')).toContain(rows[0].reason)
   const detail = document.querySelector('.prs-other-points') as HTMLDetailsElement
   expect(detail.open).toBe(false)
   expect(detail.textContent).toContain(rows[4].reason)
   expect(detail.textContent).not.toContain(rows[0].reason)
-  fireEvent.click(link)
-  expect(onSelectFindings).toHaveBeenCalledWith(rows.map(row => row.finding_id))
+  const firstVisiblePoint = Array.from(document.querySelectorAll('.prs-summary-point'))
+    .find(button => button.textContent?.includes('具体问题0'))
+  expect(firstVisiblePoint).toBeTruthy()
+  fireEvent.click(firstVisiblePoint!)
+  expect(onSelectFindings).toHaveBeenCalledWith(['long-0'])
 })

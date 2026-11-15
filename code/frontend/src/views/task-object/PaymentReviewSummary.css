@@ -16,6 +16,7 @@
 .prs-compact { padding: 2px 0 14px; }
 .prs-brief-list { list-style: none; padding: 0; margin: 0 0 8px; }
 .prs-brief-list > li + li { border-top: 1px solid #eef1f5; }
+.prs .prs-group-description { display: block; flex-basis: 100%; margin: 0 0 2px; color: #596b81; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .prs .prs-brief-link { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 4px; border: 0; border-radius: 4px; text-align: left; color: #344156; background: transparent; cursor: pointer; font: inherit; }
 .prs .prs-brief-link:hover { background: #f5f8fc; }
 .prs-brief-text { flex: 1; min-width: 120px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }

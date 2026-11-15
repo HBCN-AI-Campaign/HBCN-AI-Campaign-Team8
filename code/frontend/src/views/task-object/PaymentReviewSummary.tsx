@@ -1,5 +1,6 @@
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { findingReferencesDocument, highestRisk, riskLabels, riskRank, type RiskLevel } from './reviewRisk'
+import { fieldValueText } from '@/parsing/fieldRowsText'
 import './PaymentReviewSummary.css'
 
 type ScopedFinding = BusinessReviewFinding & {
@@ -27,6 +28,49 @@ interface Props {
 interface SummaryItem { key: string; title: string; summary?: string; reason: string; actions: string[]; finding_ids: string[]; status: string; risk_level: RiskLevel | null }
 interface SummarySection { key: string; items: SummaryItem[]; technical_count: number; message: string; status_counts: Record<string, number> }
 interface SummaryProjection { schema: string; sections: SummarySection[] }
+
+function documentFieldValue(document: DocumentOut, key: string): { value: unknown; provided: boolean } {
+  const decision = document.field_decisions?.[key]
+  if (decision && Object.prototype.hasOwnProperty.call(decision, 'value')) {
+    return { value: decision.value, provided: true }
+  }
+  if (Object.prototype.hasOwnProperty.call(document.fields ?? {}, key)) {
+    return { value: document.fields[key], provided: true }
+  }
+  const parsing = document.fields?._parsing_current ?? document.fields?._parsing
+  const parsed = parsing?.fields?.[key]
+  if (parsed) {
+    const value = Object.prototype.hasOwnProperty.call(parsed, 'final_value') ? parsed.final_value
+      : Object.prototype.hasOwnProperty.call(parsed, 'effective_value') ? parsed.effective_value
+        : parsed.machine?.effective_value ?? parsed.machine?.value
+    return { value, provided: value != null && value !== '' }
+  }
+  return { value: undefined, provided: false }
+}
+
+function documentFieldText(document: DocumentOut, key: string): string {
+  const { value, provided } = documentFieldValue(document, key)
+  const text = fieldValueText(key, value).trim()
+  return text && text !== '未识别' ? text : provided ? '未识别' : '未提供'
+}
+
+function paymentDescription(document: DocumentOut | undefined, index: number): string {
+  const label = index >= 0 ? `第${index + 1}笔支付指令` : '该支付指令'
+  if (!document) return `本板块审核${label}；对应材料未提供，付款人、收款人、金额币种和用途均未提供。具体规则结论、风险与证据见下方。`
+  const code = document.doc_code ? `（${document.doc_code}）` : ''
+  const amount = documentFieldText(document, 'amount')
+  const currency = documentFieldText(document, 'currency')
+  const amountText = amount === '未提供' && currency === '未提供' ? '未提供' : `${currency} ${amount}`.trim()
+  return `本板块审核${label}${code}，核对付款人、收款人、金额币种、付款日期、用途及其与相关材料的一致性。当前材料信息：付款人 ${documentFieldText(document, 'remitter_name')}；收款人 ${documentFieldText(document, 'payee')}；金额/币种 ${amountText}；用途 ${documentFieldText(document, 'purpose')}。具体规则结论、风险与证据见下方。`
+}
+
+function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number): string {
+  if (sectionKey.startsWith('payment:')) return paymentDescription(payment, paymentIndex)
+  if (sectionKey === 'compliance') {
+    return '本板块审核全案合规与制裁相关规则，结合当前任务材料和适用依据核对。具体法规结论、风险与证据见下方。'
+  }
+  return '本板块审核提款指令与全案材料，关注金额、币种、用途、条款以及与支付指令和支持性材料的关系。具体规则结论、风险与证据见下方。'
+}
 
 /** Presentation only: explicit instance identity first; ambiguous legacy items remain case-wide. */
 export function partitionReview(findings: BusinessReviewFinding[], documents: DocumentOut[]) {
@@ -65,6 +109,7 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
     const paymentId = section.key.startsWith('payment:') ? Number(section.key.split(':')[1]) : null
     const paymentIndex = paymentId != null ? payments.findIndex(doc => doc.id === paymentId) : -1
     const scope = paymentId != null ? paymentIndex >= 0 ? `第${paymentIndex + 1}笔支付` : '支付' : section.key === 'compliance' ? '全案合规' : '提款与全案'
+    const payment = paymentIndex >= 0 ? payments[paymentIndex] : undefined
     const ids = [...new Set(section.items.flatMap(item => item.finding_ids))]
     const seen = new Set<string>()
     const points = section.items.map(item => ({ ...item,
@@ -76,9 +121,10 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
       return true
     })
       .sort((left, right) => (right.risk ? riskRank[right.risk] : 0) - (left.risk ? riskRank[left.risk] : 0))
+    const previewCount = points[0]?.text.length > 180 ? 1 : Math.min(2, points.length)
     const visiblePoints = review?.is_current ? points.filter(point => point.risk !== 'low') : points
     const foldedPoints = review?.is_current ? points.filter(point => point.risk === 'low') : []
-    return { key: section.key, scope, ids, points, visiblePoints, foldedPoints,
+    return { key: section.key, scope, description: sectionDescription(section.key, payment, paymentIndex), ids, points, previewCount, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
@@ -102,6 +148,7 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
         <button type="button" className="prs-brief-link" onClick={() => navigate(group.ids)}>
           <span className="prs-group-heading"><strong>{group.scope}</strong><span className="prs-brief-scope">{group.ids.length}项明细</span>
             {group.risk && <span className={`prs-risk prs-risk-${group.risk}`}>{riskLabels[group.risk]}</span>}</span>
+          <span className="prs-group-description">{group.description}</span>
           <span className="prs-brief-scope">查看本组明细</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
         </button>
         {group.visiblePoints.map(point => <button key={point.key} type="button" className="prs-brief-link prs-summary-point"
@@ -114,6 +161,14 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
             {group.foldedPoints.map(point =>
               <button key={point.key} type="button" className="prs-brief-link" onClick={() => navigate(point.finding_ids)}>
                 <span className="prs-risk prs-risk-low">{riskLabels.low}</span>
+                <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
+              </button>)}
+          </details>}
+        {(group.points.length > group.previewCount || group.points.some(point => point.text.length > 180)) &&
+          <details className="prs-other-points"><summary>{group.points.some(point => point.text.length > 180)
+            ? `完整审核要点 ${group.points.length} 项` : `其余审核要点 ${group.points.length - group.previewCount} 项`}</summary>
+            {group.points.slice(group.points.some(point => point.text.length > 180) ? 0 : group.previewCount).map(point =>
+              <button key={point.key} type="button" className="prs-brief-link" onClick={() => navigate(point.finding_ids)}>
                 <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
               </button>)}
           </details>}
