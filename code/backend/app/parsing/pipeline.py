@@ -2023,6 +2023,45 @@ class ParsingPipeline:
             doc=self._failed_upload(item,exc,digest)
         return doc
 
+    def _refresh_cached_upload_visual(self,item,document):
+        """Enrich cached source evidence with current targeted vision before SDK resolution.
+
+        Keep the content/OCR cache valid. The existing visual source basis, not
+        the age of a receipt, decides whether an image needs reading again.
+        Store only parser evidence here, before this upload's SDK decisions.
+        """
+        targets={'DRAWDOWN_INSTRUCTION':{'interest_rate'},
+                 'PAYMENT_INSTRUCTION':{'payment_account','amount_in_words','payee_bank_code'}}
+        keys=targets.get(document.get('type_code'))
+        if not keys or not (document.get('cache') or {}).get('reused'):return
+        from types import SimpleNamespace
+        from .selective_visual import refresh_visual_sources
+        # The same immutable parser fields used to create an import receipt
+        # supply registered OCR blocks. Current model answers never pick pages.
+        receipt=dict(source_sha256=document.get('source_sha256'),fields={
+            field['key']:dict(machine=deepcopy(field)) for field in document.get('fields') or []})
+        bound=SimpleNamespace(pdf_file=document.get('pdf_file'),fields={'_parsing':receipt})
+        before={f['key']:deepcopy(f.get('selective_visual')) for f in document.get('fields') or []}
+        try:
+            refresh_visual_sources(bound,document,field_resolution_definitions(document['type_code']),
+                set(),cfg=self.cfg,semantic=self.semantic,target_keys=keys)
+            updated=any((field.get('selective_visual') or {}).get('status')=='completed' and
+                        field.get('selective_visual')!=before.get(field['key'])
+                        for field in document.get('fields') or [])
+            if updated:
+                from .rule_fields import RULE_FIELD_SCHEMA_VERSION
+                version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
+                    item.get('type_code') or guess_type(item['filename']))
+                cached=deepcopy(document)
+                origin=cached.pop('cache',{}).get('from_run_id')
+                ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None).store(
+                    document['source_sha256'],self.cfg.ocr_provider,self.cfg.vision_model,version,cached,origin)
+        except Exception as exc:
+            # A local source/render/cache problem must not discard the original
+            # fields or prevent the ordinary SDK from resolving independent work.
+            document.setdefault('cleanup_diagnostics',[]).append(
+                dict(code='CACHED_VISUAL_REFRESH_FAILED',exception_type=type(exc).__name__))
+
     def parse(self,uploads:list[dict],run_id=None):
         documents=[];type_seq=defaultdict(int)
         timing=None
@@ -2086,6 +2125,7 @@ class ParsingPipeline:
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             from .classification import routing_metadata
             doc['classification']=routing_metadata(item, doc)
+            self._refresh_cached_upload_visual(item,doc)
         self.progress(stage='field_resolution',total_documents=len(uploads),completed_documents=len(documents))
         resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner,
                                       progress=self.progress)

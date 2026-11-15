@@ -165,7 +165,8 @@ def _refresh_payment_sources(bound,document,definitions,selected,*,cfg,semantic,
     return failures
 
 
-def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,semantic=None,render=None):
+def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,semantic=None,render=None,
+                           target_keys=None):
     """Append new visual sources before the shared SDK; persist reusable input basis.
 
     Injectable semantic/renderer are offline seams, not alternate product routes.
@@ -177,6 +178,7 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
     targets={'FACILITY_LETTER':{'borrowers'},'DRAWDOWN_INSTRUCTION':{'commitment','interest_rate'},
              'PAYMENT_INSTRUCTION':{'payment_account','amount_in_words','payee_bank_code'}}
     keys=targets.get(document.get('type_code'),set())-set(protected)
+    if target_keys is not None:keys &= set(target_keys)
     selected=[]
     for field in document.get('fields') or []:
         if field['key'] not in keys or field.get('value_origin')=='human':continue
