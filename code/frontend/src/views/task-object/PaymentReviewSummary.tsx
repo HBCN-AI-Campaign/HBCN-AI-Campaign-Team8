@@ -49,27 +49,37 @@ function documentFieldValue(document: DocumentOut, key: string): { value: unknow
 }
 
 function documentFieldText(document: DocumentOut, key: string): string {
-  const { value, provided } = documentFieldValue(document, key)
+  const { value } = documentFieldValue(document, key)
   const text = fieldValueText(key, value).trim()
-  return text && text !== '未识别' ? text : provided ? '未识别' : '未提供'
+  return text && text !== '未识别' ? text : ''
 }
 
 function paymentDescription(document: DocumentOut | undefined, index: number): string {
-  const label = index >= 0 ? `第${index + 1}笔支付指令` : '该支付指令'
-  if (!document) return `本板块审核${label}；对应材料未提供，付款人、收款人、金额币种和用途均未提供。具体规则结论、风险与证据见下方。`
-  const code = document.doc_code ? `（${document.doc_code}）` : ''
-  const amount = documentFieldText(document, 'amount')
-  const currency = documentFieldText(document, 'currency')
-  const amountText = amount === '未提供' && currency === '未提供' ? '未提供' : `${currency} ${amount}`.trim()
-  return `本板块审核${label}${code}，核对付款人、收款人、金额币种、付款日期、用途及其与相关材料的一致性。当前材料信息：付款人 ${documentFieldText(document, 'remitter_name')}；收款人 ${documentFieldText(document, 'payee')}；金额/币种 ${amountText}；用途 ${documentFieldText(document, 'purpose')}。具体规则结论、风险与证据见下方。`
+  const label = index >= 0 ? `第${index + 1}笔支付` : '该笔支付'
+  if (!document) return `${label}材料未提供。`
+  const payer = documentFieldText(document, 'remitter_name') || '付款人未识别'
+  const payee = documentFieldText(document, 'payee') || '收款人未识别'
+  const amount = documentFieldText(document, 'amount') || '金额未识别'
+  const currency = documentFieldText(document, 'currency') || '币种未识别'
+  const purpose = documentFieldText(document, 'purpose')
+  return `${label}：${payer} → ${payee}，${currency} ${amount}${purpose ? `，用于${purpose}` : ''}。`
 }
 
-function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number): string {
+function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number, documents: DocumentOut[]): string {
   if (sectionKey.startsWith('payment:')) return paymentDescription(payment, paymentIndex)
-  if (sectionKey === 'compliance') {
-    return '本板块审核全案合规与制裁相关规则，结合当前任务材料和适用依据核对。具体法规结论、风险与证据见下方。'
+  if (sectionKey === 'compliance') return '结合本案材料及适用依据，核对全案合规与制裁相关规则。'
+  const drawdowns = documents.filter(document => document.type_code === 'DRAWDOWN_INSTRUCTION')
+  const drawdown = drawdowns.length === 1 ? drawdowns[0] : undefined
+  if (drawdown) {
+    const borrower = documentFieldText(drawdown, 'borrower_name') || documentFieldText(drawdown, 'borrower')
+    const amount = documentFieldText(drawdown, 'amount')
+    const currency = documentFieldText(drawdown, 'currency')
+    const purpose = documentFieldText(drawdown, 'purpose')
+    if (borrower || amount || currency || purpose) {
+      return `本次提款：${borrower || '借款人未识别'}，${currency || '币种未识别'} ${amount || '金额未识别'}${purpose ? `，用于${purpose}` : ''}。结合全案材料核对提款条款及相关支付和支持性材料。`
+    }
   }
-  return '本板块审核提款指令与全案材料，关注金额、币种、用途、条款以及与支付指令和支持性材料的关系。具体规则结论、风险与证据见下方。'
+  return '结合提款指令与全案材料，核对金额、币种、用途、条款及相关支付和支持性材料。'
 }
 
 /** Presentation only: explicit instance identity first; ambiguous legacy items remain case-wide. */
@@ -121,10 +131,9 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
       return true
     })
       .sort((left, right) => (right.risk ? riskRank[right.risk] : 0) - (left.risk ? riskRank[left.risk] : 0))
-    const previewCount = points[0]?.text.length > 180 ? 1 : Math.min(2, points.length)
     const visiblePoints = review?.is_current ? points.filter(point => point.risk !== 'low') : points
     const foldedPoints = review?.is_current ? points.filter(point => point.risk === 'low') : []
-    return { key: section.key, scope, description: sectionDescription(section.key, payment, paymentIndex), ids, points, previewCount, visiblePoints, foldedPoints,
+    return { key: section.key, scope, description: sectionDescription(section.key, payment, paymentIndex, documents), ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
@@ -161,14 +170,6 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
             {group.foldedPoints.map(point =>
               <button key={point.key} type="button" className="prs-brief-link" onClick={() => navigate(point.finding_ids)}>
                 <span className="prs-risk prs-risk-low">{riskLabels.low}</span>
-                <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
-              </button>)}
-          </details>}
-        {(group.points.length > group.previewCount || group.points.some(point => point.text.length > 180)) &&
-          <details className="prs-other-points"><summary>{group.points.some(point => point.text.length > 180)
-            ? `完整审核要点 ${group.points.length} 项` : `其余审核要点 ${group.points.length - group.previewCount} 项`}</summary>
-            {group.points.slice(group.points.some(point => point.text.length > 180) ? 0 : group.previewCount).map(point =>
-              <button key={point.key} type="button" className="prs-brief-link" onClick={() => navigate(point.finding_ids)}>
                 <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
               </button>)}
           </details>}

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import TaskBusinessOverview, { type TaskBusinessOverviewProps } from '@/views/task-object/TaskBusinessOverview'
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, TaskDetail } from '@/types'
 afterEach(cleanup)
@@ -37,6 +37,7 @@ it('retains exact highest risk and unrated findings, and emits field identity', 
   const review = { is_current: true, findings } as BusinessReviewRun
   const p = props({ review })
   const view = render(<TaskBusinessOverview {...p} />)
+  fireEvent.click(screen.getByText('字段关联追溯 · 识别值与关联检查'))
   const button = screen.getByRole('button', { name: /金额 12,000.50/ })
   expect(button.className).toContain('tbo-risk-high')
   expect(button.textContent).toBe('金额12,000.50')
@@ -46,17 +47,17 @@ it('retains exact highest risk and unrated findings, and emits field identity', 
   view.rerender(<TaskBusinessOverview {...p} review={{ ...review, is_current: false }} />)
   expect(screen.getByRole('button', { name: /金额 12,000.50/ }).className).toContain('tbo-risk-unrated')
 })
-it('selects payment documents and preserves nonnumeric amounts', () => {
-  const p = props({ selectedDocumentId: null })
+it('preserves selected payment fields in the collapsed trace', () => {
+  const p = props({ selectedDocumentId: 30 })
   render(<TaskBusinessOverview {...p} />)
-  fireEvent.click(screen.getByRole('button', { name: 'PI' }))
-  expect(p.onSelectDocument).toHaveBeenCalledWith(detail.documents[2])
+  fireEvent.click(screen.getByText('字段关联追溯 · 识别值与关联检查'))
   expect(screen.getByText('含税金额待核实')).toBeTruthy()
 })
 it('shows a rule baseline before AI grading and lets actual AI escalation take precedence', () => {
   const checks = [{ rule_id: 'R13S01', detail: [['amount', 10, '', { doc_id: 10, field_key: 'amount' }]] }] as CheckResult[]
   const p = props({ checks })
   const view = render(<TaskBusinessOverview {...p} />)
+  fireEvent.click(screen.getByText('字段关联追溯 · 识别值与关联检查'))
   const button = screen.getByRole('button', { name: /金额 12,000.50/ })
   expect(button.textContent).toBe('金额12,000.50')
   expect(button.getAttribute('title')).toContain('规则基准 中风险')
@@ -69,24 +70,25 @@ it('shows a rule baseline before AI grading and lets actual AI escalation take p
   expect(button.className).toContain('tbo-risk-high')
 })
 
-it('adds only recognized registry facility facts to the existing full-case overview', () => {
-  const fol = { id: 40, type_code: 'FACILITY_LETTER', doc_code: 'FOL', fields: {
-    borrower: '例示借款人', facility: '循环贷款', facility_amount: '60000000',
-    allowed_currencies: ['CNY', 'USD'], utilization_currency: 'CNY或USD', purpose: '营运资金',
-    currency: 'SHOULD_NOT_APPEAR',
+it('removes the old business field overview while keeping review actions and field evidence', () => {
+  const fol = { id: 40, type_code: 'FACILITY_LETTER', doc_code: 'FOL', pdf_file: 'fol.pdf', fields: {
+    facility_amount: '60000000', allowed_currencies: ['CNY', 'USD'], purpose: '营运资金',
   } }
   const p = props({ detail: { ...detail, documents: [...detail.documents, fol] } as TaskDetail,
-    selectedDocumentId: null, onSelectFindings: vi.fn(), onExport: vi.fn(), onRefresh: vi.fn() })
+    selectedDocumentId: 40, onSelectFindings: vi.fn(), onExport: vi.fn(), onRefresh: vi.fn() })
   render(<TaskBusinessOverview {...p} />)
-
-  const overview = screen.getByRole('region', { name: '业务概况' })
-  expect(within(overview).getByRole('button', { name: /授信额度\s*60,000,000/ })).toBeTruthy()
-  expect(within(overview).getByRole('button', { name: /允许币种\s*CNY \/ USD/ })).toBeTruthy()
-  expect(within(overview).getByRole('button', { name: /授信品种\s*循环贷款/ })).toBeTruthy()
-  expect(within(overview).queryByRole('button', { name: /授信期限/ })).toBeNull()
-  expect(screen.queryByText('SHOULD_NOT_APPEAR')).toBeNull()
+  expect(screen.queryByRole('region', { name: '业务概况' })).toBeNull()
+  expect(screen.queryByRole('table')).toBeNull()
+  const trace = screen.getByText('字段关联追溯 · 识别值与关联检查').closest('details')!
+  expect(trace.open).toBe(false)
+  expect(trace.contains(screen.getByRole('button', { name: /授信额度/ }))).toBe(true)
   expect(screen.getByRole('button', { name: '导出明细' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy()
-  fireEvent.click(within(overview).getByRole('button', { name: /授信额度/ }))
+  fireEvent.click(screen.getByRole('button', { name: '深度思考' }))
+  expect(p.onSelectFindings).toHaveBeenCalledWith([])
+  fireEvent.click(screen.getByRole('button', { name: '查看原件' }))
+  expect(p.onViewDocument).toHaveBeenCalledWith(40)
+  fireEvent.click(screen.getByText('字段关联追溯 · 识别值与关联检查'))
+  fireEvent.click(screen.getByRole('button', { name: /授信额度 60,000,000/ }))
   expect(p.onSelectField).toHaveBeenCalledWith(fol, 'facility_amount', '授信额度')
+  expect(screen.getByRole('button', { name: /允许币种 CNY \/ USD/ })).toBeTruthy()
 })

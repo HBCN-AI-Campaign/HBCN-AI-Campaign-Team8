@@ -45,11 +45,6 @@ const labels: Record<string, string> = {
   tranches: '授信段明细', borrower_allocations: '借款人授信分配',
 }
 const requiredDrawdown = ['borrower', 'amount', 'currency', 'payment_account', 'date', 'drawdown_date', 'maturity_date', 'purpose', 'interest_period', 'interest_rate', 'disbursement_method']
-const overviewKeys = new Set(['borrower', 'borrower_name', 'facility', 'amount', 'currency', 'drawdown_date', 'purpose'])
-const facilityOverviewKeys = new Set([
-  'borrower', 'lender_branch', 'facility', 'facility_amount', 'allowed_currencies',
-  'utilization_currency', 'term', 'purpose', 'date', 'tranches',
-])
 const groups = ['主体', '金额与账户', '日期', '条款']
 const subject = new Set(['borrower', 'borrower_name', 'lender_branch', 'seller', 'buyer', 'remitter_name', 'payee', 'contract_no', 'order_no', 'invoice_no', 'bill_of_lading_no', 'proforma_invoice_no'])
 function groupFor(key: string) {
@@ -89,33 +84,14 @@ function keysFor(doc: DocumentOut) {
   }
   return [...keys]
 }
-function overviewFieldsFor(doc: DocumentOut) {
-  const fields = keysFor(doc).filter(key => overviewKeys.has(key))
-  return fields.filter(key => key !== 'borrower' || !fields.includes('borrower_name'))
-}
-
 export default function TaskBusinessOverview({ detail, selectedDocumentId, selectedField, review, checks, loading,
   onSelectField, onSelectDocument, onViewDocument, onLocateEvidence, onSelectFinding, onSelectFindings,
   paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: TaskBusinessOverviewProps) {
   const selected = detail?.documents.find(doc => doc.id === selectedDocumentId)
   const drawdowns = detail?.documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION') ?? []
-  const facilities = detail?.documents.filter(doc => doc.type_code === 'FACILITY_LETTER') ?? []
   const documents = selectedDocumentId == null ? drawdowns : selected ? [selected] : []
-  const payments = detail?.documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION') ?? []
   const findings = review?.is_current ? review.findings : []
-  const showPayments = selectedDocumentId == null || selected?.type_code === 'DRAWDOWN_INSTRUCTION'
-  const overviewDrawdowns = selectedDocumentId == null ? drawdowns : selected && selected.type_code === 'DRAWDOWN_INSTRUCTION' ? [selected] : []
-  const overviewFacilities = selectedDocumentId == null ? facilities : selected?.type_code === 'FACILITY_LETTER' ? [selected] : []
-  const overviewPayments = showPayments ? payments : selected && selected.type_code === 'PAYMENT_INSTRUCTION' ? [selected] : []
-  const overviewKeysByDocument = new Map<number, Set<string>>()
-  for (const doc of overviewDrawdowns) overviewKeysByDocument.set(doc.id, new Set(overviewFieldsFor(doc)))
-  for (const doc of overviewFacilities) {
-    overviewKeysByDocument.set(doc.id, new Set(keysFor(doc).filter(key =>
-      facilityOverviewKeys.has(key) && textFor(doc, key) !== '未识别')))
-  }
-  const paymentOverviewKeys = ['remitter_name', 'payee', 'amount', 'currency', 'payment_date', 'purpose']
-  for (const doc of overviewPayments) overviewKeysByDocument.set(doc.id, new Set(paymentOverviewKeys))
-  function field(doc: DocumentOut, key: string, compact = false) {
+  function field(doc: DocumentOut, key: string) {
     const label = labelFor(doc, key)
     const related = findingsForScopeWithChecks(findings, checks, { docId: doc.id, fieldKey: key })
     const risk = highestRisk(related)
@@ -131,7 +107,7 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       aria-pressed={active} onClick={() => onSelectField(doc, key, label)}>
       <span className="tbo-label">{label}</span><span className="tbo-value">{long ? `${text.slice(0, 160)}…` : text}</span>
     </button>
-    return long && !compact ? <div className="tbo-long-field" key={key}>
+    return long ? <div className="tbo-long-field" key={key}>
       {button}<details><summary>展开{label}全文</summary><p>{text}</p></details>
     </div> : button
   }
@@ -140,34 +116,6 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
       {selected && <button type="button" className="tbo-original" disabled={!selected.pdf_file} onClick={() => onViewDocument(selected.id)}>{selected.pdf_file ? '查看原件' : '无原件'}</button>}
     </header>
     <div className="tbo-body">
-      {(overviewFacilities.length > 0 || overviewDrawdowns.length > 0 || overviewPayments.length > 0 || (detail && selectedDocumentId == null && !drawdowns.length)) &&
-        <section className="tbo-business-overview" aria-label="业务概况">
-          <h2>业务概况</h2>
-          {overviewFacilities.map(doc => {
-            const keys = [...(overviewKeysByDocument.get(doc.id) ?? [])]
-            return keys.length > 0 ? <article key={doc.id} className="tbo-overview-facility">
-              <div className="tbo-document-heading"><strong>{typeLabel(doc.type_code)}</strong><span>{doc.doc_code}</span></div>
-              <div className="tbo-fields">{keys.map(key => field(doc, key))}</div>
-            </article> : null
-          })}
-          {overviewDrawdowns.map(doc => {
-            const keys = overviewFieldsFor(doc)
-            return <article key={doc.id} className="tbo-overview-drawdown">
-              <div className="tbo-document-heading"><strong>{typeLabel(doc.type_code)}</strong><span>{doc.doc_code}</span></div>
-              <div className="tbo-fields">{keys.map(key => field(doc, key))}</div>
-            </article>
-          })}
-          {detail && selectedDocumentId == null && !drawdowns.length &&
-            <p className="tbo-fallback">任务信息（非材料字段）：借款人 {detail.borrower || '未识别'} · 提款金额 {detail.drawdown_amount == null ? '未识别' : `${detail.drawdown_currency || ''} ${moneyText(detail.drawdown_amount)}`}</p>}
-          {overviewPayments.length > 0 && <div className="tbo-payments"><h3>支付概况 <span>{overviewPayments.length} 份支付指令材料</span></h3>
-            <div className="tbo-table-wrap"><table><thead><tr><th>支付材料</th><th>汇款人</th><th>收款人</th><th>金额 / 币种</th><th>付款日期</th><th>用途</th></tr></thead>
-              <tbody>{overviewPayments.map(doc => <tr key={doc.id}><td><button type="button" className="tbo-payment-link" onClick={() => onSelectDocument(doc)}>{doc.doc_code || typeLabel(doc.type_code)}</button></td>
-                {['remitter_name', 'payee', 'amount', 'payment_date', 'purpose'].map(key => <td key={key}>
-                  {key === 'amount' ? <div className="tbo-money-cell">{field(doc, key, true)}{field(doc, 'currency', true)}</div> : field(doc, key, true)}
-                </td>)}
-              </tr>)}</tbody></table></div>
-          </div>}
-        </section>}
       <PaymentReviewSummary documents={detail?.documents ?? []} review={review} checks={checks}
         selectedDocumentId={selectedDocumentId} onViewDocument={onViewDocument} onSelectDocument={onSelectDocument}
         onLocateEvidence={onLocateEvidence} onSelectFinding={onSelectFinding} onSelectFindings={onSelectFindings}
@@ -183,11 +131,10 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
         <div className="tbo-document-heading"><h2>{typeLabel(doc.type_code)}</h2><span>{doc.doc_code}</span>
           {!selected && <button type="button" className="tbo-original" disabled={!doc.pdf_file} onClick={() => onViewDocument(doc.id)}>{doc.pdf_file ? '查看原件' : '无原件'}</button>}
         </div>
-        {groups.map(group => { const overviewKeysForDocument = overviewKeysByDocument.get(doc.id) ?? new Set<string>()
-          const keys = keysFor(doc).filter(key => groupFor(key) === group && !overviewKeysForDocument.has(key))
+        {groups.map(group => { const keys = keysFor(doc).filter(key => groupFor(key) === group)
           return keys.length ? <div className="tbo-group" key={group}><h3>{group}</h3><div className="tbo-fields">{keys.map(key => field(doc, key))}</div></div> : null
         })}
-        {!keysFor(doc).some(key => !overviewKeysByDocument.get(doc.id)?.has(key)) && <p className="tbo-note">暂无其他字段关联追溯</p>}
+        {!keysFor(doc).length && <p className="tbo-note">暂无字段关联追溯</p>}
       </article>)}
       </details>
     </div>

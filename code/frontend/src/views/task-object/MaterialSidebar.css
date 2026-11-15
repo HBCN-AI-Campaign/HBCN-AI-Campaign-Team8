@@ -3,7 +3,7 @@
 .mt-toolbar strong { flex:0 0 auto; font-size:12px; }
 .mt-toolbar .ant-input-search { flex:1 1 90px; min-width:60px; }
 .mt-tree { min-height:0; overflow:auto; }
-.mt-tree-row { display:flex; align-items:center; gap:5px; min-width:0; min-height:32px; padding:3px 5px 3px 8px; border-bottom:1px solid #f0f1f3; outline:none; cursor:pointer; }
+.mt-tree-row { position:relative; display:flex; align-items:center; gap:5px; min-width:0; min-height:32px; padding:3px 5px 3px 8px; border-bottom:1px solid #f0f1f3; outline:none; cursor:pointer; }
 .mt-tree-row:hover { background:#f5f7fa; }
 .mt-tree-row:focus-visible { box-shadow:inset 0 0 0 2px #3985c6; }
 .mt-tree-row.selected { background:#eaf2fa; box-shadow:inset 3px 0 #176b87; }
@@ -15,14 +15,16 @@
 .mt-no-original { flex:0 0 auto; color:#78838b; font-size:10px; }
 .mt-open-original { flex:0 0 26px; width:26px; height:26px; padding:0; color:#526670; }
 .mt-open-original:disabled { color:#a8b0b5; }
-.mt-tree-row.material:has(.mt-material-actions) { display:grid; grid-template-columns:18px minmax(0,1fr) 26px; column-gap:5px; row-gap:0; }
-.mt-tree-row.material:has(.mt-material-actions) > .mt-caret,
-.mt-tree-row.material:has(.mt-material-actions) > .mt-caret-placeholder { grid-column:1; grid-row:1; }
-.mt-tree-row.material:has(.mt-material-actions) > .mt-tree-label { grid-column:2; grid-row:1; }
-.mt-tree-row.material:has(.mt-material-actions) > .mt-open-original { grid-column:3; grid-row:1; }
-.mt-tree-row.material:has(.mt-material-actions) > .mt-no-original { grid-column:2; grid-row:3; }
-.mt-material-actions { grid-column:2 / 4; grid-row:2; justify-self:start; }
-.mt-material-actions .ant-btn { height:24px; padding-inline:0; font-size:12px; }
-.mt-tree-row[draggable="true"] { cursor:grab; }
-.mt-tree-row.drop-target { background:#e6f4ff; box-shadow:inset 0 0 0 2px #1677ff; }
+.mt-tree-guides { position:absolute; inset:0; pointer-events:none; }
+.mt-tree-guide { position:absolute; top:0; bottom:0; width:0; border-left:1px solid #d8e0e5; }
+.mt-tree-guide.current { bottom:50%; }
+.mt-tree-guide.current.continues { bottom:0; }
+.mt-tree-guide.current::after { content:""; position:absolute; left:0; bottom:50%; width:10px; border-bottom:1px solid #d8e0e5; }
 .mt-association-controls { display:flex; flex-direction:column; gap:8px; padding:12px 4px; border-top:1px solid #e8e8e8; font-size:12px; }
+.mt-management-drawer .ant-drawer-body { padding:16px 20px; }
+.mt-management-pane { display:flex; flex-direction:column; gap:12px; }
+.mt-management-pane > p { margin:0; }
+.mt-auto-review { display:flex; align-items:center; gap:8px; padding:8px 0; }
+.mt-association-group { padding:12px; border:1px solid #e8edf0; border-radius:6px; }
+.mt-managed-document { display:flex; flex-direction:column; gap:10px; padding:14px; border:1px solid #e8edf0; border-radius:6px; margin-top:12px; }
+.mt-managed-document > span { color:#687780; font-size:12px; }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Modal, Select, Space, Switch, Tooltip } from 'antd'
-import { DownOutlined, EyeOutlined, RightOutlined } from '@ant-design/icons'
+import { Alert, Button, Drawer, Empty, Input, Select, Space, Switch, Tabs, Tooltip } from 'antd'
+import { DownOutlined, EyeOutlined, RightOutlined, SettingOutlined } from '@ant-design/icons'
 import type { BusinessReviewFinding, CheckResult, DocumentOut, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { typeLabel } from '@/utils'
 import type { GraphNode, SupportNode } from './hooks/useObjectGraph'
@@ -48,11 +48,13 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
   const [choices, setChoices] = useState<Record<number, number[]>>({})
   const [saving, setSaving] = useState(false)
   const [changingMode, setChangingMode] = useState(false)
-  const [associationOpen, setAssociationOpen] = useState(false)
+  const [managementOpen, setManagementOpen] = useState(false)
+  const [managementTab, setManagementTab] = useState('association')
+  const [managementDocId, setManagementDocId] = useState<number | null>(null)
   const [saveError, setSaveError] = useState('')
   useEffect(() => {
-    if (!associationOpen) setChoices(Object.fromEntries((association?.groups ?? []).map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
-  }, [association, associationOpen])
+    if (!managementOpen) setChoices(Object.fromEntries((association?.groups ?? []).map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
+  }, [association, managementOpen])
   const editable = canEditAssociation && !!association && !associationLoading && !saving && !changingMode
   const dirty = !!association?.groups.some(group => {
     const current = choices[group.payment_doc_id] ?? group.material_doc_ids
@@ -125,12 +127,15 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
     return !term || matches || children?.length ? [{ ...item, children }] : []
   })
   const visibleTree = term ? filterTree(tree) : tree
-  const visibleRows: { item: TreeItem; depth: number; parent?: TreeItem }[] = []
-  const flatten = (items: TreeItem[], depth = 0, parent?: TreeItem) => {
-    for (const item of items) {
-      visibleRows.push({ item, depth, parent })
-      if (item.children?.length && (term || !collapsed.has(item.key))) flatten(item.children, depth + 1, item)
-    }
+  const visibleRows: { item: TreeItem; depth: number; parent?: TreeItem; ancestorSiblings: boolean[]; hasNextSibling: boolean }[] = []
+  const flatten = (items: TreeItem[], depth = 0, parent?: TreeItem, ancestorSiblings: boolean[] = []) => {
+    items.forEach((item, index) => {
+      const hasNextSibling = index < items.length - 1
+      visibleRows.push({ item, depth, parent, ancestorSiblings, hasNextSibling })
+      if (item.children?.length && (term || !collapsed.has(item.key))) {
+        flatten(item.children, depth + 1, item, [...ancestorSiblings, hasNextSibling])
+      }
+    })
   }
   flatten(visibleTree)
 
@@ -147,9 +152,35 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
   const focusRow = (key?: string) => {
     if (key) rowRefs.current.get(key)?.focus()
   }
+  const managementDoc = documents.find(document => document.id === managementDocId) ?? null
+  const managementDocTargets = managementDoc
+    ? association?.groups.filter(group => group.material_doc_ids.includes(managementDoc.id)).map(group => group.payment_doc_code) ?? []
+    : []
+  const openManagement = (tab = 'association') => {
+    setManagementTab(tab)
+    setManagementDocId(association?.materials[0]?.doc_id ?? documents[0]?.id ?? null)
+    setChoices(Object.fromEntries((association?.groups ?? []).map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
+    setSaveError('')
+    setManagementOpen(true)
+  }
+  const saveAssociation = async () => {
+    if (!association || !onSaveAssociation) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await onSaveAssociation({ groups: association.groups.map(group => ({
+        payment_doc_id: group.payment_doc_id,
+        material_doc_ids: choices[group.payment_doc_id] ?? group.material_doc_ids,
+      })), confirm: true, run_review: waiting })
+      setManagementOpen(false)
+    } catch {
+      setSaveError('关联保存未完成，请重试；当前选择已保留。')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return <div className="material-sidebar mt-sidebar">
-    {canManageMaterials && <Button type="primary" block onClick={onAddMaterial}>新增材料</Button>}
     <div className="mt-toolbar">
       <strong>{new Set(documents.map(doc => doc.id)).size} 份材料</strong>
       <Input.Search aria-label="搜索材料" placeholder="搜索材料" allowClear size="small" value={query} onChange={event => setQuery(event.target.value)} />
@@ -160,7 +191,7 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
     </div>
     {!documents.length ? <Empty description="暂无材料" /> : <div className="mt-tree" role="tree" aria-label="案件材料">
       {!visibleRows.length && <Empty description="没有匹配的材料" />}
-      {visibleRows.map(({ item, depth, parent }, index) => {
+      {visibleRows.map(({ item, depth, parent, ancestorSiblings, hasNextSibling }, index) => {
         const doc = item.doc
         const selected = Boolean(doc && selectedId === doc.id)
         const hasChildren = Boolean(item.children?.length)
@@ -203,16 +234,18 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
             }
           }}
         >
+          <span className="mt-tree-guides" aria-hidden="true">
+            {ancestorSiblings.map((continues, guideIndex) => continues && <i key={guideIndex}
+              className="mt-tree-guide" style={{ left: 8 + guideIndex * 14 }} />)}
+            {depth > 0 && <i className={`mt-tree-guide current${hasNextSibling ? ' continues' : ''}`}
+              style={{ left: 8 + (depth - 1) * 14 }} />}
+          </span>
           {hasChildren ? <button type="button" className="mt-caret" aria-label={`${isCollapsed ? '展开' : '收起'}${item.label}`}
             onClick={event => { event.stopPropagation(); toggle(item.key) }}>
             {isCollapsed ? <RightOutlined /> : <DownOutlined />}
           </button> : <span className="mt-caret-placeholder" />}
           <span className="mt-tree-label">{item.label}</span>
           {doc && !doc.pdf_file && <span className="mt-no-original">无原件</span>}
-          {doc && canManageMaterials && <Space className="mt-material-actions" size={12} onClick={event => event.stopPropagation()}>
-            <Button type="link" size="small" aria-label={`替换${item.label}`} onClick={() => onReplaceMaterial?.(doc)}>替换</Button>
-            <Button type="link" size="small" danger aria-label={`删除${item.label}`} onClick={() => onRemoveMaterial?.(doc)}>删除</Button>
-          </Space>}
           {doc && <Tooltip title={doc.pdf_file ? '打开原件' : '该材料没有原件 PDF'}>
             <Button type="text" size="small" className="mt-open-original" aria-label={`打开原件：${item.label}`}
               disabled={!doc.pdf_file || !onOpenOriginal}
@@ -223,51 +256,57 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
       })}
     </div>}
     {associationError && <Alert type="error" showIcon message={associationError} />}
-    {association && <div className="mt-association-controls">
-      <label><Switch size="small" aria-label="关联完成后自动继续审核" checked={!association.required}
-        disabled={!editable || dirty || !onAssociationModeChange} loading={changingMode}
-        onChange={async checked => {
-          setChangingMode(true)
-          try { await onAssociationModeChange?.(!checked) } finally { setChangingMode(false) }
-        }} /> 关联完成后自动继续审核</label>
-      {(associationLoading || !canEditAssociation) && <span className="muted">{associationLoading ? '处理中，完成后可调整关联。' : '当前为只读查看。'}</span>}
-      {canEditAssociation && <Button block disabled={!editable} onClick={() => {
-        setChoices(Object.fromEntries(association.groups.map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
-        setSaveError(''); setAssociationOpen(true)
-      }}>设置材料关联</Button>}
-      {waiting && canEditAssociation && <Button type="primary" block disabled={!editable} onClick={() => {
-        setChoices(Object.fromEntries(association.groups.map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
-        setSaveError(''); setAssociationOpen(true)
-      }}>确认关联并继续审核</Button>}
-      <Modal title="设置材料关联" open={associationOpen} destroyOnHidden
-        onCancel={() => { if (!saving) setAssociationOpen(false) }} maskClosable={!saving} closable={!saving}
-        okText={waiting ? '确认关联并继续审核' : '保存关联'} cancelText="取消" confirmLoading={saving}
-        okButtonProps={{ disabled: !editable || (!dirty && !waiting) || !onSaveAssociation }}
-        cancelButtonProps={{ disabled: saving }}
-        onOk={async () => {
-          if (!onSaveAssociation) return
-          setSaving(true); setSaveError('')
-          try {
-            await onSaveAssociation({ groups: association.groups.map(group => ({
-              payment_doc_id: group.payment_doc_id, material_doc_ids: choices[group.payment_doc_id] ?? group.material_doc_ids,
-            })), confirm: true, run_review: waiting })
-            setAssociationOpen(false)
-          } catch { setSaveError('关联保存未完成，请重试；当前选择已保留。') }
-          finally { setSaving(false) }
-        }}>
-        <p>为每笔支付选择支持材料。同一材料可以用于多笔支付；授信和提款材料仍按全案审核。</p>
-        {!association.groups.length && <Alert type="info" message="当前没有支付指令分组，可先新增支付指令材料。" />}
-        {association.groups.map(group => <div key={group.payment_doc_id} style={{ marginBottom: 16 }}>
-          <strong>支付指令 · {group.payment_doc_code}</strong>
-          <Select mode="multiple" showSearch optionFilterProp="searchText" aria-label={`${group.payment_doc_code}关联材料`}
-            placeholder="选择合同、订单、发票、运单或报关材料" style={{ width: '100%', marginTop: 8 }}
-            disabled={saving} value={choices[group.payment_doc_id] ?? group.material_doc_ids}
-            options={association.materials.map(material => ({ value: material.doc_id, label: material.label,
-              searchText: material.search_text || material.label }))}
-            onChange={ids => setChoices(previous => ({ ...previous, [group.payment_doc_id]: ids }))} />
-        </div>)}
-        {saveError && <Alert type="error" showIcon message={saveError} />}
-      </Modal>
+    {(association || canManageMaterials) && <div className="mt-association-controls">
+      {(associationLoading || !canEditAssociation) && association && <span className="muted">{associationLoading ? '处理中，完成后可调整关联。' : '当前为只读查看。'}</span>}
+      <Button block icon={<SettingOutlined />} disabled={associationLoading && !canManageMaterials}
+        onClick={() => openManagement(association ? 'association' : 'materials')}>管理材料与关联</Button>
     </div>}
+    <Drawer title="管理材料与关联" open={managementOpen} placement="right" width="min(720px, 94vw)"
+      destroyOnClose onClose={() => { if (!saving) setManagementOpen(false) }} maskClosable={!saving} closable={!saving}
+      className="mt-management-drawer">
+      <Tabs activeKey={managementTab} onChange={setManagementTab} items={[
+        ...(association ? [{ key: 'association', label: '关联关系', children: <div className="mt-management-pane">
+          <p className="muted">按每笔支付指令选择支持材料。同一材料可关联多笔；授信和提款材料仍按全案使用。</p>
+          <label className="mt-auto-review"><Switch size="small" aria-label="关联完成后自动继续审核" checked={!association.required}
+            disabled={!editable || dirty || !onAssociationModeChange} loading={changingMode}
+            onChange={async checked => {
+              setChangingMode(true)
+              try { await onAssociationModeChange?.(!checked) } finally { setChangingMode(false) }
+            }} /> 关联完成后自动继续审核</label>
+          {!association.groups.length && <Alert type="info" message="当前没有支付指令分组。" />}
+          {association.groups.map(group => <div key={group.payment_doc_id} className="mt-association-group">
+            <strong>支付指令 · {group.payment_doc_code}</strong>
+            <Select mode="multiple" showSearch optionFilterProp="searchText" aria-label={`${group.payment_doc_code}关联材料`}
+              placeholder="选择合同、订单、发票、运单或报关材料" style={{ width: '100%', marginTop: 8 }}
+              disabled={!editable} value={choices[group.payment_doc_id] ?? group.material_doc_ids}
+              options={association.materials.map(material => ({ value: material.doc_id, label: material.label,
+                searchText: material.search_text || material.label }))}
+              onChange={ids => setChoices(previous => ({ ...previous, [group.payment_doc_id]: ids }))} />
+          </div>)}
+          {saveError && <Alert type="error" showIcon message={saveError} />}
+          {canEditAssociation && <Button type="primary" block loading={saving}
+            disabled={!editable || (!dirty && !waiting) || !onSaveAssociation} onClick={() => void saveAssociation()}>
+            {waiting ? '确认关联并继续审核' : '保存关联'}
+          </Button>}
+        </div> }] : []),
+        ...(canManageMaterials ? [{ key: 'materials', label: '材料文件', children: <div className="mt-management-pane">
+          <p className="muted">在这里新增、替换或从本案移出材料；从本案移出不会删除历史原件。</p>
+          <Button type="primary" block onClick={() => { setManagementOpen(false); onAddMaterial?.() }}>新增材料</Button>
+          {!!documents.length && <Select showSearch optionFilterProp="label" aria-label="选择要管理的材料"
+            placeholder="选择一份材料" style={{ width: '100%', marginTop: 16 }} value={managementDoc?.id}
+            options={documents.map(document => ({ value: document.id, label: `${materialDisplayName(document, documents)} · ${document.doc_code}` }))}
+            onChange={setManagementDocId} />}
+          {managementDoc && <div className="mt-managed-document">
+            <strong>{materialDisplayName(managementDoc, documents)}</strong>
+            <span>{managementDoc.doc_code}</span>
+            <span>当前关联：{managementDocTargets.length ? managementDocTargets.join('、') : '未关联支付指令或按全案使用'}</span>
+            <Space wrap>
+              <Button disabled={!canManageMaterials} onClick={() => { setManagementOpen(false); onReplaceMaterial?.(managementDoc) }}>替换这份材料</Button>
+              <Button danger disabled={!canManageMaterials} onClick={() => onRemoveMaterial?.(managementDoc)}>从本案移出</Button>
+            </Space>
+          </div>}
+        </div> }] : []),
+      ]} />
+    </Drawer>
   </div>
 }

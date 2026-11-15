@@ -53,21 +53,8 @@
 .tbo-long-field { min-width: 0; }
 .tbo-long-field details { min-width: 0; overflow-wrap: anywhere; }
 .tbo-long-field details p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.tbo-field:focus-visible, .tbo-original:focus-visible, .tbo-payment-link:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
-.tbo-payments h3 > span { font-size: 11px; font-weight: 400; color: #68758a; }
-.tbo-table-wrap { overflow-x: auto; border: 1px solid #e9edf3; border-radius: 6px; }
-.tbo table { width: 100%; border-collapse: collapse; font-size: 11px; }
-.tbo th { text-align: left; font-weight: 500; background: #fafbfd; color: #68758a; padding: 5px 8px; white-space: nowrap; }
-.tbo td { padding: 5px 8px; border-top: 1px solid #e8ecf2; vertical-align: middle; min-width: 80px; }
-.tbo .tbo-payments td .tbo-field { display: block; padding: 0 4px; min-height: 24px; font-size: 11px; border-bottom: 0; }
-.tbo td .tbo-label { display: none; }
-.tbo td .tbo-value { font-size: 11px; }
-.tbo-payment-link { border: 0; background: none; color: #3562a0; font: inherit; padding: 3px 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.tbo-money-cell { display: flex; align-items: center; gap: 4px; }
-.tbo .tbo-money-cell .tbo-field { width: auto; flex: 0 1 auto; }
-.tbo-currency { display: inline-flex; align-items: center; font-size: 11px; color: #68758a; margin: 0; }
-.tbo-note, .tbo-fallback { font-size: 12px; color: #68758a; line-height: 1.7; margin: 8px 0; }
-.tbo-fallback { background: #f7f9fc; border-radius: 7px; padding: 10px; }
+.tbo-field:focus-visible, .tbo-original:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
+.tbo-note { font-size: 12px; color: #68758a; line-height: 1.7; margin: 8px 0; }
 .tbo-trace { margin-top: 18px; border-top: 1px solid #e8ecf2; padding-top: 12px; }
 .tbo-trace > summary { font-size: 12px; color: #56677e; cursor: pointer; padding: 6px 0; }
 .tbo-trace[open] > summary { margin-bottom: 12px; }

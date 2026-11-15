@@ -13,11 +13,11 @@ import tarfile
 ROOT=Path(__file__).resolve().parents[2]
 ROOTS=['code/backend','code/frontend','code/assistant-runtime','code/assistant-sdk','code/rag-service',
     'database/material/checklist_rules.json','database/material/field_source_context.json',
-    'database/material/rule_risk_baseline.json',
+    'database/material/rule_risk_baseline.json','database/material/demo_commitment_templates.json',
     'docs/integration/第八套规则到网站finding映射-20261026.json']
 REQUIRED=['code/backend/app/main.py','code/backend/requirements-assistant.txt',
     'code/frontend/package-lock.json','code/assistant-runtime/bun.lock',
-    'code/assistant-sdk/pyproject.toml','code/rag-service/requirements.txt',*ROOTS[-4:]]
+    'code/assistant-sdk/pyproject.toml','code/rag-service/requirements.txt',*ROOTS[-5:]]
 
 
 def allowed(name):
@@ -38,7 +38,7 @@ def allowed(name):
         return len(p.parts)>2 and p.parts[2] not in {'tests','examples','build'} and not any(part.endswith('.egg-info') for part in p.parts)
     if p.parts[:2]==('code','rag-service'):
         return len(p.parts)>2 and (p.parts[2] in {'app','contracts','ui'} or len(p.parts)==3 and p.name.startswith('requirements'))
-    return name in ROOTS[-4:]
+    return name in ROOTS[-5:]
 
 
 def main():
@@ -57,6 +57,9 @@ def main():
         for member in source:
             if not member.isfile() or not allowed(member.name):continue
             selected[member.name]=source.extractfile(member).read()
+    # git archive can apply core.autocrlf; preserve this template's exact Git blob.
+    template='database/material/demo_commitment_templates.json'
+    selected[template]=subprocess.check_output(['git','cat-file','blob',args.commit+':'+template],cwd=ROOT)
     assert all(name in selected for name in REQUIRED),'Required runtime asset absent from the selected commit'
     assert any(x.startswith('code/assistant-runtime/.opencode/skills/') for x in selected),'Runtime skills absent'
     assert any(x.startswith('code/backend/assistant-skills/') for x in selected),'Backend skills absent'
