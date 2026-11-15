@@ -148,16 +148,49 @@ test("legacy payload.documents without a code list retains both inline and sidec
   expect(queryBusinessEvidence(prepareBusinessEvidence(scoped), { query: "payment", doc_code: "SYNTH-PAY" }).match_count).toBe(1)
 })
 
-test("the actual request stream limit counts UTF-8 bytes and keeps the existing 4 MB boundary", async () => {
-  expect(maxBodyBytes).toBe(4_000_000)
-  const exact = "中".repeat(1_333_333) + "x"
+test("the actual request stream limit counts UTF-8 bytes at the bounded 8 MB boundary", async () => {
+  expect(maxBodyBytes).toBe(8_000_000)
+  const exact = "中".repeat(Math.floor(maxBodyBytes / 3)) + "x".repeat(maxBodyBytes % 3)
   expect(Buffer.byteLength(exact, "utf8")).toBe(maxBodyBytes)
   expect(await admittedBody(exact)).toBe(exact)
   expect(await admittedBody(exact + "x")).toBeNull()
 })
 
+test("the two run17 rejected batch sizes admit complete synthetic UTF-8 envelopes", async () => {
+  // Only measured byte counts are reused; no private originals or answers.
+  for (const size of [4_018_267, 4_018_364]) {
+    const input = envelope({ ...payload(), synthetic_padding: "" })
+    const available = size - Buffer.byteLength(JSON.stringify(input), "utf8")
+    input.business_payload.synthetic_padding = "中".repeat(Math.floor(available / 3)) + "x".repeat(available % 3)
+    const body = JSON.stringify(input)
+    expect(Buffer.byteLength(body, "utf8")).toBe(size)
+    const admitted = await admittedBody(body)
+    expect(admitted).toBe(body)
+    expect(parse(JSON.parse(admitted!)).business_evidence.entries.length).toBeGreaterThan(0)
+  }
+})
+
+test("oversize requests return 413 before starting an SDK host or model", async () => {
+  let hosts = 0
+  for (const request of [
+    new Request("https://synthetic.invalid/runs", { method: "POST", headers: { "content-length": String(maxBodyBytes + 1) }, body: "x" }),
+    new Request("https://synthetic.invalid/runs", { method: "POST", body: "x".repeat(maxBodyBytes + 1) }),
+  ]) {
+    const response = await runInNewContext(fragment("async function handleRun(", "\nworkspace =") + "\nhandleRun(request)", {
+      request, Response, TextDecoder, Uint8Array, MAX_BODY_BYTES: maxBodyBytes,
+      validToken: () => true, configured: () => true,
+      readLimitedBody: (input: Request) => runInNewContext(fragment("async function readLimitedBody(", "function runtimePlugin(")
+        + "\nreadLimitedBody(request)", { request: input, MAX_BODY_BYTES: maxBodyBytes, TextDecoder, Uint8Array }),
+      getHost: () => { hosts++; throw Error("Oversize input must not start a host") },
+    })
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({ detail: "Request is too large" })
+  }
+  expect(hosts).toBe(0)
+})
+
 if (process.env.HBCN_R24_PRIVATE_REQUEST && process.env.HBCN_R24_SIZING_CONTEXT && process.env.HBCN_R24_SIZE_RECEIPT) {
-  test("saved real R24S07 seven-document request fits the unchanged byte limit after deduplicating the wire contract", async () => {
+  test("saved real R24S07 seven-document request fits the bounded byte limit after deduplicating the wire contract", async () => {
     // Private authorized originals stay outside this repository and never print.
     const raw = readFileSync(process.env.HBCN_R24_PRIVATE_REQUEST!, "utf8")
     const saved = JSON.parse(raw)
@@ -177,10 +210,10 @@ if (process.env.HBCN_R24_PRIVATE_REQUEST && process.env.HBCN_R24_SIZING_CONTEXT 
     const sizes = { duplicated: Buffer.byteLength(oldBody, "utf8"), selected_codes: Buffer.byteLength(newBody, "utf8"),
       empty_visible_codes: Buffer.byteLength(emptyBody, "utf8") }
     expect(sizes).toEqual(context.python_httpx_utf8_bytes)
-    expect(sizes.duplicated).toBeGreaterThan(maxBodyBytes)
+    expect(sizes.duplicated).toBeGreaterThan(sizes.selected_codes)
     expect(sizes.selected_codes).toBeLessThan(maxBodyBytes)
     expect(sizes.empty_visible_codes).toBeLessThan(maxBodyBytes)
-    expect((await admittedBody(oldBody)) === null).toBe(true)
+    expect((await admittedBody(oldBody)) === null).toBe(sizes.duplicated > maxBodyBytes)
     expect(parse(JSON.parse((await admittedBody(newBody))!)).business_evidence.entries.length).toBeGreaterThan(0)
     const emptyRun = parse(JSON.parse((await admittedBody(emptyBody))!))
     const emptyView = emptyRun.business_evidence.view.input ?? emptyRun.business_evidence.view
@@ -194,7 +227,7 @@ if (process.env.HBCN_R24_PRIVATE_REQUEST && process.env.HBCN_R24_SIZING_CONTEXT 
       sender_serialization: `Python HTTPX ${context.httpx_version} Request.content, locally constructed without sending`,
       body_sha256: Object.fromEntries(Object.entries({ duplicated: oldBody, selected_codes: newBody, empty_visible_codes: emptyBody })
         .map(([key, value]) => [key, createHash("sha256").update(value, "utf8").digest("hex")])),
-      assertions: { original_rejected_by_stream_limit: true, compact_accepted: true, empty_visible_accepted: true,
+      assertions: { original_rejected_by_stream_limit: sizes.duplicated > maxBodyBytes, compact_accepted: true, empty_visible_accepted: true,
         first_directory_document_count: 7, authorized_sources_available: true } }
     writeFileSync(process.env.HBCN_R24_SIZE_RECEIPT!, JSON.stringify(receipt, null, 2))
     process.stdout.write(`Saved R24S07 UTF-8 bytes: ${JSON.stringify(sizes)}; limit=${maxBodyBytes}\n`)

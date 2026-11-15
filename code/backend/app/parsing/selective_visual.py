@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 import hashlib
+import inspect
 import json
 
 from .contracts import Block, Page, ParseError
@@ -59,6 +60,111 @@ def _context(number,page_count,limit):
     return sorted([number,*neighbours[:max(0,limit-1)]])
 
 
+def _refresh_payment_sources(bound,document,definitions,selected,*,cfg,semantic,render):
+    """Refresh one full-page PI read, then let the normal SDK choose working values."""
+    from ..business_review.adapter import document_path
+    from .cache import file_digest
+    from .pipeline import validate_candidate, _visual_observations
+    receipt=(bound.fields or {}).get('_parsing') or {}
+    failures={};basis=None;blocks=[];owned=None
+    def fail(code,**details):
+        for field in selected:
+            identity=f"{document['doc_code']}:{field['key']}"
+            error=dict(id=identity,code=code,**details)
+            failures[identity]=error
+            field['selective_visual_attempt']=dict(status='failed',input_sha256=basis,
+                issues=[error],ocr_sources=deepcopy(blocks))
+        return failures
+    try:
+        path=document_path(bound.pdf_file)
+        if path is None or file_digest(path)!=receipt.get('source_sha256'):
+            return fail('SOURCE_BINDING_MISMATCH')
+        if path.suffix.lower()!='.pdf':return fail('VISUAL_SOURCE_NOT_PDF')
+        for field in selected:
+            for block in receipt_blocks(receipt,field['key']):
+                if block not in blocks:blocks.append(block)
+        numbers=sorted({b['page'] for b in blocks})
+        if not numbers:return fail('VISUAL_SOURCE_PAGES_UNAVAILABLE')
+        page_count=document.get('page_count') or max(numbers)
+        if type(page_count) is not int or page_count<max(numbers):
+            return fail('VISUAL_SOURCE_PAGE_OUT_OF_RANGE')
+        size=cfg.max_vision_pages_per_call
+        chunks=[numbers[i:i+size] for i in range(0,len(numbers),size)]
+        if len(chunks)>cfg.selective_visual_call_budget:
+            return fail('VISUAL_SOURCE_CALL_BUDGET_EXCEEDED',pages=numbers)
+        # Full current PI specs preserve labels, adjacent columns and observation targets.
+        specs=FIELDS['PAYMENT_INSTRUCTION']
+        basis=_digest(dict(source_sha256=receipt['source_sha256'],doc_code=document['doc_code'],
+            type_code=document['type_code'],definitions={f['key']:definitions[f['key']] for f in selected},
+            visual_spec=specs,prompts=[SYSTEM_PROMPT],
+            provider_context=_digest(inspect.getsource(OpenAICompatibleVisionProvider._extract)),
+            observation_targets=[s for s in FIELDS['PROFORMA_INVOICE'] if s['key'] in {'contract_no','invoice_no'}],
+            blocks=blocks,focus_pages=numbers,
+            render_scale=cfg.render_scale,max_pixels=cfg.max_pixels,
+            max_vision_pages_per_call=size,call_budget=cfg.selective_visual_call_budget,
+            model=cfg.vision_model,image_enabled=cfg.vision_image_enabled))
+        if all((f.get('selective_visual') or {}).get('status')=='completed' and
+               f['selective_visual'].get('input_sha256')==basis for f in selected):
+            for field in selected:field.pop('selective_visual_attempt',None)
+            return {}
+        pages,issues=render(path,numbers,cfg)
+        available={p.number:p for p in pages}
+        if issues or set(numbers)-set(available):
+            return fail('VISUAL_SOURCE_RENDER_FAILED',page_issues=issues,
+                        missing_pages=sorted(set(numbers)-set(available)))
+        for page in pages:
+            page.blocks=[Block(b['block_id'],b['text'],deepcopy(b['bbox']),b['score'],b['method'])
+                         for b in blocks if b['page']==page.number]
+        provider=semantic
+        if provider is None:owned=provider=OpenAICompatibleVisionProvider(cfg)
+        generated={f['key']:[] for f in selected};observations=[];attempts=[]
+        for chunk in chunks:
+            views=[replace(available[n],blocks=[],inline_objects=[]) for n in chunk]
+            result=provider.extract_with_observations(views,'PAYMENT_INSTRUCTION',specs)
+            for raw in result['fields']:
+                if not isinstance(raw,dict) or raw.get('key') not in generated:continue
+                spec=next(s for s in specs if s['key']==raw['key'])
+                candidate=validate_candidate(raw,spec,views,'vision')
+                image=available.get(candidate.get('page',views[0].number if len(views)==1 else None))
+                if image is not None:
+                    candidate['pixel_evidence']=dict(page=image.number,
+                        image_sha256=hashlib.sha256(image.image).hexdigest())
+                candidate.update(ocr_sources=[deepcopy(b) for b in blocks if b['page'] in chunk],
+                    ocr_sources_in_visual_request=False,verification='pixels_without_regional_ocr')
+                generated[raw['key']].append(candidate)
+            observations.extend(_visual_observations(result.get('observations'),views,receipt['source_sha256']))
+            attempts.append(dict(page=chunk[0],context_pages=chunk,status='completed',
+                regions=[dict(page=n,image_sha256=hashlib.sha256(available[n].image).hexdigest()) for n in chunk]))
+        if not any(generated.values()):return fail('SELECTIVE_VISUAL_EMPTY',attempts=attempts)
+        for field in selected:
+            if not generated[field['key']]:
+                identity=f"{document['doc_code']}:{field['key']}"
+                error=dict(id=identity,code='SELECTIVE_VISUAL_EMPTY')
+                failures[identity]=error
+                field['selective_visual_attempt']=dict(status='failed',input_sha256=basis,
+                    issues=[error],ocr_sources=deepcopy(blocks))
+                continue
+            candidates=deepcopy(field.get('candidates') or [])
+            for candidate in generated[field['key']]:
+                if candidate not in candidates:candidates.append(candidate)
+            field['candidates']=candidates
+            field['selective_visual']=dict(status='completed',input_sha256=basis,
+                source_sha256=receipt['source_sha256'],focus_pages=numbers,attempts=deepcopy(attempts),
+                images=[dict(page=p.number,image_sha256=hashlib.sha256(p.image).hexdigest()) for p in pages],
+                ocr_sources=deepcopy(blocks),ocr_sources_in_visual_request=False,
+                ocr_scope='immutable_receipt_referenced_blocks_only')
+            field.pop('selective_visual_attempt',None)
+        combined=deepcopy(document.get('visual_observations') or [])
+        for observation in observations:
+            if observation not in combined:combined.append(observation)
+        if combined:document['visual_observations']=combined
+    except Exception as exc:
+        return fail('SELECTIVE_VISUAL_FAILED',exception_type=type(exc).__name__)
+    finally:
+        if owned is not None:owned.close()
+    return failures
+
+
 def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,semantic=None,render=None):
     """Append new visual sources before the shared SDK; persist reusable input basis.
 
@@ -68,17 +174,20 @@ def refresh_visual_sources(bound,document,definitions,protected,*,cfg=None,seman
     from ..business_review.adapter import document_path
     from .cache import file_digest
     from .pipeline import has_field_resolution, extract_pixel_candidates
-    targets={'FACILITY_LETTER':{'borrowers'},'DRAWDOWN_INSTRUCTION':{'commitment','interest_rate'}}
+    targets={'FACILITY_LETTER':{'borrowers'},'DRAWDOWN_INSTRUCTION':{'commitment','interest_rate'},
+             'PAYMENT_INSTRUCTION':{'payment_account','amount_in_words','payee_bank_code'}}
     keys=targets.get(document.get('type_code'),set())-set(protected)
     selected=[]
     for field in document.get('fields') or []:
         if field['key'] not in keys or field.get('value_origin')=='human':continue
         # A successful explicit null is not an invitation to repeatedly read images.
         decision=field.get('ai_resolution') or {}
-        if has_field_resolution(field,definitions[field['key']],document) and 'value' in decision and decision['value'] is None:continue
+        if document.get('type_code')!='PAYMENT_INSTRUCTION' and has_field_resolution(field,definitions[field['key']],document) and 'value' in decision and decision['value'] is None:continue
         selected.append(field)
     if not selected:return {}
     cfg=cfg or get_settings(); render=render or render_selected_pages
+    if document.get('type_code')=='PAYMENT_INSTRUCTION':
+        return _refresh_payment_sources(bound,document,definitions,selected,cfg=cfg,semantic=semantic,render=render)
     receipt=(bound.fields or {}).get('_parsing') or {}
     failures={};owned=None
     for field in selected:

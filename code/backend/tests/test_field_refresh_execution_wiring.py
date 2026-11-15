@@ -2,7 +2,7 @@
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -135,6 +135,76 @@ class FieldRefreshExecutionWiringTests(unittest.TestCase):
             self.assertEqual(persisted.fields['commitment'], 'Synthetic source-based commitment')
             self.assertEqual(persisted.fields['interest_period'], 'Synthetic source-based interest_period')
             self.assertEqual(persisted.fields['_parsing'], original)
+
+
+class PaymentRefreshRouteScopeTests(unittest.TestCase):
+    """The existing website command queues only its real material dependencies."""
+    def queue(self, *, kind='PAYMENT_INSTRUCTION', document_id=43, previous=True,
+              pending=None, input_changed=False, model_changed=False):
+        from contextlib import ExitStack
+        from app.routers import tasks
+        from tests.test_scoped_rule_review import ScopedRuleReviewTests
+        fixture=ScopedRuleReviewTests();fixture.setUp()
+        prior=fixture.previous if previous else None
+        snapshot=deepcopy(fixture.snapshot)
+        snapshot['review_model']='glm-5.3' if model_changed else 'deepseek-v4.1-flash'
+        fixture.previous.decision_model['rule_settings_snapshot']['review_model']='deepseek-v4.1-flash'
+        doc=SimpleNamespace(id=43,doc_code='PI',type_code=kind)
+        task=SimpleNamespace(id=7,task_code='SYNTHETIC',documents=[doc],submitted_by=1,
+            status=models.TaskStatus.AI_REVIEWING,association_data={
+                'pending_review_changes':pending or {}})
+        user=SimpleNamespace(id=1,role=models.Role.OPERATOR)
+        db=MagicMock()
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(tasks,'_get_task',return_value=task))
+            stack.enter_context(patch.object(tasks,'_require_maker_owner'))
+            stack.enter_context(patch.object(tasks,'latest_review_run',return_value=prior))
+            stack.enter_context(patch.object(tasks,'get_task_detail',return_value={}))
+            stack.enter_context(patch.object(tasks.settings,'BUSINESS_EXECUTION_MODE','postgres'))
+            stack.enter_context(patch('app.rule_management.service.capture_snapshot',return_value=snapshot))
+            stack.enter_context(patch('app.business_review.service.input_fingerprint',
+                return_value='changed' if input_changed else 'same'))
+            enqueue=stack.enter_context(patch('app.business_review.execution.enqueue_review',
+                return_value=SimpleNamespace(id='execution',owner_id=1)))
+            stack.enter_context(patch('app.execution.service.get_execution',return_value={'execution':{}}))
+            response=tasks.refresh_task_parsing('SYNTHETIC',db=db,document_id=document_id,user=user)
+        self.assertEqual(response['status'],'queued')
+        return enqueue.call_args.kwargs,fixture,snapshot
+
+    def test_single_payment_refresh_uses_existing_scope_and_retains_unrelated_code_basis(self):
+        kwargs,fixture,snapshot=self.queue()
+        scope=kwargs['change_scope']
+        self.assertEqual(kwargs['stage'],'refresh');self.assertEqual(kwargs['document_id'],43)
+        self.assertEqual(scope['kind'],'rules');self.assertEqual(scope['parse_document_ids'],[])
+        self.assertEqual(scope['changed_document_codes'],['PI'])
+        self.assertFalse(scope['input_changed'])
+        fixture.task.documents[0].doc_code='PI'
+        fixture.old[0]['reuse_basis']['document_codes']=['PI']
+        current=deepcopy(fixture.old)
+        for finding in current:finding['reuse_basis']['hash']='new code'
+        from app.business_review.scoped_review import select_findings
+        selected,retained=select_findings(current,fixture.previous,scope,snapshot,fixture.task)
+        self.assertEqual([f['rule_id'] for f in selected],['ONE'])
+        self.assertEqual([f['rule_id'] for f in retained],['TWO','THREE'])
+        self.assertTrue(all(not f.get('pending_review') for f in retained))
+
+    def test_other_saved_changes_and_association_changes_are_not_lost(self):
+        kwargs,_,_=self.queue(input_changed=True,pending={
+            'doc_codes':['OTHER'],'document_types':['COMMERCIAL_CONTRACT'],'association_changed':True})
+        scope=kwargs['change_scope']
+        self.assertEqual(scope['changed_document_codes'],['OTHER','PI'])
+        self.assertEqual(scope['changed_document_types'],['COMMERCIAL_CONTRACT'])
+        self.assertTrue(scope['input_changed']);self.assertTrue(scope['shared_facility_context_changed'])
+
+    def test_model_change_preserves_the_existing_all_affected_behavior(self):
+        kwargs,_,_=self.queue(model_changed=True)
+        self.assertTrue(kwargs['change_scope']['shared_facility_context_changed'])
+
+    def test_facility_full_refresh_and_first_review_keep_original_path(self):
+        for options in ({'kind':'FACILITY_LETTER'},{'document_id':None},{'previous':False}):
+            with self.subTest(options=options):
+                kwargs,_,_=self.queue(**options)
+                self.assertIsNone(kwargs['change_scope'])
 
 
 if __name__ == '__main__':

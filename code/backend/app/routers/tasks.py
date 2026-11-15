@@ -448,7 +448,18 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
             raise HTTPException(409, detail='已归档任务不能刷新解析字段')
         from ..business_review.execution import enqueue_review
         from ..execution.service import get_execution
-        request = enqueue_review(db, task, user.id, stage='refresh', document_id=document_id)
+        change_scope = None
+        target = next((doc for doc in task.documents if doc.id == document_id), None)
+        previous = latest_review_run(db, task.id) if target is not None else None
+        if (previous is not None and
+                getattr(target.type_code, 'value', target.type_code) == 'PAYMENT_INSTRUCTION'):
+            from ..rule_management.service import capture_snapshot
+            from ..business_review.scoped_review import review_scope
+            change_scope = review_scope(previous, task, capture_snapshot(db), review_mode='affected')
+            change_scope['changed_document_codes'] = sorted(set(
+                change_scope.get('changed_document_codes') or []) | {target.doc_code})
+        request = enqueue_review(db, task, user.id, stage='refresh', document_id=document_id,
+                                 change_scope=change_scope)
         db.commit()
         return {'status': 'queued', 'changed': False, 'task_code': task.task_code, 'task_id': task.id,
             'execution': get_execution(db, request.id, request.owner_id)['execution'],

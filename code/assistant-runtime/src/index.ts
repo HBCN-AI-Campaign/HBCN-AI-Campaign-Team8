@@ -57,7 +57,8 @@ type RunInput = {
   evidence: Evidence[]
 }
 
-const MAX_BODY_BYTES = 4_000_000
+// Complete authorized evidence plus rule batches can exceed 4 MB in UTF-8.
+const MAX_BODY_BYTES = 8_000_000
 const MAX_EVIDENCE_ITEMS = 20
 const MAX_EVIDENCE_TEXT = 4_000
 const MAX_CONVERSATION_ITEMS = 12
