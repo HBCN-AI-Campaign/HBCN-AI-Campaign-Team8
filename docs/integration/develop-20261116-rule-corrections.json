@@ -1,0 +1,24 @@
+{
+  "purpose": "第8套新上传审核实测后，修复已有规则执行与提醒范围不一致；不改变业务要求，不预置样本答案。",
+  "source": "develop task4 run19 + 独立原件与现行规则复核",
+  "rules": [
+    {
+      "rule_id": "R06S02",
+      "expected_version": 2,
+      "expected_content_hash": "579f065e3a35e78f6bea83d996ad6894773e73de25667f8123beb9f5b49ff2d1",
+      "ai_prompt": "assert semantic_match(DRAWDOWN_INSTRUCTION.facility, FACILITY_LETTER.facility) exact wording\n指令中所填授信内容，应在 FOL 对应段落中有完全相同的表述\n语义一致校验，不考虑中英文差异\n执行顺序：先读取申请授信栏及跨行续文的完整描述，保留实际填写的品种、循环或承诺性质、主体、币种和额度上限；不得只选短产品名。再用已提供FOL条款及分配范围确定同一借款人的同一项授信，不能默认集团总额度、最大额度或第一项，也不因未人工关联而一律待核。\n比较同一对象的完整含义及各项实质限定：允许某币种或产品、提款可能未超总额，都不能证明整段描述一致；语言、排版差异本身不判错。只有同一对象、同一额度层级和可比口径下已证实实质矛盾，才判fail并说明矛盾原句。尚未对应、范围未明或缺乏可比口径时，判needs_review，指出具体未决，不宣称申请填错、不要求先改申请；完整对应且实质限定均有依据时可pass。\n本条比较授信描述，不额外计算实际提款是否超可用余额；不得把描述上限当本次提款金额。跨币种无有来源且适用的汇率依据，不得比较大小；即使有汇率也须先对应主体、产品及额度层级，不以总额度换算代替分配额或可用余额。\nreason、risk_reason、reminder与状态须一致：待核仅索影响本项的最小已有依据，不一面说对应未定一面说确定不符或要求更正。引文必须来自实际原句；不编造对应，不重复索取已提供材料，不在本条索无关历史占用。"
+    },
+    {
+      "rule_id": "R31S04",
+      "expected_version": 2,
+      "expected_content_hash": "4ee50eb4a0a4fb1ad9d21868c4711a77ecbf4e0ac2606b32891379ab2600b749",
+      "ai_prompt": "check contract effective period & renewal requirement against COMMERCIAL_CONTRACT.date -> confirm not expired\n检查合同生效期以及续期要求，确认是否已经过期失效\n依据实际有效期限、续期或失效条件判断。仅合同日期较早或未载有效期，不能推定失效，也不自动要求补期限或续期安排。日期多种读法仅在可能实质改变本条判断时要求确认。原文引用的背面/附件缺失且影响本项时，具体说明缺页及待核条件，不猜内容；未见期限不等于保证合同有效。\n最终输出前按本条范围复核全部提醒：已有引用背页缺失时，只要求补核该已有页面及其中实际的期限条件，不能把“或补充有效期/续期约定”当替代方案，不能要求双方新订期限或续期安排。缺页未明可待核，不据此宣称已过期；本条不代替签署或合同成立检查。"
+    },
+    {
+      "rule_id": "R33S01",
+      "expected_version": 2,
+      "expected_content_hash": "c0a474f7fdd836c586d8df9412475d3d7f44154acc9dc0f14be5c958c1523f7e",
+      "ai_prompt": "if COMMERCIAL_CONTRACT.payment_method is not null or COMMERCIAL_ORDER.payment_method is not null: check payment_method is a compliant payment mechanism, e.g. 转账 / TT / 现金等合规方式 (examples, not a closed enumeration). payment_terms != payment_method: O/A、赊销、账期或到期日安排不能自动替代原件明确的payment_method触发事实；不能仅因不属于示例而判不合规，也不能仅凭账期推定支付方式合规；按原件实际支付方式和合规依据初判。\n若商业合同 / 订单中有明确的支付方式，检查该方式是否为转账 / TT / 现金等合规方式\n区分已确认未约定支付方式，与因具体缺页或不可辨而尚不能确认。只在合同/订单明确约定支付方式时检查本条合规性；不能仅因载有账期或未约定渠道，就要求新增渠道约定、客户经理确认或核对无来源的行内口径。确因缺页影响触发条件时，仅指出具体来源缺口；不把未知当作无约定，不把实际付款渠道冒充合同约定，按事实自主判断。\n最终输出前按本条范围复核全部提醒：仅原件已有明确支付渠道约定才核其合规性。若真实引用的背页缺失影响条件，只提示核对该已有页面，不要求另行取得、补写或新增支付渠道约定；同一提醒中的“或取得约定”同样属于越界。现有明确违规约定照常报风险，不能以缺页为由忽略。"
+    }
+  ]
+}
