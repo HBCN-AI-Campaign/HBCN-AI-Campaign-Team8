@@ -300,7 +300,7 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                     ["单据", doc.doc_code, ""],
                     ["字段", field_key, ""],
                     ["页码", str(source.get("page") or "待定位"), ""],
-                    ["识别置信度", f"{confidence:.0%}" if confidence is not None else "未提供", ""],
+                    ["识别准确度", f"{confidence:.0%}" if confidence is not None else "未提供", ""],
                 ],
                 "resolution": None,
             })

@@ -120,7 +120,7 @@ const FIELD_ISSUE_LABELS: Record<string, string> = {
   IDENTIFIER_SOURCE_INCOMPLETE: '编号原文不完整',
   INVALID_EVIDENCE_COORDINATES: '原文坐标无效',
   INVALID_FIELD_TYPE: '字段格式无法确认',
-  LOW_OCR_SCORE: 'OCR 置信度低',
+  LOW_OCR_SCORE: 'OCR 准确度低',
   NO_VALUE: '没有可确认的候选值',
   NOT_FOUND: '未识别到该字段',
   RAW_VALUE_NOT_GROUNDED: '候选原文无法在 OCR 文本中核实',
@@ -585,7 +585,7 @@ export default function CreateTaskView() {
             {row.raw_value && <div>选中原文：{row.raw_value}</div>}
             {values}
             {!values.length && !row.raw_value && <span>无候选证据</span>}
-            <div>识别置信度：{typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
+            <div>识别准确度：{typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
               ? `${(row.confidence * 100).toFixed(0)}%` : '未知'}</div>
             {row.value_origin && <div>识别来源：{({ code: '自动提取', ai: 'AI', human: '人工', unknown: '来源未知' })[row.value_origin]}</div>}
           </details>

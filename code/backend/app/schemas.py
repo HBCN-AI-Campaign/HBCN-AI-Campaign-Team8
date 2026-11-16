@@ -52,7 +52,7 @@ class DocumentIn(BaseModel):
     fields: dict = {}
     pdf_file: str | None = None       # 上传原件相对路径（/uploads/<批次>/<文件名>）
     field_sources: dict = {}          # {field_key: {page, bbox, method, confidence}}
-    field_confidences: dict = {}      # {field_key: confidence(0~1)} 识别置信度
+    field_confidences: dict = {}      # {field_key: confidence(0~1)} 识别准确度（模型自评）
     parse_run_id: str | None = None
     field_confirmations: dict[str, str] = {}
     # Human selection must match server-owned candidate value/source and PDF SHA.
@@ -246,7 +246,11 @@ class ParsedField(BaseModel):
     label: str                     # 中文显示名
     value: str | float | int | list | None = None
     kind: str = "text"             # text / number / currency / list —— 前端控件类型
-    confidence: float | None = None  # 识别置信度（<0.8 前端高亮提醒复核；新解析管道未产出时为 None）
+    confidence: float | None = None  # 识别准确度（模型自评；None 多为未识别到值）
+    # 两道门，不要合并：0.85 判「这段字认清了没有」（parsing.pipeline → LOW_OCR_SCORE），
+    # 0.90 判「这个值能不能不经人工直接采信」（business_review.contracts → verified）。
+    # 第八套实测（2026-0005，147 字段）0.90 正好落在干净区与模糊区交界：≥0.90 的 96 条里
+    # 94 条 verified、0 条 needs_review；<0.90 的 31 条里 17 条 needs_review、仅 11 条 verified。
     source: FieldSource | None = None   # 定位信息（可空）
     data_type: str = "text"
     status: str = "needs_review"

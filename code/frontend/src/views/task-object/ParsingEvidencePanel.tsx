@@ -57,7 +57,7 @@ const issueLabels: Record<string, string> = {
   OCR_REQUEST_FAILED: '本次文字识别请求失败，这份材料需要重试',
   SEMANTIC_REQUEST_FAILED: '文字已识别，但业务字段整理请求失败，需要重试字段提取',
   VISION_IMAGE_NOT_AUTHORIZED: '尚未启用原件图像核实，相关字段保留待核实',
-  LOW_OCR_SCORE: 'OCR 识别置信度低，需核对原件',
+  LOW_OCR_SCORE: 'OCR 识别准确度低，需核对原件',
   EVIDENCE_BBOX_MISSING: '缺少原文坐标，无法定位',
   INVALID_EVIDENCE_COORDINATES: '原文坐标无效，无法定位',
   CONFLICTING_VALUES: '识别到互相冲突的值',
@@ -191,17 +191,19 @@ function StatusTag({ row }: { row: FieldRow }) {
   )
 }
 
-/** 置信度。来源（AI / 人工保存 / OCR）不再重复写一遍——状态框已经说了是谁核对的，
- *  「AI已核对 · AI · 自报置信度」等于同一件事说三遍。来源与是否人工确认仍在 tooltip 里。 */
+/** 识别准确度。来源（AI / 人工保存 / OCR）不再重复写一遍——状态框已经说了是谁核对的，
+ *  「AI已核对 · AI · 自报准确度」等于同一件事说三遍。来源与是否人工确认仍在 tooltip 里。
+ *  用「准确度」而不是「准确率」：这里是模型自评的准确程度，没有标注集和统计口径，
+ *  不能说成可测量的比率。工具提示必须保留这层限定，否则对外解释时会被追问验证集。 */
 function SourceNote({ row }: { row: FieldRow }) {
   if (row.confidence == null) return null
   return (
     <Tooltip title={row.sourceLabel === 'AI'
-      ? '模型自报置信度，不是经过统计验证的准确率，也不代表人工确认。'
+      ? '模型自评的准确程度，未经标注集统计验证，也不代表人工确认。'
       : row.sourceLabel === '人工保存'
         ? '存在登录账号保存记录（可能为同值保存）；这项记录不代表已执行人工核实，是否确认以状态框为准。'
-        : '识别来源自报的置信度，不代表人工确认。'}>
-      <Typography.Text type="secondary">置信度 {(row.confidence * 100).toFixed(0)}%</Typography.Text>
+        : '识别来源自评的准确程度，不代表人工确认。'}>
+      <Typography.Text type="secondary">准确度 {(row.confidence * 100).toFixed(0)}%</Typography.Text>
     </Tooltip>
   )
 }
