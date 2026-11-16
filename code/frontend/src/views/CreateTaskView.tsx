@@ -31,6 +31,7 @@ import {
   EyeOutlined,
 } from '@ant-design/icons'
 import { api, apiErrorMessage } from '@/api'
+import { isDebugMode } from '@/utils'
 import type { ParseResult, ParsedDocument, ParsedField, FieldSource, Customer } from '@/types'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import { useAuthStore } from '@/stores/auth'
@@ -145,8 +146,8 @@ function candidateDisplay(candidate: NonNullable<ParsedField['candidates']>[numb
   if (value == null) return '无候选值'
   return <>
     <ValueText text={fieldValueText(fieldKey, value)} />
-    {typeof value === 'object' && <details>
-      <summary>高级详情</summary>
+    {typeof value === 'object' && isDebugMode() && <details>
+      <summary>高级详情（调试）</summary>
       <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(value, null, 2)}</pre>
     </details>}
   </>

@@ -265,12 +265,14 @@ function FieldValueEditor({ row, value, onChange }: {
     )
   }
   // 不支持的结构只读展示；保留原始值，不能把阅读文本或 JSON 当成编辑值保存。
+  // 业务默认只给人话摘要（fieldValueText）；原始 JSON 属调试信息，仅调试模式显示，
+  // 与候选级「高级详情」的收敛口径一致，避免结构化字段值里突然冒出一坨 JSON。
   return (
     <div>
       <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value)}</div>
-      <details><summary>高级详情</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>
+      {isDebugMode() && <details><summary>高级详情（调试）</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>
         {JSON.stringify(value, null, 2)}
-      </pre></details>
+      </pre></details>}
     </div>
   )
 }
@@ -322,8 +324,18 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
   const source = rowSource(row)
   // 候选数组保留了全部历史（多轮重试、多来源、跨页证据）用于审计，后端约定按 superseded 过滤。
   // 这里和 CreateTaskView／FieldEvidenceEditor 一样只展示活跃候选，否则会出现「候选（32）」这种历史堆积。
+  // 另外，解析引擎对授信函逐页 ×（OCR+视觉）扫描，每页每法都留一个候选用于审计；绝大多数是
+  // 「本页未见该字段」的空占位（value/raw_value/normalized_value 全空且无 evidence），对初审
+  // 人员是纯噪音（曾出现「候选（36）」其实只有 3 个真命中）。这里只展示有实际原文或证据的候选。
   const candidates = ((row.machine.candidates ?? []) as CandidateWithEvidence[])
     .filter(candidate => !candidate.superseded)
+    .filter(candidate => {
+      const hasValue = [candidate.raw_value, candidate.value, candidate.normalized_value]
+        .some(value => value != null && String(value).trim() !== '')
+      const refs = (candidate.evidence ?? candidate.evidence_refs)
+      const hasEvidence = Array.isArray(refs) && refs.length > 0
+      return hasValue || hasEvidence
+    })
   return (
     <div className={`field-row${pending ? ' field-row-pending' : ''}`}>
       <button type="button" className="field-row-head" aria-expanded={open}
