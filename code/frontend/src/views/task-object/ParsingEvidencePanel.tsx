@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { typeLabel } from '@/utils'
+import { typeLabel, isDebugMode } from '@/utils'
 import { Alert, Button, Collapse, Empty, Input, Radio, Tag, Tooltip, Typography } from 'antd'
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons'
 import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/types'
@@ -320,7 +320,10 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
   const explain = [reason, reminder].filter(Boolean).join(' ')
     || row.issues.map(issue => issueLabels[issue] ?? '').filter(Boolean).join('；')
   const source = rowSource(row)
-  const candidates = (row.machine.candidates ?? []) as CandidateWithEvidence[]
+  // 候选数组保留了全部历史（多轮重试、多来源、跨页证据）用于审计，后端约定按 superseded 过滤。
+  // 这里和 CreateTaskView／FieldEvidenceEditor 一样只展示活跃候选，否则会出现「候选（32）」这种历史堆积。
+  const candidates = ((row.machine.candidates ?? []) as CandidateWithEvidence[])
+    .filter(candidate => !candidate.superseded)
   return (
     <div className={`field-row${pending ? ' field-row-pending' : ''}`}>
       <button type="button" className="field-row-head" aria-expanded={open}
@@ -363,51 +366,63 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
             children: <div className="field-row-candidates">
               {candidates.map((candidate, index) => {
                 const detail = candidateEvidence(candidate, row, documents)
+                // 同一候选的 evidence 是被切碎的连续原文，合并成一段显示：一段文字、一个复制、一个定位入口。
+                const mergedText = detail.evidence.map(evidence => evidence.text).filter(Boolean).join('\n')
+                // 定位入口优先用可精确画框的片段，退而求其次用任意能打开原件的片段。
+                const locatable = detail.evidence.find(evidence => {
+                  const source = evidence.source as (FieldSource & { citation_status?: string }) | null
+                  if (source?.citation_status !== 'verified') return false
+                  const doc = source.doc_code ? documents.find(item => item.doc_code === source.doc_code) : row.document
+                  return validReviewLocation({ pdf_file: doc?.pdf_file ?? source.pdf_file, page: source.page, bbox: source.bbox } as FieldSource)
+                }) ?? detail.evidence.find(evidence => {
+                  const source = evidence.source
+                  const doc = source?.doc_code ? documents.find(item => item.doc_code === source.doc_code) : row.document
+                  return Boolean(doc?.pdf_file ?? source?.pdf_file)
+                })
+                const anchorSource = locatable?.source as (FieldSource & { citation_status?: string }) | null
+                const anchorDoc = anchorSource?.doc_code
+                  ? documents.find(item => item.doc_code === anchorSource.doc_code)
+                  : row.document
+                const anchorVerified = anchorSource?.citation_status === 'verified'
+                const anchorLocation: FieldSource = {
+                  doc_code: anchorDoc?.doc_code,
+                  type_code: anchorDoc?.type_code,
+                  pdf_file: anchorDoc?.pdf_file ?? anchorSource?.pdf_file,
+                  page: anchorVerified ? anchorSource?.page : undefined,
+                  bbox: anchorVerified ? anchorSource?.bbox : undefined,
+                }
+                const canLocate = anchorVerified && validReviewLocation(anchorLocation)
+                const canOpen = Boolean(anchorLocation.pdf_file)
+                // 只要有任意一条片段仍未核实，就在整段末尾统一提示一次，不逐行重复。
+                const anyUnverified = detail.evidence.some(evidence =>
+                  (evidence.source as (FieldSource & { citation_status?: string }) | null)?.citation_status !== 'verified')
+                // 顶部 detail.value 若是带省略号的截断摘要，而下面已有完整拼接原文，就不再重复显示摘要。
+                const valueIsTruncated = /\.{3}|…/.test(String(detail.value ?? ''))
+                const showValue = Boolean(detail.value) && !(valueIsTruncated && mergedText)
                 return <div className="field-row-candidate" key={`${row.key}-${index}`}>
                   <div className="field-row-candidate-head">
                     <Typography.Text strong>候选 {index + 1}</Typography.Text>
                     {candidate.method && <Typography.Text type="secondary">{sourceLabel({ method: candidate.method } as FieldSource)}</Typography.Text>}
                     {candidate.verification && <Tag>{statusLabels[candidate.verification] ?? '待核实'}</Tag>}
                   </div>
-                  {detail.value && <Typography.Paragraph copyable={{ text: detail.value }} style={{ whiteSpace: 'pre-wrap', marginBottom: 6 }}>
+                  {showValue && <Typography.Paragraph copyable={{ text: detail.value }} style={{ whiteSpace: 'pre-wrap', marginBottom: 6 }}>
                     {detail.value}
                   </Typography.Paragraph>}
                   {candidate.reason && <Typography.Text type="secondary">{candidate.reason}</Typography.Text>}
-                  <details><summary>高级详情</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(candidate, null, 2)}</pre></details>
-                  {detail.evidence.length > 0 ? detail.evidence.map((evidence, evidenceIndex) => {
-                    const evidenceSource = evidence.source
-                    const doc = evidenceSource?.doc_code
-                      ? documents.find(item => item.doc_code === evidenceSource.doc_code)
-                      : row.document
-                    const verified = (evidenceSource as (FieldSource & { citation_status?: string; citation_note?: string }) | null)?.citation_status === 'verified'
-                    const page = verified ? evidenceSource?.page : undefined
-                    const bbox = verified ? evidenceSource?.bbox : undefined
-                    const location: FieldSource = {
-                      doc_code: doc?.doc_code,
-                      type_code: doc?.type_code,
-                      pdf_file: doc?.pdf_file ?? evidenceSource?.pdf_file,
-                      page,
-                      bbox,
-                    }
-                    const canOpen = Boolean(location.pdf_file)
-                    const citationNote = (evidenceSource as (FieldSource & { citation_note?: string }) | null)?.citation_note
-                    return <div className="field-row-candidate-evidence" key={`${row.key}-${index}-evidence-${evidenceIndex}`}>
-                      <Typography.Paragraph copyable={{ text: evidence.text }} style={{ whiteSpace: 'pre-wrap', marginBottom: 4 }}>
-                        {evidence.text || '没有保存可复制的引用文字'}
-                      </Typography.Paragraph>
-                      <div className="field-row-candidate-source">
-                        <Typography.Text type="secondary">
-                          {doc ? `${typeLabel(doc.type_code)}${page ? ` · 第 ${page} 页` : ''}` : '未能对应到本任务原件'}
-                          {verified && bbox && !validReviewLocation(location) ? ' · 坐标无效，无法画框' : ''}
-                          {!verified && ' · 引用位置未核实'}
-                        </Typography.Text>
-                        {canOpen && <Button size="small" type="link" onClick={() => onLocate(location)}>
-                          {verified && validReviewLocation(location) ? '定位原文' : '查看原件'}
-                        </Button>}
-                      </div>
-                      {citationNote && <Typography.Text type="secondary">{citationNote}</Typography.Text>}
+                  {detail.evidence.length > 0 ? <div className="field-row-candidate-evidence">
+                    {mergedText && <Typography.Paragraph copyable={{ text: mergedText }} style={{ whiteSpace: 'pre-wrap', marginBottom: 4 }}>
+                      {mergedText}
+                    </Typography.Paragraph>}
+                    <div className="field-row-candidate-source">
+                      <Typography.Text type="secondary">
+                        {anchorDoc ? `${typeLabel(anchorDoc.type_code)}${canLocate && anchorLocation.page ? ` · 第 ${anchorLocation.page} 页` : ''}` : '未能对应到本任务原件'}
+                        {anyUnverified && ' · 引用位置未核实'}
+                      </Typography.Text>
+                      {canOpen && <Button size="small" type="link" onClick={() => onLocate(anchorLocation)}>
+                        {canLocate ? '定位原文' : '查看原件'}
+                      </Button>}
                     </div>
-                  }) : <Typography.Text type="secondary">此候选没有独立保存的原文引用位置。</Typography.Text>}
+                  </div> : <Typography.Text type="secondary">此候选没有独立保存的原文引用位置。</Typography.Text>}
                 </div>
               })}
             </div>,
@@ -473,9 +488,9 @@ function getRows(document: DocumentOut): FieldRow[] {
     const source: FieldSource | null = edited ? document.field_sources?.[key] ?? null : decision
       ? decision.source ?? document.field_sources?.[key] ?? null
       : document.field_sources?.[key] ?? machine.source ?? null
-    const candidateValues = (machine.candidates ?? []).map((candidate: ParsedCandidate) =>
-      candidate.raw_value?.trim() || textValue(candidate.value),
-    ).filter((candidate) => candidate && candidate !== '未识别')
+    const candidateValues = (machine.candidates ?? []).filter((candidate: ParsedCandidate) => !candidate.superseded)
+      .map((candidate: ParsedCandidate) => candidate.raw_value?.trim() || textValue(candidate.value))
+      .filter((candidate) => candidate && candidate !== '未识别')
     const raw = machine.raw_value?.trim()
     const candidates = [...new Set([...(raw ? [raw] : []), ...candidateValues])]
     return {
@@ -633,11 +648,11 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             {documentIssues(document).length > 0 && <Alert style={{ marginBottom: 10 }} type="warning"
               message={documentIssues(document).join('；')}
               description="相关字段和比较保持未核验；其他检查继续。可查看原件，修复解析后通过发起审核页重新解析并关联补件。" />}
-            <Collapse size="small" style={{ marginBottom: 10 }} items={[{ key: 'diagnostics', label: '解析诊断详情', children: <>
+            {isDebugMode() && <Collapse size="small" style={{ marginBottom: 10 }} items={[{ key: 'diagnostics', label: '解析诊断详情（调试）', children: <>
               <Typography.Text>材料编号：{document.doc_code}</Typography.Text>
               <pre style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify({ errors: (document.fields?._parsing_current ?? document.fields?._parsing)?.document_errors ?? [],
                 fields: rows.filter(row => row.issues.length).map(row => ({ field: row.key, codes: row.issues })) }, null, 2)}</pre>
-            </> }]} />
+            </> }]} />}
             {pendingRows.length > 0 && <div className="field-group">
               <div className="field-group-title">待核查 {pendingRows.length} 项（{canSave ? canConfirm ? '点开核对，改完点确认' : '点开核对，改完保存' : canConfirm ? '点开核对后确认' : '点开查看完整值与原件'}）</div>
               {pendingRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}

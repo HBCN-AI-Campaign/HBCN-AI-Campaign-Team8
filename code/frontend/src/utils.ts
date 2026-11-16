@@ -21,6 +21,20 @@ export function randomId(): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** 调试模式开关：业务页面默认不展示引擎原始 JSON（解析诊断详情等）。
+ *  排障时在 URL 加 `?debug=1` 开启，关闭用 `?debug=0`；开关状态记在 localStorage，刷新后仍生效。
+ *  这是给开发/运维看的技术信息，业务初审人员无需也不应看到。 */
+export function isDebugMode(): boolean {
+  try {
+    const flag = new URLSearchParams(window.location.search).get('debug')
+    if (flag === '1' || flag === 'true') localStorage.setItem('debug', '1')
+    if (flag === '0' || flag === 'false') localStorage.removeItem('debug')
+    return localStorage.getItem('debug') === '1'
+  } catch {
+    return false
+  }
+}
+
 // 任务状态文案（按角色区分视角）
 // 四态（maker/checker 统一）：待处理 / 智能审核中 / 待复核 / 已完成。
 // need_supplement 已废弃（四态设计不再有独立「待补件」），仅为兼容存量数据而保留映射→待处理。

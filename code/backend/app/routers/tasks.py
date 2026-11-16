@@ -554,7 +554,9 @@ def update_document_fields(
     db.commit()
     db.refresh(task)
 
-    return get_task_detail(task_code, db=db, user=user, include_audit=True)
+    # 保存字段是高频轻量动作，前端用 _parsing_current 渲染即可；不回传整份审计快照
+    # （include_audit=True 会把每份单据完整 _parsing JSON 从 PG 拉回 Python，是"确认/保存慢"的主因）。
+    return get_task_detail(task_code, db=db, user=user, include_audit=False)
 
 
 def _updated_document_fields(doc, updates):
@@ -623,7 +625,11 @@ def create_field_verifications(
 
     # 先整批校验再落库：避免"前几条写入成功、后一条被拒"的半写状态
     eager_load_verifications(db, task)
-    old_digest = input_fingerprint(task)
+    # 本接口只写人工核实层（verifications.record），不碰 fields/field_sources/PDF，
+    # 因此输入指纹是否变化 ⟺ 该单据有效核实状态是否变化。effective_statuses 是纯内存
+    # 读取（无 SQL/文件/网络），比 input_fingerprint（序列化整份 _parsing，~1.6s）轻几个
+    # 数量级，故用它做前后对比，避免两次全量指纹计算。
+    old_statuses = verifications.effective_statuses(doc)
     parsed: list[tuple[str, models.VerificationStatus, str, str]] = []
     for item in payload:
         try:
@@ -640,7 +646,7 @@ def create_field_verifications(
         )
 
     eager_load_verifications(db, task)
-    if input_fingerprint(task) != old_digest:
+    if verifications.effective_statuses(doc) != old_statuses:
         from ..business_review.pending_changes import record_input_change
         record_input_change(db, task, user.id,
             {'kind': 'verification', 'doc_codes': [doc.doc_code],
@@ -648,7 +654,9 @@ def create_field_verifications(
                           'parse_document_ids': []})
     db.commit()
     db.refresh(task)
-    return get_task_detail(task_code, db=db, user=user, include_audit=True)
+    # 登记人工核实是高频轻量动作，前端用 _parsing_current 渲染即可；不回传整份审计快照
+    # （include_audit=True 会把每份单据完整 _parsing JSON 从 PG 拉回 Python，是"确认慢"的主因）。
+    return get_task_detail(task_code, db=db, user=user, include_audit=False)
 
 
 @router.get("/{task_code}/field-verifications", response_model=list[FieldVerificationOut])
