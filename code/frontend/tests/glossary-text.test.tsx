@@ -24,7 +24,7 @@ describe('审核说明中的通用术语释义', () => {
     try {
       render(<App><GlossaryText text="请检查汇款附言。" index={buildGlossaryIndex(terms)} /></App>)
       fireEvent.click(screen.getByRole('button', { name: '术语：汇款附言' }))
-      expect(await screen.findByText('通俗说明（编写）')).toBeTruthy()
+      expect(await screen.findByText('测试说明')).toBeTruthy()
       expect(document.querySelector('.glossary-pop-def')?.textContent).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'AI 详解' })).toBeNull()
       expect(fetcher).not.toHaveBeenCalled()
@@ -46,6 +46,6 @@ describe('审核说明中的通用术语释义', () => {
     expect(view.container.textContent).toBe('xSOFRy SOFR sofr')
     expect(screen.getAllByRole('button', { name: '术语：参考利率' })).toHaveLength(1)
     fireEvent.keyDown(screen.getByRole('button', { name: '术语：参考利率' }), { key: 'Enter' })
-    expect(await screen.findByText('通俗说明（编写）')).toBeTruthy()
+    expect(await screen.findByText('测试')).toBeTruthy()
   })
 })

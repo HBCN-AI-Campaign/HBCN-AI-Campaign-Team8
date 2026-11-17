@@ -5,9 +5,7 @@ import type { GlossaryIndex, GlossaryTerm } from './glossaryData'
 import './glossary.css'
 import { citationUrl } from '../../settings/glossaryApi'
 
-/**
- * 术语气泡解释内容：定义 + 补充说明 + 预留「AI 详解」入口。
- */
+/** 阅读时只显示释义，完整依据按需展开。 */
 function TermPopoverContent({ term }: { term: GlossaryTerm }) {
   return (
     <div className="glossary-pop">
@@ -15,22 +13,20 @@ function TermPopoverContent({ term }: { term: GlossaryTerm }) {
         <BookOutlined /> {term.term}
         {term.category && <span className="glossary-pop-cat">{term.category}</span>}
       </div>
-      <Typography.Text type="secondary">{term.entry?.user_note ? '用户说明' : '通俗说明（编写）'}</Typography.Text>
       <Typography.Paragraph className="glossary-pop-def">{term.definition}</Typography.Paragraph>
-      {term.detail && <Typography.Paragraph type="secondary" className="glossary-pop-detail">{term.detail}</Typography.Paragraph>}
-      {term.entry && <>
-        <Typography.Text type="secondary">{term.entry.authority ? term.entry.status : '无权威引用'} · 修订 {term.entry.revision}</Typography.Text>
-        <div>适用范围：{term.entry.scope}</div>
-        {term.entry.source_definition && <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>来源原文：{term.entry.source_definition}</Typography.Paragraph>}
-        {term.entry.sources.map(s => <div key={s.id}>
-          {citationUrl(s.url) ? <a href={citationUrl(s.url)} target="_blank" rel="noreferrer">{s.title}</a> : s.title}
-          <div>{s.locator} · {s.version} · {s.status}</div>
-        </div>)}
-      </>}
-      {/*
-        预留：待「慧眼助手术语 API」接入后，这里放一个「AI 详解」按钮，
-        点击后按当前任务上下文向慧眼助手请求针对性解释。暂不渲染，避免给出点了没反应的入口。
-      */}
+      {(term.entry || term.detail) && <details className="glossary-pop-evidence">
+        <summary>依据与说明</summary>
+        {term.detail && <Typography.Paragraph type="secondary" className="glossary-pop-detail">{term.detail}</Typography.Paragraph>}
+        {term.entry && <>
+          <Typography.Text type="secondary">{term.entry.status} · 修订 {term.entry.revision}</Typography.Text>
+          <div>适用范围：{term.entry.scope}</div>
+          {term.entry.source_definition && <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>来源原文：{term.entry.source_definition}</Typography.Paragraph>}
+          {term.entry.sources.map(s => <div className="glossary-pop-source" key={s.id}>
+            {citationUrl(s.url) ? <a href={citationUrl(s.url)} target="_blank" rel="noreferrer">{s.title}</a> : s.title}
+            <div>{s.locator} · {s.version} · {s.status}</div>
+          </div>)}
+        </>}
+      </details>}
     </div>
   )
 }
