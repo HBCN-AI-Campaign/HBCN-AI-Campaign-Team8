@@ -60,6 +60,28 @@ beforeEach(() => {
 })
 
 describe('关联写回执与后读反馈分离', () => {
+  it('待确认提示刷新后仍常驻，并从顶部打开原有关联面板，不自动提交审核', async () => {
+    const first = render(page())
+    expect(await screen.findByText('材料识别已完成，等待确认材料关联后继续审核')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '查看并确认关联' }))
+    const picker = within(await screen.findByRole('dialog', { name: '管理材料与关联' }))
+    expect(picker.getByRole('button', { name: '确认关联并继续审核' })).toBeTruthy()
+    expect(http.put).not.toHaveBeenCalled()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    first.unmount()
+    render(page())
+    expect(await screen.findByText('材料识别已完成，等待确认材料关联后继续审核')).toBeTruthy()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+  })
+
+  it('待确认提示在已确认的任务上不出现', async () => {
+    http.get.mockResolvedValue({ data: { ...association(), status: 'confirmed', confirmed: true } })
+    render(page())
+    await screen.findByText('当前客户')
+    await waitFor(() => expect(http.get).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: '查看并确认关联' })).toBeNull()
+  })
+
   it('确认关联成功后，慢详情不继续占用保存弹窗或重复提交审核', async () => {
     const read = deferred<ReturnType<typeof detail>>()
     render(page())

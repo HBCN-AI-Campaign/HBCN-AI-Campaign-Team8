@@ -9,8 +9,8 @@ import { documentUrl } from '@/utils'
 
 const mocks = vi.hoisted(() => ({ getDocument: vi.fn(), getPage: vi.fn(), renderPage: vi.fn(),
   destroy: vi.fn(), download: vi.fn(), info: vi.fn() }))
-vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument: mocks.getDocument }))
-vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'isolated-pv09-worker.mjs' }))
+vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, PDFWorker: class { static fromPort() { return new this() }; destroy() {} }, getDocument: mocks.getDocument }))
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?worker&inline', () => ({ default: class { terminate() {} } }))
 // Only Modal's unavailable jsdom animation/portal lifecycle is replaced. Viewer,
 // locator, its buttons, load/render/cache/error state, and other AntD controls stay real.
 vi.mock('antd', async original => {
@@ -88,7 +88,7 @@ describe('original read failure recovery through the real locator and Viewer', (
     mount()
     fireEvent.click(screen.getByRole('button', { name: '查看字段原文' }))
     await stableInitialError()
-    const dialog = screen.getByRole('dialog', { name: '定位原文' })
+    const dialog = screen.getByRole('dialog', { name: '查看原文' })
     const returnToHit = within(dialog).getByRole('button', { name: '回到命中页' }) as HTMLButtonElement
     expect.soft(returnToHit.disabled).toBe(true)
     const initialCalls = mocks.getDocument.mock.calls.length
@@ -127,7 +127,7 @@ describe('original read failure recovery through the real locator and Viewer', (
     fireEvent.click(screen.getByRole('button', { name: '浏览当前材料' }))
     await screen.findByText(/加载 PDF 失败：PV09原件读取被拒绝 403/)
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    const dialog = screen.getByRole('dialog', { name: '查看原件' })
+    const dialog = screen.getByRole('dialog', { name: '查看原文' })
     const retry = within(dialog).queryByRole('button', { name: '重试读取原件' })
     expect.soft(retry).not.toBeNull()
     if (retry) {

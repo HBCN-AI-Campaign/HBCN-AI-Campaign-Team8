@@ -60,6 +60,7 @@ export interface SupplementIn {
 }
 
 export interface FieldSource {
+  quote?: string // 原文或当前字段读值，仅用于在同一原件页匹配真实文字坐标
   doc_id?: number // 单据主键（编辑字段用）
   doc_code?: string
   type_code?: string

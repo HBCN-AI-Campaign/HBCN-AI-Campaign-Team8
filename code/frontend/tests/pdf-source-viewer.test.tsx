@@ -13,12 +13,12 @@ const getPageMock = vi.fn(async () => ({
 }))
 
 vi.mock('pdfjs-dist', () => ({
-  GlobalWorkerOptions: {},
+  GlobalWorkerOptions: {}, PDFWorker: class { static fromPort() { return new this() }; destroy() {} },
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({ numPages: 3, getPage: getPageMock, destroy: destroyMock }),
   })),
 }))
-vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'pdf.worker.mjs' }))
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?worker&inline', () => ({ default: class { terminate() {} } }))
 
 // antd Modal only fires afterOpenChange after a motion sequence jsdom never completes,
 // so the real component would never start loading a document here.
@@ -82,10 +82,20 @@ describe('PdfSourceViewer', () => {
     expect(pdfjsLib.getDocument).not.toHaveBeenCalled()
   })
 
-  it('keeps the locate-mode warning when a field has no usable page or box', async () => {
+  it('opens the original without a technical BBox warning when coordinates are absent', async () => {
     renderViewer({ source: { doc_code: 'WAYBILL-01', pdf_file: 'uploads/abc/04-dd.pdf', bbox: [] } })
-    expect(await screen.findByText(/无法定位：缺少有效页码\/BBox/)).toBeTruthy()
+    expect(await screen.findByText('已打开原件，当前引用未记录具体页码。')).toBeTruthy()
+    expect(screen.queryByText(/BBox/)).toBeNull()
     expect(screen.getByText('回到命中页')).toBeTruthy()
+  })
+
+  it('keeps the saved page without BBox and uses a single initial PDF load', async () => {
+    renderViewer({ source: { ...located, page: 2, bbox: null } })
+    expect(await screen.findByText('已打开原文第 2 页，当前引用暂无精确框选位置。')).toBeTruthy()
+    await waitFor(() => expect(renderMock).toHaveBeenCalled())
+    expect(getPageMock).toHaveBeenCalledWith(2)
+    expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[aria-label="原文位置"]')).toBeNull()
   })
 
   it('renders one placeholder per page in browse mode', async () => {

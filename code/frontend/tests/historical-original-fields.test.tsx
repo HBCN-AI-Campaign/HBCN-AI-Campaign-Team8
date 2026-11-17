@@ -24,8 +24,8 @@ vi.mock('@/views/task-object/TaskMailPanel', () => ({ default: () => null }))
 vi.mock('@/views/task-object/SubmitReviewAction', () => ({ default: () => null }))
 vi.mock('@/views/task-object/MaterialSidebar', () => ({ default: () => null, materialDisplayName: () => '隔离材料' }))
 vi.mock('@/business-review/SupplementDocuments', () => ({ default: () => null }))
-vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument: mocks.pdf }))
-vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'isolated-worker.mjs' }))
+vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, PDFWorker: class { static fromPort() { return new this() }; destroy() {} }, getDocument: mocks.pdf }))
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?worker&inline', () => ({ default: class { terminate() {} } }))
 // Keep the real Viewer and evidence controls. Only jsdom's unavailable Modal
 // animation/portal lifecycle is replaced, as in pdf-source-viewer.test.tsx.
 vi.mock('antd', async original => {
@@ -71,8 +71,8 @@ async function openEvidence(expectedFile: string) {
   fireEvent.click(details)
   const dialog = await screen.findByRole('dialog', { name: '审核明细' })
   fireEvent.click(await within(dialog).findByText('历史原件比较'))
-  fireEvent.click(await within(dialog).findByRole('button', { name: '看原文' }))
-  const viewer = await screen.findByRole('dialog', { name: '定位原文' })
+  fireEvent.click(await within(dialog).findByRole('button', { name: '查看原文' }))
+  const viewer = await screen.findByRole('dialog', { name: '查看原文' })
   await waitFor(() => expect(mocks.pdf).toHaveBeenCalledWith(expect.objectContaining({ url: documentUrl(expectedFile) })))
   return viewer
 }

@@ -122,10 +122,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [association, setAssociation] = useState<TaskAssociationOut | null>(null)
   const [associationLoading, setAssociationLoading] = useState(false)
   const [associationError, setAssociationError] = useState('')
+  const [associationOpenRequest, setAssociationOpenRequest] = useState(0)
   const associationRequest = useRef(0)
   const associationRefresh = useRef(0)
   useEffect(() => {
-    setAssociation(null); setAssociationError(''); associationRequest.current += 1
+    setAssociation(null); setAssociationError(''); setAssociationOpenRequest(0); associationRequest.current += 1
   }, [code])
   const [assistantWidth, setAssistantWidth] = useState<number | string>('26%')
   useEffect(() => {
@@ -892,7 +893,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <MaterialSidebar key={code} documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               canManageMaterials={canSupplement && taskReady && !serverProcessing}
               onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
-              association={association} associationError={associationError}
+              association={association} associationError={associationError} associationOpenRequest={associationOpenRequest}
               canEditAssociation={canEdit && taskReady && detail?.status !== 'completed'}
               associationLoading={associationLoading || serverProcessing}
               onSaveAssociation={saveAssociation} onAssociationModeChange={changeAssociationMode}
@@ -1301,6 +1302,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
         message="当前审核状态读取失败，暂时无法确认结论"
         action={<Button onClick={() => void loadReview()}>刷新当前审核</Button>} />}
+      {association?.required && !association.confirmed && association.status === 'awaiting_confirmation' && <Alert
+        style={{ marginBottom: 12 }} type="warning" showIcon
+        message="材料识别已完成，等待确认材料关联后继续审核"
+        description="请核对每笔支付对应的合同、发票等材料。确认前任务会保留在这里，不会自动开始审核。"
+        action={<Button type="primary" disabled={associationLoading}
+          onClick={() => setAssociationOpenRequest(value => value + 1)}>查看并确认关联</Button>} />}
       {!reviewReadError && reviewExecution && serverProcessing &&
         <ExecutionProgress execution={reviewExecution} readError={progressError} materialLabel={name => {
           const documents = detail?.documents ?? []

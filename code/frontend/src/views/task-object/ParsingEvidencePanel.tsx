@@ -131,6 +131,7 @@ function locateTarget(row: FieldRow, source: FieldSource) {
     doc_code: row.document.doc_code,
     type_code: row.document.type_code,
     field_key: row.key,
+    quote: typeof row.value === 'string' || typeof row.value === 'number' ? String(row.value) : source.quote,
     pdf_file: row.document.pdf_file,
     page: source.page,
     bbox: source.bbox,
@@ -361,13 +362,8 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
                 : <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value) || '（空）'}</div>}
             </div>
             <div className="field-row-locate">
-              {validLocator(source) && (
-                <Button size="small" block onClick={() => onLocate(locateTarget(row, source))}>定位原文</Button>
-              )}
-              {!validLocator(source) && row.document.pdf_file && (<>
-                <Button size="small" block onClick={() => onLocate(locateTarget(row, {} as FieldSource))}>查看原件</Button>
-                <span className="field-row-locate-note">无法定位到页</span>
-              </>)}
+              {row.document.pdf_file && <Button size="small" block
+                onClick={() => onLocate(locateTarget(row, source ?? {} as FieldSource))}>查看原文</Button>}
               {!validLocator(source) && !row.document.pdf_file
                 && <span className="field-row-locate-note">无原件</span>}
             </div>
@@ -403,8 +399,8 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
                   page: anchorVerified ? anchorSource?.page : undefined,
                   bbox: anchorVerified ? anchorSource?.bbox : undefined,
                 }
-                const canLocate = anchorVerified && validReviewLocation(anchorLocation)
                 const canOpen = Boolean(anchorLocation.pdf_file)
+                const canLocate = anchorVerified && validReviewLocation(anchorLocation)
                 // 只要有任意一条片段仍未核实，就在整段末尾统一提示一次，不逐行重复。
                 const anyUnverified = detail.evidence.some(evidence =>
                   (evidence.source as (FieldSource & { citation_status?: string }) | null)?.citation_status !== 'verified')
@@ -431,7 +427,7 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
                         {anyUnverified && ' · 引用位置未核实'}
                       </Typography.Text>
                       {canOpen && <Button size="small" type="link" onClick={() => onLocate(anchorLocation)}>
-                        {canLocate ? '定位原文' : '查看原件'}
+                        查看原文
                       </Button>}
                     </div>
                   </div> : <Typography.Text type="secondary">此候选没有独立保存的原文引用位置。</Typography.Text>}

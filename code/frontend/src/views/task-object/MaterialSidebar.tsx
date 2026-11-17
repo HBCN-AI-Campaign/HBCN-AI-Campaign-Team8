@@ -35,12 +35,13 @@ interface Props {
   onRemoveMaterial?: (doc: DocumentOut) => void
   associationLoading?: boolean
   associationError?: string
+  associationOpenRequest?: number
   onSaveAssociation?: (payload: TaskAssociationUpdate) => Promise<void>
   onAssociationModeChange?: (required: boolean) => Promise<void>
 }
 
 export default function MaterialSidebar({ documents, nodes, supports, selectedId, onSelect, onOpenOriginal, onSelectAll,
-  association, canEditAssociation = false, associationLoading = false, associationError,
+  association, canEditAssociation = false, associationLoading = false, associationError, associationOpenRequest = 0,
   onSaveAssociation, onAssociationModeChange, canManageMaterials = false, onAddMaterial, onReplaceMaterial, onRemoveMaterial }: Props) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
@@ -52,6 +53,9 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
   const [managementTab, setManagementTab] = useState('association')
   const [managementDocId, setManagementDocId] = useState<number | null>(null)
   const [saveError, setSaveError] = useState('')
+  useEffect(() => {
+    if (associationOpenRequest > 0) { setManagementTab('association'); setManagementOpen(true) }
+  }, [associationOpenRequest])
   useEffect(() => {
     if (!managementOpen) setChoices(Object.fromEntries((association?.groups ?? []).map(group => [group.payment_doc_id, [...group.material_doc_ids]])))
   }, [association, managementOpen])

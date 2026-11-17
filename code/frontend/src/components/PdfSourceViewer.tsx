@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Modal, Button, Select, Spin, Alert } from 'antd'
+import { Modal, Button, Select, Spin } from 'antd'
 import * as pdfjsLib from 'pdfjs-dist'
-// Vite 专用 worker 入口
-import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+// Keep the worker in this frontend bundle: an old tab must not fetch a removed
+// content-addressed worker module after a release or reuse a failed fake worker.
+import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import type { FieldSource } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import { documentUrl } from '@/utils'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = PdfWorker
+import { pdfTextLocation } from './pdfTextLocation'
 
 const RENDER_WIDTH = 760 // 画布 CSS 宽度（高清用 devicePixelRatio 缩放）
 const SCROLL_MAX_HEIGHT = '72vh'
@@ -49,6 +49,7 @@ export default function PdfSourceViewer({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const pdfDocRef = useRef<PDFDocumentProxy | null>(null)
   const loadedUrlRef = useRef('')
+  const workerRef = useRef<{ port: Worker; bridge: pdfjsLib.PDFWorker } | null>(null)
   // canvas 挂载前到达的渲染请求，挂载后补渲染
   const pendingPageRef = useRef<number | null>(null)
   // 正在进行的渲染任务，重新渲染前先取消，避免并发 render 报错
@@ -68,20 +69,19 @@ export default function PdfSourceViewer({
   const [cssW, setCssW] = useState(0)
   const [cssH, setCssH] = useState(0)
   const [pageSizes, setPageSizes] = useState<PageSize[]>([])
+  const [textBox, setTextBox] = useState<{ file: string; page: number; quote: string; bbox: number[] } | null>(null)
 
   const pdfFile = source?.pdf_file ?? null
 
   const destroyDocument = useCallback(() => {
     const doc = pdfDocRef.current
+    const worker = workerRef.current
+    workerRef.current = null
     pdfDocRef.current = null
     loadedUrlRef.current = ''
-    if (doc) {
-      try {
-        void doc.destroy()
-      } catch {
-        /* 已销毁 */
-      }
-    }
+    const disposeWorker = () => { worker?.bridge.destroy(); worker?.port.terminate() }
+    if (doc) void Promise.resolve(doc.destroy()).catch(() => {}).finally(disposeWorker)
+    else disposeWorker()
   }, [])
 
   // 渲染某一页到 canvas（高清 devicePixelRatio 缩放）
@@ -180,8 +180,12 @@ export default function PdfSourceViewer({
         setPageSizes([])
         setCssW(0); setCssH(0)
         const token = useAuthStore.getState().token
+        const port = new PdfWorker()
+        const worker: pdfjsLib.PDFWorker = pdfjsLib.PDFWorker.fromPort({ port })
+        workerRef.current = { port, bridge: worker }
         const doc = await pdfjsLib.getDocument({
           url,
+          worker,
           httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
         }).promise
         if (seq !== docSeqRef.current) {
@@ -212,7 +216,10 @@ export default function PdfSourceViewer({
       setCurPage(target)
       await renderPage(target)
     } catch (e) {
-      if (seq === docSeqRef.current) setError('加载 PDF 失败：' + ((e as Error)?.message || e))
+      if (seq === docSeqRef.current) {
+        destroyDocument()
+        setError('加载 PDF 失败：' + ((e as Error)?.message || e))
+      }
     } finally {
       if (seq === docSeqRef.current) setLoading(false)
     }
@@ -222,7 +229,30 @@ export default function PdfSourceViewer({
   useEffect(() => {
     if (visible) loadPdf()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdfFile, source?.page, mode])
+  }, [visible, pdfFile, source?.page, mode])
+
+  // Content reading and geometry are separate. Reuse the actual PDF text layer
+  // only when a source box is absent/coarse; ambiguous matches never invent a box.
+  useEffect(() => {
+    let current = true
+    setTextBox(null)
+    const box = source?.bbox
+    const precise = Array.isArray(box) && box.length === 4
+      && box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
+      && box[2] > box[0] && box[3] > box[1]
+      && (box[2] - box[0]) * (box[3] - box[1]) < 0.25
+    const pageNumber = source?.page
+    const quote = source?.quote
+    const doc = pdfDocRef.current
+    if (!visible || loading || error || precise || !pdfFile || !doc || !quote
+      || !Number.isInteger(pageNumber) || !pageNumber || pageNumber < 1 || pageNumber > doc.numPages) return
+    void doc.getPage(pageNumber).then(async page => {
+      const content = await page.getTextContent()
+      const bbox = pdfTextLocation(content.items, quote, page.getViewport({ scale: 1 }))
+      if (current && bbox) setTextBox({ file: pdfFile, page: pageNumber, quote, bbox })
+    }).catch(() => {}) // Text-layer absence never prevents opening the original page.
+    return () => { current = false }
+  }, [visible, loading, error, pdfFile, source?.page, source?.quote, source?.bbox])
 
   useEffect(() => () => {
     docSeqRef.current += 1
@@ -248,11 +278,6 @@ export default function PdfSourceViewer({
     pendingPageRef.current = null
     setPageSizes([])
   }, [visible, destroyDocument])
-
-  // Modal 打开动画完成后再加载 —— 此时 canvas 必然已挂载到 DOM
-  const onAfterOpenChange = (open: boolean) => {
-    if (open) loadPdf()
-  }
 
   const goto = async (p: number) => {
     if (p < 1 || p > numPages || !pdfDocRef.current) return
@@ -319,7 +344,8 @@ export default function PdfSourceViewer({
   }
 
   // bbox 归一化 0~1（左上角原点）→ CSS 像素定位
-  const bbox = source?.bbox
+  const bbox = textBox?.file === pdfFile && textBox.page === source?.page && textBox.quote === source?.quote
+    ? textBox.bbox : source?.bbox
   const validLocator = Number.isInteger(source?.page) && (source?.page ?? 0) > 0
     && Array.isArray(bbox) && bbox.length === 4
     && bbox.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
@@ -389,6 +415,7 @@ export default function PdfSourceViewer({
             )}
             {active && highlightStyle && pageNumber === hitPage && (
               <div
+                aria-label="原文位置"
                 style={{
                   position: 'absolute',
                   border: '2px solid #ef4444',
@@ -410,16 +437,18 @@ export default function PdfSourceViewer({
   return (
     <Modal
       open={visible}
-      title={title || (browsing ? '查看原件' : '定位原文')}
+      title={title || '查看原文'}
       width={sidePanel ? 'min(1400px, 96vw)' : 820}
       style={{ top: '4vh' }}
       footer={null}
       onCancel={onClose}
       destroyOnHidden
-      afterOpenChange={onAfterOpenChange}
     >
-      {!validLocator && !browsing && <Alert style={{ marginBottom: 10 }} type="warning" showIcon
-        message="无法定位：缺少有效页码/BBox；显示原件供人工核对。" />}
+      {!validLocator && !browsing && <div style={{ marginBottom: 10, color: '#64748b' }}>
+        {Number.isInteger(source?.page) && (source?.page ?? 0) > 0
+          ? `已打开原文第 ${hitPage} 页，当前引用暂无精确框选位置。`
+          : '已打开原件，当前引用未记录具体页码。'}
+      </div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 10, flexWrap: 'wrap' }}>
         {onDownload && <Button size="small" onClick={onDownload}>下载原件</Button>}
         {documents && documents.length > 1 && currentIndex >= 0 ? (
@@ -517,6 +546,7 @@ export default function PdfSourceViewer({
               {/* 高亮框：仅在命中页展示 */}
               {highlightStyle && curPage === hitPage && (
                 <div
+                  aria-label="原文位置"
                   style={{
                     position: 'absolute',
                     border: '2px solid #ef4444',

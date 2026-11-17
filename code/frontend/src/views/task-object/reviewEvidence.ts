@@ -60,6 +60,10 @@ export function reviewEvidenceRows(value: unknown, documents: EvidenceDocument[]
     const rawSource = Array.isArray(row) ? row[3] : record?.source ?? record
     const sourceRecord = evidenceRecord(rawSource)
     const source: FieldSource | null = sourceRecord ? { ...sourceRecord } : null
+    if (source && record?.verification_status === 'verified') {
+      const quote = record?.text ?? record?.quote
+      if (typeof quote === 'string') source.quote = quote
+    }
     if (source && !source.pdf_file && source.doc_code) {
       const matches = documents.filter(doc => doc.doc_code === source!.doc_code)
       if (matches.length === 1) source.pdf_file = matches[0].pdf_file

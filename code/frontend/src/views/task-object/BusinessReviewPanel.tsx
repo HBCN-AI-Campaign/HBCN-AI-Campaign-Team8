@@ -225,7 +225,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
         { title: '比较依据', dataIndex: 'text' },
         { title: '看原文', width: 110, render: (_, row) => row.source?.pdf_file
           ? <Button type="link" size="small" title={validReviewLocation(row.source) ? `第 ${row.source.page} 页` : '可打开原件，当前引用无法框定位'}
-              onClick={() => onLocate?.(row.source)}>看原文</Button>
+              onClick={() => onLocate?.(row.source)}>查看原文</Button>
           : <Typography.Text type="secondary">无法定位</Typography.Text> },
       ]} />
     return {
