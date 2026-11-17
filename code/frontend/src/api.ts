@@ -282,10 +282,11 @@ export const api = {
 
   async submitTaskFiles(files: File[], uploadId?: string, caseInput?: {
     customer_no: string; customer_name_zh: string; customer_name_en: string; association_confirmation_required: boolean
-  }): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
+  }, documentTypes?: DocumentTypeSelection[]): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
     const form = new FormData()
     files.forEach(file => form.append('files', file))
     form.append('create_task', 'true')
+    if (documentTypes) form.append('document_types', JSON.stringify(documentTypes))
     if (uploadId) form.append('upload_id', uploadId)
     if (caseInput) {
       form.append('customer_no', caseInput.customer_no)

@@ -34,7 +34,14 @@ function status(run: ParseRunSummary): string {
   return parsingProgressText(run)
 }
 
+function needsDocumentType(run: ParseRunSummary): boolean {
+  return ['failed', 'interrupted'].includes(uploadExecutionState(run))
+    && (run.task_error_code === 'DOCUMENT_TYPE_UNRESOLVED'
+      || parseRunErrorText(run).includes('DOCUMENT_TYPE_UNRESOLVED'))
+}
+
 function canContinue(run: ParseRunSummary): boolean {
+  if (needsDocumentType(run)) return false
   const execution = run.task_execution ?? run.execution
   if (execution) return execution.retryable
     || (execution.stage === 'parse' && execution.status === 'completed' && !run.task_execution)
@@ -67,7 +74,9 @@ export default function UploadRunsPanel(props: Props) {
           <Tag color={['failed', 'interrupted'].includes(uploadExecutionState(run)) ? 'warning' : 'processing'}>{status(run)}</Tag>
           {(run.task_execution ?? run.execution)?.progress &&
             <ExecutionProgress execution={(run.task_execution ?? run.execution)!} />}
-          {(run.task_execution ?? run.execution)?.recovery_pending
+          {needsDocumentType(run)
+            ? <span className="muted">请在新建任务中重新上传材料，并在“文件类别”中确认提示文件的类别；可用解析缓存会继续复用。</span>
+            : (run.task_execution ?? run.execution)?.recovery_pending
             ? <span className="muted">等待后台恢复，无需重复提交</span>
             : run.task_code && ['failed', 'interrupted'].includes(uploadExecutionState(run))
               && <span className="muted">{canContinue(run) ? '查看原因后重试，无需重复上传' : '请查看原因及任务详情'}</span>}
@@ -88,7 +97,7 @@ export default function UploadRunsPanel(props: Props) {
                       : '继续保存'}</Button>
               {!run.create_task && !run.task_code && <Button type="link" onClick={() => onInspect(run.id)}>查看识别结果</Button>}
             </>
-            : !run.task_code && <span className="muted">{actionHint(run)}</span>}
+            : !run.task_code && !needsDocumentType(run) && <span className="muted">{actionHint(run)}</span>}
           </Space> },
       ]} />
   </Card>

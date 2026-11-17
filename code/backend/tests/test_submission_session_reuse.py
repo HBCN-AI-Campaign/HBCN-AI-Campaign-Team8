@@ -123,6 +123,31 @@ class SubmissionSessionReuseTests(unittest.TestCase):
             self.assertEqual(db.query(models.ParsingTaskSubmission).count(), 0)
             self.assertEqual(db.query(models.ExecutionRequest).filter_by(stage='review').count(), 0)
 
+    def test_unknown_document_names_reach_actionable_error_without_partial_import(self):
+        from app import models
+        from app.business_review.task_creation import create_upload_task
+        from app.execution.service import accept_execution
+        from app.execution.submission import submit_task
+        originals=deepcopy(self.originals)
+        originals.append(dict(doc_code='UNKNOWN-01',type_code='UNKNOWN',
+            source_filename='unclear.pdf',fields=[],issues=['UNKNOWN_DOCUMENT_TYPE']))
+        with self.sessions() as db:
+            run_id,_=self.receipt(db,originals=originals)
+            task=create_upload_task(db,run_id,db.get(models.User,101))
+            child=accept_execution(db,owner_id=101,stage='submit',batch_id=run_id,
+                input_version='synthetic-version',task_id=task.id,payload={'parse_run_id':run_id})
+            request=dict(id=child.id,owner_id=101,payload={'parse_run_id':run_id})
+            task_id=task.id
+            db.commit()
+        with patch('app.execution.submission.SessionLocal',self.sessions), \
+                self.assertRaises(HTTPException) as caught:
+            submit_task(request)
+        self.assertEqual(caught.exception.detail,dict(code='DOCUMENT_TYPE_UNRESOLVED',filenames=['unclear.pdf']))
+        with self.sessions() as db:
+            self.assertEqual(len(db.get(models.ReviewTask,task_id).documents),0)
+            self.assertEqual(len(db.get(models.ExecutionRequest,run_id).result['documents']),3)
+            self.assertEqual(db.query(models.ExecutionRequest).filter_by(stage='review').count(),0)
+
     def test_shared_session_rechecks_owner_and_stage_without_closing_caller(self):
         from app.parsing import jobs
         with self.sessions() as db:

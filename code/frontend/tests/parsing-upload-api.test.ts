@@ -40,6 +40,16 @@ describe('解析上传类别元数据', () => {
     expect(transport.get).not.toHaveBeenCalled()
   })
 
+  it('初次上传按原始文件顺序传递可选类别，不改文件名或省略自动项', async () => {
+    const files = [new File(['contract'], 'same.pdf'), new File(['drawdown'], 'same.pdf')]
+    const choices = [{ type_code: 'COMMERCIAL_CONTRACT', reason: '销售合同标题' }, { type_code: null, reason: '' }]
+    await api.submitTaskFiles(files, 'b'.repeat(32), undefined, choices)
+    const form = transport.post.mock.lastCall![1] as FormData
+    expect(form.getAll('files')).toEqual(files)
+    expect(JSON.parse(String(form.get('document_types')))).toEqual(choices)
+    expect(form.get('create_task')).toBe('true')
+  })
+
   it('自动入口透传同一受理编号和真实任务号，不自行推断解析已完成', async () => {
     const uploadId = 'b'.repeat(32)
     transport.post.mockResolvedValue({ data: { run_id: uploadId, task_code: '2031-0001', state: 'queued' } })

@@ -54,6 +54,9 @@ def routing_metadata(upload, document):
             prior.get("source_sha256") == document["source_sha256"]):
         record["content_observation"] = deepcopy(prior)
         record["content_status"] = "recorded"
+        if (not requested and not hint and prior.get('status')=='classified'
+                and prior.get('type_code')==document.get('type_code')):
+            record['routing']['origin']='content_model'
     else:
         record["content_observation"] = None
         record["content_status"] = "not_run"

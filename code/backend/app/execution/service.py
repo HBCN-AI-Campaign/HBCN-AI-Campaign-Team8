@@ -60,10 +60,17 @@ def _diagnostic(exc, data, job):
     explanations = {'database': '数据库保存或队列操作失败', 'original_storage': '原件或必要结果文件无法读取/保存',
         'dependency_timeout': '外部 OCR/AI 服务响应超时', 'input_version': '输入或执行版本已更新，旧结果未写回',
         'processing': '处理步骤出现错误，请按错误码检查后重试'}
+    message=f"{data['stage']}：{explanations[category]}（{code}）。已保存材料保留。"
+    if code=='DOCUMENT_TYPE_UNRESOLVED' and isinstance(exc,HTTPException) and isinstance(exc.detail,dict):
+        names=exc.detail.get('filenames') or []
+        names=[Path(str(name).replace('\\','/')).name[:200] for name in names[:50]]
+        category='document_type'
+        message=('以下文件的类别尚未识别：'+ '、'.join(names)+
+            '。请核实原件，重新上传时可选择文件类别；已保存材料和成功解析缓存保留。')
     return dict(code=code, category=category, exception_type=type(exc).__name__, stage=data['stage'],
         exception_chain=chain + [type(exc).__name__],
         execution_id=data['id'], job_id=job.id, attempt=job.attempts,
-        message=f"{data['stage']}：{explanations[category]}（{code}）。已保存材料保留。",
+        message=message,
         errno=exc.errno if isinstance(exc, OSError) else None,
         sqlstate=getattr(getattr(exc, 'orig', None), 'pgcode', None),
         http_status=exc.status_code if isinstance(exc, HTTPException) else

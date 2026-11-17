@@ -1,11 +1,24 @@
 """Idempotent task creation from an already persisted, authorized parse receipt."""
 import re
+from pathlib import PurePosixPath
+
+from fastapi import HTTPException
 
 from ..database import SessionLocal
 from ..models import ExecutionRequest, ParsingTaskSubmission, Role, User
 from ..schemas import TaskCreate
 from .registry import register_handler
 from .service import get_execution, store_result
+
+
+def require_document_types(documents):
+    """Expose an actionable input problem before atomic task import."""
+    from ..parsing.registry import TYPE_LABELS
+    unresolved=[doc for doc in documents if doc.get('type_code') not in TYPE_LABELS]
+    if unresolved:
+        names=[PurePosixPath(str(doc.get('source_filename') or doc.get('doc_code') or '未命名文件')
+            .replace('\\','/')).name[:200] for doc in unresolved]
+        raise HTTPException(status_code=400,detail=dict(code='DOCUMENT_TYPE_UNRESOLVED',filenames=names))
 
 
 def submit_task(request: dict) -> dict:
@@ -19,6 +32,7 @@ def submit_task(request: dict) -> dict:
         if parsed['state'] != 'completed' or not isinstance(parsed.get('result'), dict):
             raise ValueError('PARSE_RESULT_NOT_READY')
         result = parsed['result']
+        require_document_types(result.get('documents') or [])
         task = existing.task if existing else None
         case_identity = bool(task and task.case_customer_no and task.customer_name_zh and task.customer_name_en)
         borrower = task.customer_name_en if case_identity else (result.get('suggested_borrower') or '')

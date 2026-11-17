@@ -31,7 +31,8 @@ export function parsingProgressText(run: ParseRunStatus): string {
       : progress?.stage === 'structure' ? '正在整理表格和跨页内容'
         : progress?.stage === 'terms' ? '正在提取授信条款'
           : progress?.stage === 'invoice_items' ? '正在提取货品明细'
-        : progress?.stage === 'mapping' ? '正在整理业务字段' : '正在准备解析'
+        : progress?.stage === 'mapping' ? '正在整理业务字段'
+          : progress?.stage === 'classification' ? '正在识别文件类别' : '正在准备解析'
   const location = progress?.page ? ` · 第 ${progress.page}${progress.total_pages ? `/${progress.total_pages}` : ''} 页` : ''
   return `${stage}${progress?.filename ? ` · ${progress.filename}` : ''}${location}`
 }

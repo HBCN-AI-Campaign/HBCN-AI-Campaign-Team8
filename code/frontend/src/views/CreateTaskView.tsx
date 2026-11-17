@@ -39,6 +39,7 @@ import { isParseRunId, rememberParseRun } from '@/parsing/runStorage'
 import { fieldValueText, rowsText } from '@/parsing/fieldRowsText'
 import { ValueText } from '@/parsing/ValueText'
 import { createUploadId } from '@/parsing/uploadId'
+import { DocumentTypeChoices, typeSelectionPayload, typeSelectionsValid, type TypeSelections } from '@/parsing/DocumentTypeChoices'
 import './CreateTaskView.css'
 
 interface TaskForm {
@@ -217,6 +218,7 @@ export default function CreateTaskView() {
 
   const [step, setStep] = useState<0 | 1>(0)
   const [fileList, setFileList] = useState<UploadFile[]>([])
+  const [typeSelections, setTypeSelections] = useState<TypeSelections>(new Map())
   const files = fileList.flatMap(file => file.originFileObj ? [file.originFileObj] : [])
   const [parsing, setParsing] = useState(false)
   const [parseProgress, setParseProgress] = useState('')
@@ -258,6 +260,7 @@ export default function CreateTaskView() {
     setParsed(null)
     setStep(0)
     setFileList([])
+    setTypeSelections(new Map())
     setParsing(false)
     setCreating(false)
     setParseError('')
@@ -276,6 +279,8 @@ export default function CreateTaskView() {
   const onUploadChange = (info: { fileList: UploadFile[] }) => {
     if (parsing || creating || activeRequest.current === waiting.current.signal) return
     setFileList(info.fileList)
+    const remaining = new Set<File>(info.fileList.flatMap(file => file.originFileObj ? [file.originFileObj] : []))
+    setTypeSelections(previous => new Map([...previous].filter(([file]) => remaining.has(file))))
   }
 
   const openFieldReview = (result: ParseResult) => {
@@ -407,12 +412,13 @@ export default function CreateTaskView() {
     setPdfVisible(true)
   }
 
-  const uploadSubmission = useRef<{ files: File[]; id: string } | null>(null)
+  const uploadSubmission = useRef<{ files: File[]; id: string; types: string } | null>(null)
   // Reuse the same acceptance identity if a response is lost, without a second task.
   const uploadAndCreate = async () => {
     if (!sessionIsCurrent(token) || !files.length || creating || parsing
       || activeRequest.current === waiting.current.signal) return
     if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
+    if (!typeSelectionsValid(typeSelections)) { message.info('请补充已选文件类别的依据，或改为自动识别'); return }
     const signal = waiting.current.signal
     activeRequest.current = signal
     setParseError('')
@@ -420,11 +426,16 @@ export default function CreateTaskView() {
     setCreating(true)
     setParsing(true)
     try {
+      const documentTypes = typeSelections.size ? typeSelectionPayload(files, typeSelections) : undefined
+      const types = JSON.stringify(documentTypes ?? [])
       if (!uploadSubmission.current || files.length !== uploadSubmission.current.files.length
-        || files.some((file, index) => file !== uploadSubmission.current!.files[index])) {
-        uploadSubmission.current = { files: [...files], id: createUploadId() }
+        || files.some((file, index) => file !== uploadSubmission.current!.files[index])
+        || types !== uploadSubmission.current.types) {
+        uploadSubmission.current = { files: [...files], id: createUploadId(), types }
       }
-      const accepted = await api.submitTaskFiles(files, uploadSubmission.current.id, currentCaseInput())
+      const accepted = documentTypes
+        ? await api.submitTaskFiles(files, uploadSubmission.current.id, currentCaseInput(), documentTypes)
+        : await api.submitTaskFiles(files, uploadSubmission.current.id, currentCaseInput())
       if (signal.aborted || !sessionIsCurrent(token)) return
       if (!isParseRunId(accepted.run_id)) throw new Error('未取得服务端处理编号，请先刷新我的待办核对提交结果')
       keepParseRun(accepted.run_id)
@@ -710,6 +721,11 @@ export default function CreateTaskView() {
             <p className="ant-upload-text">点击或拖拽上传材料</p>
             <p className="ant-upload-hint">支持 PDF 或图片，可多选</p>
           </Upload.Dragger>
+
+          {!!files.length && <details className="create-task-processing-note">
+            <summary>文件类别（可选，默认自动识别）</summary>
+            <DocumentTypeChoices files={files} choices={typeSelections} onChange={setTypeSelections} disabled={parsing || creating} />
+          </details>}
 
           <details className="create-task-processing-note"><summary>材料处理说明</summary>
             <p>上传后自动解析并进入审核工作台；未识别或无法定位的内容会保留提示。</p>

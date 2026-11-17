@@ -99,6 +99,19 @@ it('任务编号不遮盖后续处理失败，保留查看已保存任务入口'
 })
 
 describe('统一后端状态', () => {
+  it('类别未定不能重试保存同一份失败结果，明确指引重新选择类别', () => {
+    const { row, props } = panel({ task_code: 'SYNTHETIC-UNRESOLVED', task_error_code: 'DOCUMENT_TYPE_UNRESOLVED',
+      task_error: '请确认合同副本.pdf的文件类别后重新上传（DOCUMENT_TYPE_UNRESOLVED）',
+      task_execution: { id: 'b'.repeat(32), job_id: 2, stage: 'submit', status: 'failed', attempts: 1, retryable: true },
+    }, true)
+    expect(within(row).queryByRole('button', { name: /重试保存|继续保存/ })).toBeNull()
+    expect(within(row).queryByText('查看原因后重试，无需重复上传')).toBeNull()
+    expect(within(row).getByText(/请在新建任务中重新上传材料/)).toBeTruthy()
+    expect(within(row).getByText(/请确认合同副本.pdf的文件类别/)).toBeTruthy()
+    expect(within(row).getByRole('button', { name: '查看任务' })).toBeTruthy()
+    expect(props.onContinue).not.toHaveBeenCalled()
+  })
+
   it.each(['parse', 'submit', 'review'] as const)('已有真实任务仍按服务端允许重试%s，保留查看入口', stage => {
     const { row, props } = panel({ task_code: 'SYNTHETIC-EARLY-TASK',
       ...(stage === 'parse' ? { execution: { id: baseRun.id, job_id: 1, stage,

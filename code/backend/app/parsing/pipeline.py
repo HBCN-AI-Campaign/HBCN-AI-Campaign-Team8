@@ -1769,12 +1769,7 @@ class ParsingPipeline:
         self._page_timings=[]
         pages=prepare(path,self.cfg)
         tcode=type_code or guess_type(filename)
-        if tcode not in FIELDS:
-            # Filename is a routing hint, never a default legal classification.
-            return dict(doc_code="",type_code="UNKNOWN",type_label="未识别类型，请核实文件类别",source_filename=filename,
-                pdf_file=pdf_url,fields=[],status="needs_review",issues=["UNKNOWN_DOCUMENT_TYPE"],page_count=len(pages),
-                source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION)
-        numbered_invoice = tcode=='PROFORMA_INVOICE' and len(pages)>1
+        classification=None
         candidates=defaultdict(list)
         errors=[]
         ocr_pages=[page for page in pages if page.needs_ocr]
@@ -1806,6 +1801,28 @@ class ParsingPipeline:
         ocr_text_pages=[dict(page=page.number,text='\n'.join(block.text for block in page.blocks),
             method='stored_ocr' if page.needs_ocr else 'native_text',
             issues=list(page.errors)) for page in pages]
+        if tcode not in FIELDS and not type_code:
+            # Native text / the ordinary OCR pass runs first, even for an unknown
+            # filename. Classification and extraction share these same pages.
+            classify=getattr(self.semantic,'classify_document',None)
+            if callable(classify):
+                self.progress(stage='classification',filename=filename,total_pages=len(pages))
+                digest=hashlib.sha256(path.read_bytes()).hexdigest()
+                try:
+                    observation=classify(pages)
+                    tcode=observation.get('type_code')
+                    observation=dict(observation,source_sha256=digest,status='classified' if tcode in FIELDS else 'unresolved')
+                except Exception as exc:
+                    observation=dict(source_sha256=digest,status='failed',
+                        code=str(exc) if isinstance(exc,ParseError) else 'DOCUMENT_CLASSIFICATION_FAILED')
+                classification=dict(content_observation=observation)
+        if tcode not in FIELDS:
+            return dict(doc_code="",type_code="UNKNOWN",type_label="未识别类型，请核实文件类别",source_filename=filename,
+                pdf_file=pdf_url,fields=[],status="needs_review",issues=["UNKNOWN_DOCUMENT_TYPE",*errors],page_count=len(pages),
+                ocr_text_pages=ocr_text_pages,
+                **({'classification':classification} if classification is not None else {}),
+                source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),schema_version=SCHEMA_VERSION)
+        numbered_invoice = tcode=='PROFORMA_INVOICE' and len(pages)>1
         goods_scope=None
         commercial_goods=tcode in {'COMMERCIAL_CONTRACT','COMMERCIAL_ORDER'}
         if commercial_goods:
@@ -1977,6 +1994,7 @@ class ParsingPipeline:
             pdf_file=pdf_url,fields=fields,status="needs_review" if unresolved or pending or report_errors else "ready",
             issues=report_errors,unresolved_required=unresolved,page_count=len(pages),
             source_sha256=source_sha256,schema_version=SCHEMA_VERSION,
+            **({'classification':classification} if classification is not None else {}),
             **({'visual_observations':visual_observations} if visual_observations else {}),
             regional_attempts=regional_attempts,
             structure_attempts=structure_attempts,
@@ -2008,6 +2026,10 @@ class ParsingPipeline:
             cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
                 item.get('type_code') or guess_type(item['filename']))
             record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
+            # Older/imported incomplete receipts must not lock out the new
+            # fallback; valid document caches retain their original keys.
+            if record is not None and record.get('document',{}).get('type_code') not in FIELDS:
+                record=None
             if record is not None:
                 doc=cache.reused(record,item['filename'],item.get('pdf_url'))
                 refresh_cached_decisions(doc)

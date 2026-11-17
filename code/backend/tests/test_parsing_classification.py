@@ -58,7 +58,8 @@ class DocumentTypeSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'合同.pdf';p.write_bytes(b'synthetic original')
             with patch('app.parsing.pipeline.prepare',return_value=[Page(1,100,100,b'',[])]):
-                doc=ParsingPipeline(ParserSettings(_env_file=None),ocr=object(),semantic=object()).parse_document(p,p.name)
+                doc=ParsingPipeline(ParserSettings(_env_file=None),
+                    ocr=type('EmptyOcr',(),{'analyze':lambda self,page:[]})(),semantic=object()).parse_document(p,p.name)
             self.assertEqual(doc['type_code'],'UNKNOWN');self.assertEqual(doc['fields'],[])
             self.assertEqual(doc['source_sha256'],hashlib.sha256(p.read_bytes()).hexdigest())
             self.assertIn('schema_version',doc)
@@ -76,12 +77,14 @@ class DocumentTypeSelectionTests(unittest.TestCase):
                 # Keep the parse cache inside this test's temp dir: parser_data/ holds real
                 # material receipts and must not collect test artifacts.
                 settings=ParserSettings(_env_file=None,result_cache_dir=str(Path(tmp)/'cache'))
-                result=ParsingPipeline(settings,ocr=object(),semantic=Semantic()).parse([
+                result=ParsingPipeline(settings,ocr=object(),semantic=Semantic(),
+                    business_runner=lambda kind,payload:{'items':[],'model_trace':[]}).parse([
                     dict(path=str(p),filename=p.name,type_code='COMMERCIAL_CONTRACT',classification=classification)])
             doc=result['documents'][0]
             self.assertEqual(doc['source_filename'],'DD notice.pdf')
             self.assertEqual(doc['type_code'],'COMMERCIAL_CONTRACT')
-            self.assertEqual(doc['classification'],classification)
+            for key,value in classification.items():self.assertEqual(doc['classification'][key],value)
+            self.assertEqual(doc['classification']['routing']['origin'],'operator_selected')
             self.assertEqual(doc['source_sha256'],hashlib.sha256(p.read_bytes()).hexdigest())
             self.assertEqual(doc['status'],'needs_review')
 
