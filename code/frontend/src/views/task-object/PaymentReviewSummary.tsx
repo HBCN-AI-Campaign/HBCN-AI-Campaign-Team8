@@ -1,4 +1,5 @@
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
+import { useRef } from 'react'
 import { findingReferencesDocument, highestRisk, riskLabels, riskRank, type RiskLevel } from './reviewRisk'
 import './PaymentReviewSummary.css'
 
@@ -7,6 +8,7 @@ type ScopedFinding = BusinessReviewFinding & {
   document_ids?: number[]
 }
 interface Props {
+  taskCode?: string
   documents: DocumentOut[]
   review: BusinessReviewRun | null
   checks?: CheckResult[]
@@ -54,7 +56,10 @@ export function partitionReview(findings: BusinessReviewFinding[], documents: Do
   return { byPayment, general, compliance }
 }
 
-export default function PaymentReviewSummary({ documents, review, selectedDocumentId, onSelectFinding, onSelectFindings, paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: Props) {
+export default function PaymentReviewSummary({ taskCode, documents, review, selectedDocumentId, onSelectFinding, onSelectFindings, paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: Props) {
+  const identity = taskCode ?? documents.map(doc => doc.id).join(',')
+  const readingOrder = useRef({ identity, sections: new Map<string, Map<string, { rank: number; initiallyFolded: boolean }>>() })
+  if (readingOrder.current.identity !== identity) readingOrder.current = { identity, sections: new Map() }
   const findings = review?.findings ?? []
   const projection = review?.review_summary as SummaryProjection | undefined
   const { byPayment } = partitionReview(findings, documents)
@@ -80,8 +85,17 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
       risk: review?.is_current ? highestRisk(findings.filter(finding => item.finding_ids.includes(finding.finding_id))) : null,
     })).filter(item => item.text)
       .sort((left, right) => (right.risk ? riskRank[right.risk] : 0) - (left.risk ? riskRank[left.risk] : 0))
-    const visiblePoints = review?.is_current ? points.filter(point => point.risk !== 'low') : points
-    const foldedPoints = review?.is_current ? points.filter(point => point.risk === 'low') : []
+    let order = readingOrder.current.sections.get(section.key)
+    if (!order) { order = new Map(); readingOrder.current.sections.set(section.key, order) }
+    // Rank the first view by risk, then keep existing cards in their reading positions.
+    // Newly discovered cards append; a resolved card stays visible for the reader.
+    for (const point of points) if (!order.has(point.key)) order.set(point.key, {
+      rank: order.size, initiallyFolded: Boolean(review?.is_current && point.risk === 'low'),
+    })
+    points.sort((left, right) => order!.get(left.key)!.rank - order!.get(right.key)!.rank)
+    const folded = (point: typeof points[number]) => review?.is_current && point.risk === 'low' && order!.get(point.key)!.initiallyFolded
+    const visiblePoints = points.filter(point => !folded(point))
+    const foldedPoints = points.filter(folded)
     return { key: section.key, scope, description: sectionDescription(section.key), ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)

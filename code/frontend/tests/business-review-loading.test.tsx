@@ -140,6 +140,22 @@ describe('task page shared review read (isolated synthetic)', () => {
     expect(api.businessReview).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the same-task saved snapshot visible during a fresh post-change read', async () => {
+    const next = deferred<BusinessReviewRun>()
+    vi.mocked(api.businessReview).mockResolvedValueOnce(snapshot).mockReturnValueOnce(next.promise)
+    const { result } = renderHook(() => useBusinessReview('A'))
+    await act(async () => {})
+    let refresh!: Promise<BusinessReviewRun | null>
+    act(() => { refresh = result.current.load(false, true) })
+    expect(result.current.loading).toBe(true)
+    expect(result.current.review).toBe(snapshot)
+    const updated = { ...snapshot, run_id: 2 }
+    await act(async () => { next.resolve(updated); await refresh })
+    expect(result.current.loading).toBe(false)
+    expect(result.current.review).toBe(updated)
+    expect(api.businessReview).toHaveBeenCalledTimes(2)
+  })
+
   it('reads after a material change cannot reuse a still pending pre-change GET', async () => {
     const old = deferred<BusinessReviewRun>()
     const next = { ...snapshot, run_id: 4 }

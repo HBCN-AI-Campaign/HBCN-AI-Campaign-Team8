@@ -3,6 +3,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import TaskBusinessOverview, { type TaskBusinessOverviewProps } from '@/views/task-object/TaskBusinessOverview'
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, TaskDetail } from '@/types'
 afterEach(cleanup)
+it('shows only the overview heading without a redundant case-wide label', () => {
+  render(<TaskBusinessOverview {...props({ selectedDocumentId: null })} />)
+  const header = document.querySelector('.tbo-heading')!
+  expect(header.textContent).toBe('概览')
+  expect(header.querySelector('button')).toBeNull()
+})
 const detail = { borrower: '任务主体', documents: [
   { id: 10, type_code: 'DRAWDOWN_INSTRUCTION', doc_code: 'DD', fields: { borrower: '提款主体', amount: '12000.50' } },
   { id: 20, type_code: 'COMMERCIAL_CONTRACT', doc_code: 'CC', fields: { buyer: '合同买方', amount: null } },

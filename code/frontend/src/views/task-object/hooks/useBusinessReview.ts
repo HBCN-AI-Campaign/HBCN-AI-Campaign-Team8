@@ -31,7 +31,7 @@ export function useBusinessReview(code: string, autoLoad = true) {
       pollingCode.current = acceptedExecution?.recovery_pending === true || ['queued', 'running'].includes(acceptedExecution?.status ?? '') ? code : null
     }
     if (!silent) setState(previous => ({ code,
-      review: previous.code === code && !afterChange ? previous.review : null,
+      review: previous.code === code ? previous.review : null,
       loading: true, error: false }))
     const request = pending.current?.code === code ? pending.current
       : { code, promise: api.businessReview(code, { silent }) }

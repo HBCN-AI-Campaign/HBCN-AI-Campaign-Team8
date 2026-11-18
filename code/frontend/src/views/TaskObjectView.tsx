@@ -56,6 +56,7 @@ import SubmitReviewAction from './task-object/SubmitReviewAction'
 import './task-object/TaskReviewWorkspace.css'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
+import { ReviewCollapse, ReviewDisclosure } from './task-object/ReviewDisclosure'
 import CaseBusinessIntro from './task-object/CaseBusinessIntro'
 import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
@@ -79,7 +80,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
   const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview, progressError } = useBusinessReview(code, false)
-  const reviewLoaded = !reviewLoading && review !== null
+  const reviewLoaded = review !== null
   const reviewVerified = reviewLoaded && review.is_current
   const reviewFindings = review?.findings ?? []
   const reviewPending = reviewFindings.filter(findingNeedsAction).length
@@ -748,18 +749,21 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         />
       )}
     </div>
-    return count > 1 ? <details className="sub-rule-disclosure" key={r.rule_id} open={expanded}>
+    return count > 1 ? <ReviewDisclosure className="sub-rule-disclosure" key={`${code}:${r.rule_id}`} initiallyOpen={expanded}
+      focused={findings.some(finding => finding.finding_id === focusedFindingId)} focusRequest={focusRequest}>
       <summary className="sub-rule-head"><span className="sub-rule-number">（{index + 1}）</span>
         <span className="rname">{r.rule_name}</span>{renderRuleVerdict([r.rule_id])}</summary>
       {content}
-    </details> : content
+    </ReviewDisclosure> : content
   }
 
-  const renderRuleChecks = (groups: RuleNoGroup[]) => groups.length ? (
-    <Collapse className="task-numbered-rules" key={`${review?.run_id}:${reviewVerified}:${relatedFindings.map(finding => `${finding.finding_id}:${findingRisk(finding)}`).join('|')}:${selectedDocumentId}:${selectedField?.fieldKey}:${riskFilter}:${focusedFindingId ?? 'rules'}:${focusRequest}`}
-      defaultActiveKey={groups.filter(group => group.items.some(item => relatedFindings.some(finding =>
-        finding.rule_id === item.rule_id && (finding.finding_id === focusedFindingId
-          || reviewVerified && ['high', 'medium'].includes(findingRisk(finding) ?? ''))))).map(group => group.key)}
+  const renderRuleChecks = (groups: RuleNoGroup[], section: string) => groups.length ? (
+    <ReviewCollapse className="task-numbered-rules" key={`${code}:${section}`}
+      ready={reviewVerified} focusRequest={focusRequest}
+      focusedKey={groups.find(group => group.items.some(item => relatedFindings.some(finding =>
+        finding.rule_id === item.rule_id && finding.finding_id === focusedFindingId)))?.key}
+      defaults={groups.filter(group => group.items.some(item => relatedFindings.some(finding =>
+        finding.rule_id === item.rule_id && reviewVerified && ['high', 'medium'].includes(findingRisk(finding) ?? '')))).map(group => group.key)}
       items={groups.map((g) => ({
         key: g.key,
         label: (
@@ -883,7 +887,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const materialTree = (
         <aside className="task-reference-materials" aria-label="客户与材料">
-          <Card title="客户与材料" size="small" loading={loading}>
+          <Card title="客户与材料" size="small" loading={loading && !detail}>
             <h3>{detail?.customer_name_zh || detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
             {detail?.customer_name_en && <p className="muted">{detail.customer_name_en}</p>}
             <p className="muted">客户号：{detail?.customer_no || '未提供'}</p>
@@ -976,12 +980,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         .map(([label, groups]) => (
           <section key={label} className="comparison-group">
             <h3>{label} <Tag>{groups.length} 项</Tag></h3>
-            {renderRuleChecks(groups)}
+            {renderRuleChecks(groups, label)}
           </section>
         ))}
       {orphanGroups.length > 0 && <section className="comparison-group">
         <h3>其他核对 <Tag>{orphanGroups.length} 项</Tag></h3>
-        {renderRuleChecks(orphanGroups)}
+        {renderRuleChecks(orphanGroups, 'other')}
       </section>}
       <BusinessReviewPanel
         compact
@@ -1283,7 +1287,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                   ? { ...previous, ...task } : previous)} />}
             {canReview && <Tooltip title={detail?.status !== 'to_recheck' && detail?.status !== 'completed'
               ? '请先由经办人提交终审，再复核邮件并归档。' : undefined}>
-              <Button disabled={acting || !taskReady || !reviewSummary.available || detail?.status !== 'to_recheck' || reviewPending > 0}
+              <Button disabled={acting || reviewLoading || !taskReady || !reviewSummary.available || detail?.status !== 'to_recheck' || reviewPending > 0}
               loading={acting} icon={<CheckOutlined />} onClick={() => {
                 const generation = pageGeneration.current
                 Modal.confirm({
@@ -1328,9 +1332,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           : '尚无审核结果，可导出当前材料明细。'} />}
         </div>
       {canEdit && taskReady && detail?.status !== 'completed' && <Space wrap style={{ marginBottom: 12 }}>
-        <Button type="primary" loading={rerunning} disabled={serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+        <Button type="primary" loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
           onClick={() => void rerunReview('affected')}>{review?.run_id ? '重审受影响项' : '开始审核'}</Button>
-        <Button loading={rerunning} disabled={serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+        <Button loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
           onClick={() => void rerunReview('all')}>全部重新审核</Button>
       </Space>}
       {taskReady && updatedRuleCount > 0 && <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>

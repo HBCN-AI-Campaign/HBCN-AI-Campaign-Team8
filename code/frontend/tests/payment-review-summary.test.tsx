@@ -4,6 +4,36 @@ import type { BusinessReviewFinding, BusinessReviewRun, DocumentOut } from '@/ty
 import PaymentReviewSummary, { partitionReview } from '@/views/task-object/PaymentReviewSummary'
 
 afterEach(cleanup)
+it('keeps reading order across review refreshes, shows real risk changes and resets for another task', () => {
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 }, risk_level: 'high' }),
+    finding('b', { transaction_scope: { payment_doc_id: 1 }, risk_level: 'medium' })]
+  const view = render(<PaymentReviewSummary taskCode="A" documents={documents} review={summaryReview(rows)} selectedDocumentId={null} />)
+  const texts = () => Array.from(document.querySelectorAll('.prs-issue-card .prs-brief-text')).map(item => item.textContent)
+  expect(texts()).toEqual(['需核实 a', '需核实 b'])
+  const updated = [{ ...rows[0], risk_level: 'low' }, { ...rows[1], risk_level: 'high' }] as BusinessReviewFinding[]
+  view.rerender(<PaymentReviewSummary taskCode="A" documents={documents} review={{ ...summaryReview(updated), run_id: 6 }} selectedDocumentId={null} />)
+  expect(texts()).toEqual(['需核实 a', '需核实 b'])
+  expect(screen.getByRole('button', { name: /低风险 需核实 a/ })).toBeTruthy()
+  view.rerender(<PaymentReviewSummary taskCode="B" documents={documents} review={summaryReview(updated)} selectedDocumentId={null} />)
+  expect(texts()).toEqual(['需核实 b', '需核实 a'])
+})
+
+it('does not invent risk for the old commitment gap and removes it when the new run no longer reports it', () => {
+  const gap = '已取得提款承诺全文，但未提供适用标准文本及版本，无法核对一致性'
+  const commitment = finding('R15S01', { reason: gap, risk_level: null })
+  const makeReview = (rows: BusinessReviewFinding[], items: unknown[], run_id: number) => ({
+    run_id, is_current: true, findings: rows, review_summary: { sections: [{ key: 'general', items }] },
+  }) as unknown as BusinessReviewRun
+  const view = render(<PaymentReviewSummary documents={[]} selectedDocumentId={null} review={makeReview([commitment], [
+    { key: 'R15S01', reason: gap, finding_ids: ['R15S01'], risk_level: null },
+  ], 25)} />)
+  expect(screen.getByText(gap)).toBeTruthy()
+  expect(document.querySelector('.prs-risk')).toBeNull()
+  view.rerender(<PaymentReviewSummary documents={[]} selectedDocumentId={null} review={makeReview([
+    { ...commitment, status: 'pass', risk_level: 'low', reason: '与Demo英文模板一致' },
+  ], [], 27)} />)
+  expect(screen.queryByText(gap)).toBeNull()
+})
 
 it('shows one common gap with affected checks and keeps both grouped and individual detail entries', () => {
   const rows = [finding('effective', { rule_name: '合同生效条件', risk_level: 'medium' }),

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -145,4 +145,36 @@ it('preserves the existing material and field selection on ordinary current-deta
   dialog = await screen.findByRole('dialog', { name: '审核明细' })
   expect(within(dialog).getByText('关联字段：甲字段金额')).toBeTruthy()
   expect(api.runBusinessReview).not.toHaveBeenCalled()
+}, 180000)
+
+it('retains the reading tab, selected field DOM and scroll while a same-task refresh is pending and a new run arrives', async () => {
+  mount()
+  await selectAField()
+  const field = screen.getByRole('button', { name: '甲字段金额 展开' })
+  const readingTab = screen.getByRole('tab', { name: /识别与证据/ })
+  const readingRegion = field.closest('[role="tabpanel"]') as HTMLElement
+  readingRegion.scrollTop = 240
+  let finishDetail!: (value: TaskDetail) => void
+  let finishReview!: (value: BusinessReviewRun) => void
+  api.taskDetail.mockReturnValue(new Promise<TaskDetail>(resolve => { finishDetail = resolve }))
+  api.businessReview.mockReturnValue(new Promise<BusinessReviewRun>(resolve => { finishReview = resolve }))
+  fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
+  await waitFor(() => expect(api.businessReview).toHaveBeenCalledTimes(2))
+  expect(readingTab.getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('button', { name: '甲字段金额 展开' })).toBe(field)
+  expect(readingRegion.scrollTop).toBe(240)
+  await act(async () => {
+    finishDetail(detail())
+    finishReview({ ...review(), run_id: 92 })
+  })
+  expect(readingTab.getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('button', { name: '甲字段金额 展开' })).toBe(field)
+  expect(readingRegion.scrollTop).toBe(240)
+  reviewing()
+  fireEvent.click(screen.getByRole('button', { name: '深度思考' }))
+  const dialog = await screen.findByRole('dialog', { name: '审核明细' })
+  expect(within(dialog).getByText('关联字段：甲字段金额')).toBeTruthy()
+  expect(api.runBusinessReview).not.toHaveBeenCalled()
+  expect(api.updateDocFields).not.toHaveBeenCalled()
+  expect(api.verifyDocumentFields).not.toHaveBeenCalled()
 }, 180000)

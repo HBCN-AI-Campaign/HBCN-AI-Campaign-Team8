@@ -1,8 +1,11 @@
 """Durable adapters around the existing rule/C1/SDK chain."""
 import hashlib
+import logging
+import time
 from copy import deepcopy
 
 from sqlalchemy import select, literal
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 from .. import models
 from ..database import SessionLocal
@@ -163,6 +166,37 @@ def _committed_review_result(db, task, request):
     return deepcopy(result)
 
 
+def _recoverable_save_error(exc):
+    """Retry only explicit transaction/connection failures, never bad data or SQL."""
+    if not isinstance(exc, (OperationalError, InterfaceError)):
+        return False
+    state = getattr(exc.orig, 'sqlstate', None) or getattr(exc.orig, 'pgcode', '') or ''
+    return (exc.connection_invalidated or state.startswith('08')
+            or state in {'40001', '40P01', '55P03'})
+
+
+def _assert_save_retry(db, task, request):
+    from ..execution.registry import current_job
+    from ..execution.service import assert_current_execution
+    from ..rule_management.service import capture_snapshot
+    saved = db.get(models.ExecutionRequest, request['id'])
+    lease = current_job.get()
+    if saved is None or lease is None or saved.job_id != lease['job_id']:
+        raise RuntimeError('EXECUTION_LEASE_EXPIRED')
+    assert_current_execution(db)
+    frozen = request['payload'].get('rule_settings_snapshot') or {}
+    recorded = (saved.payload or {}).get('rule_settings_snapshot') or {}
+    current = capture_snapshot(db)
+    if (saved.task_id != task.id or saved.stage != request['stage']
+            or saved.input_version != request['input_version']
+            or not frozen.get('snapshot_hash')
+            or recorded.get('snapshot_hash') != frozen['snapshot_hash']
+            or current.get('snapshot_hash') != frozen['snapshot_hash']
+            or any(row.get('review_model', 'deepseek-v4.1-flash') !=
+                   frozen.get('review_model', 'deepseek-v4.1-flash') for row in (recorded, current))):
+        raise ValueError('INPUT_VERSION_CHANGED')
+
+
 def _execute(request):
     # Import the existing orchestration only in a worker; never run AI on API acceptance.
     if request['payload'].get('association_only'):
@@ -194,28 +228,43 @@ def _execute(request):
             rule_snapshot=deepcopy(request['payload'].get('rule_settings_snapshot')))
         from ..execution.progress import report_progress
         report_progress('saving', '正在合并并保存本轮审核结果')
-        assert_current_execution(db)
-        persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
-            field_resolution=field_resolution)
-        review = db.query(models.BusinessReviewRun).filter_by(task_id=task.id).order_by(
-            models.BusinessReviewRun.id.desc()).first()
-        task.needs_recheck = False
-        association = task.association_data or {}
-        if association.get('status') == 'reviewing':
-            task.association_data = {**association, 'status':
-                'confirmed' if task.association_confirmation_required and association.get('confirmed') else 'saved'}
-        # 四态设计：触发审核时 enqueue_review 已将状态置为 AI_REVIEWING（智能审核中）。
-        # 异步审核完成后保持 AI_REVIEWING 不变——任务停留在「智能审核中」，
-        # 直到初审人显式「提交终审」(submit-review) 才流转 TO_RECHECK 并指派复核者。
-        result = dict(task_id=task.id, task_code=task.task_code, review_run_id=review.id,
-                      input_hash=review.input_hash)
-        if refreshed:
-            result['changed_documents'] = refreshed['changed_documents']
-        store_result(db, request['id'], result)
-        db.commit()
-        # Partial findings and field errors are already persisted for display.
-        # Do not turn them into a failed job that repeats the entire review.
-        return result
+        # Only this live worker owns the detached AI result. Roll back a failed
+        # save and retry it locally; never re-enter evaluation to save again.
+        for save_attempt in range(3):
+            try:
+                if save_attempt:
+                    task = lock_task_inputs(db, db.get(models.ReviewTask, request['task_id']))
+                    committed = _committed_review_result(db, task, request)
+                    if committed is not None:
+                        return committed
+                    _assert_save_retry(db, task, request)
+                assert_current_execution(db)
+                # Persistence consumes the mail plan and merges dispositions.
+                # Keep the original evaluation intact across rolled-back saves.
+                persist_snapshot_review(db, snapshot, digest, previous, results,
+                    deepcopy(evaluation), actor_id, field_resolution=field_resolution)
+                review = db.query(models.BusinessReviewRun).filter_by(task_id=task.id).order_by(
+                    models.BusinessReviewRun.id.desc()).first()
+                task.needs_recheck = False
+                association = task.association_data or {}
+                if association.get('status') == 'reviewing':
+                    task.association_data = {**association, 'status':
+                        'confirmed' if task.association_confirmation_required and association.get('confirmed') else 'saved'}
+                # Keep AI_REVIEWING until the maker explicitly submits review.
+                result = dict(task_id=task.id, task_code=task.task_code, review_run_id=review.id,
+                              input_hash=review.input_hash)
+                if refreshed:
+                    result['changed_documents'] = refreshed['changed_documents']
+                store_result(db, request['id'], result)
+                db.commit()
+                return result
+            except DBAPIError as exc:
+                db.rollback()
+                if save_attempt == 2 or not _recoverable_save_error(exc):
+                    raise
+                logging.getLogger(__name__).warning('review_save_retry execution=%s attempt=%s error=%s',
+                    request['id'], save_attempt + 2, type(exc).__name__)
+                time.sleep(.25 * (save_attempt + 1))
 
 
 def _execute_association(request):

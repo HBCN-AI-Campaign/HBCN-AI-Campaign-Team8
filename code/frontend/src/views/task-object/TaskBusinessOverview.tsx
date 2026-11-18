@@ -111,11 +111,11 @@ export default function TaskBusinessOverview({ detail, selectedDocumentId, selec
     </div> : button
   }
   return <section className="tbo" aria-label="业务概览" aria-busy={loading}>
-    <header className="tbo-heading"><strong>概览</strong><span>{selected ? `${typeLabel(selected.type_code)} · ${selected.doc_code}` : selectedDocumentId == null ? '全案' : '材料不可用'}</span>
+    <header className="tbo-heading"><strong>概览</strong>{selected && <span>{`${typeLabel(selected.type_code)} · ${selected.doc_code}`}</span>}
       {selected && <button type="button" className="tbo-original" disabled={!selected.pdf_file} onClick={() => onViewDocument(selected.id)}>{selected.pdf_file ? '查看原件' : '无原件'}</button>}
     </header>
     <div className="tbo-body">
-      <PaymentReviewSummary documents={detail?.documents ?? []} review={review} checks={checks}
+      <PaymentReviewSummary taskCode={detail?.task_code} documents={detail?.documents ?? []} review={review} checks={checks}
         selectedDocumentId={selectedDocumentId} onViewDocument={onViewDocument} onSelectDocument={onSelectDocument}
         onLocateEvidence={onLocateEvidence} onSelectFinding={onSelectFinding} onSelectFindings={onSelectFindings}
         paymentMaterialIds={paymentMaterialIds} onRefresh={onRefresh} refreshing={refreshing}
