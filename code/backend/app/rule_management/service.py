@@ -102,7 +102,15 @@ def save_revision(db, rule_id, edit: RuleEdit, actor):
     known = {(row["document_type"], row["field_key"]) for row in field_catalog()}
     if len(refs) != len(set(refs)) or any(ref not in known for ref in refs):
         raise ValueError("关联字段必须唯一且属于固定材料/字段目录")
-    editable = edit.model_dump(exclude={"expected_version", "reason"})
+    data_ids = [str(item.document_id) for item in edit.data_dependencies]
+    if len(data_ids) != len(set(data_ids)):
+        raise ValueError("同一条规则不能重复绑定同一份公共资料")
+    if edit.data_dependencies:
+        from ..assistant_rag_submissions import validate_published_document
+        for item in edit.data_dependencies:
+            if validate_published_document(db, str(item.document_id), item.content_sha256) is None:
+                raise ValueError("绑定的公共资料尚未发布或版本已变化，请从公共资料目录重新选择")
+    editable = edit.model_dump(mode="json", exclude={"expected_version", "reason"})
     definition = {key: deepcopy(value) for key, value in current.items()
                   if key not in {"version", "content_hash", "audit"}}
     definition.update(editable)

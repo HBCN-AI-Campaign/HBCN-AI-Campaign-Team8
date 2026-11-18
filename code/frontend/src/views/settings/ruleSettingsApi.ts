@@ -2,6 +2,18 @@ import { http } from '@/api'
 
 export type RuleImportance = 'high' | 'medium' | 'low'
 export interface RuleDependency { document_type: string; field_key: string }
+export interface RuleDataDependency {
+  document_id: string
+  content_sha256: string
+  purpose: string
+  applicability: string
+}
+export interface SharedDataDocument {
+  document_id: string
+  content_sha256: string
+  title: string
+  status: 'published' | string
+}
 export interface RuleField extends RuleDependency { document_label: string; field_label: string }
 export interface RuleRevision {
   rule_id: string
@@ -12,6 +24,7 @@ export interface RuleRevision {
   description: string
   ai_prompt: string
   dependencies: RuleDependency[]
+  data_dependencies?: RuleDataDependency[]
   dependency_note: string
   unresolved_references: RuleDependency[]
   importance: RuleImportance
@@ -36,6 +49,7 @@ export interface RuleEdit {
   description: string
   ai_prompt: string
   dependencies: RuleDependency[]
+  data_dependencies: RuleDataDependency[]
   importance: RuleImportance
   enabled: boolean
   reason: string
@@ -54,6 +68,10 @@ export const ruleSettingsApi = {
   async list(): Promise<RuleList> { return (await http.get<RuleList>(base)).data },
   async fields(): Promise<RuleField[]> {
     return (await http.get<{ items: RuleField[] }>(`${base}/fields`)).data.items
+  },
+  async sharedDocuments(): Promise<SharedDataDocument[]> {
+    const result = (await http.get<{ documents: SharedDataDocument[] }>('/api/assistant/v1/rag/library/documents')).data
+    return result.documents
   },
   async get(id: string): Promise<RuleRevision> { return (await http.get<RuleRevision>(path(id))).data },
   async history(id: string): Promise<RuleRevision[]> {

@@ -13,6 +13,13 @@ export type RagDocument = {
   quality?:{status?:string;review_status?:string}|null;
   events?:Array<{at:string;label:string;stage:string}>; [key:string]:unknown;
 }
+export type PublicRagSubmission = {
+  submission_id:string; document_id:string; personal_document_id:string; shared_document_id?:string|null;
+  content_sha256:string; title:string; scope:RagScope; status:'pending'|'publishing'|'published'|'rejected';
+  rejection_reason?:string; applicant_id?:number; reviewer_name?:string|null; source_url:string; reader_url:string;
+  events?:Array<{action:string;at:string;reason?:string}>;
+}
+export type PublicRagDocument = {document_id:string;content_sha256:string;title:string;status:string}
 export type RagTextPage = {page?:number;section?:string;text?:string}
 export type RagContent = {document?:RagDocument;pages?:RagTextPage[];focus?:{text?:string;chunk_id?:string;page?:number|null}}
 export type RagSource = {citation?:number;document_id?:string;document_name?:string;chunk_id?:string;page?:number|null;content?:string;source_url?:string;reader_url?:string;[key:string]:unknown}
@@ -31,6 +38,7 @@ function headers(json=false):HeadersInit {
 // Only backend-authenticated locators may receive the current user's token.
 export function isRagLocator(path?:string):path is string {
   return typeof path==='string'&&/^\/api\/assistant\/v1\/rag\/(?:library\/)?documents\/[a-zA-Z0-9_-]+\/(?:source|content)(?:\?chunk_id=[a-zA-Z0-9_-]+)?$/.test(path)
+    || typeof path==='string'&&/^\/api\/assistant\/v1\/rag\/public-submissions\/[a-zA-Z0-9_-]+\/(?:source|content)$/.test(path)
 }
 function locator(path:string):string {
   if(!isRagLocator(path)) throw new Error('知识库来源地址无效')
@@ -73,6 +81,22 @@ export const ragApi={
     if(new Set(documents.map(doc=>doc.id)).size!==documents.length)throw new Error('知识库返回了重复的文件标识，请重新同步列表')
     return documents
   },
+  async publicDocuments(signal?:AbortSignal):Promise<PublicRagDocument[]>{
+    const result=await request<{documents?:PublicRagDocument[]}>(base+'/library/documents',{headers:headers(),signal})
+    if(!result||!Array.isArray(result.documents))throw new Error('公共资料目录格式无效')
+    return result.documents
+  },
+  async myPublicSubmissions():Promise<PublicRagSubmission[]>{
+    const result=await request<{submissions?:PublicRagSubmission[]}>(base+'/public-submissions/mine',{headers:headers()})
+    return Array.isArray(result?.submissions)?result.submissions:[]
+  },
+  async publicSubmissions(status:'pending'|'publishing'='pending'):Promise<PublicRagSubmission[]>{
+    const result=await request<{submissions?:PublicRagSubmission[]}>(base+'/public-submissions?status='+status,{headers:headers()})
+    return Array.isArray(result?.submissions)?result.submissions:[]
+  },
+  submitPublic:(id:string)=>request<PublicRagSubmission>(base+'/documents/'+encodeURIComponent(id)+'/public-submission',{method:'POST',headers:headers()}),
+  approvePublic:(id:string)=>request<PublicRagSubmission>(base+'/public-submissions/'+encodeURIComponent(id)+'/approve',{method:'POST',headers:headers()}),
+  rejectPublic:(id:string,reason:string)=>request<PublicRagSubmission>(base+'/public-submissions/'+encodeURIComponent(id)+'/reject',{method:'POST',headers:headers(true),body:JSON.stringify({reason})}),
   upload(file:File,scope:RagScope='business_rules'){
     const body=new FormData();body.append('file',file);body.append('scope',scope)
     return receipt(base+'/documents',{method:'POST',headers:headers(),body})

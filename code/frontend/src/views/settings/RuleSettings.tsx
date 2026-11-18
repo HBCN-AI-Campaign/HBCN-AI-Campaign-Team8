@@ -4,7 +4,8 @@ import {
 } from 'antd'
 import { apiErrorMessage } from '@/api'
 import {
-  ruleSettingsApi, type RuleField, type RuleImportance, type RuleRevision,
+  ruleSettingsApi, type RuleDataDependency, type RuleField, type RuleImportance, type RuleRevision,
+  type SharedDataDocument,
 } from './ruleSettingsApi'
 import './RuleSettings.css'
 
@@ -15,6 +16,7 @@ interface EditorValues {
   description: string
   ai_prompt: string
   dependencies: string[]
+  data_dependencies: RuleDataDependency[]
   importance: RuleImportance
   enabled: boolean
   reason: string
@@ -22,6 +24,7 @@ interface EditorValues {
 const editorValues = (row: RuleRevision): EditorValues => ({
   description: row.description, ai_prompt: row.ai_prompt,
   dependencies: row.dependencies.map(fieldValue), importance: row.importance,
+  data_dependencies: row.data_dependencies || [],
   enabled: row.enabled, reason: '',
 })
 const timeText = (value: string | null) => value
@@ -33,6 +36,8 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   const [form] = Form.useForm<EditorValues>()
   const [rows, setRows] = useState<RuleRevision[]>([])
   const [fields, setFields] = useState<RuleField[]>([])
+  const [sharedDocuments, setSharedDocuments] = useState<SharedDataDocument[]>([])
+  const [sharedDocumentsError, setSharedDocumentsError] = useState('')
   const [canEdit, setCanEdit] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -59,6 +64,13 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
       setRows(catalog.items)
       setCanEdit(catalog.can_edit)
       setFields(vocabulary)
+      try {
+        setSharedDocuments(await ruleSettingsApi.sharedDocuments())
+        setSharedDocumentsError('')
+      } catch (error) {
+        setSharedDocuments([])
+        setSharedDocumentsError(apiErrorMessage(error, '公共资料目录读取失败'))
+      }
     } catch (error) {
       if (request !== listRequest.current) return
       setLoadError(apiErrorMessage(error, '规则目录读取失败'))
@@ -109,6 +121,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
           const [document_type, field_key] = value.split(':')
           return { document_type, field_key }
         }),
+        data_dependencies: values.data_dependencies || [],
         importance: values.importance, enabled: values.enabled, reason: values.reason,
       })
       if (request !== editorRequest.current) return
@@ -205,6 +218,55 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                     onMouseDown={event => { event.preventDefault(); event.stopPropagation() }} onClick={onClose}>×</button>}
                 </Tag>} />
             </Form.Item>
+            <Typography.Title level={5}>资料依赖</Typography.Title>
+            <Typography.Paragraph type="secondary" className="rule-settings-note">
+              只使用已发布的公共资料。审核会按资料编号和版本读取；资料撤回或版本不匹配时，本规则会提示缺少依据。
+            </Typography.Paragraph>
+            {sharedDocumentsError && <Alert type="warning" showIcon message="公共资料目录暂不可用"
+              description={sharedDocumentsError} />}
+            <Form.List name="data_dependencies">
+              {(items, { add, remove }) => <Space direction="vertical" className="rule-settings-data-dependencies" size="middle">
+                {items.map(item => {
+                  const current = form.getFieldValue(['data_dependencies', item.name, 'document_id'])
+                  const historical = (selected?.data_dependencies || []).find(dep => dep.document_id === current)
+                  const options = sharedDocuments.map(document => ({
+                    value: document.document_id,
+                    label: `${document.title} · ${document.document_id} · ${document.content_sha256.slice(0, 12)}`,
+                  }))
+                  if (historical && !sharedDocuments.some(document => document.document_id === historical.document_id
+                    && document.content_sha256 === historical.content_sha256)) {
+                    options.unshift({ value: historical.document_id,
+                      label: `当前绑定版本不可用 · ${historical.document_id} · ${historical.content_sha256.slice(0, 12)}` })
+                  }
+                  return <div className="rule-settings-data-dependency" key={item.key}>
+                    <Form.Item name={[item.name, 'document_id']} label="公共资料（编号和版本）"
+                      rules={[{ required: true, message: '请选择已发布的公共资料' }]}>
+                      <Select showSearch optionFilterProp="label" options={options}
+                        placeholder="搜索资料名称或粘贴资料编号" onChange={value => {
+                          const document = sharedDocuments.find(row => row.document_id === value)
+                          if (document) form.setFieldValue(['data_dependencies', item.name, 'content_sha256'], document.content_sha256)
+                        }} />
+                    </Form.Item>
+                    <Form.Item name={[item.name, 'content_sha256']} label="资料版本 SHA256"
+                      rules={[{ required: true, len: 64, message: '请重新选择一个当前已发布版本' }]}>
+                      <Input readOnly />
+                    </Form.Item>
+                    <Form.Item name={[item.name, 'purpose']} label="用于检查什么"
+                      rules={[{ required: true, whitespace: true, max: 1000 }]}>
+                      <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
+                    </Form.Item>
+                    <Form.Item name={[item.name, 'applicability']} label="适用范围或日期"
+                      rules={[{ required: true, whitespace: true, max: 1000 }]}>
+                      <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
+                    </Form.Item>
+                    <Button type="link" danger onClick={() => remove(item.name)}>移除这项资料依赖</Button>
+                  </div>
+                })}
+                {items.length < 20 && <Button type="dashed" onClick={() => add({
+                  document_id: '', content_sha256: '', purpose: '', applicability: '',
+                })}>添加公共资料</Button>}
+              </Space>}
+            </Form.List>
             <Typography.Paragraph type="secondary" className="rule-settings-note">{selected.dependency_note}</Typography.Paragraph>
             {!!selected.unresolved_references.length && <Typography.Paragraph type="warning">
               原代码中有未登记字段引用：{selected.unresolved_references.map(fieldValue).join('、')}；保留为来源缺口。

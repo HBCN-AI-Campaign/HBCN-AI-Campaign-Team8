@@ -7,18 +7,27 @@ knowledge-base implementation.
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import httpx
 import logging
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+import re
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Role, User
 from ..security import get_current_user, require_role
+from ..database import get_db
 from ..assistant_rag_scope import personal_config, verify_handshake, verify_namespace
+from ..assistant_rag_submissions import (
+    PublicRagSubmission, event_record, list_owned, list_published, serialize,
+)
 
 assistant_user = Depends(require_role(Role.REVIEWER, Role.OPERATOR))
 
@@ -31,6 +40,8 @@ router = APIRouter(
 RagScope = Literal["business_rules", "project_design", "law"]
 _RAG_SCOPES = set(RagScope.__args__)
 logger = logging.getLogger(__name__)
+PUBLIC_INGEST_POLL_SECONDS = 300
+PUBLIC_INGEST_POLL_INTERVAL = 2
 
 
 def _config() -> tuple[str, dict[str, str]]:
@@ -112,6 +123,262 @@ async def library_source(document_id: str, user: User = Depends(get_current_user
 async def documents(user: User = Depends(get_current_user)):
     response = await _request("GET", "/api/v1/documents", user_id=user.id)
     return response.json()
+
+
+def _require_role(user: User, role: Role):
+    if user.role != role:
+        raise HTTPException(403, "当前账号无权执行此操作")
+
+
+def _rag_doc(payload):
+    return payload.get("document", payload) if isinstance(payload, dict) else {}
+
+
+def _ready_and_retrievable(document):
+    return (document.get("state") == "ready" and document.get("retrievable") is True
+            and isinstance(document.get("chunk_count"), int) and document["chunk_count"] > 0)
+
+
+@router.get("/library/documents", dependencies=[assistant_user])
+async def public_library_documents(db: Session = Depends(get_db)):
+    """List only records approved through the Checker publication flow."""
+    rows = list_published(db)
+    if not rows:
+        return {"documents": []}
+    response = await _request("GET", "/api/v1/documents")
+    upstream = response.json().get("documents", [])
+    by_id = {str(item.get("id")): item for item in upstream if isinstance(item, dict)}
+    documents = []
+    for row in rows:
+        current = by_id.get(row.shared_document_id)
+        if not current or current.get("sha256") != row.content_sha256:
+            continue
+        status = "published" if _ready_and_retrievable(current) else "unavailable"
+        documents.append({"document_id": row.shared_document_id,
+                          "content_sha256": row.content_sha256,
+                          "title": row.title, "status": status})
+    return {"documents": documents}
+
+
+@router.post("/documents/{document_id}/public-submission", status_code=201,
+             dependencies=[assistant_user])
+async def submit_public_document(document_id: str, user: User = Depends(get_current_user),
+                                db: Session = Depends(get_db)):
+    _require_role(user, Role.OPERATOR)
+    document_id = _id(document_id)
+    personal = _rag_doc((await _request("GET", f"/api/v1/documents/{document_id}",
+                                        user_id=user.id)).json())
+    sha = personal.get("sha256")
+    if not _ready_and_retrievable(personal) or not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha):
+        raise HTTPException(409, "只有处理完成、可检索且含有片段的个人资料才能申请")
+    row = db.scalar(select(PublicRagSubmission).where(
+        PublicRagSubmission.owner_id == user.id,
+        PublicRagSubmission.personal_document_id == document_id))
+    if row and row.status in {"pending", "publishing", "published"}:
+        return serialize(row)
+    now_event = event_record("submitted", user.id, user.display_name,
+                             content_sha256=sha, title=personal.get("name") or personal.get("filename") or "未命名资料")
+    if row:
+        if row.content_sha256 != sha:
+            raise HTTPException(409, "个人文件内容版本已变化，请重新上传后再申请")
+        row.status = "pending"
+        row.rejection_reason = ""
+        row.reviewer_id = None
+        row.reviewer_name = None
+        row.events = [*(row.events or []), now_event]
+    else:
+        row = PublicRagSubmission(owner_id=user.id, personal_document_id=document_id,
+            content_sha256=sha, title=personal.get("name") or personal.get("filename") or "未命名资料",
+            scope=personal.get("scope") or "business_rules", status="pending", events=[now_event])
+        db.add(row)
+    db.commit()
+    db.refresh(row)
+    return serialize(row)
+
+
+@router.get("/public-submissions/mine", dependencies=[Depends(require_role(Role.OPERATOR))])
+def my_public_submissions(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_role(user, Role.OPERATOR)
+    return {"submissions": [serialize(row) for row in list_owned(db, user.id)]}
+
+
+@router.get("/public-submissions", dependencies=[Depends(require_role(Role.REVIEWER))])
+def public_submissions(status: Literal["pending", "publishing", "published", "rejected"] = Query("pending"),
+                       user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_role(user, Role.REVIEWER)
+    rows = db.scalars(select(PublicRagSubmission).where(
+        PublicRagSubmission.status == status).order_by(PublicRagSubmission.created_at,
+        PublicRagSubmission.id)).all()
+    return {"submissions": [serialize(row) for row in rows]}
+
+
+@router.get("/public-submissions/{submission_id}/source",
+            dependencies=[Depends(require_role(Role.REVIEWER))])
+async def public_submission_source(submission_id: str, user: User = Depends(get_current_user),
+                                  db: Session = Depends(get_db)):
+    _require_role(user, Role.REVIEWER)
+    try:
+        submission_id = str(UUID(submission_id))
+    except ValueError:
+        raise HTTPException(404, "申请不存在") from None
+    row = db.get(PublicRagSubmission, submission_id)
+    if row is None:
+        raise HTTPException(404, "申请不存在")
+    response = await _request("GET", f"/api/v1/documents/{row.personal_document_id}/source",
+                              user_id=row.owner_id)
+    digest = hashlib.sha256(response.content).hexdigest()
+    if digest != row.content_sha256:
+        raise HTTPException(409, "个人原件版本与申请时不同，不能审批")
+    return Response(content=response.content, media_type=response.headers.get("content-type", "application/octet-stream"),
+        headers={"Content-Disposition": response.headers.get("content-disposition", f'inline; filename="{row.title}"'),
+                 "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Content-Security-Policy": "sandbox"})
+
+
+@router.get("/public-submissions/{submission_id}/content",
+            dependencies=[Depends(require_role(Role.REVIEWER))])
+async def public_submission_content(submission_id: str, user: User = Depends(get_current_user),
+                                   db: Session = Depends(get_db)):
+    _require_role(user, Role.REVIEWER)
+    try:
+        submission_id = str(UUID(submission_id))
+    except ValueError:
+        raise HTTPException(404, "申请不存在") from None
+    row = db.get(PublicRagSubmission, submission_id)
+    if row is None:
+        raise HTTPException(404, "申请不存在")
+    return (await _request("GET", f"/api/v1/documents/{row.personal_document_id}/content",
+                           user_id=row.owner_id)).json()
+
+
+class PublicSubmissionRejection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/public-submissions/{submission_id}/reject",
+             dependencies=[Depends(require_role(Role.REVIEWER))])
+def reject_public_submission(submission_id: str, payload: PublicSubmissionRejection,
+                             user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_role(user, Role.REVIEWER)
+    try:
+        submission_id = str(UUID(submission_id))
+    except ValueError:
+        raise HTTPException(404, "申请不存在") from None
+    row = db.get(PublicRagSubmission, submission_id)
+    if row is None:
+        raise HTTPException(404, "申请不存在")
+    if row.owner_id == user.id:
+        raise HTTPException(403, "申请人不能退回自己的公共资料")
+    if row.status != "pending":
+        raise HTTPException(409, "只有待审批申请可以退回")
+    reason = payload.reason.strip()
+    if not reason:
+        raise HTTPException(422, "请填写退回原因")
+    row.status = "rejected"
+    row.reviewer_id = user.id
+    row.reviewer_name = user.display_name
+    row.rejection_reason = reason
+    row.events = [*(row.events or []), event_record("rejected", user.id, user.display_name,
+                                                     reason=row.rejection_reason)]
+    db.commit()
+    db.refresh(row)
+    return serialize(row)
+
+
+async def _wait_for_shared_document(document_id: str):
+    deadline = asyncio.get_running_loop().time() + PUBLIC_INGEST_POLL_SECONDS
+    while True:
+        current = _rag_doc((await _request("GET", f"/api/v1/documents/{document_id}")).json())
+        if current.get("state") == "failed":
+            raise HTTPException(503, current.get("error") or "共享资料入库失败；申请保留，可由 Checker 重试")
+        if _ready_and_retrievable(current):
+            return current
+        if asyncio.get_running_loop().time() >= deadline:
+            raise HTTPException(504, "共享资料仍在处理中；申请已保留，请刷新待办后重试")
+        await asyncio.sleep(PUBLIC_INGEST_POLL_INTERVAL)
+
+
+@router.post("/public-submissions/{submission_id}/approve", status_code=200,
+             dependencies=[Depends(require_role(Role.REVIEWER))])
+async def approve_public_submission(submission_id: str, user: User = Depends(get_current_user),
+                                   db: Session = Depends(get_db)):
+    _require_role(user, Role.REVIEWER)
+    try:
+        submission_id = str(UUID(submission_id))
+    except ValueError:
+        raise HTTPException(404, "申请不存在") from None
+    row = db.get(PublicRagSubmission, submission_id)
+    if row is None:
+        raise HTTPException(404, "申请不存在")
+    if row.owner_id == user.id:
+        raise HTTPException(403, "申请人不能审批自己的公共资料")
+    if row.status == "published":
+        return serialize(row)
+    if row.status not in {"pending", "publishing"}:
+        raise HTTPException(409, "只有待审批申请可以批准")
+    row.status = "publishing"
+    row.reviewer_id = user.id
+    row.reviewer_name = user.display_name
+    row.events = [*(row.events or []), event_record("approval_started", user.id, user.display_name)]
+    db.commit()
+    try:
+        personal = _rag_doc((await _request("GET", f"/api/v1/documents/{row.personal_document_id}",
+                                            user_id=row.owner_id)).json())
+        if (personal.get("sha256") != row.content_sha256 or not _ready_and_retrievable(personal)):
+            raise HTTPException(409, "个人资料状态或内容版本已变化，审批未发布")
+        source = await _request("GET", f"/api/v1/documents/{row.personal_document_id}/source",
+                                user_id=row.owner_id)
+        content = source.content
+        if hashlib.sha256(content).hexdigest() != row.content_sha256:
+            raise HTTPException(409, "个人原件摘要与申请版本不一致，审批未发布")
+        shared = None
+        if row.shared_document_id:
+            shared = _rag_doc((await _request("GET", f"/api/v1/documents/{row.shared_document_id}")).json())
+        else:
+            library = (await _request("GET", "/api/v1/documents")).json()
+            shared = next((item for item in library.get("documents", [])
+                           if isinstance(item, dict) and item.get("sha256") == row.content_sha256
+                           and item.get("scope") == row.scope), None)
+            if shared:
+                row.shared_document_id = _id(shared.get("id", ""))
+                db.commit()
+        shared_id = str(shared.get("id")) if shared else ""
+        if not shared:
+            uploaded = (await _request("POST", "/api/v1/ingestions",
+                files={"file": (row.title, content, source.headers.get("content-type", "application/octet-stream"))},
+                data={"scope": row.scope})).json()
+            shared = _rag_doc(uploaded)
+            shared_id = _id(shared.get("id", ""))
+            row.shared_document_id = shared_id
+            db.commit()
+        elif shared.get("state") == "failed":
+            retried = (await _request("POST", f"/api/v1/documents/{shared_id}/retry")).json()
+            shared = _rag_doc(retried)
+        if not _ready_and_retrievable(shared):
+            shared = await _wait_for_shared_document(shared_id)
+        if shared.get("sha256") != row.content_sha256:
+            raise HTTPException(409, "共享库返回的内容摘要不匹配，未发布")
+        row.status = "published"
+        row.shared_document_id = shared_id
+        row.rejection_reason = ""
+        row.events = [*(row.events or []), event_record("published", user.id, user.display_name,
+            shared_document_id=shared_id, content_sha256=row.content_sha256)]
+        db.commit()
+        db.refresh(row)
+        return serialize(row)
+    except Exception as exc:
+        db.rollback()
+        current = db.get(PublicRagSubmission, submission_id)
+        if current is not None and current.status == "publishing":
+            current.status = "pending"
+            current.events = [*(current.events or []), event_record("publication_failed", user.id,
+                user.display_name, reason=str(getattr(exc, "detail", "共享资料发布失败"))[:1000])]
+            db.commit()
+        if isinstance(exc, HTTPException):
+            raise
+        logger.exception("public RAG publication failed submission=%s", submission_id)
+        raise HTTPException(503, "共享资料复制或入库未完成，申请已保留；Checker 可重试") from None
 
 
 @router.post("/documents", status_code=202, dependencies=[assistant_user])

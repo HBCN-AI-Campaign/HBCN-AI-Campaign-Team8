@@ -78,6 +78,7 @@ class AnswerSource(BaseModel):
     content: str
     document_id: str
     document_name: str
+    content_sha256: str | None = None
     page: int | None = None
     score: float | None = None
     chunk_id: str | None = None

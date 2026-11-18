@@ -1,0 +1,97 @@
+import {act,fireEvent,render,screen,waitFor} from '@testing-library/react'
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
+import {KnowledgeLibrary} from '@/assistant/KnowledgeLibrary'
+import {useAuthStore} from '@/stores/auth'
+import {ragApi} from '@/assistant/ragApi'
+
+vi.mock('@/assistant/useKnowledgeDocuments',async()=>{
+  const React=await import('react')
+  const {useAuthStore}=await import('@/stores/auth')
+  return {useKnowledgeDocuments:()=>{
+    const role=useAuthStore(state=>state.role)
+    const [selected,setSelected]=React.useState<string|undefined>(role==='reviewer'?undefined:'doc-1')
+    return {
+      docs:[{id:'doc-1',name:'sanctions.pdf',scope:'law',state:'ready',retrievable:true,retrieval_enabled:true,sha256:'a'.repeat(64),chunk_count:2,page_count:1,events:[]}],
+      loaded:true,loading:false,loadError:'',lastSynced:null,actionError:'',selected,setSelected,receiptDocument:null,
+      uploadNotice:null,uploading:false,busy:false,pending:false,refresh:vi.fn(),upload:vi.fn(),mutate:vi.fn(),
+    }
+  }}
+})
+vi.mock('@/assistant/KnowledgePdfPreview',()=>({KnowledgePdfPreview:()=>null}))
+vi.mock('@/assistant/ragApi',async original=>({...await original<typeof import('@/assistant/ragApi')>(),ragApi:{
+  myPublicSubmissions:vi.fn(),publicSubmissions:vi.fn(),publicDocuments:vi.fn(),submitPublic:vi.fn(),approvePublic:vi.fn(),rejectPublic:vi.fn(),
+  readLocator:vi.fn(),sourceLocator:vi.fn(),
+}}))
+vi.mock('antd',async()=>{
+  const React=await import('react')
+  const Button=({children,onClick,disabled,loading,...props}:any)=>React.createElement('button',{...props,onClick,disabled:disabled||loading},children)
+  const Alert=({message,description,action}:any)=>React.createElement('div',{role:'alert'},message,description,action)
+  const Empty=({description}:any)=>React.createElement('div',{},description)
+  const Badge=({children,count}:any)=>React.createElement('span',{},children,count?` ${count}`:'')
+  const Tabs=({items,onChange,activeKey}:any)=>React.createElement('nav',{},items.map((item:any)=>React.createElement('button',{key:item.key,onClick:()=>onChange(item.key),'aria-current':activeKey===item.key},item.label)))
+  const List:any=({dataSource,renderItem,locale}:any)=>React.createElement('div',{},dataSource.length?dataSource.map((item:any,index:number)=>React.createElement(React.Fragment,{key:index},renderItem(item))):locale?.emptyText)
+  List.Item=({children,actions}:any)=>React.createElement('article',{},children,...(actions||[]))
+  List.Item.Meta=({title,description}:any)=>React.createElement('div',{},title,description)
+  const Modal=({open,title,children,onOk,okText='确定',okButtonProps={},onCancel}:any)=>open?React.createElement('div',{role:'dialog'},title,children,React.createElement('button',{onClick:onCancel},'取消'),React.createElement('button',{onClick:onOk,disabled:okButtonProps.disabled||okButtonProps.loading},okText)):null
+  const Input:any=()=>null
+  Input.Search=()=>null;Input.TextArea=({value,onChange,placeholder}:any)=>React.createElement('textarea',{value,onChange,placeholder})
+  const components={Alert,Badge,Button,Empty,Input,List,Modal,Select:()=>null,Space:({children}:any)=>React.createElement('div',{},children),Tabs,Tag:({children}:any)=>React.createElement('span',{},children),Timeline:()=>null,Upload:{Dragger:({children}:any)=>React.createElement('div',{},children)}}
+  return {...components,default:components}
+})
+vi.mock('@ant-design/icons',()=>({ArrowLeftOutlined:()=>null,FileTextOutlined:()=>null,PlusOutlined:()=>null,ReloadOutlined:()=>null,UploadOutlined:()=>null}))
+
+const submission={submission_id:'sub-1',document_id:'doc-1',personal_document_id:'doc-1',content_sha256:'a'.repeat(64),title:'sanctions.pdf',scope:'law',status:'pending',source_url:'/api/assistant/v1/rag/public-submissions/sub-1/source',reader_url:'/api/assistant/v1/rag/public-submissions/sub-1/content'} as const
+beforeEach(()=>{
+  vi.resetAllMocks()
+  useAuthStore.getState().setAuth('test-token','operator','Maker',1)
+  vi.mocked(ragApi.myPublicSubmissions).mockResolvedValue([])
+  vi.mocked(ragApi.publicSubmissions).mockResolvedValue([submission])
+  vi.mocked(ragApi.publicDocuments).mockResolvedValue([])
+  vi.mocked(ragApi.submitPublic).mockResolvedValue(submission)
+  vi.mocked(ragApi.approvePublic).mockResolvedValue({...submission,status:'published',document_id:'shared-1',shared_document_id:'shared-1'})
+  vi.mocked(ragApi.rejectPublic).mockResolvedValue({...submission,status:'rejected'})
+})
+afterEach(()=>{useAuthStore.getState().logout()})
+
+describe('public RAG approval controls',()=>{
+  it('lets a Maker submit an eligible personal document',async()=>{
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    await waitFor(()=>expect(ragApi.myPublicSubmissions).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button',{name:'申请加入公共知识库'}))
+    await waitFor(()=>expect(ragApi.submitPublic).toHaveBeenCalledWith('doc-1'))
+    expect(await screen.findByText('资料已提交给 Checker 审批，批准并完成入库前不会进入公共知识库。')).toBeTruthy()
+  })
+
+  it('shows the Checker queue and approves a pending submission',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    vi.mocked(ragApi.approvePublic).mockResolvedValue({...submission,status:'published',document_id:'shared-1',shared_document_id:'shared-1'})
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:/待审批/}))
+    await waitFor(()=>expect(ragApi.publicSubmissions).toHaveBeenCalled())
+    expect(await screen.findByText('sanctions.pdf')).toBeTruthy()
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'批准并发布'}))})
+    expect(ragApi.approvePublic).toHaveBeenCalledWith('sub-1')
+  })
+
+  it('does not treat an approval receipt for a different SHA as published',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    vi.mocked(ragApi.approvePublic).mockResolvedValue({...submission,status:'published',content_sha256:'b'.repeat(64),shared_document_id:'shared-1'})
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/> )
+    fireEvent.click(screen.getByRole('button',{name:/待审批/}))
+    await waitFor(()=>expect(ragApi.publicSubmissions).toHaveBeenCalled())
+    await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'批准并发布'}))})
+    expect(await screen.findByText('共享资料尚未完成入库或版本摘要不匹配，未发布')).toBeTruthy()
+  })
+
+  it('returns an application with a required reason',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/> )
+    fireEvent.click(screen.getByRole('button',{name:/待审批/}))
+    await waitFor(()=>expect(ragApi.publicSubmissions).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button',{name:'退回'}))
+    const reason='请核对来源文件'
+    fireEvent.change(screen.getByPlaceholderText('说明退回原因'),{target:{value:reason}})
+    fireEvent.click(screen.getByRole('button',{name:'确认退回'}))
+    await waitFor(()=>expect(ragApi.rejectPublic).toHaveBeenCalledWith('sub-1',reason))
+  })
+})

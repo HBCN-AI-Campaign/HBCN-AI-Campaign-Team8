@@ -4,9 +4,13 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 import asyncio
 import logging
+import re
+import time
 
 import httpx
 
@@ -14,6 +18,10 @@ from .config import settings
 from .request_control import check_cancelled, run_async
 
 EMBEDDING_BATCH_SIZE = 20
+EMBEDDING_429_MAX_RETRIES = 2
+EMBEDDING_429_BACKOFF_SECONDS = 1.0
+EMBEDDING_429_MAX_WAIT_SECONDS = 30.0
+_SAFE_DIAGNOSTIC_VALUE = re.compile(r"^[A-Za-z0-9_.:/-]{1,100}$")
 logger = logging.getLogger(__name__)
 
 
@@ -23,6 +31,10 @@ class EmbeddingError(RuntimeError):
 
 class EmbeddingNotConfiguredError(EmbeddingError):
     """BAILIAN_BASE_URL 或 BAILIAN_API_KEY 尚未配置。"""
+
+
+class EmbeddingRateLimitError(EmbeddingError):
+    """Embedding 服务在有限重试后仍返回 HTTP 429。"""
 
 
 class EmbeddingClient:
@@ -49,15 +61,7 @@ class EmbeddingClient:
         for offset in range(0, len(texts), EMBEDDING_BATCH_SIZE):
             check_cancelled()
             batch = texts[offset:offset + EMBEDDING_BATCH_SIZE]
-            try:
-                response = run_async(lambda: self._post(batch))
-            except (httpx.HTTPError, TimeoutError):
-                logger.error("embedding_transport_failed model=%s inputs=%s", self.model, len(batch))
-                raise EmbeddingError("Embedding 连接失败或超时") from None
-            logger.info("embedding_http model=%s inputs=%s status=%s", self.model, len(batch), response.status_code)
-            if response.status_code >= 400:
-                logger.error("embedding_http_failed model=%s inputs=%s status=%s", self.model, len(batch), response.status_code)
-                raise EmbeddingError(f"Embedding 返回 HTTP {response.status_code}")
+            response = self._post_with_rate_limit_retry(batch)
             try:
                 data = response.json()
             except ValueError as exc:
@@ -83,6 +87,95 @@ class EmbeddingClient:
                 )
             vectors.extend(batch_vectors)
         return vectors
+
+    def _post_with_rate_limit_retry(self, batch: list[str]) -> httpx.Response:
+        chars = sum(len(value) for value in batch)
+        input_bytes = sum(len(value.encode("utf-8")) for value in batch)
+        for attempt in range(EMBEDDING_429_MAX_RETRIES + 1):
+            check_cancelled()
+            try:
+                response = run_async(lambda: self._post(batch))
+            except (httpx.HTTPError, TimeoutError):
+                logger.error("embedding_transport_failed model=%s inputs=%s chars=%s bytes=%s",
+                             self.model, len(batch), chars, input_bytes)
+                raise EmbeddingError("Embedding 连接失败或超时") from None
+
+            logger.info("embedding_http model=%s inputs=%s chars=%s bytes=%s status=%s attempt=%s",
+                        self.model, len(batch), chars, input_bytes, response.status_code, attempt + 1)
+            if response.status_code == 429:
+                error_code, error_type, request_id = self._provider_diagnostics(response)
+                retry_after = self._retry_after_seconds(response)
+                logger.warning(
+                    "embedding_rate_limited model=%s inputs=%s chars=%s bytes=%s attempt=%s "
+                    "retry_after=%s provider_code=%s provider_type=%s request_id=%s",
+                    self.model, len(batch), chars, input_bytes, attempt + 1,
+                    retry_after, error_code or "unknown", error_type or "unknown", request_id or "unknown",
+                )
+                if attempt < EMBEDDING_429_MAX_RETRIES:
+                    delay = retry_after if retry_after is not None else min(
+                        EMBEDDING_429_BACKOFF_SECONDS * (2 ** attempt), EMBEDDING_429_MAX_WAIT_SECONDS,
+                    )
+                    time.sleep(delay)
+                    continue
+                raise EmbeddingRateLimitError(
+                    f"Embedding 返回 HTTP 429（provider_code={error_code or 'unknown'}）"
+                ) from None
+
+            if response.status_code >= 400:
+                error_code, error_type, request_id = self._provider_diagnostics(response)
+                logger.error(
+                    "embedding_http_failed model=%s inputs=%s chars=%s bytes=%s status=%s "
+                    "provider_code=%s provider_type=%s request_id=%s",
+                    self.model, len(batch), chars, input_bytes, response.status_code,
+                    error_code or "unknown", error_type or "unknown", request_id or "unknown",
+                )
+                raise EmbeddingError(f"Embedding 返回 HTTP {response.status_code}")
+            return response
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _safe_diagnostic(value: Any) -> str | None:
+        if not isinstance(value, str):
+            return None
+        value = value.strip()
+        return value if _SAFE_DIAGNOSTIC_VALUE.fullmatch(value) else None
+
+    @classmethod
+    def _provider_diagnostics(cls, response: httpx.Response) -> tuple[str | None, str | None, str | None]:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if not isinstance(error, dict):
+            error = payload if isinstance(payload, dict) else {}
+        code = cls._safe_diagnostic(error.get("code") or payload.get("code") if isinstance(payload, dict) else None)
+        error_type = cls._safe_diagnostic(error.get("type"))
+        request_id = None
+        for name in ("x-request-id", "x-dashscope-request-id", "request-id"):
+            request_id = cls._safe_diagnostic(response.headers.get(name))
+            if request_id:
+                break
+        if not request_id and isinstance(payload, dict):
+            request_id = cls._safe_diagnostic(payload.get("request_id") or payload.get("requestId"))
+        return code, error_type, request_id
+
+    @staticmethod
+    def _retry_after_seconds(response: httpx.Response) -> float | None:
+        raw = response.headers.get("retry-after")
+        if not raw:
+            return None
+        try:
+            seconds = float(raw)
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(raw)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                return None
+        return max(0.0, min(seconds, EMBEDDING_429_MAX_WAIT_SECONDS))
 
     async def _post(self, batch):
         async with asyncio.timeout(self.timeout):

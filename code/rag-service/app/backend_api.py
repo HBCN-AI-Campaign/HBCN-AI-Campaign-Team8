@@ -64,6 +64,17 @@ class AnswerRequest(BaseModel):
     web_context: list[WebSnapshot] = Field(default_factory=list, max_length=4)
     purpose: Literal["reference", "case_assessment"] = "reference"
     legal_context: LegalContext | None = None
+    document_ids: list[str] | None = Field(default=None, min_length=1, max_length=20)
+
+    @field_validator("document_ids")
+    @classmethod
+    def valid_document_ids(cls, value):
+        if value is None:
+            return value
+        normalized = [str(uuid.UUID(item)) for item in value]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("资料编号不能重复")
+        return normalized
 
     @model_validator(mode="after")
     def source_scope(self):
@@ -349,6 +360,31 @@ async def answer(payload: AnswerRequest, request: Request, web_key: str | None =
 })
 async def enhanced_retrieval(payload: AnswerRequest, request: Request, web_key: str | None = Header(default=None, alias="X-Web-Context-Key")):
     """Return original evidence after query planning; never generate an answer."""
+    if payload.document_ids:
+        from .main import _retrieve_evidence
+        try:
+            chunks = await run_in_threadpool(
+                _retrieve_evidence, payload.query, payload.scope, payload.top_k,
+                document_ids=payload.document_ids,
+            )
+        except Exception:
+            raise HTTPException(502, "指定公共资料检索失败，请稍后重试") from None
+        sources = []
+        for index, chunk in enumerate(chunks, start=1):
+            metadata = dict(chunk.get("metadata") or {})
+            document_id = str(chunk.get("document_id") or "")
+            if not document_id or document_id not in payload.document_ids:
+                continue
+            sources.append({"citation": index, "content": str(chunk.get("content") or ""),
+                "document_id": document_id, "document_name": str(chunk.get("document_keyword") or document_id),
+                "content_sha256": chunk.get("content_sha256"), "chunk_id": chunk.get("chunk_id"),
+                "page": chunk.get("page_num"), "score": chunk.get("similarity"),
+                "source_url": chunk.get("source_url"), "reader_url": chunk.get("reader_url"),
+                "metadata": {**metadata, "scope": payload.scope}})
+        return {"query": payload.query, "scope": payload.scope, "sources": sources,
+                "warnings": [] if sources else ["指定资料中没有检索到可用片段"],
+                "retrieval_rounds": 1, "evidence_status": "insufficient",
+                "stop_reason": "document_filter_retrieval" if sources else "no_evidence"}
     if engine_kind() == "local":
         from .main import _retrieve_evidence
         try:

@@ -257,6 +257,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
     if not selected:
         return None
     questions, rules, disabled = [], [], {}
+    dependency_receipts = {}
     previous = {f['finding_id']: f for f in (previous_findings or [])}
     reused_disabled = set()
     for rid, finding in selected.items():
@@ -275,6 +276,35 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             else:
                 disabled[rid] = deepcopy(finding['c1_review'])
             continue
+        if binding and binding.get('data_dependencies'):
+            from .rule_data_dependencies import load_rule_data_dependency
+            loaded, receipts = [], []
+            for dependency in binding['data_dependencies']:
+                try:
+                    source = load_rule_data_dependency(dependency, task)
+                    receipts.append({key: source[key] for key in
+                        ('document_id', 'content_sha256', 'title', 'status', 'passages')})
+                    loaded.append({**dependency, 'title': source['title'], 'passages': source['passages']})
+                except Exception as exc:
+                    # Do not substitute whole-library search or stale review output.
+                    reason = str(exc) if type(exc).__name__ == 'DependencyUnavailable' else '公共资料读取失败，请稍后重试'
+                    receipts.append({'document_id': str(dependency.get('document_id') or ''),
+                        'content_sha256': dependency.get('content_sha256'), 'status': 'unavailable',
+                        'reason': reason})
+            dependency_receipts[rid] = receipts
+            finding['data_dependency_receipts'] = deepcopy(receipts)
+            if any(receipt['status'] != 'loaded' for receipt in receipts):
+                reason = '本规则绑定的公共资料当前不可用；缺少该依据，未据此作确定性结论。'
+                row = {'status': 'needs_review', 'value': None, 'stage': 'skipped',
+                    'route': 'rule_data_dependency_unavailable', 'execution_status': 'not_run',
+                    'model': None, 'confidence': None, 'evidence_refs': [], 'trace': [],
+                    'reason': reason, 'reminder': [reason], 'service_error': 'rule_data_dependency_unavailable',
+                    'data_dependency_receipts': deepcopy(receipts)}
+                disabled[rid] = row
+                finding.update(status='needs_review', why=reason, reason=reason,
+                    requires_resolution=True, route=row['route'], c1_review={**row, 'final_approval': False})
+                continue
+            binding['_resolved_data_dependencies'] = loaded
         baseline = rule_risk_baseline(finding['rule_id'])
         source_mapping = _source_rule(finding['rule_id'])
         source_definition = source_mapping.get("source_definition")
@@ -324,16 +354,30 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 'dependencies': binding['dependencies']}, ensure_ascii=False) +
                 '。source_definition_original、source_mapping及代码原判只供来源/计算审计，'
                 '不得把历史提示当成另一套现行检查条件。')
+            if binding.get('_resolved_data_dependencies'):
+                question_definition += (
+                    '\n本规则绑定了指定版本的已发布公共资料。以下资料仅用于本规则；'
+                    '不得改用全库搜索结果或其他版本，也不得把公共资料当作客户原件事实。'
+                    '按资料用途、适用范围和原文片段分析；引用时说明资料名称、页码及相关内容；'
+                    '若片段不足以支持结论，保留具体未决点。资料回执：' +
+                    json.dumps(binding['_resolved_data_dependencies'], ensure_ascii=False))
             baseline = {**(baseline or {}), 'level': binding['importance']}
         if note := _RULE_INTERPRETATION_NOTES.get(finding['rule_id']):
             question_definition += ('\n原规则语义参考（仅在与本轮当前生效的检查条件一致时使用；'
                 '不得覆盖rule_snapshot中用户已编辑生效的描述、条件或适用范围）：' + note)
         if finding.get('transaction_scope'):
-            question_definition += ('\n仅审核transaction_scope所指支付指令的交易材料组。'
-                '关系为AI工作推断，不是原件已核实；检查其理由、候选及未匹配引用。'
-                '关联不确定且影响本题时needs_review、review_issue=missing_evidence；'
-                '不以全案第一合同/订单为各组基准，不把其他组引用当作本组不一致，'
-                '也不能只选同号文件掩盖已有关联材料的错号。全案合计归全案规则，不在本组重新分摊。')
+            if finding['transaction_scope'].get('association_source') == 'maker':
+                question_definition += ('\n仅审核transaction_scope所指支付指令的交易材料组。'
+                    '材料比较范围由经办人指定，以该人工关联为准，不重新推断或替换归属。'
+                    '人工关联不证明内容一致；仍核对本组主体、金额、编号、条款及真实缺口。'
+                    '其他组材料即使经授权可查询，也只作参考，不能作为本组实质比较对象或不一致依据。'
+                    '全案合计归全案规则，不在本组重新分摊。')
+            else:
+                question_definition += ('\n仅审核transaction_scope所指支付指令的交易材料组。'
+                    '关系为AI工作推断，不是原件已核实；检查其理由、候选及未匹配引用。'
+                    '关联不确定且影响本题时needs_review、review_issue=missing_evidence；'
+                    '不以全案第一合同/订单为各组基准，不把其他组引用当作本组不一致，'
+                    '也不能只选同号文件掩盖已有关联材料的错号。全案合计归全案规则，不在本组重新分摊。')
         if baseline:
             question_definition += (
                 "\n规则预设风险（实质违反时的通常影响，不是本案结论）：" +
@@ -347,7 +391,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 "字段空值或RULE_FIELD_NOT_INSTANTIATED不是原件无承诺的证据。"
                 "直接结合提款原文source_context及已有字段证据自主查找第2条确认/承诺和后续跨页正文；"
                 "不要要求人先填写承诺或先选择关联才能分析。提款source_context是本案原文，不因此成为标准文本。"
-                "按本轮现行规则，优先复用已提供且有采用依据的适用标准，按已知条件核对正文及续页；测试模板仅作候选。"
+                "按本轮现行规则，优先复用已提供且有采用依据的适用标准，按已知条件核对正文及续页；未获采用的测试模板仅作候选。"
                 "缺标准时如实needs_review并说明版本或适用依据缺口，仍可报告有来源的候选文本比较；"
                 "不把标准缺口说成原件缺承诺；已有候选全文时先核采用/适用依据，确需人工只指向该缺口，不笼统重索全文。"
                 "未取得采用依据不等于银行已否决候选，检索失败不等于标准不存在；基准未核实本身不证明客户实质违规。"
@@ -393,7 +437,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             "source_mapping_rows": source_mapping.get("mapping_rows", []),
             "source_definition": source_definition,
             **({'rule_settings': {key: binding[key] for key in ('rule_version', 'rule_content_hash',
-                'description', 'ai_prompt', 'importance', 'dependencies')},
+                'description', 'ai_prompt', 'importance', 'dependencies', 'data_dependencies')},
+                'data_dependency_sources': deepcopy(binding.get('_resolved_data_dependencies') or []),
                 'source_definition_original': original_definition} if binding else {}),
             **({"source_definition_original": original_definition,
                 "source_execution_transfers": transfers} if transfers else {})})
@@ -456,7 +501,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             continue
         finding = previous.get(rid) or {}
         row = finding.get('c1_review') or {}
-        if (finding.get('c1', {}).get('version') == VERSION and not row.get('service_error')
+        if (not (bindings.get(rid) or {}).get('data_dependencies')
+                and finding.get('c1', {}).get('version') == VERSION and not row.get('service_error')
                 and row.get('model') == client.review_model
                 and _can_reuse_c1(finding, selected[rid], base['task_version'])
                 and (row.get('status') in {'pass', 'fail', 'not_applicable', 'needs_review'} or finding.get('resolution'))):
@@ -571,6 +617,9 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             row = {'status': 'needs_review', 'reason': '输入版本已变化，旧AI结果未应用',
                    'route': 'stale_input', 'trace': row.get('trace') or []}
         all_rows[rid] = row
+        if rid in dependency_receipts:
+            row['data_dependency_receipts'] = deepcopy(dependency_receipts[rid])
+            finding['data_dependency_receipts'] = deepcopy(dependency_receipts[rid])
         status = row.get('status', 'needs_review')
         finding['rule_result_before_c1'] = {k: rule[k] for k in (
             'raw_status', 'status', 'why', 'automation_blocked', 'completion_cause')}
@@ -578,6 +627,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         finding['hard_rule_difference'] = rule.get('raw_status') == 'fail' and status != 'fail'
         finding.update(status=status, confidence=row.get('confidence'), reason=row.get('reason'),
             risk_level=row.get('risk_level'), risk_reason=row.get('risk_reason'),
+            summary_issue_key=row.get('summary_issue_key'),
+            summary_issue_reason=row.get('summary_issue_reason'),
             related_fields=row.get('related_fields') or [],
             reminder=row.get('reminder') or [], evidence_refs=row.get('evidence_refs') or [],
             route=row.get('route'), model_trace=row.get('trace') or [],

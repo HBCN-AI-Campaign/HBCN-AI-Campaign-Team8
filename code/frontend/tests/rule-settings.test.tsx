@@ -5,7 +5,7 @@ import RuleSettings from '@/views/settings/RuleSettings'
 import { ruleSettingsApi, type RuleRevision } from '@/views/settings/ruleSettingsApi'
 
 vi.mock('@/views/settings/ruleSettingsApi', () => ({
-  ruleSettingsApi: { list: vi.fn(), fields: vi.fn(), get: vi.fn(), history: vi.fn(), save: vi.fn() },
+  ruleSettingsApi: { list: vi.fn(), fields: vi.fn(), sharedDocuments: vi.fn(), get: vi.fn(), history: vi.fn(), save: vi.fn() },
 }))
 vi.mock('@/api', () => ({ apiErrorMessage: (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback }))
@@ -19,6 +19,7 @@ const row: RuleRevision = {
   rule_id: 'R17S01', rule_no: 17, sub_no: 1, title: '支付金额核对', category: '提款与支付',
   description: '核对本次材料中的金额覆盖', ai_prompt: '依据授权原文独立核对，不预设答案',
   dependencies: fields.map(({ document_type, field_key }) => ({ document_type, field_key })),
+  data_dependencies: [],
   dependency_note: '明确字段引用，非全部语义依赖', unresolved_references: [],
   importance: 'high', enabled: true, execution_kind: 'existing_code_then_sdk',
   deterministic_notice: '已有代码计算及原判保留',
@@ -47,6 +48,10 @@ describe('settings rule maintenance', () => {
       items: [row], count: 1, group_count: 1, can_edit: true, save_reexecutes_tasks: false,
     })
     vi.mocked(ruleSettingsApi.fields).mockResolvedValue(fields)
+    vi.mocked(ruleSettingsApi.sharedDocuments).mockResolvedValue([{
+      document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc', content_sha256: 'd'.repeat(64),
+      title: '制裁名单', status: 'published',
+    }])
     vi.mocked(ruleSettingsApi.get).mockResolvedValue(row)
     vi.mocked(ruleSettingsApi.history).mockResolvedValue([row])
     vi.mocked(ruleSettingsApi.save).mockResolvedValue(newer)
@@ -64,11 +69,28 @@ describe('settings rule maintenance', () => {
     await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledExactlyOnceWith('R17S01', {
       expected_version: 1, description: newer.description, ai_prompt: newer.ai_prompt,
       dependencies: newer.dependencies, importance: 'high', enabled: false, reason: '',
+      data_dependencies: [],
     }))
-    await screen.findByText('已保存 v2；未重审任何任务')
+    await screen.findByText('已保存 v2；可在案件明细中重新审核本项')
     expect(ruleSettingsApi.list).toHaveBeenCalledTimes(1)
     expect(screen.getByText('规则维护模块已就绪，审核版本接线待统一联调')).toBeTruthy()
     expect(screen.queryByLabelText(/移除字段.*payment_account/)).toBeNull()
+  })
+
+  it('binds a published document id and version with a purpose and scope', async () => {
+    mount()
+    await openEditor()
+    fireEvent.click(screen.getByText('添加公共资料'))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '公共资料（编号和版本）' }))
+    fireEvent.click(await screen.findByText(/制裁名单 · 7e27ef56/))
+    fireEvent.change(screen.getByLabelText('用于检查什么'), { target: { value: '核对交易参与方是否命中名单' } })
+    fireEvent.change(screen.getByLabelText('适用范围或日期'), { target: { value: '按本次审核日期使用已发布版本' } })
+    fireEvent.click(screen.getByText('保存为新版本'))
+    await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith('R17S01', expect.objectContaining({
+      data_dependencies: [{ document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
+        content_sha256: 'd'.repeat(64), purpose: '核对交易参与方是否命中名单',
+        applicability: '按本次审核日期使用已发布版本' }],
+    })))
   })
 
   it('retains edits on a conflict and offers explicit reload without reporting success', async () => {
@@ -93,7 +115,7 @@ describe('settings rule maintenance', () => {
     vi.mocked(ruleSettingsApi.history).mockResolvedValue([newer, row])
     mount()
     fireEvent.click(await screen.findByText('查看'))
-    await screen.findByText('当前账号可查看规则；维护操作需要现有复核角色。')
+    await screen.findByText('当前账号可查看规则；维护操作需要经办人或复核人角色。')
     expect(screen.queryByText('保存为新版本')).toBeNull()
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '查看版本历史' }))
     fireEvent.click(await screen.findByText(/v1 · 规则基线 ·/))

@@ -38,7 +38,9 @@ def sdk_binding(snapshot, rule_id, finding_id, documents, *, document_ids=None):
         rule_content_hash=row["content_hash"], snapshot_hash=snapshot["snapshot_hash"],
         enabled=row["enabled"], skip_ai=not row["enabled"],
         description=row["description"], ai_prompt=row["ai_prompt"], importance=row["importance"],
-        dependencies=deepcopy(row["dependencies"]), related_fields=refs, rule_revision=deepcopy(row),
+        dependencies=deepcopy(row["dependencies"]),
+        data_dependencies=deepcopy(row.get("data_dependencies") or []),
+        related_fields=refs, rule_revision=deepcopy(row),
         deterministic_policy="preserve_existing_code_result",
         evidence_scope="whole_authorized_task")
 

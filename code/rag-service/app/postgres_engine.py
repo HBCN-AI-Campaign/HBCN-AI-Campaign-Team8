@@ -26,7 +26,7 @@ from .chunking import chunk_text
 from .database import ResourceError, database_url
 from .document_store import DocumentConflict, DocumentStore, DocumentWithdrawn, data_root, utc_now
 from .personal_namespace import current_namespace, namespace_schema
-from .embedding import EmbeddingClient, EmbeddingError, EMBEDDING_BATCH_SIZE
+from .embedding import EmbeddingClient, EmbeddingError, EmbeddingRateLimitError, EMBEDDING_BATCH_SIZE
 from .parsing import ParseError, extract_pages
 from .lexical_index import TOKENIZER_VERSION, index_chunk, lexical_table, pending_chunks, query_expression
 from .document_quality import POLICY_VERSION, approval_matches, assess_pages
@@ -293,7 +293,12 @@ class PostgresEngine:
                               for frame in traceback.extract_tb(exc.__traceback__))
             logger.error("ingestion_failed document_id=%s error_type=%s frames=%s",
                          document_id, type(exc).__name__, frames)
-            message = str(exc) if isinstance(exc, ParseError) else "处理失败，请检查解析、向量服务或数据库连接后重试"
+            if isinstance(exc, ParseError):
+                message = str(exc)
+            elif isinstance(exc, EmbeddingRateLimitError):
+                message = "百炼向量服务暂时繁忙或额度受限（HTTP 429）；原文件与已解析内容已保留，可重试。若持续失败，请管理员核对服务限流和账号额度。"
+            else:
+                message = "处理失败，请检查解析、向量服务或数据库连接后重试"
             try:
                 self.documents.set_stage(document_id, "failed", "处理失败", state="failed", error=message)
             except DocumentWithdrawn:
@@ -399,10 +404,11 @@ class PostgresEngine:
             raise ResourceError("文档未完成索引，请通过处理状态接口检查或重试")
         return [row["id"]]
 
-    def retrieve(self, *, query, scope, top_k):
-        return self.retrieve_with_diagnostics(query=query, scope=scope, top_k=top_k)[0]
+    def retrieve(self, *, query, scope, top_k, document_ids=None):
+        return self.retrieve_with_diagnostics(query=query, scope=scope, top_k=top_k,
+                                              document_ids=document_ids)[0]
 
-    def retrieve_with_diagnostics(self, *, query, scope, top_k):
+    def retrieve_with_diagnostics(self, *, query, scope, top_k, document_ids=None):
         """Return ``(results, diagnostics)``; ``retrieve`` keeps its old contract.
 
         Diagnostics let callers tell "知识库确实没有资料" apart from "有候选但被质量
@@ -413,6 +419,8 @@ class PostgresEngine:
         filters = {"embedding_model": settings.EMBEDDING_MODEL, "searchable": True}
         if scope != "all":
             filters["scope"] = scope
+        if document_ids:
+            filters = {"$and": [filters, {"$or": [{"document_id": item} for item in document_ids]}]}
         matches = self.vectors.similarity_search_with_score(query, k=top_k, filter=filters)
         results = []
         below_min_score = 0
@@ -423,15 +431,18 @@ class PostgresEngine:
                 continue
             metadata = document.metadata
             document_id = metadata["document_id"]
+            source_sha = self.documents.get(document_id)["sha256"] if document_ids else None
             results.append({
                 "content": document.page_content, "document_id": document_id,
+                "content_sha256": source_sha,
                 "document_keyword": metadata["filename"], "page_num": metadata.get("page"),
                 "similarity": score, "chunk_id": str(document.id), "metadata": metadata,
                 "source_url": f"/api/v1/documents/{document_id}/source",
                 "reader_url": f"/api/v1/documents/{document_id}/content?chunk_id={document.id}",
             })
         if settings.RAG_SEARCH_MODE == "hybrid":
-            results = fuse_channels(results, self._lexical_retrieve(query=query, scope=scope, top_k=top_k), top_k=top_k)
+            results = fuse_channels(results, self._lexical_retrieve(
+                query=query, scope=scope, top_k=top_k, document_ids=document_ids), top_k=top_k)
         candidates = len(results)
         kept, gate = self.current_evidence_with_counts(results)
         diagnostics = {
@@ -458,7 +469,7 @@ class PostgresEngine:
         if missing:
             raise ResourceError("词法索引存在未回填或分词器版本不一致的片段，请运行词法回填命令")
 
-    def _lexical_retrieve(self, *, query, scope, top_k):
+    def _lexical_retrieve(self, *, query, scope, top_k, document_ids=None):
         expression = query_expression(query)
         if expression is None:
             return []
@@ -469,6 +480,8 @@ class PostgresEngine:
         )
         if scope != "all":
             statement = statement.where(self.chunks.c.scope == scope)
+        if document_ids:
+            statement = statement.where(self.chunks.c.document_id.in_(document_ids))
         statement = statement.order_by(rank.desc(), self.chunks.c.langchain_id).limit(top_k)
         with self.documents.engine.begin() as connection:
             connection.execute(text("SELECT set_config('statement_timeout', '10000', true)"))
@@ -477,7 +490,9 @@ class PostgresEngine:
         for row in matches:
             metadata = dict(row["langchain_metadata"] or {})
             document_id, chunk_id = row["document_id"], str(row["langchain_id"])
+            source_sha = self.documents.get(document_id)["sha256"] if document_ids else None
             results.append({"content": row["content"], "document_id": document_id,
+                            "content_sha256": source_sha,
                             "document_keyword": metadata.get("filename", document_id), "page_num": metadata.get("page"),
                             "similarity": float(row["lexical_rank"]), "chunk_id": chunk_id, "metadata": metadata,
                             "source_url": f"/api/v1/documents/{document_id}/source",

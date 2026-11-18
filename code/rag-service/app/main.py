@@ -250,7 +250,8 @@ def capabilities(request: Request = None):
 _QUERY_SCOPES = ("business_rules", "project_design", "law")
 
 
-def _retrieve_evidence(query: str, scope: str, top_k: int, diagnostics: dict | None = None) -> list[dict]:
+def _retrieve_evidence(query: str, scope: str, top_k: int, diagnostics: dict | None = None,
+                       document_ids: list[str] | None = None) -> list[dict]:
     """按 scope 检索；scope 为 ``all`` 时合并默认范围并去重排序。
 
     仍是调用方唯一的检索入口（既有消费方与测试据此打桩）。``diagnostics`` 非
@@ -260,16 +261,26 @@ def _retrieve_evidence(query: str, scope: str, top_k: int, diagnostics: dict | N
     if engine_kind() == "postgres":
         engine = get_engine()
         if retrieval_diagnostics_supported(engine):
-            items, detail = engine.retrieve_with_diagnostics(query=query, scope=scope, top_k=top_k)
+            if document_ids:
+                items, detail = engine.retrieve_with_diagnostics(
+                    query=query, scope=scope, top_k=top_k, document_ids=document_ids)
+                if diagnostics is not None:
+                    diagnostics.update(detail)
+                return items
+            items, detail = engine.retrieve_with_diagnostics(
+                query=query, scope=scope, top_k=top_k)
             if diagnostics is not None:
                 diagnostics.update(detail)
             return items
-        return engine.retrieve(query=query, scope=scope, top_k=top_k)
+        items = engine.retrieve(query=query, scope=scope, top_k=top_k)
+        return [item for item in items if str(item.get("document_id") or "") in document_ids] if document_ids else items
     if scope == "all":
         merged: list[dict] = []
         seen: set[tuple[str, str]] = set()
         for item_scope in _QUERY_SCOPES:
             for chunk in get_engine().retrieve(query=query, scope=item_scope, top_k=top_k):
+                if document_ids and str(chunk.get("document_id") or "") not in document_ids:
+                    continue
                 key = (str(chunk.get("document_id") or ""), str(chunk.get("content") or ""))
                 if key in seen:
                     continue
@@ -277,7 +288,8 @@ def _retrieve_evidence(query: str, scope: str, top_k: int, diagnostics: dict | N
                 merged.append(chunk)
         merged.sort(key=lambda item: item.get("similarity") or 0.0, reverse=True)
         return merged[:top_k]
-    return get_engine().retrieve(query=query, scope=scope, top_k=top_k)
+    items = get_engine().retrieve(query=query, scope=scope, top_k=top_k)
+    return [item for item in items if str(item.get("document_id") or "") in document_ids] if document_ids else items
 
 
 def _retrieval_warnings(evidence: list[dict], diagnostics: dict | None) -> list[str]:

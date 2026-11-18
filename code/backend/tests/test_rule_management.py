@@ -197,6 +197,27 @@ class RuleManagementTests(unittest.TestCase):
             self.assertEqual(get_revision(db, self.rule_id)["version"], 2)
             self.assertEqual(len(history(db, self.rule_id)), 2)
 
+    def test_data_dependency_requires_a_published_exact_version_and_is_frozen(self):
+        document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
+        dependency = {"document_id": document_id, "content_sha256": "d" * 64,
+            "purpose": "核对交易参与方是否命中名单", "applicability": "按本次审核日期使用"}
+        with Session(self.engine) as db:
+            current = get_revision(db, self.rule_id)
+            with patch("app.assistant_rag_submissions.validate_published_document", return_value=None):
+                with self.assertRaisesRegex(ValueError, "尚未发布或版本已变化"):
+                    save_revision(db, self.rule_id, self.edit(current, data_dependencies=[dependency]), self.reviewer)
+            self.assertEqual(get_revision(db, self.rule_id)["version"], current["version"])
+            with patch("app.assistant_rag_submissions.validate_published_document", return_value=object()) as validate:
+                saved = save_revision(db, self.rule_id,
+                    self.edit(current, data_dependencies=[dependency]), self.reviewer)
+                validate.assert_called_once_with(db, document_id, "d" * 64)
+            db.commit()
+            snapshot = capture_snapshot(db)
+            self.assertEqual(snapshot["rules"][self.rule_id]["data_dependencies"], [dependency])
+            bound = sdk_binding(snapshot, self.rule_id, "PAY-01:R17S01", [])
+            self.assertEqual(bound["data_dependencies"], [dependency])
+            self.assertEqual(saved["data_dependencies"], [dependency])
+
     def test_revisions_reject_orm_and_direct_sql_mutation(self):
         with Session(self.engine) as db:
             row = db.get(RuleRevision, (self.rule_id, 1))
