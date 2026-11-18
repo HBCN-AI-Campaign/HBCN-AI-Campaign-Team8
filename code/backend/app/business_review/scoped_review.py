@@ -91,7 +91,8 @@ def review_scope(previous, task, snapshot, rule_ids=(), finding_ids=(), *,
     unknown = instances - {row['finding_id'] for row in previous.findings or []}
     if unknown:
         raise LookupError('所选审核项不属于当前审核结果：' + '、'.join(sorted(unknown)))
-    selected = set(rule_ids) | (set() if instances else changed_rule_ids(previous, snapshot))
+    explicit = bool(instances or rule_ids)
+    selected = set() if instances else (set(rule_ids) if explicit else changed_rule_ids(previous, snapshot))
     changed = previous.input_hash != input_fingerprint(task)
     pending = (getattr(task, 'association_data', None) or {}).get('pending_review_changes') or {}
     model_changed = snapshot.get('review_model') != ((previous.decision_model or {}).get('rule_settings_snapshot') or {}).get('review_model')
@@ -100,7 +101,8 @@ def review_scope(previous, task, snapshot, rule_ids=(), finding_ids=(), *,
         return None
     scope = {'kind': 'rules', 'rule_ids': sorted(selected), 'source_run_id': previous.id,
              'finding_ids': sorted(instances), 'parse_document_ids': [],
-             'supplemental_info': supplemental_info.strip(), 'input_changed': changed}
+             'supplemental_info': supplemental_info.strip(), 'input_changed': changed,
+             'explicit_selection': explicit}
     if not instances and model_changed and snapshot.get('review_model'):
         scope['shared_facility_context_changed'] = True
     if not instances and changed:
@@ -119,8 +121,11 @@ def select_findings(findings, previous, scope, snapshot, task=None):
             raise ValueError('审核版本已更新，请刷新后重新选择审核项')
         if instances - set(old) or instances - {row['finding_id'] for row in findings}:
             raise ValueError('所选审核项已变化，请刷新后重新选择；未启动全案审核')
-    requested = set(scope.get('rule_ids') or []) | (
-        set() if instances else changed_rule_ids(previous, snapshot))
+    requested = set(scope.get('rule_ids') or [])
+    explicit = bool(instances) or scope.get('explicit_selection', bool(requested))
+    changed_rules = changed_rule_ids(previous, snapshot)
+    if not explicit:
+        requested |= changed_rules
     changed_docs = set(scope.get('changed_document_codes') or [])
     changed_docs.update(scope.get('doc_codes') or [])
     changed_docs.update(item['doc_code'] for item in scope.get('changes') or []
@@ -157,28 +162,40 @@ def select_findings(findings, previous, scope, snapshot, task=None):
         dependency_codes.update(cited_codes((prior or {}).get('related_fields') or []))
         dependency_codes.update(cited_codes((prior or {}).get('evidence_refs') or []))
         dependency_codes.update(cited_codes(((prior or {}).get('c1_review') or {}).get('trace') or []))
-        if (prior is None or finding['finding_id'] in instances or finding['rule_id'] in requested
+        affected = (prior is None or finding['rule_id'] in changed_rules
                 or bool(changed_docs & dependency_codes)
                 or bool(set(scope.get('changed_document_types') or []) & dependency_types)
                 or (not instances and (prior or {}).get('pending_review'))
                 or (not instances and ((prior or {}).get('c1_review') or {}).get('service_error'))
                 or scope.get('shared_facility_context_changed')
-                or finding.get('transaction_scope') != prior.get('transaction_scope')):
+                or finding.get('transaction_scope') != (prior or {}).get('transaction_scope'))
+        # An explicit command is a selection, not a hint for affected-item review.
+        chosen = (finding['finding_id'] in instances if instances else finding['rule_id'] in requested)
+        if chosen or (not explicit and affected):
             selected.append(finding)
         else:
-            kept = deepcopy(prior)
+            kept = deepcopy(prior if prior is not None else finding)
+            if prior is None:
+                kept.pop('c1_review', None)
+                kept['execution_status'] = 'not_run'
             # Persist a truthful current-run marker without replacing the peer's
             # original verdict, revision, citations or disposition.
-            revision = prior.get('rule_revision') or {}
+            revision = (prior or {}).get('rule_revision') or {}
             if revision and any(revision.get(key) != (snapshot['rules'].get(finding['rule_id']) or {}).get(key)
                                 for key in ('version', 'content_hash')):
                 from .rule_settings import annotate_current_rule_configuration
                 kept = annotate_current_rule_configuration([kept], snapshot)[0]
-            if scope.get('input_changed') and finding.get('reuse_basis') != prior.get('reuse_basis'):
+            if (prior is None or (explicit and affected) or
+                    (scope.get('input_changed') and finding.get('reuse_basis') != prior.get('reuse_basis'))):
+                if kept.get('resolution'):
+                    kept['previous_resolution'] = deepcopy(kept['resolution'])
+                    kept['previous_resolution_run_id'] = previous.id
+                    kept['resolution_review_required'] = True
+                reason = '本项尚未按当前材料与规则审核；请重审本项或受影响项。'
                 kept.update(pending_review=True, status='needs_review', requires_resolution=True,
-                            reason='材料已修改，本项尚未重新审核；请重审本项或全部重新审核。',
-                            why='材料已修改，本项尚未重新审核；请重审本项或全部重新审核。',
-                            risk_level=None, resolution=None)
+                            reason=reason, why=reason, summary_issue_key='pending_review',
+                            summary_issue_reason=reason, reminder=[], suggestion='请重审本项或受影响项。',
+                            risk_level=None, risk_reason=None, resolution=None)
             retained.append(kept)
     return selected, retained
 
@@ -196,10 +213,12 @@ def evaluate_selected(task, findings, previous, scope, snapshot, valid_location)
     outputs = [run_c1(task, selected, valid_location,
                       review_all=True, rule_snapshot=snapshot)] if selected else []
     merged = {row['finding_id']: row for row in selected}
+    old_ids = {row['finding_id'] for row in previous.findings or []}
     retained_ids = []
     for row in retained:
-        row['reused_from_run_id'] = previous.id
-        row['reused_from_input_hash'] = previous.input_hash
+        if row['finding_id'] in old_ids:
+            row['reused_from_run_id'] = previous.id
+            row['reused_from_input_hash'] = previous.input_hash
         merged[row['finding_id']] = row
         if row.get('c1_review'):
             retained_ids.append(row['finding_id'])
@@ -207,14 +226,16 @@ def evaluate_selected(task, findings, previous, scope, snapshot, valid_location)
     rows = [{**row['c1_review'], **({'status': 'needs_review'} if row.get('pending_review') else {})}
             for row in findings if row.get('c1_review')]
     decided = sum(row.get('status') in {'pass', 'fail', 'not_applicable'} for row in rows)
+    unknown = len(rows) - decided + sum(bool(row.get('pending_review'))
+                                      for row in findings if not row.get('c1_review'))
     decision = deepcopy(previous.decision_model or {})
     _retire_resolved_field_errors(task, decision, previous.id)
     for key in ('resume_source_run_id', 'resumed_finding_ids', 'resume_scope'):
         decision.pop(key, None)
-    decision.update(status='completed' if decided == len(rows) else 'partial',
+    decision.update(status='partial' if unknown else 'completed',
         review_model=(snapshot or {}).get('review_model'),
         executed_nodes=sum(row.get('stage') != 'skipped' for row in rows),
-        decided_nodes=decided, unknown_nodes=len(rows) - decided,
+        decided_nodes=decided, unknown_nodes=unknown,
         retryable=any(row.get('service_error') for row in rows),
         calls=[call for output in outputs for call in output.get('calls') or []],
         runs=[run for output in outputs for run in output.get('runs') or []],
@@ -228,5 +249,6 @@ def evaluate_selected(task, findings, previous, scope, snapshot, valid_location)
                                                    & changed_rule_ids(previous, snapshot)),
                         'changed_document_codes': list(scope.get('changed_document_codes') or []),
                         'executed_finding_ids': [row['finding_id'] for row in selected],
-                        'retained_finding_ids': [row['finding_id'] for row in retained]})
+                        'retained_finding_ids': [row['finding_id'] for row in retained],
+                        'pending_finding_ids': [row['finding_id'] for row in retained if row.get('pending_review')]})
     return decision

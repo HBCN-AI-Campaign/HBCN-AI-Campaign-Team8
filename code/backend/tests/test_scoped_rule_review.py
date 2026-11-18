@@ -46,11 +46,14 @@ class ScopedRuleReviewTests(unittest.TestCase):
         self.assertEqual(self.old, original)
         self.assertEqual(decision['partial_review']['retained_finding_ids'], ['THREE'])
 
-    def test_explicit_stale_rule_is_rejected_and_current_material_selects_edited_rule(self):
+    def test_explicit_rule_stays_selected_and_automatic_update_finds_edited_rules(self):
         self.snapshot['rules']['TWO']['version'] = 2
         with patch('app.business_review.service.input_fingerprint', return_value='same'):
             scope = review_scope(self.previous, self.task, self.snapshot, ['ONE'])
-        self.assertEqual(scope['rule_ids'], ['ONE', 'TWO'])
+        self.assertEqual(scope['rule_ids'], ['ONE'])
+        self.assertTrue(scope['explicit_selection'])
+        with patch('app.business_review.service.input_fingerprint', return_value='same'):
+            self.assertEqual(review_scope(self.previous, self.task, self.snapshot)['rule_ids'], ['TWO'])
         with patch('app.business_review.service.input_fingerprint', return_value='different'):
             scope = review_scope(self.previous, self.task, self.snapshot, ['ONE'])
             self.assertTrue(scope['input_changed'])
@@ -106,8 +109,12 @@ class ScopedRuleReviewTests(unittest.TestCase):
             decision = evaluate_selected(self.task, current, self.previous, scope, self.snapshot, lambda _: True)
         run.assert_called_once()
         self.assertEqual([row['finding_id'] for row in run.call_args.args[1]], ['ONE:PAY-A'])
-        self.assertEqual({key: value for key, value in current[1].items()
-                          if not key.startswith('reused_from_') and key != 'current_rule_configuration'}, original[1])
+        for key in ('c1_review', 'rule_revision', 'reuse_basis', 'transaction_scope'):
+            self.assertEqual(current[1][key], original[1][key])
+        self.assertEqual(current[1]['previous_resolution'], original[1]['resolution'])
+        self.assertEqual(current[1]['previous_resolution_run_id'], 9)
+        self.assertIsNone(current[1]['resolution'])
+        self.assertTrue(current[1]['pending_review'])
         self.assertTrue(current[1]['current_rule_configuration']['pending_review'])
         self.assertEqual(current[1]['reused_from_run_id'], 9)
         self.assertEqual(current[1]['reused_from_input_hash'], 'same')
@@ -148,13 +155,15 @@ class ScopedRuleReviewTests(unittest.TestCase):
                 evaluate_selected(self.task, deepcopy(self.old[1:]), self.previous, scope, self.snapshot, lambda _: True)
         run.assert_not_called()
 
-    def test_instance_request_keeps_real_changed_document_dependencies(self):
+    def test_instance_request_leaves_other_changed_dependencies_pending(self):
         self.payment_peers()
         selected, retained = select_findings(deepcopy(self.old), self.previous,
             {'source_run_id': 9, 'finding_ids': ['ONE:PAY-A'], 'changed_document_codes': ['PAY-B']},
             self.snapshot, self.task)
-        self.assertEqual(len(selected), 2)
-        self.assertEqual(retained, [])
+        self.assertEqual([row['finding_id'] for row in selected], ['ONE:PAY-A'])
+        self.assertEqual([row['finding_id'] for row in retained], ['ONE:PAY-B'])
+        self.assertTrue(retained[0]['pending_review'])
+        self.assertEqual(retained[0]['c1_review'], self.old[1]['c1_review'])
 
     def test_legacy_rule_request_and_supplement_scope_remain_compatible(self):
         self.payment_peers()
