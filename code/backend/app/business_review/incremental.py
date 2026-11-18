@@ -20,6 +20,7 @@ def code_version():
     files += [root.parent / 'rule_management/sdk_adapter.py']
     files += list((root.parent / 'parsing').glob('*.py'))
     files += [root.parent / 'assistant_business.py', root.parent / 'assistant_readiness.py']
+    files += [root.parent / 'assistant_review_knowledge.py']
     project = root.parents[3]
     runtime = project / 'code/assistant-runtime'
     files += [path for path in (runtime / 'src').glob('*.ts')
@@ -166,6 +167,8 @@ def basis(task, finding, version, document_cache, *, rule_snapshot=None, batch_d
                         'raw_status', 'why', 'suggestion', 'evidence', 'automation_blocked', 'completion_cause')})
     if rule_snapshot is not None:
         payload['rule_settings'] = _rule_revisions(finding, rule_snapshot, definition)
+    if getattr(task, 'review_knowledge', None) is not None:
+        payload['review_knowledge'] = task.review_knowledge['snapshot_hash']
     if identity := case_customer_identity(task):
         payload['case_customer_identity'] = identity
     if batch_dependencies is not None:

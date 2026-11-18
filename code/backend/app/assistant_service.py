@@ -643,8 +643,10 @@ async def stream_assistant(
     failure_detail: str | None = None
     # One entry per business operation; later events update its persisted state.
     runtime_steps: dict[str, dict[str, Any]] = {}
+    scope_label = {'all': '全部范围', 'law': '法律法规', 'business_rules': '业务规则',
+                   'project_design': '项目设计'}.get(knowledge_scope, '所选范围')
     policy_step = {'key': 'source-policy', 'label': '只查知识库' if source_policy == 'knowledge_only' else '问 AI',
-                   'detail': (f'仅使用本轮知识库原文；资料范围：{knowledge_scope}；不联网' if source_policy == 'knowledge_only'
+                   'detail': (f'仅使用本轮知识库原文；资料范围：{scope_label}；不联网' if source_policy == 'knowledge_only'
                               else '按本轮问题使用已开放工具'), 'status': 'completed'}
     if source_policy == 'knowledge_only':
         runtime_steps[policy_step['key']] = policy_step

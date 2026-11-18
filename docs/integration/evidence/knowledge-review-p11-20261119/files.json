@@ -1,0 +1,102 @@
+{
+  "base": "ce29dcda770ddaec123914a5aae17da15a3d7bed",
+  "writer": "knowledge P11 line",
+  "files": [
+    {
+      "path": "code/backend/app/assistant_knowledge_mode.py",
+      "sha256": "4ebd2695856d99801ba840d9241c84a0ac042f81f8b5c264545d1df171b421bd"
+    },
+    {
+      "path": "code/backend/app/assistant_service.py",
+      "sha256": "5c8781068801a391478557ecde4860f1cf6a02ef33fae536a140d4c4913d787a"
+    },
+    {
+      "path": "code/backend/app/assistant_review_knowledge.py",
+      "sha256": "99b7b5744bc591a8d07fe3a52b64889095052b32c657bc44ad9f63fd50ad028c"
+    },
+    {
+      "path": "code/backend/app/assistant_rule_data_sources.py",
+      "sha256": "b399bfb13c8b3d3b2b497eeda9785b0541b653b74ba5be19ad35c100f0e372ca"
+    },
+    {
+      "path": "code/backend/app/assistant_business.py",
+      "sha256": "c92cc1fbd322fa6bae25eb5a11b795f8ad791fd35333065c3fd4c5e58ac62731"
+    },
+    {
+      "path": "code/backend/app/business_review/execution.py",
+      "sha256": "f2cf3dd4af6264e2c298fc30fa7574ba07eecdbe25e4962edd67bc1367569049"
+    },
+    {
+      "path": "code/backend/app/business_review/orchestration.py",
+      "sha256": "2c2a68cc1c2fba7ed3e49370bad89af3336f2245171c23914f2b903a8e466682"
+    },
+    {
+      "path": "code/backend/app/business_review/incremental.py",
+      "sha256": "0056b0c7e660ddc17fdb40b238dd84fbf117c7f8ca5d23b86fb7c59061c1cbbd"
+    },
+    {
+      "path": "code/backend/app/business_review/service.py",
+      "sha256": "68ec32e3f469e617994feee8dc20bb64056677a36d2b274ebe5655b336acaf18"
+    },
+    {
+      "path": "code/backend/app/business_review/rule_data_dependencies.py",
+      "sha256": "0350522590a53215add7e8b15f3fdef8aad8b4da1302fe538ced5a5f69fbd648"
+    },
+    {
+      "path": "code/backend/app/business_review/c1_rule_review.py",
+      "sha256": "b37e8abf980a966c28ccc7e1130c9a3b591b977ee1cc7e3707a3f44e0732cc56"
+    },
+    {
+      "path": "code/backend/app/routers/tasks.py",
+      "sha256": "f17b6507b0dd8e2a50c95e1dab1ff2998a7d3b4d7237e1a2944efc841404b57d"
+    },
+    {
+      "path": "code/backend/app/rule_management/schemas.py",
+      "sha256": "852ef74ab7e67e5217b16e71c57e89285d119cf7c41a9d0a8791941e62a37183"
+    },
+    {
+      "path": "code/backend/tests/test_personal_rule_data_sources.py",
+      "sha256": "481b8b526241007c4be73194747e3bbb1b0d9ca3e71afe4416a47bc1be5a5c62"
+    },
+    {
+      "path": "code/backend/tests/test_review_knowledge_actor.py",
+      "sha256": "f7a5379e9cd056a509bf4db840215012b9e5ddaad43bb865243daf8ef1458ea2"
+    },
+    {
+      "path": "code/backend/tests/test_rule_management.py",
+      "sha256": "35ca809b967c90054134040fa648c64cf50ea33167a17ccd4527cccbc3a362f4"
+    },
+    {
+      "path": "code/backend/tests/test_rule_dependency_query_inputs.py",
+      "sha256": "780c0fd942915e0e931740a8ef49009cd00f2c10b5451bcebf089b5c9c4d9bd4"
+    },
+    {
+      "path": "code/backend/tests/test_review_rule_settings_integration.py",
+      "sha256": "436159a74ab786e67f90d273b94d3a028d8d6a7d6181180bc61bb74a79615f42"
+    },
+    {
+      "path": "code/assistant-runtime/src/index.ts",
+      "sha256": "bbd911e98d822a328684ab681061223cd40bd10de635009eb878feadadc07d34"
+    },
+    {
+      "path": "code/assistant-runtime/src/business-evidence.ts",
+      "sha256": "57097542616350e5ba32059c7323ae1b18875185215c827bf079c3f742d2a8cc"
+    },
+    {
+      "path": "code/assistant-runtime/src/knowledge-mode.ts",
+      "sha256": "789542f9c9d7fd647910e0c9988be9d7800592a63df3df97cf3e9fec8cf0943e"
+    },
+    {
+      "path": "code/assistant-runtime/src/rag-tools.ts",
+      "sha256": "c166b735faef5041c889c17c243818d74f590e1eddb1373a33c50ba4492fce7f"
+    },
+    {
+      "path": "code/assistant-runtime/src/business-knowledge.test.ts",
+      "sha256": "698ac73b630bd7160b4659f5b2999b8773998314c99afa595b11f095d57d05a5"
+    },
+    {
+      "path": "code/assistant-runtime/src/external-receipts.test.ts",
+      "sha256": "a647df3e9736bf002bcb36ef14cd714da794a2239aa534f21986397bcf8f63c4"
+    }
+  ]
+}

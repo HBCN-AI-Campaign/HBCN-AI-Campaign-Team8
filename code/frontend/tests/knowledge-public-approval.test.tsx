@@ -13,14 +13,14 @@ vi.mock('@/assistant/useKnowledgeDocuments',async()=>{
     return {
       docs:[{id:'doc-1',name:'sanctions.pdf',scope:'law',state:'ready',retrievable:true,retrieval_enabled:true,sha256:'a'.repeat(64),chunk_count:2,page_count:1,events:[]}],
       loaded:true,loading:false,loadError:'',lastSynced:null,actionError:'',selected,setSelected,receiptDocument:null,
-      uploadNotice:null,uploading:false,busy:false,pending:false,refresh:vi.fn(),upload:vi.fn(),mutate:vi.fn(),
+      uploadNotice:null,uploading:false,busy:false,pending:false,refresh:vi.fn(),upload:vi.fn(),mutate:(operation:()=>Promise<unknown>)=>operation(),
     }
   }}
 })
 vi.mock('@/assistant/KnowledgePdfPreview',()=>({KnowledgePdfPreview:()=>null}))
 vi.mock('@/assistant/ragApi',async original=>({...await original<typeof import('@/assistant/ragApi')>(),ragApi:{
   myPublicSubmissions:vi.fn(),publicSubmissions:vi.fn(),publicDocuments:vi.fn(),submitPublic:vi.fn(),approvePublic:vi.fn(),rejectPublic:vi.fn(),
-  readLocator:vi.fn(),sourceLocator:vi.fn(),
+  readLocator:vi.fn(),sourceLocator:vi.fn(),deleteDocument:vi.fn(),deleteSharedDocument:vi.fn(),
 }}))
 vi.mock('antd',async original=>{
   const React=await import('react')
@@ -36,7 +36,11 @@ vi.mock('antd',async original=>{
   const Modal=({open,title,children,onOk,okText='确定',okButtonProps={},onCancel}:any)=>open?React.createElement('div',{role:'dialog'},title,children,React.createElement('button',{onClick:onCancel},'取消'),React.createElement('button',{onClick:onOk,disabled:okButtonProps.disabled||okButtonProps.loading},okText)):null
   const Input:any=()=>null
   Input.Search=()=>null;Input.TextArea=({value,onChange,placeholder}:any)=>React.createElement('textarea',{value,onChange,placeholder})
-  const components={Alert,Badge,Button,Empty,Input,List,Modal,Select:()=>null,Space:({children}:any)=>React.createElement('div',{},children),Tabs,Tag:({children}:any)=>React.createElement('span',{},children),Timeline:()=>null,Typography,Upload:{Dragger:({children}:any)=>React.createElement('div',{},children)}}
+  const Popconfirm=({children,onConfirm,title}:any)=>{
+    const [open,setOpen]=React.useState(false)
+    return React.createElement('div',{},React.cloneElement(children,{onClick:()=>setOpen(true)}),open&&React.createElement('div',{role:'dialog'},title,React.createElement('button',{onClick:onConfirm},'确认删除')))
+  }
+  const components={Alert,Badge,Button,Empty,Input,List,Modal,Popconfirm,Select:()=>null,Space:({children}:any)=>React.createElement('div',{},children),Tabs,Tag:({children}:any)=>React.createElement('span',{},children),Timeline:()=>null,Typography,Upload:{Dragger:({children}:any)=>React.createElement('div',{},children)}}
   return {...components,default:components}
 })
 vi.mock('@ant-design/icons',()=>({ArrowLeftOutlined:()=>null,FileTextOutlined:()=>null,PlusOutlined:()=>null,ReloadOutlined:()=>null,UploadOutlined:()=>null}))
@@ -55,6 +59,32 @@ beforeEach(()=>{
 afterEach(()=>{useAuthStore.getState().logout()})
 
 describe('public RAG approval controls',()=>{
+  it('deletes personal material only after explicit confirmation',async()=>{
+    vi.mocked(ragApi.deleteDocument).mockResolvedValue({document:{id:'doc-1',state:'withdrawn'}})
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'删除'}))
+    expect(ragApi.deleteDocument).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'确认删除'}))
+    await waitFor(()=>expect(ragApi.deleteDocument).toHaveBeenCalledWith(expect.objectContaining({id:'doc-1',sha256:'a'.repeat(64)})))
+  })
+  it('shows public deletion only for Checker and removes the confirmed row',async()=>{
+    vi.mocked(ragApi.publicDocuments).mockResolvedValue([{document_id:'shared-1',title:'受控资料',content_sha256:'a'.repeat(64),status:'published'}])
+    vi.mocked(ragApi.deleteSharedDocument).mockResolvedValue({document:{id:'shared-1',state:'withdrawn'}})
+    const view=render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'返回文件列表'}))
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    await screen.findByText('受控资料')
+    expect(screen.queryByRole('button',{name:'删除'})).toBeNull()
+    view.unmount()
+    useAuthStore.getState().setAuth('reviewer-token','reviewer','Checker',2)
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    await screen.findByText('受控资料')
+    fireEvent.click(screen.getByRole('button',{name:'删除'}))
+    fireEvent.click(screen.getByRole('button',{name:'确认删除'}))
+    await waitFor(()=>expect(ragApi.deleteSharedDocument).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({document_id:'shared-1'})))
+    await waitFor(()=>expect(screen.queryByText('受控资料')).toBeNull())
+  })
   it('shows and copies the existing personal UUID from detail and list',async()=>{
     const clipboardDescriptor=Object.getOwnPropertyDescriptor(navigator,'clipboard')
     const commandDescriptor=Object.getOwnPropertyDescriptor(document,'execCommand')

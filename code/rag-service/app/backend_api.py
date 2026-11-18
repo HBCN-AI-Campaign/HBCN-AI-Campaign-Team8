@@ -313,13 +313,25 @@ def withdraw_document(document_id: str, payload: DocumentWithdrawal):
                         headers={"Cache-Control": "no-store"})
 
 
+@router.post("/documents/{document_id}/restore")
+def restore_document(document_id: str, payload: QualityRecheck):
+    try:
+        document = postgres_engine().restore(valid_uuid(document_id), expected_sha256=payload.expected_sha256)
+    except LookupError:
+        raise HTTPException(404, '文档不存在') from None
+    except DocumentConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {'document': document}
+
+
 @router.get("/documents/{document_id}/content")
-def document_content(document_id: str, chunk_id: str | None = Query(default=None)):
+def document_content(document_id: str, chunk_id: str | None = Query(default=None), include_withdrawn: bool = False):
     try:
         if engine_kind() == "local":
             result = get_engine().store.content(document_id, chunk_id)
         else:
-            result = postgres_engine().content(valid_uuid(document_id), valid_uuid(chunk_id) if chunk_id else None)
+            result = postgres_engine().content(valid_uuid(document_id), valid_uuid(chunk_id) if chunk_id else None,
+                                               include_withdrawn=include_withdrawn)
     except LookupError:
         raise HTTPException(404, "片段不属于该文档或不存在") from None
     if result is None:
@@ -328,12 +340,12 @@ def document_content(document_id: str, chunk_id: str | None = Query(default=None
 
 
 @router.get("/documents/{document_id}/source")
-def document_source(document_id: str):
+def document_source(document_id: str, include_withdrawn: bool = False):
     if engine_kind() == "local":
         raise HTTPException(404, "本地引擎未保存原件，仅支持查看已入库解析片段")
     engine = postgres_engine()
     row = engine.documents.get(valid_uuid(document_id))
-    if not row or row["state"] == "withdrawn" or not engine.documents.original_path(document_id).is_file():
+    if not row or (row["state"] == "withdrawn" and not include_withdrawn) or not engine.documents.original_path(document_id).is_file():
         raise HTTPException(404, "原件不存在")
     is_pdf = Path(row["name"]).suffix.lower() == ".pdf"
     return FileResponse(

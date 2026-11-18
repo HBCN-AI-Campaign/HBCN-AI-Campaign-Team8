@@ -120,6 +120,43 @@ class DocumentLifecyclePostgresTests(unittest.TestCase):
         self.assertFalse(created)
         self.assertEqual(duplicate["state"], "withdrawn")
 
+    def test_explicit_restore_reuses_original_and_chunks_without_provider_calls(self):
+        row = self.create()
+        chunk = self.add_chunk(row['id'])
+        self.store.set_stage(row['id'], 'ready', 'ready', state='ready', chunk_count=1)
+        original = self.store.original_path(row['id']).read_bytes()
+        self.service.withdraw(row['id'], expected_sha256=row['sha256'], reason='authorization_revoked')
+        self.assertIsNone(self.service.content(row['id']))
+        historical = self.service.content(row['id'], include_withdrawn=True)
+        self.assertEqual(historical['document']['state'], 'withdrawn')
+        self.assertTrue(historical['pages'])
+        with patch.object(settings, 'SERVICE_TOKEN', 'synthetic-service'), patch('app.backend_api.postgres_engine', return_value=self.service):
+            client = TestClient(app)
+            try:
+                root = f'/api/v1/documents/{row["id"]}'
+                headers = {'Authorization': 'Bearer synthetic-service'}
+                self.assertEqual(client.get(root+'/content?include_withdrawn=true').status_code, 401)
+                self.assertEqual(client.get(root+'/content?include_withdrawn=true', headers=headers).status_code, 200)
+                self.assertEqual(client.get(root+'/source?include_withdrawn=true', headers=headers).content, original)
+                self.assertEqual(client.get(root+'/source', headers=headers).status_code, 404)
+            finally:
+                client.close()
+        duplicate, created = self.store.create('again.txt', 'business_rules', original, 'text/plain')
+        self.assertFalse(created)
+        self.assertEqual(duplicate['state'], 'withdrawn')
+        with self.assertRaises(DocumentConflict):
+            self.service.restore(row['id'], expected_sha256='0'*64)
+        restored = self.service.restore(row['id'], expected_sha256=row['sha256'])
+        self.assertTrue(restored['retrievable'])
+        self.assertEqual(restored['id'], row['id'])
+        self.assertEqual(restored['sha256'], row['sha256'])
+        self.assertEqual(self.store.original_path(row['id']).read_bytes(), original)
+        self.assertEqual(self.service.content(row['id'], chunk['chunk_id'])['focus']['text'], chunk['content'])
+        with self.engine.connect() as connection:
+            self.assertTrue(connection.execute(select(self.chunks.c.searchable)).scalar_one())
+        self.assertEqual([e['stage'] for e in self.store.get(row['id'])['events']][-2:], ['withdrawn', 'restored'])
+        self.service.vectors.add_texts.assert_not_called()
+
     def test_withdrawal_during_indexing_fences_final_publication(self):
         row = self.create()
         waiting, release = threading.Event(), threading.Event()

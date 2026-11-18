@@ -74,6 +74,9 @@ async function receipt(path:string,init:RequestInit):Promise<{document:RagDocume
   return {...result,document:documentValue(result?.document)}
 }
 export const ragApi={
+  restoreDocument:(doc:RagDocument)=>receipt(base+'/documents/'+encodeURIComponent(doc.id)+'/restore',{method:'POST',headers:headers(true),body:JSON.stringify({expected_sha256:doc.sha256})}),
+  deleteDocument:(doc:RagDocument)=>receipt(base+'/documents/'+encodeURIComponent(doc.id),{method:'DELETE',headers:headers(true),body:JSON.stringify({expected_sha256:doc.sha256})}),
+  deleteSharedDocument:(doc:PublicRagDocument)=>receipt(base+'/library/documents/'+encodeURIComponent(doc.document_id),{method:'DELETE',headers:headers(true),body:JSON.stringify({expected_sha256:doc.content_sha256})}),
   async documents(signal?:AbortSignal):Promise<RagDocument[]>{
     const result=await request<{documents?:RagDocument[]}>(base+'/documents',{headers:headers(),signal})
     if(!result||!Array.isArray(result.documents))throw new Error('知识库返回的文档列表格式无效，无法确认是否存在文档')

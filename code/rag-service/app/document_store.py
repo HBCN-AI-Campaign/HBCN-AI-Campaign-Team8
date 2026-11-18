@@ -167,9 +167,32 @@ class DocumentStore:
             connection.execute(update(chunks).where(chunks.c.document_id == document_id).values(searchable=False))
             connection.execute(update(self.table).where(self.table.c.id == document_id).values(
                 state="withdrawn", stage="withdrawn", error=None, updated_at=now,
+                provenance={**row['provenance'], 'withdrawn_from_state': row['state']},
                 events=[*row["events"], {"stage": "withdrawn", "label": "文档已撤回", "reason": reason,
                                        "actor": "trusted_service", "at": now.isoformat()}],
             ))
+            return dict(connection.execute(select(self.table).where(self.table.c.id == document_id)).mappings().one())
+
+    def restore(self, document_id, chunks, *, expected_sha256):
+        """Explicitly re-add a completed source; duplicate uploads never call this."""
+        with self.engine.begin() as connection:
+            row = connection.execute(select(self.table).where(self.table.c.id == document_id)
+                                     .with_for_update()).mappings().first()
+            if not row:
+                raise LookupError('文档不存在')
+            if row['sha256'] != expected_sha256:
+                raise DocumentConflict('文档版本不匹配')
+            if row['state'] == 'ready':
+                return dict(row)
+            if (row['state'] != 'withdrawn' or row['provenance'].get('withdrawn_from_state') != 'ready'
+                    or not row['pages'] or row['chunk_count'] <= 0):
+                raise DocumentConflict('原资料尚未完成入库，不能直接恢复为可检索')
+            now = utc_now()
+            connection.execute(update(chunks).where(chunks.c.document_id == document_id).values(searchable=True))
+            connection.execute(update(self.table).where(self.table.c.id == document_id).values(
+                state='ready', stage='ready', updated_at=now,
+                provenance={**row['provenance'], 'retrieval_enabled': True},
+                events=[*row['events'], {'stage': 'restored', 'label': '用户重新添加资料', 'at': now.isoformat()}]))
             return dict(connection.execute(select(self.table).where(self.table.c.id == document_id)).mappings().one())
 
     def list(self):

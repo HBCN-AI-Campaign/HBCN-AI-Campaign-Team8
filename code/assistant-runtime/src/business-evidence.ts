@@ -45,9 +45,14 @@ export function recordRagPassages(receipts: ExternalReceipts | undefined, eviden
     const content = typeof item.content === "string" ? item.content : ""
     const excerpt = Array.from(content).slice(0, 800).join("")
     const page = Number.isInteger(item.page) && Number(item.page) > 0 ? item.page : null
+    const versioned = (item.library === 'shared' && item.owner_id == null
+      || item.library === 'personal' && Number.isInteger(item.owner_id) && Number(item.owner_id) > 0)
+      && typeof item.content_sha256 === 'string' && /^[a-f0-9]{64}$/.test(item.content_sha256)
+      && ['business_rules', 'law', 'project_design'].includes(String(metadata.scope))
     const passage: ObjectValue = { document: typeof item.document_name === "string" ? item.document_name : "",
       document_id: typeof item.document_id === "string" ? item.document_id : null,
       metadata, page, score: item.score ?? null, excerpt,
+      ...(versioned ? {library: item.library, owner_id: item.owner_id ?? null, content_sha256: item.content_sha256} : {}),
       content_scope: "excerpt", is_full_text: false,
       chunk_id: typeof metadata.chunk_id === "string" ? metadata.chunk_id : null,
       source_url: typeof metadata.source_url === "string" ? metadata.source_url : null,
@@ -56,13 +61,13 @@ export function recordRagPassages(receipts: ExternalReceipts | undefined, eviden
       truncated: excerpt !== content }
     if (receipts && callID && typeof passage.document_id === "string" && passage.document_id.trim() && excerpt.trim()
         && (item.page == null || page !== null)
-        && (metadata.scope === undefined || metadata.scope === "business_rules")) {
+        && (versioned || metadata.scope === undefined || metadata.scope === "business_rules")) {
       const source_ref = `EXT-${receipts.run_id}-${receipts.sources.length + 1}`
       // RAG metadata may contain the original chunk body; persist only the exact
       // delivered excerpt and explicit identity fields, never a hidden full copy.
       const { metadata: _metadata, ...source } = passage
       receipts.sources.push({ ...source, source_ref, tool_name: "rag_search", tool_call_id: callID,
-        scope: "business_rules", status: "completed",
+        scope: versioned ? metadata.scope : "business_rules", status: "completed",
         text_sha256: createHash("sha256").update(excerpt, "utf8").digest("hex") })
       passage.external_source_ref = source_ref
     }

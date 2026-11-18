@@ -4,7 +4,10 @@ import json
 import socket
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import httpx
 
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select
@@ -37,6 +40,14 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.network = patch.object(socket.socket, 'connect', offline_connect)
         self.network.start()
         self.addCleanup(self.network.stop)
+        for target, value in [
+            ('app.assistant_review_knowledge.live_shared_catalog', []),
+            ('app.assistant_review_knowledge.personal_request',
+             httpx.Response(200, json={'documents': []})),
+        ]:
+            connection = patch(target, return_value=value)
+            connection.start()
+            self.addCleanup(connection.stop)
         self.engine = create_engine('sqlite:///:memory:')
         self.addCleanup(self.engine.dispose)
         Base.metadata.create_all(self.engine)
@@ -71,7 +82,8 @@ class ReviewRuleSettingsTests(unittest.TestCase):
                                               for key in keys], data_dependencies=list(data_dependencies),
                 importance='low', enabled=enabled)
             if data_dependencies:
-                with patch('app.assistant_rag_submissions.validate_published_document', return_value=object()):
+                with patch('app.assistant_rule_data_sources.trusted_shared_document',
+                           return_value=SimpleNamespace(content_sha256='d' * 64, title='Synthetic sanctions list')):
                     saved = save_revision(db, rule_id, value, db.get(models.User, 102))
             else:
                 saved = save_revision(db, rule_id, value, db.get(models.User, 102))
@@ -136,6 +148,7 @@ class ReviewRuleSettingsTests(unittest.TestCase):
 
     def test_rule_data_dependency_is_injected_with_exact_source_receipt(self):
         dependency = {'document_id': '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
+            'library': 'shared', 'owner_id': None,
             'content_sha256': 'd' * 64, 'purpose': '核对名单命中', 'applicability': '按审核日期'}
         self.edit(data_dependencies=[dependency])
         request_id = self.accept()
@@ -439,7 +452,7 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.assertEqual(_rule_revisions(finding, unrelated, {'status': 'unmapped'}),
                          {'snapshot_hash': 'whole-new'})
 
-    def test_partial_retry_keeps_original_snapshot_and_only_resubmits_failed_item(self):
+    def test_committed_request_cannot_resubmit_failed_items_without_live_lease(self):
         self.edit()
         request_id = self.accept()
         other = RuleResult('R18S01', 'Synthetic second rule', 'Synthetic', Status.WARN,
@@ -453,15 +466,17 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.assertTrue(first.decision_model['retryable'])
         self.edit(keys=('amount', 'currency'), prompt='NOT_FOR_THIS_RETRY')
         self.sdk_calls.clear()
-        self.execute(request_id, results=[*self.results, other])
-        resumed = self.latest()
-        self.assertEqual([i['id'] for p in self.sdk_calls for i in p['items']], ['R18S01'])
-        self.assertEqual(resumed.decision_model['reused_run_id'], first.id)
-        self.assertFalse(resumed.decision_model['retryable'])
-        self.assertEqual(resumed.decision_model['rule_settings_snapshot'],
-                         first.decision_model['rule_settings_snapshot'])
-        self.assertEqual({f['finding_id']: f['reuse_basis'] for f in resumed.findings},
-                         {f['finding_id']: f['reuse_basis'] for f in first.findings})
+        # The original worker already committed a review receipt. A direct
+        # re-entry without a live queue lease must not pay for another review.
+        # Failed-subset evaluation is covered by test_resume_failed_review;
+        # committed receipt recovery has its own live-lease integration tests.
+        with self.assertRaisesRegex(RuntimeError, 'EXECUTION_LEASE_EXPIRED'):
+            self.execute(request_id, results=[*self.results, other])
+        self.assertEqual(self.sdk_calls, [])
+        saved = self.latest()
+        self.assertEqual(saved.id, first.id)
+        self.assertEqual(saved.decision_model, first.decision_model)
+        self.assertEqual(saved.findings, first.findings)
 
     def test_same_rule_material_instances_keep_distinct_ids_and_field_links(self):
         self.edit(keys=('amount', 'currency'))

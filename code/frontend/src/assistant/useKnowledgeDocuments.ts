@@ -4,7 +4,7 @@ import { ragApi, RagRequestError, type RagDocument, type RagScope } from './ragA
 import { processingDocument } from './knowledgeState'
 
 export const KNOWLEDGE_POLL_MS=4000
-type UploadNotice={kind:'uploading'|'accepted'|'duplicate'|'unknown'|'rejected';name:string;scope:RagScope;sha256?:string;id?:string;reason?:string}
+type UploadNotice={kind:'uploading'|'accepted'|'duplicate'|'withdrawn'|'unknown'|'rejected';name:string;scope:RagScope;sha256?:string;id?:string;reason?:string}
 const failure=(cause:unknown)=>cause instanceof Error?cause.message:'知识库请求失败'
 
 /** Reads persisted service states; timers only refresh data, never advance ingestion. */
@@ -69,6 +69,11 @@ export function useKnowledgeDocuments(open:boolean){
   },[open,refresh])
   const accept=useCallback((document:RagDocument)=>{
     cancelRead();setLoading(false)
+    if(document.state==='withdrawn'){
+      setDocs(items=>items.filter(item=>item.id!==document.id))
+      setReceiptDocument(null);setSelected(null)
+      return
+    }
     setDocs(items=>[document,...items.filter(item=>item.id!==document.id)])
     setReceiptDocument(document)
   },[cancelRead])
@@ -85,6 +90,11 @@ export function useKnowledgeDocuments(open:boolean){
       setNotice({kind:'uploading',name:file.name,scope,sha256})
       const result=await ragApi.upload(file,scope)
       if(!mounted.current || owner!==identity.current)return
+      if(result.document.state==='withdrawn'){
+        setReceiptDocument(result.document);setSelected(null)
+        setNotice({kind:'withdrawn',name:file.name,scope,sha256,id:result.document.id})
+        return
+      }
       accept(result.document);setSelected(result.document.id)
       setNotice({kind:result.created===false?'duplicate':'accepted',name:file.name,scope,sha256,id:result.document.id})
       if(active.current)await refresh()
@@ -103,6 +113,9 @@ export function useKnowledgeDocuments(open:boolean){
       const result=await operation()
       if(!mounted.current || owner!==identity.current)return
       accept(result.document)
+      if(notice.current?.kind==='withdrawn'&&notice.current.id===result.document.id&&result.document.state==='ready'){
+        setNotice({...notice.current,kind:'accepted',reason:'已重新添加保留的原件和切片，未重复解析。'})
+      }
       if(active.current)await refresh()
     }catch(cause){
       if(mounted.current && owner===identity.current){setActionError(failure(cause));if(active.current)await refresh()}

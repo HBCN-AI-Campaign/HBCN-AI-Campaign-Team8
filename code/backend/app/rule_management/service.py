@@ -65,15 +65,18 @@ def serialize(row):
 
 def get_revision(db, rule_id, version=None):
     require_ready(db)
+    current_requested = version is None
     if version is None:
         version = db.scalar(select(RuleHead.current_version).where(RuleHead.rule_id == rule_id))
     row = db.get(RuleRevision, (rule_id, version)) if version is not None else None
     if row is None:
         raise LookupError("规则或版本不存在")
+    if current_requested and row.definition.get("deleted"):
+        raise LookupError("规则已删除")
     return serialize(row)
 
 
-def list_rules(db):
+def _current_rows(db):
     # Read the actual revisions once; no schema/existence probes on this path.
     try:
         rows = db.scalars(select(RuleRevision).join(RuleHead,
@@ -84,13 +87,46 @@ def list_rules(db):
         raise
     if not rows:
         raise CatalogUnavailable("规则目录尚未初始化；请由 QA 执行显式模块迁移，保存未发生")
-    return sorted([serialize(row) for row in rows], key=lambda row: (row["rule_no"], row["sub_no"]))
+    return rows
+
+
+def list_rules(db):
+    return sorted([serialize(row) for row in _current_rows(db) if not row.definition.get("deleted")],
+                  key=lambda row: (row["rule_no"], row["sub_no"]))
+
+
+def delete_rule(db, rule_id, expected_version, reason, actor):
+    """Remove a rule from current use while preserving its immutable history."""
+    require_editor(actor)
+    current = get_revision(db, rule_id)
+    if current["version"] != expected_version:
+        raise VersionConflict("规则版本已变化；请刷新目录后重试")
+    definition = {key: deepcopy(value) for key, value in current.items()
+                  if key not in {"version", "content_hash", "audit"}}
+    definition["enabled"] = False
+    definition["deleted"] = True
+    version = current["version"] + 1
+    changed = db.execute(update(RuleHead).where(RuleHead.rule_id == rule_id,
+        RuleHead.current_version == expected_version).values(current_version=version)
+        .execution_options(synchronize_session=False))
+    if changed.rowcount != 1:
+        raise VersionConflict("规则版本发生并发修改；请刷新目录后重试")
+    row = RuleRevision(rule_id=rule_id, version=version, content_hash=digest(definition),
+        definition=definition, enabled=False, previous_version=expected_version,
+        actor_id=actor.id, actor_name=actor.display_name, action="delete",
+        reason=reason,)
+    db.add(row)
+    db.flush()
+    return serialize(row)
 
 
 def history(db, rule_id):
-    get_revision(db, rule_id)
-    return [serialize(row) for row in db.scalars(select(RuleRevision).where(
+    require_ready(db)
+    rows = [serialize(row) for row in db.scalars(select(RuleRevision).where(
         RuleRevision.rule_id == rule_id).order_by(RuleRevision.version.desc()))]
+    if not rows:
+        raise LookupError("规则或版本不存在")
+    return rows
 
 
 def save_revision(db, rule_id, edit: RuleEdit, actor):
@@ -102,28 +138,20 @@ def save_revision(db, rule_id, edit: RuleEdit, actor):
     known = {(row["document_type"], row["field_key"]) for row in field_catalog()}
     if len(refs) != len(set(refs)) or any(ref not in known for ref in refs):
         raise ValueError("关联字段必须唯一且属于固定材料/字段目录")
-    data_ids = [str(item.document_id) for item in edit.data_dependencies]
+    data_ids = [(item.library, str(item.document_id)) for item in edit.data_dependencies]
     if len(data_ids) != len(set(data_ids)):
         raise ValueError("同一条规则不能重复绑定同一份公共资料")
     editable = edit.model_dump(mode="json", exclude={"expected_version", "reason"})
     if edit.data_dependencies:
-        from ..assistant_rag_submissions import validate_published_document
-        from ..assistant_rag_catalog import trusted_shared_document
-        former = {item["document_id"]: item for item in current.get("data_dependencies") or []}
+        from ..assistant_rule_data_sources import resolve_rule_data_dependency
+        former = {(item.get("library", "shared"), item["document_id"]): item
+                  for item in current.get("data_dependencies") or []}
         for item, saved in zip(edit.data_dependencies, editable["data_dependencies"]):
             document_id = str(item.document_id)
-            previous = former.get(document_id, {})
+            previous = former.get((item.library, document_id), {})
             expected_sha = item.content_sha256 or previous.get("content_sha256")
-            published = validate_published_document(db, document_id, expected_sha)
-            if published is None:
-                import httpx
-                try:
-                    published = trusted_shared_document(db, document_id, expected_sha)
-                except (httpx.HTTPError, ValueError):
-                    raise ValueError("公共资料目录暂时无法读取，请稍后重新保存") from None
-            if published is None:
-                raise ValueError("绑定的公共资料尚未发布或版本已变化，请从公共资料目录重新选择")
-            saved["content_sha256"] = expected_sha or published.content_sha256
+            saved.update(resolve_rule_data_dependency(db,
+                {**saved, "content_sha256": expected_sha}, actor.id))
             if saved["content_sha256"] == previous.get("content_sha256"):
                 for key in ("purpose", "applicability"):
                     if key not in item.model_fields_set:
@@ -147,10 +175,11 @@ def save_revision(db, rule_id, edit: RuleEdit, actor):
 
 def capture_snapshot(db):
     """Call once at explicit review submission, then persist in execution payload."""
-    rows = list_rules(db)  # one SQL query fixes the set of all current revisions
-    rules = {row["rule_id"]: row for row in rows}
+    rows = _current_rows(db)  # one SQL query freezes active and deleted revisions together
+    rules = {row.rule_id: serialize(row) for row in rows if not row.definition.get("deleted")}
+    deleted = {row.rule_id: serialize(row) for row in rows if row.definition.get("deleted")}
     from ..review_model_settings import selected_model
-    return {"format": "rule-settings-snapshot/1", "rules": rules,
+    return {"format": "rule-settings-snapshot/1", "rules": rules, "deleted_rules": deleted,
             "review_model": selected_model(db),
             "snapshot_hash": digest({key: [row["version"], row["content_hash"]]
-                                     for key, row in sorted(rules.items())})}
+                                     for key, row in sorted({**rules, **deleted}.items())})}

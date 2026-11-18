@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { ragApi, type RagDocument } from '@/assistant/ragApi'
 import { KNOWLEDGE_POLL_MS, useKnowledgeDocuments } from '@/assistant/useKnowledgeDocuments'
 
-vi.mock('@/assistant/ragApi',async original=>({...await original<typeof import('@/assistant/ragApi')>(),ragApi:{documents:vi.fn(),upload:vi.fn(),retry:vi.fn()}}))
+vi.mock('@/assistant/ragApi',async original=>({...await original<typeof import('@/assistant/ragApi')>(),ragApi:{documents:vi.fn(),upload:vi.fn(),retry:vi.fn(),restoreDocument:vi.fn()}}))
 const queued:RagDocument={id:'fixture-1',name:'隔离测试.txt',scope:'business_rules',state:'queued',stage:'received',retrievable:false,sha256:'ab'.repeat(32)}
 const ready:RagDocument={...queued,state:'ready',stage:'ready',retrievable:true,retrieval_enabled:true,chunk_count:2}
 const file={name:'隔离测试.txt',arrayBuffer:async()=>new Uint8Array([1]).buffer} as File
@@ -21,6 +21,24 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks()})
 
 describe('knowledge ingestion lifecycle (mocked HTTP; no real upload or AI)',()=>{
+  it('keeps a deleted duplicate unavailable until the user explicitly re-adds it',async()=>{
+    const deleted={...queued,state:'withdrawn',retrievable:false,sha256:'a'.repeat(64)}
+    const ready={...deleted,state:'ready',retrievable:true}
+    vi.mocked(ragApi.documents).mockResolvedValue([])
+    vi.mocked(ragApi.upload).mockResolvedValue({document:deleted,created:false})
+    vi.mocked(ragApi.restoreDocument).mockResolvedValue({document:ready})
+    const {result}=renderHook(()=>useKnowledgeDocuments(true))
+    await settle()
+    await act(async()=>{await result.current.upload(new File(['test'],'again.txt'),'business_rules')})
+    expect(result.current.uploadNotice?.kind).toBe('withdrawn')
+    expect(result.current.docs).toEqual([])
+    expect(ragApi.restoreDocument).not.toHaveBeenCalled()
+    vi.mocked(ragApi.documents).mockResolvedValue([ready])
+    await act(async()=>{await result.current.mutate(()=>ragApi.restoreDocument(deleted))})
+    expect(result.current.uploadNotice?.kind).toBe('accepted')
+    expect(result.current.docs[0].state).toBe('ready')
+    expect(ragApi.upload).toHaveBeenCalledTimes(1)
+  })
   it('keeps unknown counts while loading, refreshes actual states sequentially and stops at ready',async()=>{
     const first=deferred<RagDocument[]>(),second=deferred<RagDocument[]>()
     vi.mocked(ragApi.documents).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockResolvedValue([ready])

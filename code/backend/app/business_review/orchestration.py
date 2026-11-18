@@ -47,9 +47,21 @@ def prepare_review_snapshot(db, task):
 
 
 def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolution=None, change_scope=None,
-                      rule_snapshot=None):
+                      rule_snapshot=None, review_knowledge=None):
     """No ORM objects enter this phase; AI failures cannot undo saved inputs."""
     try:
+        # This identity comes from the authenticated command/queue, never the
+        # task's original submitter. Old queue payloads remain shared-only.
+        task.review_knowledge = deepcopy(review_knowledge)
+        if review_knowledge is not None and review_knowledge.get('actor_id') != actor_id:
+            raise ValueError('审核发起人与冻结资料授权身份不一致')
+        old_grant = (getattr(previous, 'decision_model', None) or {}).get('review_knowledge')
+        if ((change_scope or {}).get('kind') == 'resume_failed' and review_knowledge is not None
+                and (old_grant or {}).get('snapshot_hash') != review_knowledge['snapshot_hash']):
+            from ..assistant_review_knowledge import knowledge_affected_findings
+            change_scope = {'kind': 'rules', 'rule_ids': [], 'parse_document_ids': [],
+                'finding_ids': knowledge_affected_findings(previous, review_knowledge),
+                'source_run_id': previous.id, 'force_review': True}
         outdated = []
         if run_models and field_resolution is None and change_scope is not None:
             from .parsing_refresh import outdated_definition_document_ids
@@ -203,8 +215,11 @@ def run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None
         enqueue_review(db, task, actor_id, advance_stage=advance_stage, change_scope=change_scope)
         return []  # Queued execution is never presented as already-computed rules.
     snapshot, digest, previous = prepare_review_snapshot(db, task)
+    from ..assistant_review_knowledge import freeze_review_knowledge
+    review_knowledge = freeze_review_knowledge(db, actor_id)
     automatic_resolution = field_resolution is None
     results, evaluation, field_resolution = evaluate_snapshot(snapshot, previous, actor_id,
+        review_knowledge=review_knowledge,
         run_models=run_models, field_resolution=field_resolution, change_scope=change_scope)
     return persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
         field_resolution=field_resolution, automatic_resolution=automatic_resolution)

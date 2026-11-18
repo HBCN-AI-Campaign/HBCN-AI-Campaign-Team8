@@ -109,7 +109,8 @@ async def library_content(document_id: str, chunk_id: str | None = None, user: U
     path = f"/api/v1/documents/{_id(document_id)}/content"
     if chunk_id:
         path += f"?chunk_id={_id(chunk_id)}"
-    visible = await _visible_shared_document(document_id, db)
+    visible = await _visible_shared_document(document_id, db, historical=True)
+    path += ('&' if '?' in path else '?') + 'include_withdrawn=true'
     payload = (await _request("GET", path)).json()
     if _rag_doc(payload).get('sha256') != visible['content_sha256']:
         raise HTTPException(409, '资料版本已变化，请刷新目录')
@@ -118,8 +119,8 @@ async def library_content(document_id: str, chunk_id: str | None = None, user: U
 
 @router.get("/library/documents/{document_id}/source")
 async def library_source(document_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    visible = await _visible_shared_document(document_id, db)
-    response = await _request("GET", f"/api/v1/documents/{_id(document_id)}/source")
+    visible = await _visible_shared_document(document_id, db, historical=True)
+    response = await _request("GET", f"/api/v1/documents/{_id(document_id)}/source?include_withdrawn=true")
     if hashlib.sha256(response.content).hexdigest() != visible['content_sha256']:
         raise HTTPException(409, '资料版本已变化，请刷新目录')
     return Response(content=response.content, media_type=response.headers.get("content-type", "application/octet-stream"),
@@ -130,7 +131,42 @@ async def library_source(document_id: str, user: User = Depends(get_current_user
 @router.get("/documents", dependencies=[assistant_user])
 async def documents(user: User = Depends(get_current_user)):
     response = await _request("GET", "/api/v1/documents", user_id=user.id)
-    return response.json()
+    payload = response.json()
+    return {**payload, "documents": [doc for doc in payload.get("documents", [])
+                                     if doc.get("state") != "withdrawn"]}
+
+
+class DocumentDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.delete("/documents/{document_id}")
+async def delete_personal_document(document_id: str, payload: DocumentDelete,
+                                   user: User = Depends(get_current_user)):
+    # Namespace authentication confines this operation to the current owner.
+    return (await _request("POST", f"/api/v1/documents/{_id(document_id)}/withdraw",
+        user_id=user.id, json={**payload.model_dump(), "reason": "authorization_revoked"})).json()
+
+
+@router.delete("/library/documents/{document_id}",
+               dependencies=[Depends(require_role(Role.REVIEWER))])
+async def delete_shared_document(document_id: str, payload: DocumentDelete,
+                                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_role(user, Role.REVIEWER)
+    document_id = _id(document_id)
+    visible = await _visible_shared_document(document_id, db)
+    if visible['content_sha256'] != payload.expected_sha256:
+        raise HTTPException(409, '资料版本已变化，请刷新目录')
+    result = (await _request("POST", f"/api/v1/documents/{_id(document_id)}/withdraw",
+        json={**payload.model_dump(), "reason": "authorization_revoked"})).json()
+    for row in db.scalars(select(PublicRagSubmission).where(
+            PublicRagSubmission.shared_document_id == document_id)):
+        row.status = "withdrawn"
+        row.events = [*(row.events or []), event_record("withdrawn", user.id, user.display_name,
+            content_sha256=payload.expected_sha256)]
+    db.commit()
+    return result
 
 
 def _require_role(user: User, role: Role):
@@ -147,12 +183,21 @@ def _ready_and_retrievable(document):
             and isinstance(document.get("chunk_count"), int) and document["chunk_count"] > 0)
 
 
-async def _visible_shared_document(document_id: str, db):
+async def _visible_shared_document(document_id: str, db, *, historical=False):
     document_id = _id(document_id)
     payload = (await _request('GET', '/api/v1/documents')).json()
     visible = next((doc for doc in shared_catalog(db, payload.get('documents', []))
                     if doc['document_id'] == document_id), None)
     if visible is None:
+        if historical:
+            doc = next((doc for doc in payload.get('documents', []) if doc.get('id') == document_id
+                        and doc.get('state') == 'withdrawn'
+                        and doc.get('scope') in _RAG_SCOPES), None)
+            related = list(db.scalars(select(PublicRagSubmission).where(
+                PublicRagSubmission.shared_document_id == document_id)))
+            if doc and (not related or any(row.status in {'published', 'withdrawn'}
+                    and row.content_sha256 == doc.get('sha256') for row in related)):
+                return {**doc, 'document_id': document_id, 'content_sha256': doc['sha256']}
         raise HTTPException(404, '公共资料不存在或当前不可见')
     return visible
 
@@ -354,6 +399,9 @@ async def approve_public_submission(submission_id: str, user: User = Depends(get
             shared_id = _id(shared.get("id", ""))
             row.shared_document_id = shared_id
             db.commit()
+        elif shared.get("state") == "withdrawn":
+            shared = _rag_doc((await _request('POST', f'/api/v1/documents/{shared_id}/restore',
+                json={'expected_sha256': row.content_sha256})).json())
         elif shared.get("state") == "failed":
             retried = (await _request("POST", f"/api/v1/documents/{shared_id}/retry")).json()
             shared = _rag_doc(retried)
@@ -416,6 +464,13 @@ async def retry(document_id: str, user: User = Depends(get_current_user)):
     return _receipt(result)
 
 
+@router.post('/documents/{document_id}/restore')
+async def restore_personal_document(document_id: str, payload: DocumentDelete,
+                                    user: User = Depends(get_current_user)):
+    return (await _request('POST', f'/api/v1/documents/{_id(document_id)}/restore',
+                           user_id=user.id, json=payload.model_dump())).json()
+
+
 class RetrievalToggle(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = Field(strict=True)
@@ -442,12 +497,13 @@ async def content(document_id: str, chunk_id: str | None = None, user: User = De
     path = f"/api/v1/documents/{_id(document_id)}/content"
     if chunk_id:
         path += f"?chunk_id={_id(chunk_id)}"
+    path += ('&' if '?' in path else '?') + 'include_withdrawn=true'
     return (await _request("GET", path, user_id=user.id)).json()
 
 
 @router.get("/documents/{document_id}/source", dependencies=[assistant_user])
 async def source(document_id: str, user: User = Depends(get_current_user)):
-    response = await _request("GET", f"/api/v1/documents/{_id(document_id)}/source", user_id=user.id)
+    response = await _request("GET", f"/api/v1/documents/{_id(document_id)}/source?include_withdrawn=true", user_id=user.id)
     return Response(content=response.content, media_type=response.headers.get("content-type", "application/octet-stream"), headers={"Content-Disposition": response.headers.get("content-disposition", "attachment"), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 
 

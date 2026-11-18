@@ -10,7 +10,7 @@ def sdk_binding(snapshot, rule_id, finding_id, documents, *, document_ids=None):
         raise ValueError("Unsupported rule settings snapshot")
     rows = snapshot.get("rules") or {}
     if snapshot.get("snapshot_hash") != digest({key: [row["version"], row["content_hash"]]
-                                               for key, row in sorted(rows.items())}):
+                                               for key, row in sorted({**rows, **snapshot.get('deleted_rules', {})}.items())}):
         raise ValueError("Rule settings snapshot hash mismatch")
     row = rows.get(rule_id)
     if row is None:

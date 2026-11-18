@@ -1,5 +1,5 @@
 """Standalone router; application registration is owned by the main integrator."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,21 @@ from ..rule_management.catalog import field_catalog
 from ..rule_management.schemas import RuleEdit
 
 router = APIRouter(prefix="/api/settings/rules", tags=["rule-settings"])
+
+
+@router.delete("/{rule_id}")
+def delete(rule_id: str, expected_version: int = Query(ge=1),
+           db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    try:
+        row = service.delete_rule(db, rule_id, expected_version, "从规则维护删除", user)
+        db.commit()
+        return {"deleted": True, "rule_id": rule_id, "version": row["version"]}
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "规则版本并发冲突，请刷新目录") from exc
+    except (service.CatalogUnavailable, service.VersionConflict, LookupError, PermissionError, ValueError) as exc:
+        db.rollback()
+        raise translate(exc) from exc
 
 
 def translate(exc):

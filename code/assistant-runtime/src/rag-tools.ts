@@ -1,4 +1,5 @@
 import {searchKnowledge, verifyResponse, type KnowledgeConfig, type KnowledgeState} from './knowledge-mode'
+import {recordRagPassages, type ExternalReceipts} from './business-evidence'
 
 export type RagInput = {action?: 'directory' | 'read' | 'search'; query?: string;
   library?: 'personal' | 'shared'; document_id?: string; start?: number; limit?: number; top_k?: number}
@@ -77,6 +78,7 @@ export async function ragDocumentTool(config: KnowledgeConfig, state: KnowledgeS
         text: section.text, source: doc.name, document_id: doc.id, chunk_id: null,
         page: Number.isInteger(section.page) && section.page > 0 ? section.page : null,
         scope: doc.scope, library: selected.library, content_sha256: doc.sha256}
+      item.owner_id = selected.owner_id ?? null
       state.evidence.push(item)
     }
     return item
@@ -86,4 +88,31 @@ export async function ragDocumentTool(config: KnowledgeConfig, state: KnowledgeS
   return {content: JSON.stringify({document_id: doc.id, content_sha256: doc.sha256, evidence,
     total_sections: sections.length, next_start: next < sections.length ? next : null,
     note: '仅本次返回的原文可用reference_id引用；未读完不得声称已读全文。'}), metadata: {result_count: evidence.length}}
+}
+
+/** Reuse the same reader, but register business EXT receipts instead of chat E references. */
+export async function businessKnowledgeTool(config: KnowledgeConfig, input: RagInput, receipts: ExternalReceipts | undefined, callID: string) {
+  const configs = [config, ...(config.shared ? [config.shared] : [])].filter(c => !input.library || c.library === input.library)
+  if (!configs.length) throw new Error('本次审核无权访问所选库')
+  const evidence: any[] = [], warnings: string[] = [...(config.warnings || [])], directories: any[] = []
+  const action = input.action || 'search'
+  for (const c of configs) {
+    const state: KnowledgeState = {evidence: [], failed: false, searches: 0}
+    try {
+      const result = await ragDocumentTool({...c, shared: undefined}, state, {...input, library: c.library})
+      const data = JSON.parse(result.content)
+      directories.push(...(data.documents || []))
+      evidence.push(...(data.evidence || []))
+      warnings.push(...(data.warnings || []))
+      if (data.next_start != null) warnings.push(`${c.library}资料未读完，next_start=${data.next_start}；请按相同library和UUID继续读取。`)
+    } catch { warnings.push(`${c.library === 'personal' ? '本人个人' : '公共'}资料本轮未取得；不代表资料不存在，其他授权库继续。`) }
+  }
+  const passages = recordRagPassages(receipts, evidence.map(item => ({content: item.text, document_id: item.document_id,
+    document_name: item.source, page: item.page, library: item.library, owner_id: item.owner_id,
+    content_sha256: item.content_sha256, metadata: {scope: item.scope, chunk_id: item.chunk_id,
+      source_url: `/api/assistant/v1/rag/${item.library === 'shared' ? 'library/' : ''}documents/${item.document_id}/source`,
+      reader_url: `/api/assistant/v1/rag/${item.library === 'shared' ? 'library/' : ''}documents/${item.document_id}/content`
+        + (item.chunk_id ? `?chunk_id=${item.chunk_id}` : '')}})), evidence.length, callID)
+  return {content: JSON.stringify({action, documents: directories, passages, warnings,
+    citation_note: '正文引文只使用本轮external_source_ref、真实page及逐字excerpt；目录不是正文或全名单核验。'}), metadata: {passage_count: passages.length}}
 }

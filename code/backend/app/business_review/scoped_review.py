@@ -63,6 +63,9 @@ def changed_rule_ids(previous, snapshot):
     versions = old.get('versions') or {}
     changed = {key for key, row in snapshot['rules'].items()
                if versions.get(key) != {'version': row['version'], 'content_hash': row['content_hash']}}
+    changed.update(key for key, row in snapshot.get('deleted_rules', {}).items()
+        if (old.get('deleted_versions') or {}).get(key) !=
+            {'version': row['version'], 'content_hash': row['content_hash']})
     # An instance rerun retains its peers' original rule revisions. They still
     # need to be picked up by the existing automatic rule-update command.
     for finding in getattr(previous, 'findings', None) or []:

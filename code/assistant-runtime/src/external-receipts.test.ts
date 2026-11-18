@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { createHash } from "node:crypto"
 import { createExternalReceipts, recordRagPassages, prepareBusinessEvidence } from "./business-evidence"
+import {parseKnowledge} from './knowledge-mode'
 
 const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8")
 const requestID = "1234567890abcdef1234567890abcdef"
@@ -21,7 +22,7 @@ function parse(extra = {}) {
       business_request_id: requestID, message: "Synthetic business run", instructions: "", conversation: [], evidence: [], ...extra },
     ASSISTANT_PROTOCOL: 2, MAX_CONVERSATION_ITEMS: 12, MAX_EVIDENCE_ITEMS: 20,
     MAX_CONVERSATION_TEXT: 4000, MAX_EVIDENCE_TEXT: 4000, APPROVED_MODELS: ["deepseek-v4.1-flash"],
-    prepareBusinessEvidence, createExternalReceipts,
+    prepareBusinessEvidence, createExternalReceipts, parseKnowledge,
   })
 }
 

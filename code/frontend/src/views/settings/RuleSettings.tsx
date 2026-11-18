@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Alert, App, Button, Collapse, Drawer, Form, Input, Select, Space, Spin, Switch, Table, Tag, Typography,
+  Alert, App, Button, Collapse, Drawer, Form, Input, Popconfirm, Select, Space, Spin, Switch, Table, Tag, Typography,
 } from 'antd'
 import { apiErrorMessage } from '@/api'
 import {
@@ -158,6 +158,16 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
       message.error(apiErrorMessage(error, '保存尚未确认，请刷新目录后核对'))
     } finally { setSaving(false) }
   }
+  const deleteRule = async (row: RuleRevision) => {
+    setSaving(true)
+    try {
+      await ruleSettingsApi.delete(row.rule_id, row.version)
+      ++listRequest.current
+      setRows(previous => previous.filter(item => item.rule_id !== row.rule_id))
+      setSavedNotice(`${row.rule_id} 已删除；后续审核不再检查本项，历史结果和版本保留。`)
+    } catch (error) { message.error(apiErrorMessage(error, '删除尚未确认，请刷新目录核对')) }
+    finally { setSaving(false) }
+  }
   const visibleRows = useMemo(() => rows.filter(row =>
     (!importance || row.importance === importance)
     && (!enabledFilter || row.enabled === (enabledFilter === 'enabled'))
@@ -201,6 +211,10 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
           <Button type="link" onClick={() => void openRule(row.rule_id)} disabled={saving}>{canEdit ? '编辑' : '查看'}</Button>
           {canEdit && <Button type="link" disabled={saving} onClick={() => void toggleRule(row)}>
             {row.enabled ? '停用这项检查' : '启用这项检查'}</Button>}
+          {canEdit && <Popconfirm title="删除这条规则？" description="后续审核不再检查本项；已有结果和版本保留，当前案件需显式重审。"
+            okText="删除" cancelText="取消" onConfirm={() => deleteRule(row)}>
+            <Button type="link" danger disabled={saving}>删除</Button>
+          </Popconfirm>}
         </Space> },
       ]} />
     <Drawer rootClassName="rule-settings-drawer" open={open} title={`规则 ${activeId.current}`} width={720} onClose={close}
@@ -255,29 +269,40 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
               {(items, { add, remove }) => <Space direction="vertical" className="rule-settings-data-dependencies" size="middle">
                 {items.map(item => {
                   const current = form.getFieldValue(['data_dependencies', item.name, 'document_id'])
-                  const historical = (selected?.data_dependencies || []).find(dep => dep.document_id === current)
+                  const library = form.getFieldValue(['data_dependencies', item.name, 'library']) || 'shared'
+                  const historical = (selected?.data_dependencies || []).find(dep => dep.document_id === current && (dep.library || 'shared') === library)
                   const options = sharedDocuments.filter(document => document.status === 'published' && document.retrievable !== false && !['failed','withdrawn','quarantined'].includes(document.state || '')).map(document => ({
-                    value: document.document_id,
-                    label: document.title,
+                    value: `${document.library || 'shared'}:${document.document_id}`,
+                    label: `${document.library === 'personal' ? '个人' : '公共'} · ${document.title}`,
                     searchText: `${document.title} ${document.document_id}`,
                   }))
-                  if (historical && !options.some(document => document.value === historical.document_id)) {
-                    options.unshift({ value: historical.document_id,
+                  if (historical && !options.some(document => document.value === `${library}:${historical.document_id}`)) {
+                    options.unshift({ value: `${library}:${historical.document_id}`,
                       label: '已绑定资料（目录中暂不可用）', searchText: historical.document_id })
                   }
                   return <div className="rule-settings-data-dependency" key={item.key}>
-                    <Form.Item name={[item.name, 'document_id']} label="公共资料"
-                      rules={[{ required: true, message: '请选择已发布的公共资料' }]}>
+                    <Form.Item name={[item.name, 'document_id']} label="资料（本人个人库与公共库）"
+                      getValueProps={value => ({ value: value ? `${form.getFieldValue(['data_dependencies', item.name, 'library']) || 'shared'}:${value}` : undefined })}
+                      getValueFromEvent={(value: string) => {
+                        const [library, id] = value.split(':')
+                        form.setFieldValue(['data_dependencies', item.name, 'library'], library)
+                        form.setFieldValue(['data_dependencies', item.name, 'owner_id'], undefined)
+                        return id
+                      }}
+                      rules={[{ required: true, message: '请选择可用资料' }]}>
                       <Select showSearch options={options}
                         optionRender={option => <div><div>{option.label}</div><small>{option.value}</small></div>}
                         filterOption={(input, option) => (option?.searchText || '').toLocaleLowerCase().includes(input.trim().toLocaleLowerCase())}
                         placeholder="搜索文件名或粘贴资料编号后选择" onChange={value => {
-                          const document = sharedDocuments.find(row => row.document_id === value)
+                          const [library, id] = value.split(':')
+                          const document = sharedDocuments.find(row => row.document_id === id && (row.library || 'shared') === library)
                           if (document) form.setFieldValue(['data_dependencies', item.name, 'content_sha256'], document.content_sha256)
                           form.setFieldValue(['data_dependencies', item.name, 'purpose'], undefined)
                           form.setFieldValue(['data_dependencies', item.name, 'applicability'], undefined)
                         }} />
                     </Form.Item>
+                    <Form.Item name={[item.name, 'library']} hidden><Input readOnly /></Form.Item>
+                    <Form.Item name={[item.name, 'owner_id']} hidden><Input readOnly /></Form.Item>
                     <Form.Item name={[item.name, 'content_sha256']} hidden>
                       <Input readOnly />
                     </Form.Item>
@@ -295,7 +320,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                 })}
                 {items.length < 20 && <Button type="dashed" onClick={() => add({
                   document_id: '', content_sha256: '',
-                })}>添加公共资料</Button>}
+                })}>添加资料</Button>}
               </Space>}
             </Form.List>
             <Typography.Paragraph type="secondary" className="rule-settings-note">{selected.dependency_note}</Typography.Paragraph>

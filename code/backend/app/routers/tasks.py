@@ -476,8 +476,10 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     if (changed or previous is None or not is_current(previous, snapshot)
             or (previous.decision_model or {}).get('status') in {'pending', 'not_configured'}
             or (previous.decision_model or {}).get('retryable')):
+        from ..assistant_review_knowledge import freeze_review_knowledge
         results, evaluation, _ = orchestration.evaluate_snapshot(snapshot, previous, actor_id,
-            field_resolution=refreshed['field_resolution'])
+            field_resolution=refreshed['field_resolution'],
+            review_knowledge=freeze_review_knowledge(db, actor_id))
         orchestration.persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
             field_resolution=refreshed['field_resolution'], automatic_resolution=False)
         current = latest_review_run(db, task.id)

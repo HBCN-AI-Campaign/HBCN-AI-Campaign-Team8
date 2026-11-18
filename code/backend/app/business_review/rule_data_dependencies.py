@@ -1,4 +1,4 @@
-"""Load the exact approved shared source versions bound to a rule revision."""
+"""Load bound source versions within the actual review actor's libraries."""
 from __future__ import annotations
 
 import hashlib
@@ -124,56 +124,87 @@ def _dependency_queries(dependency: dict, task, rule: dict, title: str) -> tuple
 
 
 def load_rule_data_dependency(dependency: dict, task, *, rule: dict | None = None) -> dict:
-    """Retrieve relevant passages from the exact published UUID+SHA only."""
+    """Retrieve exact library/owner/UUID/SHA; never borrow an owner's identity."""
     document_id = str(UUID(str(dependency["document_id"])))
     expected_sha = dependency["content_sha256"]
     if not isinstance(expected_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_sha):
-        raise DependencyUnavailable("规则缺少已冻结的公共资料版本")
+        raise DependencyUnavailable("规则缺少已冻结的资料版本")
+    library = dependency.get('library', 'shared')
+    grant = getattr(task, 'review_knowledge', None)
+    actor_id = grant.get('actor_id') if isinstance(grant, dict) else None
+    if library not in {'personal', 'shared'}:
+        raise DependencyUnavailable('规则绑定的资料库区无效')
+    if library == 'personal' and (type(actor_id) is not int or actor_id <= 0
+            or dependency.get('owner_id') != actor_id):
+        raise DependencyUnavailable('本规则依赖其他经办人的个人资料或缺少本次发审身份，请补入或重新绑定本人有权使用的资料')
+    if isinstance(grant, dict):
+        available = (grant.get('libraries') or {}).get(library) or {}
+        if library == 'personal' and available.get('owner_id') != actor_id:
+            raise DependencyUnavailable('本次审核未获本人个人资料读取身份')
+        if available.get('status') != 'available':
+            raise DependencyUnavailable('本次审核未取得所绑定资料库的可用目录，请稍后重试')
+        if not any(item.get('document_id') == document_id and item.get('content_sha256') == expected_sha
+                   for item in available.get('documents') or []):
+            raise DependencyUnavailable('绑定资料不在本次经办人的可用资料版本中，可能已删除、变更或不具备权限')
     from ..assistant_rag_submissions import validate_published_document
     from ..assistant_rag_catalog import trusted_shared_document
     from ..database import SessionLocal
 
     with SessionLocal() as db:
-        submission = validate_published_document(db, document_id, expected_sha)
-        if submission is None:
+        if library == 'personal' or isinstance(grant, dict):
+            from ..assistant_rule_data_sources import validated_rule_data_document
             try:
-                submission = trusted_shared_document(db, document_id, expected_sha)
-            except (httpx.HTTPError, ValueError):
-                raise DependencyUnavailable("公共资料目录暂时无法读取，请稍后重试") from None
+                submission = validated_rule_data_document(db, dependency, actor_id)
+            except ValueError as exc:
+                raise DependencyUnavailable(str(exc)) from None
+        else:
+            submission = validate_published_document(db, document_id, expected_sha)
+            if submission is None:
+                try:
+                    submission = trusted_shared_document(db, document_id, expected_sha)
+                except (httpx.HTTPError, ValueError):
+                    raise DependencyUnavailable("公共资料目录暂时无法读取，请稍后重试") from None
         if submission is None:
             raise DependencyUnavailable("绑定的公共资料未发布，或其资料编号/版本已变化")
         title = submission.title
 
     try:
+        if library == 'personal':
+            return _retrieve_bound_document(dependency, task, rule or {}, document_id, expected_sha, title,
+                                            library=library, actor_id=actor_id)
         return _retrieve_bound_document(dependency, task, rule or {}, document_id, expected_sha, title)
     except DependencyUnavailable as exc:
         exc.title = title
         raise
     except (httpx.HTTPError, ValueError):
-        exc = DependencyUnavailable("公共资料读取失败，请稍后重试")
+        exc = DependencyUnavailable("绑定资料读取失败，请稍后重试")
         exc.title = title
         raise exc from None
 
 
-def _retrieve_bound_document(dependency, task, rule, document_id, expected_sha, title):
+def _retrieve_bound_document(dependency, task, rule, document_id, expected_sha, title, *, library='shared', actor_id=None):
     base = (settings.RAG_BASE_URL or "").rstrip("/")
-    if not base or not settings.RAG_SERVICE_TOKEN:
+    if library == 'shared' and (not base or not settings.RAG_SERVICE_TOKEN):
         raise DependencyUnavailable("公共知识库服务未配置，绑定资料暂不可用")
     queries, fact_count, uses_short_context = _dependency_queries(dependency, task, rule, title)
     passages, seen, empty_queries, warnings = [], set(), [], []
     used, output_limited = 0, False
     for query_index, query in enumerate(queries, start=1):
-        response = httpx.post(
-            f"{base}/api/v1/retrievals",
-            headers={"Authorization": f"Bearer {settings.RAG_SERVICE_TOKEN}", "Accept": "application/json"},
-            json={"query": query, "scope": "all", "top_k": 8, "document_ids": [document_id]},
-            timeout=settings.ASSISTANT_RAG_REQUEST_TIMEOUT,
-        )
+        body = {"query": query, "scope": "all", "top_k": 8, "document_ids": [document_id]}
+        if library == 'personal':
+            from ..assistant_rag_scope import personal_request
+            response = personal_request('POST', '/api/v1/retrievals', user_id=actor_id, json=body)
+        else:
+            response = httpx.post(
+                f"{base}/api/v1/retrievals",
+                headers={"Authorization": f"Bearer {settings.RAG_SERVICE_TOKEN}", "Accept": "application/json"},
+                json=body, timeout=settings.ASSISTANT_RAG_REQUEST_TIMEOUT,
+            )
         response.raise_for_status()
         payload = response.json()
         sources = payload.get('sources') if isinstance(payload, dict) else None
         if not isinstance(sources, list):
-            raise DependencyUnavailable('公共资料检索未返回有效片段列表')
+            raise DependencyUnavailable('绑定资料检索未返回有效片段列表')
         if not any(isinstance(source, dict) and str(source.get('content') or '').strip() for source in sources):
             empty_queries.append(query_index)
         service_warnings = payload.get('warnings')
@@ -183,9 +214,9 @@ def _retrieve_bound_document(dependency, task, rule, document_id, expected_sha, 
             if not isinstance(source, dict):
                 continue
             if str(source.get('document_id') or '') != document_id:
-                raise DependencyUnavailable('检索返回了未绑定的公共资料，未使用该结果')
+                raise DependencyUnavailable('检索返回了未绑定的资料，未使用该结果')
             if source.get('content_sha256') != expected_sha:
-                raise DependencyUnavailable('检索返回的公共资料版本与绑定版本不匹配')
+                raise DependencyUnavailable('检索返回的资料版本与绑定版本不匹配')
             text = str(source.get('content') or '').strip()
             if not text:
                 continue
@@ -205,7 +236,7 @@ def _retrieve_bound_document(dependency, task, rule, document_id, expected_sha, 
             used += len(text)
     if not passages:
         raise DependencyUnavailable(
-            '绑定的公共资料中没有取得可用片段；未命中不能作为名单排除或规则通过依据',
+            '绑定的资料中没有取得可用片段；未命中不能作为名单排除或规则通过依据',
             status='unavailable' if output_limited else 'no_match',
         )
     notice = _RETRIEVAL_NOTICE
@@ -217,13 +248,15 @@ def _retrieve_bound_document(dependency, task, rule, document_id, expected_sha, 
         notice += '返回片段超过本轮证据预算，未截断引用，覆盖不完整。'
     if warnings:
         notice += '检索服务说明：' + '；'.join(dict.fromkeys(warnings))
-    source = f"/api/assistant/v1/rag/library/documents/{document_id}"
+    source = '/api/assistant/v1/rag/' + ('library/' if library == 'shared' else '') + f'documents/{document_id}'
     reader = f"{source}/content"
     for passage in passages:
-        identity = f"{document_id}:{expected_sha}:{passage['page']}:{passage['chunk_id']}:{passage['text_sha256']}"
+        identity = f"{library}:{actor_id if library == 'personal' else ''}:{document_id}:{expected_sha}:{passage['page']}:{passage['chunk_id']}:{passage['text_sha256']}"
         passage["external_source_ref"] = "KB-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
     return {
         "document_id": document_id,
+        "library": library,
+        "owner_id": actor_id if library == 'personal' else None,
         "content_sha256": expected_sha,
         "title": title,
         "purpose": dependency.get("purpose") or "",

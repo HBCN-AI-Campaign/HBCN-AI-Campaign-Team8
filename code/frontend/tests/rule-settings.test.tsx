@@ -1,11 +1,11 @@
 import { App, ConfigProvider } from 'antd'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RuleSettings from '@/views/settings/RuleSettings'
 import { ruleSettingsApi, type RuleRevision } from '@/views/settings/ruleSettingsApi'
 
 vi.mock('@/views/settings/ruleSettingsApi', () => ({
-  ruleSettingsApi: { list: vi.fn(), fields: vi.fn(), sharedDocuments: vi.fn(), get: vi.fn(), history: vi.fn(), save: vi.fn() },
+  ruleSettingsApi: { list: vi.fn(), fields: vi.fn(), sharedDocuments: vi.fn(), get: vi.fn(), history: vi.fn(), save: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('@/api', () => ({ apiErrorMessage: (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback }))
@@ -42,6 +42,17 @@ async function openEditor() {
 }
 
 describe('settings rule maintenance', () => {
+  it('deletes only after confirmation and removes the current row', async () => {
+    vi.mocked(ruleSettingsApi.delete).mockResolvedValue()
+    mount()
+    fireEvent.click(await screen.findByRole('button', {name: '删除'}))
+    expect(ruleSettingsApi.delete).not.toHaveBeenCalled()
+    const confirmation = await screen.findByRole('tooltip')
+    fireEvent.click(within(confirmation).getByRole('button', {name: /删\s*除/}))
+    await waitFor(() => expect(ruleSettingsApi.delete).toHaveBeenCalledExactlyOnceWith(row.rule_id, 1))
+    await screen.findByText(/已删除；后续审核/)
+    expect(screen.queryByRole('button', {name: '编辑'})).toBeNull()
+  })
   beforeEach(() => {
     vi.resetAllMocks()
     vi.mocked(ruleSettingsApi.list).mockResolvedValue({
@@ -105,11 +116,11 @@ describe('settings rule maintenance', () => {
     vi.mocked(ruleSettingsApi.save).mockResolvedValue(saved)
     mount()
     await openEditor()
-    fireEvent.click(screen.getByText('添加公共资料'))
-    const select = screen.getByRole('combobox', { name: '公共资料' })
+    fireEvent.click(screen.getByText('添加资料'))
+    const select = screen.getByRole('combobox', { name: '资料（本人个人库与公共库）' })
     fireEvent.mouseDown(select)
     fireEvent.change(select, { target: { value: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc' } })
-    fireEvent.click(await screen.findByText('制裁名单'))
+    fireEvent.click(await screen.findByText('公共 · 制裁名单'))
     expect(screen.queryByLabelText('用于检查什么')).toBeNull()
     expect(screen.queryByLabelText('适用范围或日期')).toBeNull()
     expect(screen.queryByLabelText('资料版本 SHA256')).toBeNull()
@@ -117,8 +128,8 @@ describe('settings rule maintenance', () => {
     expect(screen.getAllByText(bound.document_id).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText('保存为新版本'))
     await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith('R17S01', expect.objectContaining({
-      data_dependencies: [{ document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
-        content_sha256: 'd'.repeat(64) }],
+      data_dependencies: [expect.objectContaining({ document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
+        library: 'shared', content_sha256: 'd'.repeat(64) })],
     })))
     vi.mocked(ruleSettingsApi.get).mockResolvedValue(saved)
     vi.mocked(ruleSettingsApi.history).mockResolvedValue([saved, row])

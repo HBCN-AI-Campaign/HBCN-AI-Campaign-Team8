@@ -5,12 +5,15 @@ export type KnowledgeConfig = {
   base_url: string; headers: Record<string, string>; library: 'personal' | 'shared'; scope: KnowledgeScope
   shared?: KnowledgeConfig
   unavailable?: boolean
+  owner_id?: number | null
+  warnings?: string[]
   documents?: Array<{document_id: string; content_sha256: string; [key: string]: any}>
 }
 export type KnowledgeEvidence = {
   id: string; reference_id: string; text: string; source: string; document_id: string
   chunk_id: string | null; page: number | null; scope: string
   library?: 'personal' | 'shared'; content_sha256?: string
+  owner_id?: number | null
 }
 export type KnowledgeState = { evidence: KnowledgeEvidence[]; failed: boolean; searches: number; referenceOffset?: number; personalAccessed?: boolean; directoryRead?: boolean }
 export const knowledgePermissions = [
@@ -32,7 +35,9 @@ export function parseKnowledge(value: unknown): KnowledgeConfig | null {
   return { base_url: v.base_url.replace(/\/+$/, ''), library: v.library, scope: v.scope,
     ...(shared?.library === 'shared' ? { shared } : {}),
     ...(v.unavailable === true ? {unavailable: true} : {}),
-    ...(Array.isArray(v.documents) && v.library === 'shared' ? {documents: v.documents} : {}),
+    ...(Array.isArray(v.documents) ? {documents: v.documents} : {}),
+    ...(v.owner_id === null || Number.isInteger(v.owner_id) ? {owner_id: v.owner_id} : {}),
+    ...(Array.isArray(v.warnings) ? {warnings: v.warnings.filter(w => typeof w === 'string')} : {}),
     headers: { Authorization: v.headers.Authorization, Accept: 'application/json',
       ...(v.library === 'personal' ? { 'X-RAG-Namespace': v.headers['X-RAG-Namespace'] } : {}) } }
 }
@@ -46,6 +51,7 @@ export function verifyResponse(response: Response, config: KnowledgeConfig) {
 
 export async function searchKnowledge(config: KnowledgeConfig, state: KnowledgeState, query: string, topK: number, documentId?: string, expectedSha?: string) {
   if (config.unavailable) throw new Error('公共知识库目录本轮未取得；不能据此认定文件不存在。')
+  if (config.documents && !config.documents.some(doc => doc.retrievable !== false && (!doc.state || doc.state === 'ready'))) return {content: JSON.stringify({query, evidence: [], warnings: [], note: '本轮该库没有已冻结的可用资料；仍可使用其他授权库。'}), metadata: {result_count: 0}}
   state.searches++
   if (!query.trim() || query.length > 4000) throw new Error('Knowledge query must contain 1–4000 characters')
   const signal = AbortSignal.timeout(30_000)
@@ -72,7 +78,8 @@ export async function searchKnowledge(config: KnowledgeConfig, state: KnowledgeS
         const live = await fetch(config.base_url + `/api/v1/documents/${encodeURIComponent(item.document_id)}`, {headers: config.headers, signal})
         verifyResponse(live, config)
         const detail = await live.json() as any
-        if ((detail.document || detail).sha256 !== version.content_sha256) throw new Error('Knowledge version changed')
+        const document = detail.document || detail
+        if (document.sha256 !== version.content_sha256 || document.state !== 'ready' || document.retrievable !== true) throw new Error('Knowledge version unavailable or changed')
         item.content_sha256 = version.content_sha256
       }
     }
@@ -91,7 +98,7 @@ export async function searchKnowledge(config: KnowledgeConfig, state: KnowledgeS
         text: item.content.slice(0, 4000), source: String(item.document_name || '知识库').slice(0, 500),
         document_id: item.document_id, chunk_id: item.chunk_id || metadata.chunk_id || metadata.id || null,
         page: Number.isInteger(item.page) && item.page > 0 ? item.page : null, scope,
-        library: config.library, content_sha256: item.content_sha256 || metadata.content_sha256 }
+        library: config.library, owner_id: config.owner_id ?? null, content_sha256: item.content_sha256 || metadata.content_sha256 }
     })
     const returned: KnowledgeEvidence[] = []
     if (passages.length && config.library === 'personal') state.personalAccessed = true

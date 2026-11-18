@@ -198,18 +198,18 @@ class RuleManagementTests(unittest.TestCase):
             self.assertEqual(get_revision(db, self.rule_id)["version"], 2)
             self.assertEqual(len(history(db, self.rule_id)), 2)
 
-    def test_data_dependency_requires_a_published_exact_version_and_is_frozen(self):
+    def test_data_dependency_requires_a_live_exact_version_and_is_frozen(self):
         document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
-        dependency = {"document_id": document_id, "content_sha256": "d" * 64,
+        dependency = {"document_id": document_id, "library": "shared", "owner_id": None, "content_sha256": "d" * 64,
             "purpose": "核对交易参与方是否命中名单", "applicability": "按本次审核日期使用"}
         with Session(self.engine) as db:
             current = get_revision(db, self.rule_id)
-            with patch("app.assistant_rag_submissions.validate_published_document", return_value=None), \
-                 patch("app.assistant_rag_catalog.trusted_shared_document", return_value=None):
-                with self.assertRaisesRegex(ValueError, "尚未发布或版本已变化"):
+            with patch("app.assistant_rule_data_sources.trusted_shared_document", return_value=None):
+                with self.assertRaisesRegex(ValueError, "尚未发布、已删除或版本已变化"):
                     save_revision(db, self.rule_id, self.edit(current, data_dependencies=[dependency]), self.reviewer)
             self.assertEqual(get_revision(db, self.rule_id)["version"], current["version"])
-            with patch("app.assistant_rag_submissions.validate_published_document", return_value=object()) as validate:
+            with patch("app.assistant_rule_data_sources.trusted_shared_document",
+                       return_value=SimpleNamespace(content_sha256="d" * 64, title="名单")) as validate:
                 saved = save_revision(db, self.rule_id,
                     self.edit(current, data_dependencies=[dependency]), self.reviewer)
                 validate.assert_called_once_with(db, document_id, "d" * 64)
@@ -223,14 +223,15 @@ class RuleManagementTests(unittest.TestCase):
     def test_document_only_binding_freezes_sha_and_keeps_prior_metadata(self):
         document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
         with Session(self.engine) as db, patch(
-            "app.assistant_rag_submissions.validate_published_document",
-            return_value=SimpleNamespace(content_sha256="d" * 64),
+            "app.assistant_rule_data_sources.trusted_shared_document",
+            return_value=SimpleNamespace(content_sha256="d" * 64, title="名单"),
         ) as validate:
             current = get_revision(db, self.rule_id)
             saved = save_revision(db, self.rule_id,
                 self.edit(current, data_dependencies=[{"document_id": document_id}]), self.reviewer)
             self.assertEqual(saved["data_dependencies"], [{
-                "document_id": document_id, "content_sha256": "d" * 64, "purpose": "", "applicability": "",
+                "document_id": document_id, "library": "shared", "owner_id": None,
+                "content_sha256": "d" * 64, "purpose": "", "applicability": "",
             }])
             validate.assert_called_once_with(db, document_id, None)
             db.commit()
@@ -246,9 +247,9 @@ class RuleManagementTests(unittest.TestCase):
     def test_historical_shared_binding_freezes_live_version_without_approval(self):
         document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
         with Session(self.engine) as db, patch(
-            "app.assistant_rag_submissions.validate_published_document", return_value=None,
-        ), patch("app.assistant_rag_catalog.trusted_shared_document",
-                 return_value=SimpleNamespace(content_sha256="d" * 64)) as trusted:
+            "app.assistant_rule_data_sources.trusted_shared_document",
+            return_value=SimpleNamespace(content_sha256="d" * 64, title="历史共享资料"),
+        ) as trusted:
             current = get_revision(db, self.rule_id)
             saved = save_revision(db, self.rule_id,
                 self.edit(current, data_dependencies=[{"document_id": document_id}]), self.reviewer)

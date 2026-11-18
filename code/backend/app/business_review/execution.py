@@ -44,12 +44,14 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
         import json
         batch += ':partial:' + json.dumps(change_scope, sort_keys=True)
     from .incremental import code_version
+    from ..assistant_review_knowledge import freeze_review_knowledge
+    review_knowledge = freeze_review_knowledge(db, actor_id)
     # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
     # than appending a 64-character version to an already nonempty task key.
-    batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}'.encode()).hexdigest()
+    batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}:knowledge:{review_knowledge["snapshot_hash"]}'.encode()).hexdigest()
     row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage=stage,
         task_id=task.id, batch_id=batch, input_version=version,
-        payload={'actor_id': actor_id, 'advance_stage': advance_stage, 'document_id': document_id,
+        payload={'actor_id': actor_id, 'review_knowledge': review_knowledge, 'advance_stage': advance_stage, 'document_id': document_id,
                  'change_scope': change_scope, 'rule_settings_snapshot': deepcopy(rule_snapshot)})
     current = get_execution(db, row.id, row.owner_id)
     if current['state'] == 'failed':
@@ -224,6 +226,7 @@ def _execute(request):
                 document_id=request['payload'].get('document_id'))
             field_resolution = refreshed['field_resolution']
         results, evaluation, field_resolution = evaluate_snapshot(snapshot, previous, actor_id,
+            review_knowledge=deepcopy(request['payload'].get('review_knowledge')),
             field_resolution=field_resolution, change_scope=request['payload'].get('change_scope'),
             rule_snapshot=deepcopy(request['payload'].get('rule_settings_snapshot')))
         from ..execution.progress import report_progress

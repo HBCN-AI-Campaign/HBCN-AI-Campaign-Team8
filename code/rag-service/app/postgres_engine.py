@@ -308,6 +308,10 @@ class PostgresEngine:
         row = self.documents.withdraw(document_id, self.chunks, expected_sha256=expected_sha256, reason=reason)
         return self.documents.public(row)
 
+    def restore(self, document_id, *, expected_sha256):
+        return self.documents.public(self.documents.restore(document_id, self.chunks,
+                                                           expected_sha256=expected_sha256))
+
     def review_quality(self, document_id, review, actor):
         row = self.documents.get(document_id)
         if not row:
@@ -499,9 +503,9 @@ class PostgresEngine:
                             "reader_url": f"/api/v1/documents/{document_id}/content?chunk_id={chunk_id}"})
         return results
 
-    def content(self, document_id, chunk_id=None):
+    def content(self, document_id, chunk_id=None, *, include_withdrawn=False):
         row = self.documents.get(document_id)
-        if not row or row["state"] == "withdrawn":
+        if not row or (row["state"] == "withdrawn" and not include_withdrawn):
             return None
         focus = None
         if chunk_id:

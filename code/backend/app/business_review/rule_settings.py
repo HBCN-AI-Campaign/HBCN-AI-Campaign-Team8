@@ -10,6 +10,8 @@ from ..rule_management.sdk_adapter import finding_metadata, sdk_binding
 def bind_rule_settings(task, findings, snapshot):
     if snapshot is None:
         return {}  # Historical executions did not record a settings version.
+    findings[:] = [item for item in findings
+                   if item.get('rule_id') not in snapshot.get('deleted_rules', {})]
     bindings = {}
     for finding in findings:
         if finding.get('tier') == 'parse_quality':
@@ -46,6 +48,13 @@ def annotate_current_rule_configuration(findings, snapshot):
     rows = deepcopy(findings)
     for item in rows:
         current = (snapshot or {}).get('rules', {}).get(item.get('rule_id'))
+        deleted = (snapshot or {}).get('deleted_rules', {}).get(item.get('rule_id'))
+        if deleted:
+            item['current_rule_configuration'] = dict(enabled=False, deleted=True,
+                version=deleted['version'], content_hash=deleted['content_hash'],
+                applied=False, pending_review=True,
+                notice='当前配置已删除本项；历史结果保留，显式重审后移出当前审核。')
+            continue
         if not current:
             continue
         revision = item.get('rule_revision') or {}
@@ -64,6 +73,8 @@ def snapshot_receipt(snapshot):
     if snapshot is None:
         return {'status': 'not_recorded', 'snapshot_hash': None}
     return dict(status='recorded', format=snapshot['format'], snapshot_hash=snapshot['snapshot_hash'],
+                deleted_versions={key: dict(version=row['version'], content_hash=row['content_hash'])
+                                  for key, row in snapshot.get('deleted_rules', {}).items()},
                 review_model=snapshot.get('review_model', 'deepseek-v4.1-flash'),
                 versions={key: dict(version=row['version'], content_hash=row['content_hash'])
                           for key, row in snapshot['rules'].items()})
@@ -71,9 +82,9 @@ def snapshot_receipt(snapshot):
 
 def current_configuration_findings(db, findings):
     """Read-only current settings for mail/closure, retaining execution history."""
-    from ..rule_management.service import CatalogUnavailable, list_rules
+    from ..rule_management.service import CatalogUnavailable, capture_snapshot
     try:
-        snapshot = {'rules': {row['rule_id']: row for row in list_rules(db)}}
+        snapshot = capture_snapshot(db)
     except CatalogUnavailable:
         return deepcopy(findings or [])  # Historical installations without a catalog.
     return annotate_current_rule_configuration(findings or [], snapshot)

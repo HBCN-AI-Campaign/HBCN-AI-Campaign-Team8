@@ -455,6 +455,8 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
     decision['reuse_scope'] = {f['finding_id']: f['reuse_basis'] for f in findings}
     decision['rule_settings_snapshot'] = snapshot_receipt(rule_snapshot)
     decision['transaction_groups'] = transaction_groups
+    if getattr(task, 'review_knowledge', None) is not None:
+        decision['review_knowledge'] = deepcopy(task.review_knowledge)
     return findings, decision
 
 
@@ -468,6 +470,11 @@ def create_review_run(
     evaluation: tuple | None = None,
     rule_snapshot: dict | None = None,
 ) -> models.BusinessReviewRun:
+    if evaluation is None and run_models:
+        from ..assistant_review_knowledge import freeze_review_knowledge
+        task.review_knowledge = freeze_review_knowledge(db, actor_id)
+    elif evaluation is None:
+        task.review_knowledge = None
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
         if rule_snapshot is None:

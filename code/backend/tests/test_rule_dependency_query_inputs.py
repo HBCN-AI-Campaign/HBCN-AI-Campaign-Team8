@@ -177,7 +177,8 @@ class DependencyQueryInputTests(unittest.TestCase):
                     load_rule_data_dependency(DEPENDENCY, task)
 
     def test_unpublished_source_never_triggers_retrieval(self):
-        with retrieval(published=False) as (post, _):
+        with retrieval(published=False) as (post, _), \
+             patch('app.assistant_rag_catalog.trusted_shared_document', return_value=None):
             with self.assertRaisesRegex(DependencyUnavailable, '未发布'):
                 load_rule_data_dependency(DEPENDENCY, SimpleNamespace(documents=[]))
         post.assert_not_called()

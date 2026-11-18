@@ -284,20 +284,25 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                     source = load_rule_data_dependency(dependency, task, rule=binding)
                     receipts.append({key: source[key] for key in
                         ('document_id', 'content_sha256', 'title', 'status', 'passages')})
-                    loaded.append({**dependency, 'title': source['title'], 'passages': source['passages']})
+                    receipts[-1].update(library=source.get('library', dependency.get('library', 'shared')),
+                                        owner_id=source.get('owner_id', dependency.get('owner_id')))
+                    loaded.append({**dependency, 'library': receipts[-1]['library'],
+                                   'owner_id': receipts[-1]['owner_id'],
+                                   'title': source['title'], 'passages': source['passages']})
                 except Exception as exc:
                     # Do not substitute whole-library search or stale review output.
                     known = isinstance(exc, DependencyUnavailable)
-                    reason = str(exc) if known else '公共资料读取失败，请稍后重试'
+                    reason = str(exc) if known else '绑定资料读取失败，请稍后重试'
                     receipts.append({'document_id': str(dependency.get('document_id') or ''),
+                        'library': dependency.get('library', 'shared'), 'owner_id': dependency.get('owner_id'),
                         'content_sha256': dependency.get('content_sha256'), 'title': exc.title if known else None,
                         'status': exc.status if known else 'unavailable', 'reason': reason, 'passages': []})
             dependency_receipts[rid] = receipts
             finding['data_dependency_receipts'] = deepcopy(receipts)
             if any(receipt['status'] != 'loaded' for receipt in receipts):
                 no_match = all(receipt['status'] in {'loaded', 'no_match'} for receipt in receipts)
-                reason = ('本规则绑定的公共资料本次未检索到可用依据；未命中不等于名单排除或符合规则，本项尚未完成判断。'
-                          if no_match else '本规则绑定的公共资料当前不可用；缺少该依据，未据此作确定性结论。')
+                reason = ('本规则绑定的资料本次未检索到可用依据；未命中不等于名单排除或符合规则，本项尚未完成判断。'
+                          if no_match else '本规则绑定的资料当前不可用；缺少该依据，未据此作确定性结论。')
                 row = {'status': 'needs_review', 'value': None, 'stage': 'skipped',
                     'route': 'rule_data_dependency_no_match' if no_match else 'rule_data_dependency_unavailable',
                     'execution_status': 'not_run',
@@ -365,8 +370,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 '不得把历史提示当成另一套现行检查条件。')
             if binding.get('_resolved_data_dependencies'):
                 question_definition += (
-                    '\n本规则绑定了指定版本的已发布公共资料。以下资料仅用于本规则；'
-                    '不得改用全库搜索结果或其他版本，也不得把公共资料当作客户原件事实。'
+                    '\n本规则绑定了本次经办人有权使用的指定库区、编号及版本资料。以下资料仅用于本规则；'
+                    '不得改用其他库区、他人私库或其他版本，也不得把知识库资料当作客户原件事实。'
                     '按资料用途、适用范围和原文片段分析。引用时在 evidence_refs 使用片段的 external_source_ref、'
                     '原有页码（无页码时填 null）和逐字 text，不填客户材料 doc_code；'
                     '若资料为制裁名单或其他完整目录，返回的检索片段不是完整名单；未命中或片段未出现某主体，不等于已确认其不在名单。'
@@ -488,6 +493,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         documents[-1]['page_count'] = documents[-1]['source_context'].get('page_count')
     from .service import case_customer_identity, input_fingerprint
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task),
+            'review_knowledge': deepcopy(getattr(task, 'review_knowledge', None)),
             'case_customer_identity': case_customer_identity(task),
             'case_customer_context': 'case_customer_identity是经办人建单填写的本次客户号与中英文名称，独立于OCR及FOL原件。'
                 '本次主体以case_customer_identity建单中英文为准；仅历史显式建单borrower带source=operator_case_input时按兼容值使用。'

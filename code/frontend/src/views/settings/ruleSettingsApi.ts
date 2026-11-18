@@ -1,14 +1,18 @@
 import { http } from '@/api'
+import { ragApi } from '@/assistant/ragApi'
 
 export type RuleImportance = 'high' | 'medium' | 'low'
 export interface RuleDependency { document_type: string; field_key: string }
 export interface RuleDataDependency {
+  library?: 'shared' | 'personal'
+  owner_id?: number | null
   document_id: string
   content_sha256: string
   purpose?: string
   applicability?: string
 }
 export interface SharedDataDocument {
+  library?: 'shared' | 'personal'
   document_id: string
   content_sha256: string
   title: string
@@ -69,13 +73,22 @@ export interface RuleList {
 const base = '/api/settings/rules'
 const path = (id: string) => `${base}/${encodeURIComponent(id)}`
 export const ruleSettingsApi = {
+  async delete(id: string, version: number): Promise<void> {
+    await http.delete(path(id), { params: { expected_version: version } })
+  },
   async list(): Promise<RuleList> { return (await http.get<RuleList>(base)).data },
   async fields(): Promise<RuleField[]> {
     return (await http.get<{ items: RuleField[] }>(`${base}/fields`)).data.items
   },
   async sharedDocuments(): Promise<SharedDataDocument[]> {
-    const result = (await http.get<{ documents: SharedDataDocument[] }>('/api/assistant/v1/rag/library/documents')).data
-    return result.documents
+    const [shared, personal] = await Promise.all([
+      http.get<{ documents: SharedDataDocument[] }>('/api/assistant/v1/rag/library/documents'), ragApi.documents(),
+    ])
+    return [...shared.data.documents.map(row => ({...row, library: 'shared' as const})),
+      ...personal.map(row => ({document_id: row.id, content_sha256: row.sha256 || '',
+        title: row.name || row.filename || row.id, library: 'personal' as const,
+        status: row.retrievable === true ? 'published' : 'unavailable',
+        retrievable: row.retrievable, state: row.state}))]
   },
   async get(id: string): Promise<RuleRevision> { return (await http.get<RuleRevision>(path(id))).data },
   async history(id: string): Promise<RuleRevision[]> {

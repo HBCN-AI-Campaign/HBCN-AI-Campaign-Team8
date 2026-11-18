@@ -334,9 +334,23 @@ def _law_source_url_valid(value: Any) -> bool:
         return False
 
 
-def _external_source_scope_valid(source: dict[str, Any]) -> bool:
+def _external_source_scope_valid(source: dict[str, Any], grant=None) -> bool:
     tool = source.get("tool_name")
     if tool == "rag_search":
+        if grant is not None:
+            from .assistant_review_knowledge import grant_hash
+            if not isinstance(grant, dict) or grant.get('snapshot_hash') != grant_hash(grant):
+                return False
+            library = source.get('library')
+            entry = grant.get('libraries', {}).get(library, {})
+            return (source.get('scope') in {'business_rules', 'law', 'project_design'}
+                and entry.get('status') == 'available' and source.get('owner_id') == entry.get('owner_id')
+                and (library != 'personal' or type(grant.get('actor_id')) is int
+                     and type(source.get('owner_id')) is int
+                     and source.get('owner_id') == grant['actor_id'])
+                and any(doc['document_id'] == source.get('document_id')
+                        and doc['content_sha256'] == source.get('content_sha256')
+                        and doc['scope'] == source.get('scope') for doc in entry.get('documents', [])))
         return source.get("scope") == "business_rules"
     if tool == _PUBLIC_FX_TOOL:
         return _public_fx_source_valid(source)
@@ -391,7 +405,7 @@ def _external_sources(payload: dict[str, Any], trace: list[dict[str, Any]], requ
             duplicates.add(ref)
         seen.add(ref)
         if (not re.fullmatch(r"EXT-" + run_id + r"-[1-9][0-9]*", ref)
-                or not _external_source_scope_valid(source) or source.get("status") != "completed"
+                or not _external_source_scope_valid(source, payload.get('review_knowledge')) or source.get("status") != "completed"
                 or not isinstance(source.get("tool_call_id"), str)
                 or (source["tool_name"], source["tool_call_id"]) not in calls
                 or not isinstance(source.get("document_id"), str) or not source["document_id"].strip()
@@ -493,6 +507,10 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
     request_id = uuid4().hex
     answer: str | None = None
     try:
+        knowledge = None
+        if operation == 'rule_review' and payload.get('review_knowledge') is not None:
+            from .assistant_review_knowledge import review_knowledge_config
+            knowledge = review_knowledge_config(payload['review_knowledge'])
         async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
             ready = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
             if not ready.get("ready"):
@@ -512,6 +530,7 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
                     "conversation": [],
                     "evidence": [],
                     "business_payload": payload,
+                    **({'knowledge': knowledge} if knowledge is not None else {}),
                 },
                 timeout=httpx.Timeout(None, connect=5.0, write=10.0, pool=10.0),
             )

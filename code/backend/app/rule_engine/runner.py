@@ -323,6 +323,8 @@ def run_all(documents: list, *, rule_snapshot=None) -> list[RuleResult]:
             bundle.by_type["FACILITY_LETTER"][0] = {**fol, "_facility_context": facility_context}
 
     for rule in RULES:
+        if rule.id in (rule_snapshot or {}).get('deleted_rules', {}):
+            continue
         for tracker in trackers.values():
             tracker.reset()
         if ((rule_snapshot or {}).get('rules', {}).get(rule.id) or {}).get('enabled') is False:

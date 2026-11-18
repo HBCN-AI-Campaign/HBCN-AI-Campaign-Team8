@@ -1,0 +1,100 @@
+{
+  "base": "ce29dcda770ddaec123914a5aae17da15a3d7bed",
+  "writer": "P09/P10 deletion line",
+  "files": [
+    {
+      "path": "code/backend/app/rule_management/service.py",
+      "sha256": "32d5a0ce2e69b4f0caa361da3abe31cac61b09e68180ebfa30d88b6731c5e52e"
+    },
+    {
+      "path": "code/backend/app/routers/rule_management.py",
+      "sha256": "dc833d8e11685548af23326d7e99a7cf1d16122459b178f56891d4b854ed4972"
+    },
+    {
+      "path": "code/backend/app/routers/assistant_rag.py",
+      "sha256": "c29b3eb81357e78a4b7e3a2ccc5d1a83a7be93d68a2725a26078a6949dd91cd2"
+    },
+    {
+      "path": "code/backend/app/rule_engine/runner.py",
+      "sha256": "fad07a811f7dbf00bc44fc562a92b7eefb698b6ecf24e1ec2ce3b222091fab7c"
+    },
+    {
+      "path": "code/backend/app/business_review/rule_settings.py",
+      "sha256": "0c29508ba203ce0cfeeb588873740b36ced073739be926286d8e176f31677aa4"
+    },
+    {
+      "path": "code/backend/app/business_review/scoped_review.py",
+      "sha256": "9dd6ee8323ac9fcb19bcb63c438cacf6916460d0742d579facd4159d91a864cd"
+    },
+    {
+      "path": "code/backend/tests/test_settings_deletion.py",
+      "sha256": "0a1c11cb5832da876c91698c93f32f7beeb2f1367beb327724ef44ad2ebd72bb"
+    },
+    {
+      "path": "code/frontend/src/views/settings/RuleSettings.tsx",
+      "sha256": "fa77dccc0e50546be33d94c2c849b63b2a21631a177ae834fb29f94c512085ac"
+    },
+    {
+      "path": "code/frontend/src/views/settings/ruleSettingsApi.ts",
+      "sha256": "09da4b8848d384fcf9471731ae8ee56bf33d2ce785d85e88602b8675f5d55282"
+    },
+    {
+      "path": "code/frontend/src/assistant/KnowledgeLibrary.tsx",
+      "sha256": "5fc4a57110f19042f7383ca95ffe0bf43455911e7d56a03f13c890af956cc3d6"
+    },
+    {
+      "path": "code/frontend/src/assistant/ragApi.ts",
+      "sha256": "9d133c38e8ae71b86ae39377ca349414f9984dc9802c20f866d007079a150e05"
+    },
+    {
+      "path": "code/frontend/src/assistant/useKnowledgeDocuments.ts",
+      "sha256": "c3a787f1d416c0bd4fb4474c690d2f5e91b4c8919087c75d07c4340646b70fe9"
+    },
+    {
+      "path": "code/frontend/tests/rule-settings.test.tsx",
+      "sha256": "b9814dae91e82465adc31a920990503bcd8aa85de99923e841d0e4cca2f99b20"
+    },
+    {
+      "path": "code/frontend/tests/rule-settings-api.test.ts",
+      "sha256": "42826baf98ef9f3e1df14da3ee2e28933fb5540e3f8629bf4498e955cc06268e"
+    },
+    {
+      "path": "code/frontend/tests/rule-settings-antd.ts",
+      "sha256": "371adfc6633a80afb6779f74cb8825580c9133de7e44a0c03627a79eaff4a8b9"
+    },
+    {
+      "path": "code/frontend/tests/knowledge-public-approval.test.tsx",
+      "sha256": "d3d37d66d30718ebda15fe0c1c5b52482aa31f5ac05af924bf6dfe6e4d884170"
+    },
+    {
+      "path": "code/frontend/tests/knowledge-ingestion-lifecycle.test.tsx",
+      "sha256": "a343c0592d83fc428cac7d80d1be63617660a1696bc9f55e5c15ee62a6752a1a"
+    },
+    {
+      "path": "code/rag-service/app/backend_api.py",
+      "sha256": "c627db3bf42105ceddd53e92864dea2cd33026b19d6fad444986586e7efe4ca7"
+    },
+    {
+      "path": "code/rag-service/app/document_store.py",
+      "sha256": "028ea577f0044b3a199ee941b3ece6180c466bb5ffce70138e229dc51b5965f6"
+    },
+    {
+      "path": "code/rag-service/app/postgres_engine.py",
+      "sha256": "bc244dacab81c267f0fe9e08e4a8d8f270d7e94421e2f95235dfa68c85f06834"
+    },
+    {
+      "path": "code/rag-service/tests/test_document_lifecycle.py",
+      "sha256": "9f4bf18e0e7e3f0badfc0227c5de9ca3145c89a306ba06d348c50064b38cef2d"
+    },
+    {
+      "path": "code/backend/app/rule_management/sdk_adapter.py",
+      "sha256": "1526da9e5429f120a67a04d1f7e5237fc4c8df50c221ebcbeda52efd657f5282"
+    }
+  ],
+  "not_included": [
+    "tsconfig.app.tsbuildinfo",
+    "other concurrent P11 changes"
+  ],
+  "deployment": false,
+  "business_data_mutations": false
+}
