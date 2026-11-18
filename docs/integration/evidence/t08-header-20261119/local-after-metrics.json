@@ -1,0 +1,68 @@
+{
+  "bodyFont": "13px",
+  "dpr": 1.75,
+  "height": 652,
+  "regions": [
+    {
+      "className": "ant-layout-header main-header main-header-task css-dev-only-do-not-override-13yltsx",
+      "font": "14px",
+      "rect": {
+        "height": 48.000003814697266,
+        "width": 1417.1429443359375,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "className": "workbench-case-header",
+      "font": "14px",
+      "rect": {
+        "height": 75.28572082519531,
+        "width": 1398.0001220703125,
+        "x": 9.571429252624512,
+        "y": 56.57143020629883
+      }
+    },
+    {
+      "className": "page-head",
+      "font": "14px",
+      "rect": {
+        "height": 26.71428680419922,
+        "width": 1374.0001220703125,
+        "x": 21.571430206298828,
+        "y": 62.57143020629883
+      }
+    },
+    {
+      "className": "hdr-facts",
+      "font": "11px",
+      "rect": {
+        "height": 20.428571701049805,
+        "width": 161.05357360839844,
+        "x": 598.919677734375,
+        "y": 65.71428680419922
+      }
+    },
+    {
+      "className": "workbench-case-toolbar",
+      "font": "14px",
+      "rect": {
+        "height": 32,
+        "width": 1374.0001220703125,
+        "x": 21.571430206298828,
+        "y": 93.28572082519533
+      }
+    },
+    {
+      "className": "ant-splitter workbench-columns ant-splitter-horizontal css-dev-only-do-not-override-13yltsx",
+      "font": "14px",
+      "rect": {
+        "height": 511.5714416503906,
+        "width": 1398.0001220703125,
+        "x": 9.571429252624512,
+        "y": 131.85714721679688
+      }
+    }
+  ],
+  "width": 1417
+}

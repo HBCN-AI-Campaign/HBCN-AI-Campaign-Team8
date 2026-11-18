@@ -1,0 +1,369 @@
+- banner:
+  - link "返回我的待办":
+    - /url: /dashboard
+    - generic: 贷
+    - generic: 境外贷款单据审核平台
+  - button "设置":
+    - generic: 设置
+  - generic: 初审人 maker
+  - generic: 试用经办人
+  - generic: 试
+- main:
+  - button "arrow-left 返回我的待办":
+    - img "arrow-left":
+    - generic: 返回我的待办
+  - heading "2026-0006" [level=2]
+  - generic: 智能审核
+  - generic: 001-666666 · USG有限公司
+  - generic: USG Co. Ltd.
+  - generic: 审核已结束，待处理
+  - generic: 客户号 001-666666
+  - generic: 单据 8 份
+  - button "提交终审":
+    - img "send":
+    - generic: 提交终审
+  - button "恢复慧眼助手":
+    - img "robot":
+    - generic: 慧眼助手
+  - button "重审受影响项" [disabled]:
+    - generic: 重审受影响项
+  - button "全部重新审核" [disabled]:
+    - generic: 全部重新审核
+  - generic: 有3项规则已更新，重审后应用；历史结论保持原版本。
+  - complementary "客户与材料":
+    - generic: 客户与材料
+    - heading "USG有限公司" [level=3]
+    - paragraph: USG Co. Ltd.
+    - paragraph: 客户号：001-666666
+    - strong: 8 份材料
+    - searchbox "搜索材料"
+    - button "search":
+      - img "search":
+    - button "全 案":
+      - generic: 全 案
+    - button "收起材料树":
+      - generic: 收 起
+    - tree "案件材料":
+      - treeitem "收起提款指令 提款指令 打开原件：提款指令" [expanded] [level=1]:
+        - button "收起提款指令":
+          - img "down":
+        - generic: 提款指令
+        - button "打开原件：提款指令":
+          - img "eye":
+      - treeitem "授信函/贷款合同 打开原件：授信函/贷款合同" [level=2]:
+        - generic: 授信函/贷款合同
+        - button "打开原件：授信函/贷款合同":
+          - img "eye":
+      - treeitem "收起支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd. 支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd. 打开原件：支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd." [expanded] [level=2]:
+        - button "收起支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.":
+          - img "down":
+        - generic: 支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.
+        - button "打开原件：支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.":
+          - img "eye":
+      - treeitem "商业合同 2 · Global Service (Bermuda) Co. Ltd. 打开原件：商业合同 2 · Global Service (Bermuda) Co. Ltd." [level=3]:
+        - generic: 商业合同 2 · Global Service (Bermuda) Co. Ltd.
+        - button "打开原件：商业合同 2 · Global Service (Bermuda) Co. Ltd.":
+          - img "eye":
+      - treeitem "形式发票 2 · Global Service (Bermuda) Co. Ltd. 打开原件：形式发票 2 · Global Service (Bermuda) Co. Ltd." [level=3]:
+        - generic: 形式发票 2 · Global Service (Bermuda) Co. Ltd.
+        - button "打开原件：形式发票 2 · Global Service (Bermuda) Co. Ltd.":
+          - img "eye":
+      - treeitem "收起支付指令 2 · 收款人 HCW Co. Ltd. 支付指令 2 · 收款人 HCW Co. Ltd. 打开原件：支付指令 2 · 收款人 HCW Co. Ltd." [expanded] [level=2]:
+        - button "收起支付指令 2 · 收款人 HCW Co. Ltd.":
+          - img "down":
+        - generic: 支付指令 2 · 收款人 HCW Co. Ltd.
+        - button "打开原件：支付指令 2 · 收款人 HCW Co. Ltd.":
+          - img "eye":
+      - treeitem "商业合同 1 · HCW Int. 打开原件：商业合同 1 · HCW Int." [level=3]:
+        - generic: 商业合同 1 · HCW Int.
+        - button "打开原件：商业合同 1 · HCW Int.":
+          - img "eye":
+      - treeitem "形式发票 1 · HCW Co. Ltd. 打开原件：形式发票 1 · HCW Co. Ltd." [level=3]:
+        - generic: 形式发票 1 · HCW Co. Ltd.
+        - button "打开原件：形式发票 1 · HCW Co. Ltd.":
+          - img "eye":
+    - generic: 处理中，完成后可调整关联。
+    - button "setting 管理材料与关联":
+      - img "setting":
+      - generic: 管理材料与关联
+  - separator:
+    - img "left":
+  - region "材料比对与复核":
+    - tablist:
+      - tab "file-done 智能审核" [selected]:
+        - img "file-done":
+        - text: 智能审核
+      - tab "eye 识别与证据":
+        - img "eye":
+        - text: 识别与证据
+    - tabpanel "file-done 智能审核":
+      - region "规则核对":
+        - region "案情概览":
+          - heading "案情概览" [level=3]
+          - paragraph: 建单客户：USG Co. Ltd.。
+          - paragraph: 本次提款：USD 500000.00，利息期 3个月，到期日 2024-01-24，用于pay for vendor。
+          - paragraph: 第1笔支付：USG Co. Ltd. → Global Service (Bermuda) Co. Ltd.，USD 300000.00，用于Goods Payment。
+          - paragraph: 第2笔支付：USG Co. Ltd. → HCW Co. Ltd.，USD 200000.00，用于货款。
+        - region "业务概览":
+          - strong: 概览
+          - region "审核要点":
+            - button "深度思考"
+            - button "导出明细"
+            - heading "审核要点" [level=3]
+            - button "刷新"
+            - list:
+              - button "提款与全案 13项明细 高风险 结合提款指令与全案材料，核对提款条款及相关支持材料。 查看本组明细":
+                - strong: 提款与全案
+                - generic: 13项明细
+                - generic: 高风险
+                - generic: 结合提款指令与全案材料，核对提款条款及相关支持材料。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "高风险 FOL允许任一或多个分支行行事，指令填Global；缺核心系统记录或RM确认本笔实际授信分支行，归属未核实":
+                - generic: 高风险
+                - generic: FOL允许任一或多个分支行行事，指令填Global；缺核心系统记录或RM确认本笔实际授信分支行，归属未核实
+                - generic: ›
+              - button "高风险 『pay for vendor』表面属采购，但发票/合同含个人生活开支Aseel Muthana（9,000/7,800美元）及车辆、空调，是否属FOL working capital未证实，不能确认在范围内":
+                - generic: 高风险
+                - generic: 『pay for vendor』表面属采购，但发票/合同含个人生活开支Aseel Muthana（9,000/7,800美元）及车辆、空调，是否属FOL working capital未证实，不能确认在范围内
+                - generic: ›
+              - button "中风险 提款指令引用授信函日期2023-10-24，而FOL最初及最新订立日期均为2023-01-01，二者不一致":
+                - generic: 中风险
+                - generic: 提款指令引用授信函日期2023-10-24，而FOL最初及最新订立日期均为2023-01-01，二者不一致
+                - generic: ›
+              - button "中风险 放款账号『205017602』仅9位数字，不符合12位数字或xxx-xxxxxx-xxx格式":
+                - generic: 中风险
+                - generic: 放款账号『205017602』仅9位数字，不符合12位数字或xxx-xxxxxx-xxx格式
+                - generic: ›
+              - button "中风险 关联未确立：提款指令未具名借款人，援引授信函日期2023-10-24、额度USD 5,500,000.00，与在库FOL（2023-01-01、USD 50,000,000.00）不一致，币种USD及主体拼写可对应USG Co.Ltd.":
+                - generic: 中风险
+                - generic: 关联未确立：提款指令未具名借款人，援引授信函日期2023-10-24、额度USD 5,500,000.00，与在库FOL（2023-01-01、USD 50,000,000.00）不一致，币种USD及主体拼写可对应USG Co.Ltd.
+                - generic: ›
+              - button "中风险 缺少USD对应结算中心2023年完整银行假日表，币种侧提款日是否节假日无法核实":
+                - generic: 中风险
+                - generic: 缺少USD对应结算中心2023年完整银行假日表，币种侧提款日是否节假日无法核实
+                - generic: ›
+              - button "中风险 提款日2023-10-24早于当前日期2026-11-18；是否历史提款尚无依据，需确认":
+                - generic: 中风险
+                - generic: 提款日2023-10-24早于当前日期2026-11-18；是否历史提款尚无依据，需确认
+                - generic: ›
+              - 'button "中风险 待核：提款填“Loan Facility: USD 5,500,000.00”并引用2023-10-24授信函；所附FOL为2023-01-01、总额USD 50,000,000.00的MCRLF/RMB透支，额度与日期均不对应，且提款未载借款人名称，无法确认同一授信"':
+                - generic: 中风险
+                - generic: "待核：提款填“Loan Facility: USD 5,500,000.00”并引用2023-10-24授信函；所附FOL为2023-01-01、总额USD 50,000,000.00的MCRLF/RMB透支，额度与日期均不对应，且提款未载借款人名称，无法确认同一授信"
+                - generic: ›
+              - button "中风险 待核：FOL的MCRLF仅约定“Utilization shall be made in Multiple Currency”，未列明具体币种；USD系额度计价币种，不能据此证明可提用，也不能仅凭该字段判定USD超范围，且授信对应未定":
+                - generic: 中风险
+                - generic: 待核：FOL的MCRLF仅约定“Utilization shall be made in Multiple Currency”，未列明具体币种；USD系额度计价币种，不能据此证明可提用，也不能仅凭该字段判定USD超范围，且授信对应未定
+                - generic: ›
+              - button "中风险 待核：提款USD 500,000.00低于所附FOL名义额度USD 50,000,000.00，但提款引用的2023-10-24授信函与所附2023-01-01 FOL不对应，且无已用/可用余额记录，尚不能确认可用金额覆盖":
+                - generic: 中风险
+                - generic: 待核：提款USD 500,000.00低于所附FOL名义额度USD 50,000,000.00，但提款引用的2023-10-24授信函与所附2023-01-01 FOL不对应，且无已用/可用余额记录，尚不能确认可用金额覆盖
+                - generic: ›
+              - button "中风险 待核：所附FOL的MCRLF利率仅为SOFR，提款为SOFR加1.2%，多出1.2%利差；且提款引用的2023-10-24/5.5M授信函与所附2023-01-01/50M FOL不对应，无法确认同一授信下的利率条款":
+                - generic: 中风险
+                - generic: 待核：所附FOL的MCRLF利率仅为SOFR，提款为SOFR加1.2%，多出1.2%利差；且提款引用的2023-10-24/5.5M授信函与所附2023-01-01/50M FOL不对应，无法确认同一授信下的利率条款
+                - generic: ›
+              - button "中风险 规则要求校验到期日时提供历史提款总额作为辅助数据，本批仅见本次提款500,000.00美元，未提供历史累计提款总额":
+                - generic: 中风险
+                - generic: 规则要求校验到期日时提供历史提款总额作为辅助数据，本批仅见本次提款500,000.00美元，未提供历史累计提款总额
+                - generic: ›
+              - generic "低风险其他项 1 项"
+              - button "第1笔支付 11项明细 高风险 核对本笔支付与关联合同、发票等支持材料。 查看本组明细":
+                - strong: 第1笔支付
+                - generic: 11项明细
+                - generic: 高风险
+                - generic: 核对本笔支付与关联合同、发票等支持材料。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "高风险 待核实：合同无独立生效条款，合同及形式发票签署栏均未见内容，合同卖方写USG、买方写YOR，无法确认双方签署/盖章或履行接受；按民法典第490、502条成立生效待核":
+                - generic: 高风险
+                - generic: 待核实：合同无独立生效条款，合同及形式发票签署栏均未见内容，合同卖方写USG、买方写YOR，无法确认双方签署/盖章或履行接受；按民法典第490、502条成立生效待核
+                - generic: ›
+              - button "中风险 发票02较合同02多M-CP-01、W-TC-01两项共USD50,000，发票350,000.00超合同300,000.00，不满足合同≥发票；另M-SU-01在发票作MM-SU-01":
+                - generic: 中风险
+                - generic: 发票02较合同02多M-CP-01、W-TC-01两项共USD50,000，发票350,000.00超合同300,000.00，不满足合同≥发票；另M-SU-01在发票作MM-SU-01
+                - generic: ›
+              - button "中风险 不满足：合同300,000.00低于形式发票350,000.00，差50,000.00，违反合同≥发票；发票多M-CP-01、W-TC-01两行（合计50,000.00）":
+                - generic: 中风险
+                - generic: 不满足：合同300,000.00低于形式发票350,000.00，差50,000.00，违反合同≥发票；发票多M-CP-01、W-TC-01两行（合计50,000.00）
+                - generic: ›
+              - button "中风险 不满足：形式发票合计15,000超过合同13,100，差1,900；发票明细合计13,500、合同明细11,600，两边合计与明细均不符":
+                - generic: 中风险
+                - generic: 不满足：形式发票合计15,000超过合同13,100，差1,900；发票明细合计13,500、合同明细11,600，两边合计与明细均不符
+                - generic: ›
+              - button "中风险 缺覆盖该两项USD50,000货物的补充合同或订单，包含关系与部分提货判断暂无法完成":
+                - generic: 中风险
+                - generic: 缺覆盖该两项USD50,000货物的补充合同或订单，包含关系与部分提货判断暂无法完成
+                - generic: ›
+              - button "中风险 缺Aseel Muthana身份及该7,800美元生活费的业务性质，相关FOL用途合规判断暂无法完成":
+                - generic: 中风险
+                - generic: 缺Aseel Muthana身份及该7,800美元生活费的业务性质，相关FOL用途合规判断暂无法完成
+                - generic: ›
+              - button "中风险 缺借款人经营范围资料，标的是否在经营范围内无法核实":
+                - generic: 中风险
+                - generic: 缺借款人经营范围资料，标的是否在经营范围内无法核实
+                - generic: ›
+              - button "中风险 缺提单副本及发货日期，70%尾款的日期逻辑无法完成核对":
+                - generic: 中风险
+                - generic: 缺提单副本及发货日期，70%尾款的日期逻辑无法完成核对
+                - generic: ›
+              - button "中风险 提款日2023-10-24与合同日相同；30%预付款自签署后5个工作日起算，但签署日期栏空白，70%尾款凭提单副本且提单日缺失，无法确认提款时点":
+                - generic: 中风险
+                - generic: 提款日2023-10-24与合同日相同；30%预付款自签署后5个工作日起算，但签署日期栏空白，70%尾款凭提单副本且提单日缺失，无法确认提款时点
+                - generic: ›
+              - button "中风险 待核实：收款行为Hamilton, Bermuda；合同3.4银行名称及发票目的港均为占位（[auszufüllen]/[einfügen]），均未载收款行国家，无法比对":
+                - generic: 中风险
+                - generic: 待核实：收款行为Hamilton, Bermuda；合同3.4银行名称及发票目的港均为占位（[auszufüllen]/[einfügen]），均未载收款行国家，无法比对
+                - generic: ›
+              - button "中风险 待核实：合同及形式发票签章页未见可辨印章图像，OCR未显示印章，无法比对同一公司同性质印章样式":
+                - generic: 中风险
+                - generic: 待核实：合同及形式发票签章页未见可辨印章图像，OCR未显示印章，无法比对同一公司同性质印章样式
+                - generic: ›
+              - button "第2笔支付 18项明细 高风险 核对本笔支付与关联合同、发票等支持材料。 查看本组明细":
+                - strong: 第2笔支付
+                - generic: 18项明细
+                - generic: 高风险
+                - generic: 核对本笔支付与关联合同、发票等支持材料。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "高风险 本组缺少运单及其提单号字段，提单真伪核验无法开展":
+                - generic: 高风险
+                - generic: 本组缺少运单及其提单号字段，提单真伪核验无法开展
+                - generic: ›
+              - button "高风险 账号123456789及银行Global Bank一致，但合同/PI账户名为HCM Co.Ltd./HCM，支付指令收款人为HCW Co.Ltd.（USD200,000），且SWIFT缺失，收款人一致性未确认":
+                - generic: 高风险
+                - generic: 账号123456789及银行Global Bank一致，但合同/PI账户名为HCM Co.Ltd./HCM，支付指令收款人为HCW Co.Ltd.（USD200,000），且SWIFT缺失，收款人一致性未确认
+                - generic: ›
+              - button "中风险 合同第9行Cargo Pants为1,000pcs@USD24.00，形式发票同款为1,500pcs@USD16.00，单价不等且合同无浮动/调价条款，违反单价相等要求":
+                - generic: 中风险
+                - generic: 合同第9行Cargo Pants为1,000pcs@USD24.00，形式发票同款为1,500pcs@USD16.00，单价不等且合同无浮动/调价条款，违反单价相等要求
+                - generic: ›
+              - button "中风险 本组缺少运单和报关单及其提单号字段，提单号相符性核对无法完成":
+                - generic: 中风险
+                - generic: 本组缺少运单和报关单及其提单号字段，提单号相符性核对无法完成
+                - generic: ›
+              - button "中风险 标的基本同组但未达一致：羊毛西装款号合同M-SU-01、形式发票MM-SU-01；工装裤数量1,000/1,500、单价24.00/16.00（金额均24,000.00），是否同批待核":
+                - generic: 中风险
+                - generic: 标的基本同组但未达一致：羊毛西装款号合同M-SU-01、形式发票MM-SU-01；工装裤数量1,000/1,500、单价24.00/16.00（金额均24,000.00），是否同批待核
+                - generic: ›
+              - button "中风险 FOL用途列明可购买货物，但标的另含个人生活费用USD9,000及车辆USD18,000；是否属流动资金、是否构成固定资产或需贷款人同意未明，不能判定全部可用贷款支付":
+                - generic: 中风险
+                - generic: FOL用途列明可购买货物，但标的另含个人生活费用USD9,000及车辆USD18,000；是否属流动资金、是否构成固定资产或需贷款人同意未明，不能判定全部可用贷款支付
+                - generic: ›
+              - button "中风险 缺少借款人USG的经营范围资料，标的范围核对无法完成":
+                - generic: 中风险
+                - generic: 缺少借款人USG的经营范围资料，标的范围核对无法完成
+                - generic: ›
+              - button "中风险 缺少提单及装运日期，70%余款凭提单副本支付的日期关系无法核验":
+                - generic: 中风险
+                - generic: 缺少提单及装运日期，70%余款凭提单副本支付的日期关系无法核验
+                - generic: ›
+              - paragraph:
+                - text: 影响 2 项检查：
+                - button "支付条款下的日期逻辑合理性"
+                - text: 、
+                - button "提款日期与支付条款匹配"
+              - button "中风险 支付指令付款日期缺失，付款日与提款日先后无法比较":
+                - generic: 中风险
+                - generic: 支付指令付款日期缺失，付款日与提款日先后无法比较
+                - generic: ›
+              - button "中风险 缺少销售方主体登记资料，无法确认合同卖方与发票/收款人是否同一主体":
+                - generic: 中风险
+                - generic: 缺少销售方主体登记资料，无法确认合同卖方与发票/收款人是否同一主体
+                - generic: ›
+              - 'button "中风险 支付指令收款行国家栏为“Commerce City, Coun”（城市加占位词）；合同仅载Bank Name: [Global Bank]无国别，形式发票该栏为目的港而非银行国，无法比对"':
+                - generic: 中风险
+                - generic: "支付指令收款行国家栏为“Commerce City, Coun”（城市加占位词）；合同仅载Bank Name: [Global Bank]无国别，形式发票该栏为目的港而非银行国，无法比对"
+                - generic: ›
+              - button "中风险 合同未设生效条款；PI仅载30天有效期，买方确认/签署/日期栏空白，生效及接受条件无法核实":
+                - generic: 中风险
+                - generic: 合同未设生效条款；PI仅载30天有效期，买方确认/签署/日期栏空白，生效及接受条件无法核实
+                - generic: ›
+              - button "中风险 合同卖方为HCW Int.、PI卖方为HCW Co. Ltd.，是否同一公司未确认，且两文件签署页均无可辨印章图像，无法比对同性质印章样式":
+                - generic: 中风险
+                - generic: 合同卖方为HCW Int.、PI卖方为HCW Co. Ltd.，是否同一公司未确认，且两文件签署页均无可辨印章图像，无法比对同性质印章样式
+                - generic: ›
+              - button "中风险 合同无生效条款且适用法律栏为[Insert Jurisdiction]；北大法宝民法典第490/502条片段仅作中国法参考，签署页签章/日期空白，尚不能确认生效":
+                - generic: 中风险
+                - generic: 合同无生效条款且适用法律栏为[Insert Jurisdiction]；北大法宝民法典第490/502条片段仅作中国法参考，签署页签章/日期空白，尚不能确认生效
+                - generic: ›
+              - button "中风险 合同日期2023-10-24，未载有效期限或续期条款，签署页日期空白；不能认定已过期，但也无法确认现行有效":
+                - generic: 中风险
+                - generic: 合同日期2023-10-24，未载有效期限或续期条款，签署页日期空白；不能认定已过期，但也无法确认现行有效
+                - generic: ›
+              - generic "低风险其他项 2 项"
+              - button "全案合规 8项明细 高风险 结合全案材料核对合规要求，具体问题及依据见下方。 查看本组明细":
+                - strong: 全案合规
+                - generic: 8项明细
+                - generic: 高风险
+                - generic: 结合全案材料核对合规要求，具体问题及依据见下方。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "高风险 提款用途“pay for vendor”表面未列禁止项，但对应PI-2023-8842的200,000.00美元含轿车18,000.00、中央空调25,200.00等固定资产及个人生活费9,000.00美元，违反流动资金贷款不得用于固定资产投资的禁令":
+                - generic: 高风险
+                - generic: 提款用途“pay for vendor”表面未列禁止项，但对应PI-2023-8842的200,000.00美元含轿车18,000.00、中央空调25,200.00等固定资产及个人生活费9,000.00美元，违反流动资金贷款不得用于固定资产投资的禁令
+                - generic: ›
+              - button "高风险 适用《流动资金贷款管理办法》第9条及行内禁止用途清单；标的中车辆可能为固定资产、生活费用非经营支出，是否违规及是否需审批未核实":
+                - generic: 高风险
+                - generic: 适用《流动资金贷款管理办法》第9条及行内禁止用途清单；标的中车辆可能为固定资产、生活费用非经营支出，是否违规及是否需审批未核实
+                - generic: ›
+              - button "高风险 缺制裁名单及销售方国别筛查结果，合规判断无法完成":
+                - generic: 高风险
+                - generic: 缺制裁名单及销售方国别筛查结果，合规判断无法完成
+                - generic: ›
+              - button "高风险 无法判断：销售方仅有“Global City, Country”等占位国别，支付指令57a为“Commerce City,Coun”，且无制裁名单":
+                - generic: 高风险
+                - generic: 无法判断：销售方仅有“Global City, Country”等占位国别，支付指令57a为“Commerce City,Coun”，且无制裁名单
+                - generic: ›
+              - button "高风险 收款行国家仅为“Commerce City, Coun”，且本组无运单/报关单；FOL仅有不得违反Sanctions的承诺、无具体国别名单，无法完成制裁筛查":
+                - generic: 高风险
+                - generic: 收款行国家仅为“Commerce City, Coun”，且本组无运单/报关单；FOL仅有不得违反Sanctions的承诺、无具体国别名单，无法完成制裁筛查
+                - generic: ›
+              - button "中风险 未取得禁止领域/负面清单及合规筛查结论；标的虽多为服装、空调、车辆，但另有个人生活费用代付，无法确认不涉禁止领域":
+                - generic: 中风险
+                - generic: 未取得禁止领域/负面清单及合规筛查结论；标的虽多为服装、空调、车辆，但另有个人生活费用代付，无法确认不涉禁止领域
+                - generic: ›
+              - button "中风险 《流动资金贷款管理办法》第九条禁止用途已核，但未取得行内手册及审批权限依据；7,800美元生活费性质未明，无法确认审批要求":
+                - generic: 中风险
+                - generic: 《流动资金贷款管理办法》第九条禁止用途已核，但未取得行内手册及审批权限依据；7,800美元生活费性质未明，无法确认审批要求
+                - generic: ›
+              - button "中风险 缺2023-10-24适用的权威制裁名单/筛查结果，本笔国别筛查无法完成":
+                - generic: 中风险
+                - generic: 缺2023-10-24适用的权威制裁名单/筛查结果，本笔国别筛查无法完成
+                - generic: ›
+        - region "回复邮件":
+          - heading "回复邮件" [level=3]
+          - button "paper-clip 去补件":
+            - img "paper-clip":
+            - generic: 去补件
+          - button "loading 刷 新":
+            - img "loading"
+            - generic: 刷 新
+          - generic: 尚未同步本轮审核结果
+          - generic: 当前邮件尚未复核
+          - alert:
+            - img "exclamation-circle":
+            - text: 邮件尚未同步本轮结果
+            - text: 原稿已保留。请在下方同步本轮变化。
+            - group: 查看原因规则配置已变更，请先在审核页重审受影响项，再同步邮件。
+          - generic "版本与复核记录"
+          - generic "收件人与主题"
+          - generic: 正文
+          - textbox "正式邮件正文":
+            - /placeholder: 填写回复邮件正文…
+            - text: 您好， 关于 USG Co. Ltd. 的提款材料（任务 2026-0006），以下为本次审核反馈。 关于本次提款材料，审核情况如下： 一、本次提款引用的授信函为2023-10-24、额度USD 5,500,000.00，与在库授信函（2023-01-01、总额USD 50,000,000.00）的日期与额度均不一致，且提款指令未载明借款人名称，本次提款与适用授信的对应关系尚未确立，属中风险。请补充2023-10-24授信函及附表、提款指令签章页。 二、单证金额、数量及单价存在差异，属中风险：合同01附件A为11款、合计USD 300,000.00，发票PI-2023-8843为13款、合计USD 350,000.00，多出M-CP-01（USD 24,000.00）与W-TC-01（USD 26,000.00），相差USD 50,000.00；合同数量13,100件、发票15,000件，相差1,900件。合同02与发票PI-2023-8842金额均为USD 200,000.00，但男西装款式代码分别记为M-SU-01与MM-SU-01，男工装裤分别记为1,000件×USD 24.00与1,500件×USD 16.00，合同未见调价条款。请补充合同变更或差异说明。 三、付款用途与贸易背景需进一步确认，属高风险：两份发票及对应合同均含向Aseel Muthana支付生活费用（分别为USD 9,000.00、USD 7,800.00），另有车辆、空调等标的；提款指令载明向关联方付款为“是”，但未列关联方名称。请说明上述款项性质、关联关系及资金流向，并提供借款人经营范围。 四、卖方与收款主体名称在文件首部与签署栏之间不一致：合同02及发票PI-2023-8843首部卖方为Global Service (Bermuda) Co. Ltd.，签署栏写为USG Co. Ltd.；发票PI-2023-8842签署栏亦写USG Co. Ltd.；合同01第3.4条账户名为HCM Co. Ltd.，支付指令收款人为HCW Co. Ltd.。请核对签署页签章及收款户名。 五、收款银行国家多为占位或未填写（如“Commerce City, Country”，合同银行信息为[auszufüllen]），目的港未填，且缺少2023-10-24适用的制裁名单，制裁国别筛查尚无法完成。请补充真实国别及筛查依据。 六、放款账号205017602为9位数字，不符合12位数字或xxx-xxxxxx-xxx的格式要求，请核实更正。提款为USD 500,000.00、利率SOFR加1.2%，与在库授信附表所列SOFR存在1.2%利差，请提供定价依据。 七、第二笔支付指令涉及的金额、数量、单价及主体比对已完成，相关差异见前述第二至五项，其余已核对事项未发现异常；付款日期凭证、运单及报关单尚未提供，提单号及付款时点核验未完成；提款日2023-10-24与到期日2024-01-24经对照中国2023、2024年公共假日安排，均已核实为非节假日，但USD对应结算中心的2023、2024年银行假日安排尚未取得，币种口径的节假日校验仍待完成。 谢谢。
+          - button "通过 Outlook 发送":
+            - generic: 通过 Outlook 发送
+          - button "保存正式稿" [disabled]:
+            - generic: 保存正式稿
+          - button "同步本轮变化／重试" [disabled]:
+            - generic: 同步本轮变化／重试
+          - button "下载邮件草稿 .eml":
+            - generic: 下载邮件草稿 .eml
+          - button "复制邮件":
+            - generic: 复制邮件
+          - paragraph: 邮件需另行发送。
+          - button "paper-clip 附件原文（8 份）":
+            - img "paper-clip":
+            - generic: 附件原文（8 份）
+  - separator

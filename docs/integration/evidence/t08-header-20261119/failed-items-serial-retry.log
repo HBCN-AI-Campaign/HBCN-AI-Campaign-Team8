@@ -1,0 +1,44 @@
+RUN  v3.2.7 E:/2026_AgentStudy/HBCN-AI-Campaign-Team8/code/frontend
+
+stdout | tests/task-review-loading.test.tsx
+Warning: Please use the `legacy` build in Node.js environments.
+
+ ❯ tests/task-review-loading.test.tsx (10 tests | 1 failed | 6 skipped) 230064ms
+   ↓ mounted task page and review panel share reads (isolated synthetic) > shows distinct rule updates beside existing review actions until a read confirms they are applied
+   ↓ mounted task page and review panel share reads (isolated synthetic) > 新增材料先自动识别再明确保存；保存后待重审并切回材料页，不自动审核
+   ↓ mounted task page and review panel share reads (isolated synthetic) > 解析切换为审核后更新同一任务详情，不依赖执行ID保持不变
+   × mounted task page and review panel share reads (isolated synthetic) > operator: initial/results/tab loads use one GET; explicit refresh uses one more 75763ms
+     → Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+   ✓ mounted task page and review panel share reads (isolated synthetic) > reviewer: initial/results/tab loads use one GET; explicit refresh uses one more  59091ms
+   ✓ mounted task page and review panel share reads (isolated synthetic) > one failed read leaves conclusions unavailable; refresh restores the existing review without executing it  49744ms
+   ↓ mounted task page and review panel share reads (isolated synthetic) > polling on the evidence tab refreshes detail/results once at completion without a third review GET
+   ✓ mounted task page and review panel share reads (isolated synthetic) > a material mutation refreshes review once, independently of the results array replacement  45461ms
+   ↓ mounted task page and review panel share reads (isolated synthetic) > recovers a header review response lost to a network failure with one GET and never reposts
+   ↓ mounted task page and review panel share reads (isolated synthetic) > does not carry a pending header review busy state across task parameters or release the new request early
+stdout | tests/task-workspace-navigation.test.tsx
+Warning: Please use the `legacy` build in Node.js environments.
+
+ ✓ tests/task-workspace-navigation.test.tsx (2 tests | 1 skipped) 69024ms
+   ✓ review workbench navigation > scopes review by the selected material and navigates from a parsed field to its related checks without writes  69023ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/task-review-loading.test.tsx > mounted task page and review panel share reads (isolated synthetic) > operator: initial/results/tab loads use one GET; explicit refresh uses one more
+Error: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/task-review-loading.test.tsx:161:35
+    159|   })
+    160|
+    161|   it.each(['operator', 'reviewer'])('%s: initial/results/tab loads use…
+       |                                   ^
+    162|     auth.role = role
+    163|     if (role === 'reviewer') api.businessReview.mockResolvedValue({ ..…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 4 passed | 7 skipped (12)
+   Start at  04:30:20
+   Duration  319.64s (transform 1.20s, setup 1.12s, collect 11.90s, tests 299.09s, environment 4.49s, prepare 1.34s)

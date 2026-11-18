@@ -44,7 +44,7 @@ export default function MainLayout() {
   return (
     <Layout style={{ height: '100%' }}>
       <Header
-        className="main-header"
+        className={`main-header${taskCode ? ' main-header-task' : ''}`}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -94,13 +94,13 @@ export default function MainLayout() {
         </div>
       </Header>
 
-      <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : taskCode ? 10 : 20, overflow: isAssistant || taskCode ? 'hidden' : 'auto', minHeight: 0 }}>
+      <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : taskCode ? 8 : 20, overflow: isAssistant || taskCode ? 'hidden' : 'auto', minHeight: 0 }}>
         <Outlet />
       </Content>
       {taskCode && <Drawer title="设置" placement="right" open={settingsOpen}
         onClose={() => setSettingsOpen(false)} mask={false} push={false}
         destroyOnHidden autoFocus={false} width="min(92vw, 1100px)"
-        rootClassName="settings-float-drawer" rootStyle={{ top: 64 }}
+        rootClassName="settings-float-drawer" rootStyle={{ top: 48 }}
         styles={{ body: { padding: 20, overflow: 'auto' } }}>
         <SettingsLayout floating />
       </Drawer>}

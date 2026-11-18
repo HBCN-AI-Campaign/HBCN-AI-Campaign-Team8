@@ -1,0 +1,57 @@
+{
+  "dpr": 1.75,
+  "height": 652,
+  "regions": [
+    {
+      "className": "ant-layout-header main-header css-13yltsx",
+      "font": "14px",
+      "rect": {
+        "height": 64,
+        "width": 1417.1429443359375,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "className": "workbench-case-header",
+      "font": "14px",
+      "rect": {
+        "height": 79.39286041259766,
+        "width": 1394.0001220703125,
+        "x": 11.571429252624512,
+        "y": 74.5714340209961
+      }
+    },
+    {
+      "className": "page-head",
+      "font": "14px",
+      "rect": {
+        "height": 64.8214340209961,
+        "width": 1370.0001220703125,
+        "x": 23.571430206298828,
+        "y": 82.5714340209961
+      }
+    },
+    {
+      "className": "hdr-facts",
+      "font": "11px",
+      "rect": {
+        "height": 24.428571701049805,
+        "width": 1131.71435546875,
+        "x": 23.571430206298828,
+        "y": 122.96429443359376
+      }
+    },
+    {
+      "className": "ant-splitter workbench-columns ant-splitter-horizontal css-13yltsx",
+      "font": "14px",
+      "rect": {
+        "height": 409.46429443359375,
+        "width": 1394.0001220703125,
+        "x": 11.571429252624512,
+        "y": 231.96429443359375
+      }
+    }
+  ],
+  "width": 1417
+}

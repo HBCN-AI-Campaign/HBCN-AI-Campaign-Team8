@@ -1,6 +1,11 @@
 .main-header {
   padding: 0 20px;
 }
+.main-header-task {
+  height: 48px;
+  line-height: 48px;
+  flex: 0 0 48px;
+}
 
 .main-header-user {
   gap: 12px;

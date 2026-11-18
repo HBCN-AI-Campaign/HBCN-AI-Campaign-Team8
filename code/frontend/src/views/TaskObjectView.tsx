@@ -1249,10 +1249,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         action={<Button onClick={() => void load().catch(() => {})}>刷新任务详情</Button>} />}
       {resultsError && <Alert type="warning" showIcon message="规则比对读取失败"
         action={<Button onClick={() => void refreshResults().catch(() => {})}>刷新核对结果</Button>} />}
-      <div
-        className="page-head"
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 12 }}
-      >
+      <div className="page-head">
         <div>
           <div className="title-row">
             <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/dashboard')}>
@@ -1261,7 +1258,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <h2>{code}</h2><span className="task-heading-label">智能审核</span>
             {detail && (detail.customer_name_zh || detail.customer_name || detail.customer_no) && (
               <span className="hdr-customer workbench-customer-identity">
-                <span>{detail.customer_no ? `${detail.customer_no} · ` : ''}{detail.customer_name_zh || detail.customer_name}</span>
+                <span>{detail.customer_name_zh || detail.customer_name}</span>
                 {detail.customer_name_zh && detail.customer_name_en && <span className="muted">{detail.customer_name_en}</span>}
               </span>
             )}
@@ -1269,18 +1266,26 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             {detail && <Tag color={incompleteExecutionLabel ? 'warning' : statusType(detail.status)}>
               {incompleteExecutionLabel || statusText(detail.status, role)}</Tag>}
 
-          </div>
           {detail && (
-            <div className="hdr-facts">
+            <span className="hdr-facts">
               {graph.headerFacts.contractNo && (
                 <span className="hf">贷款合同号 <b>{graph.headerFacts.contractNo}</b></span>
               )}
               <span className="hf">客户号 <b>{detail.customer_no || '未提供'}</b></span>
               <span className="hf muted">单据 {detail.documents.length} 份</span>
-            </div>
+            </span>
           )}
+          </div>
         </div>
+      </div>
+      <div className="workbench-case-toolbar">
         <Space wrap className="workbench-case-actions">
+            {canEdit && taskReady && detail?.status !== 'completed' && <>
+              <Button type="primary" loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+                onClick={() => void rerunReview('affected')}>{review?.run_id ? '重审受影响项' : '开始审核'}</Button>
+              <Button loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+                onClick={() => void rerunReview('all')}>全部重新审核</Button>
+            </>}
             {canEdit && taskReady && detail?.status !== 'completed' && detail?.status !== 'to_recheck' &&
               <SubmitReviewAction key={code} code={code} disabled={serverProcessing || acting}
                 onSubmitted={task => setDetail(previous => previous?.task_code === task.task_code
@@ -1300,6 +1305,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               }}>关闭归档</Button></Tooltip>}
             {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
         </Space>
+        {taskReady && updatedRuleCount > 0 && <Typography.Text type="secondary" className="workbench-rule-notice">
+          有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
+        </Typography.Text>}
       </div>
 
       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
@@ -1331,15 +1339,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           : review?.run_id ? '材料已修改，原审核结果待更新。'
           : '尚无审核结果，可导出当前材料明细。'} />}
         </div>
-      {canEdit && taskReady && detail?.status !== 'completed' && <Space wrap style={{ marginBottom: 12 }}>
-        <Button type="primary" loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
-          onClick={() => void rerunReview('affected')}>{review?.run_id ? '重审受影响项' : '开始审核'}</Button>
-        <Button loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
-          onClick={() => void rerunReview('all')}>全部重新审核</Button>
-      </Space>}
-      {taskReady && updatedRuleCount > 0 && <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-        有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
-      </Typography.Paragraph>}
       <Splitter className="workbench-columns">
         <Splitter.Panel defaultSize={220} min={170} max="30%" collapsible>
           {materialTree}

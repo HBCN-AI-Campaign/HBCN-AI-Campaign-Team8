@@ -1,0 +1,33 @@
+{
+  "scope": "T08 header layout only",
+  "base": "e9812f612337a1cce2cdc105d63e7c2166f8ee74",
+  "product_files": [
+    {
+      "path": "code/frontend/src/layouts/MainLayout.tsx",
+      "sha256": "771863ab4e7a88ed04ab87e7401232b1f00ab0cd6fbf3350a20a5a3fc9e047aa"
+    },
+    {
+      "path": "code/frontend/src/layouts/MainLayout.css",
+      "sha256": "da464a6c02d23e39a26062b1c24f02fbaaebf87567eb213a1657a5ac40d47795"
+    },
+    {
+      "path": "code/frontend/src/views/TaskObjectView.tsx",
+      "sha256": "e86e023b81ed49b49a8ffa3b83d5d81c5513478b4301345c93eb1cb096c377d8"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/TaskReviewWorkspace.css",
+      "sha256": "357893cd0433da5a938a97bc07f81cd5dfa64e7fdc651e5254e2b8cc16b33957"
+    }
+  ],
+  "build": "passed",
+  "different_test_cases": 29,
+  "passed_across_initial_and_failed_only_retry": 28,
+  "remaining_timeout": "operator: initial/results/tab loads use one GET; explicit refresh uses one more",
+  "original_source_same_case_timeout": true,
+  "original_task_view_blob": "3392405603af4e0ad503769bd4ff1ede9823d4c3",
+  "tests_or_timeout_changed": false,
+  "browser_model_ocr_calls": 0,
+  "business_writes": 0,
+  "viewport_restored": true,
+  "website_deployed": false
+}
