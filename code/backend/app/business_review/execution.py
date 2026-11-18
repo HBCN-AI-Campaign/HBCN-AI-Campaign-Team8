@@ -122,6 +122,47 @@ def latest_executions(db, task_ids):
     return result
 
 
+def _committed_review_result(db, task, request):
+    """Finish only this execution's committed review; never evaluate a stale receipt."""
+    saved = db.get(models.ExecutionRequest, request['id']) if request.get('id') else None
+    result = (saved.result or {}) if saved else {}
+    supplied = request.get('result') or {}
+    if 'review_run_id' not in result and 'review_run_id' not in supplied:
+        return None
+
+    from ..execution.registry import current_job
+    from ..execution.service import assert_current_execution
+    lease = current_job.get()
+    if saved is None or lease is None or lease['job_id'] != saved.job_id:
+        raise RuntimeError('EXECUTION_LEASE_EXPIRED')
+    assert_current_execution(db)
+    if (saved.task_id != task.id or saved.stage != request['stage']
+            or saved.input_version != request['input_version']
+            or (saved.payload or {}).get('association_only')
+            or type(result.get('review_run_id')) is not int
+            or result.get('task_id') != task.id
+            or result.get('input_hash') != input_fingerprint(task)
+            or ('review_run_id' in supplied and any(supplied.get(key) != result.get(key)
+                for key in ('review_run_id', 'task_id', 'input_hash')))):
+        raise ValueError('INPUT_VERSION_CHANGED')
+    review = db.get(models.BusinessReviewRun, result['review_run_id'])
+    latest_id = db.scalar(select(models.BusinessReviewRun.id).where(
+        models.BusinessReviewRun.task_id == task.id).order_by(models.BusinessReviewRun.id.desc()).limit(1))
+    frozen = (saved.payload or {}).get('rule_settings_snapshot') or {}
+    supplied_snapshot = request['payload'].get('rule_settings_snapshot') or {}
+    receipt = ((review.decision_model or {}).get('rule_settings_snapshot') or {}) if review else {}
+    if (review is None or review.task_id != task.id or review.id != latest_id
+            or review.input_hash != result['input_hash'] or receipt.get('status') != 'recorded'
+            or not frozen.get('snapshot_hash')
+            or receipt.get('snapshot_hash') != frozen['snapshot_hash']
+            or supplied_snapshot.get('snapshot_hash') != frozen['snapshot_hash']):
+        raise ValueError('INPUT_VERSION_CHANGED')
+    from ..rule_management.service import capture_snapshot
+    if capture_snapshot(db)['snapshot_hash'] != frozen['snapshot_hash']:
+        raise ValueError('INPUT_VERSION_CHANGED')
+    return deepcopy(result)
+
+
 def _execute(request):
     # Import the existing orchestration only in a worker; never run AI on API acceptance.
     if request['payload'].get('association_only'):
@@ -137,6 +178,9 @@ def _execute(request):
         task = lock_task_inputs(db, task)
         if input_fingerprint(task) != expected:
             raise ValueError('INPUT_VERSION_CHANGED')
+        committed = _committed_review_result(db, task, request)
+        if committed is not None:
+            return committed
         snapshot, digest, previous = prepare_review_snapshot(db, task)
         field_resolution = None
         refreshed = None
