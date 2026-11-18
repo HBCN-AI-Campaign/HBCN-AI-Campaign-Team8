@@ -552,9 +552,11 @@ def _lock_current_run(db: Session, task: models.ReviewTask, run: models.Business
 
 def unresolved_findings(run: models.BusinessReviewRun) -> list[dict]:
     from .completion_gate import blocking_reason
+    from .rule_settings import applied_disabled
     return [
         item for item in (run.findings or [])
-        if blocking_reason(item) or (item.get("requires_resolution") and not item.get("resolution"))
+        if not applied_disabled(item) and
+        (blocking_reason(item) or (item.get("requires_resolution") and not item.get("resolution")))
     ]
 
 
@@ -724,12 +726,17 @@ def archive_review_task(
     actor: models.User,
     comment: str,
 ) -> None:
+    from types import SimpleNamespace
     run = _lock_current_run(db, task, run)
     if task.status != models.TaskStatus.TO_RECHECK:
         raise ValueError("任务尚未进入审核人复核环节")
+    from .rule_settings import current_configuration_findings
+    findings = current_configuration_findings(db, run.findings)
+    if any((item.get('current_rule_configuration') or {}).get('pending_review') for item in findings):
+        raise ValueError('规则配置已变更，请先在审核页重审受影响项，再关闭归档')
     if initial_review_incomplete(run):
         raise ValueError('本版本AI初审尚未完整执行或存在技术失败，不能归档；请重试后再复核')
-    unresolved = unresolved_findings(run)
+    unresolved = unresolved_findings(SimpleNamespace(findings=findings))
     if unresolved:
         ids = "、".join(item["finding_id"] for item in unresolved[:8])
         raise ValueError(f"仍有未处置的审核项，不能归档：{ids}")

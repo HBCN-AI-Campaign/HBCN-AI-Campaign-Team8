@@ -69,6 +69,23 @@ def snapshot_receipt(snapshot):
                           for key, row in snapshot['rules'].items()})
 
 
+def current_configuration_findings(db, findings):
+    """Read-only current settings for mail/closure, retaining execution history."""
+    from ..rule_management.service import CatalogUnavailable, list_rules
+    try:
+        snapshot = {'rules': {row['rule_id']: row for row in list_rules(db)}}
+    except CatalogUnavailable:
+        return deepcopy(findings or [])  # Historical installations without a catalog.
+    return annotate_current_rule_configuration(findings or [], snapshot)
+
+
+def applied_disabled(finding):
+    current = finding.get('current_rule_configuration')
+    if current:
+        return current.get('enabled') is False and current.get('applied') is True
+    return (finding.get('rule_revision') or {}).get('enabled') is False
+
+
 def review_version_binding(run, task_code: str) -> dict:
     """Return the stable version identity shared by API, report, and mail clients."""
     if run is None:

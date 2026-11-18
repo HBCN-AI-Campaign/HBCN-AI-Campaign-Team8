@@ -15,6 +15,11 @@ from .business_review.verifications import field_decisions
 from .business_review.review_summary import build_review_summary
 
 SUPPORT = {'COMMERCIAL_CONTRACT', 'COMMERCIAL_ORDER', 'PROFORMA_INVOICE', 'WAYBILL', 'CUSTOMS_DECLARATION'}
+SUPPORT_BLOCKS = {
+    'COMMERCIAL_CONTRACT': (8, 16),
+    'COMMERCIAL_ORDER': (16, 24),
+    'PROFORMA_INVOICE': (24, 34),
+}
 HEADERS = ['提款日期', '提款币种', '提款金额', '支付日期', '收款人名称', '支付币种', '支付金额',
            '编号', '日期', '标的物', '数量', '币种', '单价', '金额', '使用金额',
            '编号', '日期', '明细', '数量', '币种', '单价', '总额', '使用金额',
@@ -117,6 +122,35 @@ def supporting_rows(doc, fields):
     return result
 
 
+def parallel_supporting_rows(support, fields):
+    """Lay each material type out from the same payment-block first row.
+
+    Rows within one material type retain document and line-item order.  A row
+    number shared by two columns is only a visual alignment; no product-level
+    matching is inferred here.
+    """
+    by_kind = {kind: [] for kind in SUPPORT_BLOCKS}
+    for doc in support:
+        doc_kind = kind(doc)
+        if doc_kind in by_kind:
+            by_kind[doc_kind].extend(supporting_rows(doc, fields[doc.id]))
+    height = max((len(rows) for rows in by_kind.values()), default=0)
+    result = []
+    for index in range(height):
+        row = [None] * 34
+        quantity_units = {}
+        for doc_kind, (start, end) in SUPPORT_BLOCKS.items():
+            material_rows = by_kind[doc_kind]
+            if index >= len(material_rows):
+                continue
+            source, quantity_col, unit = material_rows[index]
+            row[start:end] = source[start:end]
+            if unit:
+                quantity_units[quantity_col] = unit
+        result.append((row, quantity_units))
+    return result
+
+
 def build_supporting_workbook(task, run, current_digest):
     current = run is not None and run.input_hash == current_digest
     archived = getattr(task.status, 'value', task.status) == 'completed'
@@ -153,7 +187,7 @@ def build_supporting_workbook(task, run, current_digest):
     at = 3
     assigned = set()
     assigned_drawdowns = set()
-    def write_row(row, quantity_col=None, unit=''):
+    def write_row(row, quantity_col=None, unit='', quantity_units=None):
         nonlocal at
         for col,value in enumerate(row,1):
             if col == 1:
@@ -176,8 +210,11 @@ def build_supporting_workbook(task, run, current_digest):
                 cell.number_format='#,##0.00'
             elif isinstance(cell.value,date):
                 cell.number_format='yyyy-mm-dd'
+        units = dict(quantity_units or {})
         if unit and quantity_col is not None:
-            sheet.cell(at,quantity_col+1).number_format='#,##0.00" '+unit.replace('"','""')+'"'
+            units[quantity_col] = unit
+        for quantity_index, quantity_unit in units.items():
+            sheet.cell(at,quantity_index+1).number_format='#,##0.00" '+quantity_unit.replace('"','""')+'"'
         lines=1
         for cell in sheet[at]:
             width=80 if cell.column==34 else 32 if cell.column in (6,11,19,27) else 27 if cell.column==1 else 18
@@ -195,10 +232,8 @@ def build_supporting_workbook(task, run, current_digest):
         other = [d.doc_code for d in support if kind(d) in {'WAYBILL','CUSTOMS_DECLARATION'}]
         if other:
             notes.append('另关联运单/报关材料：'+'、'.join(other)+'，详情见页面。')
-        rows=[]
-        for doc in support:
-            rows.extend(supporting_rows(doc,fields[doc.id]))
-        rows = rows or [([None]*34,None,'')]
+        rows = parallel_supporting_rows(support, fields)
+        rows = rows or [([None]*34,{})]
         drawdowns = [docs[i] for i in sorted(ids) if kind(docs[i])=='DRAWDOWN_INSTRUCTION']
         if len(drawdowns)==1:
             draw=fields[drawdowns[0].id]
@@ -221,10 +256,10 @@ def build_supporting_workbook(task, run, current_digest):
             for c in line)/80)) for line in comment.split('\n'))
         required_height=comment_lines*16+8
         while len(rows)<math.ceil(required_height/409):
-            rows.append(([None]*34,None,''))
+            rows.append(([None]*34,{}))
         start_row=at
-        for row,qcol,unit in rows:
-            write_row(row,qcol,unit)
+        for row, quantity_units in rows:
+            write_row(row, quantity_units=quantity_units)
         if at-start_row>1:
             sheet.merge_cells(start_row=start_row,start_column=34,end_row=at-1,end_column=34)
         cell=sheet.cell(start_row,34,comment)

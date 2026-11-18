@@ -1,5 +1,4 @@
 """Formal mail commands; no chat write, sending or alternate task permissions."""
-from copy import deepcopy
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -94,7 +93,7 @@ def sync_mail(task_code: str, payload: MailVersionInput, db: Session = Depends(g
     if payload.expected_task_input_hash != service.input_fingerprint(task):
         raise HTTPException(409, '材料已变化，请刷新后重试。')
     base = service.prepare_mail_snapshot(db, task)
-    findings = deepcopy(run.findings)
+    findings = service.current_configuration_findings(db, run.findings)
     digest = service.input_fingerprint(task)
     db.commit()  # No transaction or row lock is held during the external SDK request.
     planned = service.plan_mail_update(base, findings)

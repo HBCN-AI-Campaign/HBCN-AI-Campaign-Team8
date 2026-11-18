@@ -9,6 +9,7 @@ from sqlalchemy import select, text
 
 from . import models
 from .business_review.read_digest import input_digest_for_display
+from .business_review.rule_settings import applied_disabled, current_configuration_findings
 from .business_review.service import input_fingerprint, is_current, latest_review_run, lock_task_inputs
 from .workbench_mail_models import WorkbenchMailState, WorkbenchMailVersion, WorkbenchMailReview, now
 from .workbench_mail_patch import update_mail
@@ -19,12 +20,13 @@ _VERSION_KEYS = ('id', 'task_id', 'parent_version_id', 'review_run_id', 'input_h
                  'origin', 'actor_id', 'changes_summary', 'created_at', 'language')
 _CONTENT_KEYS = ('recipient', 'subject', 'body')
 
-# Keep exactly mail_facts' raw stored values. The general review display DTO can
-# restore legacy display statuses, which must not alter formal mail hash binding.
+# Project only mail facts and the saved rule identity; add the current settings
+# below. General display status restoration must not alter the mail's facts.
 _MAIL_REVIEW_SQL = """
 SELECT r.id, r.input_hash,
        (SELECT COALESCE(jsonb_agg(jsonb_build_object(
            %s,
+           'rule_revision', f.value -> 'rule_revision',
            'execution_error', f.value -> 'c1_review' -> 'service_error'
        ) ORDER BY f.ordinality), '[]'::jsonb)
         FROM jsonb_array_elements(COALESCE(NULLIF(r.findings::jsonb, 'null'::jsonb), '[]'::jsonb))
@@ -37,8 +39,14 @@ def mail_facts(findings):
     """Only recorded conclusions/actions, no internal reasoning or model traces."""
     result = []
     for finding in findings or []:
+        if applied_disabled(finding):
+            continue
         row = {key: deepcopy(finding.get(key)) for key in _MAIL_FACT_KEYS}
-        row['execution_error'] = (finding.get('c1_review') or {}).get('service_error')
+        row['execution_error'] = finding.get('execution_error', (finding.get('c1_review') or {}).get('service_error'))
+        config = finding.get('current_rule_configuration') or {}
+        if config.get('pending_review'):
+            row['rule_configuration'] = {key: config.get(key) for key in
+                                         ('version', 'content_hash', 'enabled', 'pending_review')}
         result.append(row)
     return sorted(result, key=lambda row: row.get('finding_id') or '')
 
@@ -82,7 +90,9 @@ def prepare_mail_snapshot(db, task):
 def plan_mail_update(base, findings):
     facts = mail_facts(findings)
     changes = finding_changes(base.get('source_findings') or [], facts)
-    if base.get('id') is not None and not any(changes.values()):
+    if any((row.get('current_rule_configuration') or {}).get('pending_review') for row in findings or []):
+        result = {'status': 'failed', 'error': '规则配置已变更，请先在审核页重审受影响项，再同步邮件。', 'receipt': {}}
+    elif base.get('id') is not None and not any(changes.values()):
         result = {'status': 'ready', 'content': deepcopy(base), 'patch': [],
                   'changes_summary': '审核版本已更新，邮件相关结论未变化；保留原稿。', 'receipt': {'model_trace': []}}
     else:
@@ -127,7 +137,8 @@ def apply_planned_update(db, task, run, planned, actor_id=None):
     if planned.get('status') != 'ready':
         state.sync_status, state.sync_error = 'failed', planned.get('error') or '邮件尚未同步本轮结果。'
         return None
-    if planned.get('findings_hash') != facts_hash(mail_facts(run.findings)):
+    findings = current_configuration_findings(db, run.findings)
+    if planned.get('findings_hash') != facts_hash(mail_facts(findings)):
         state.sync_status, state.sync_error = 'failed', '审核结果已变化，旧邮件补丁未应用；请重试同步。'
         return None
     version = _append(db, task, state, planned['content'], run_id=run.id, input_hash=run.input_hash,
@@ -139,9 +150,12 @@ def apply_planned_update(db, task, run, planned, actor_id=None):
 
 def current_binding(db, task):
     run = latest_review_run(db, task.id)
+    findings = (deepcopy(run.findings) if task.status == models.TaskStatus.COMPLETED else
+                current_configuration_findings(db, run.findings)) if run else []
+    pending = any((row.get('current_rule_configuration') or {}).get('pending_review') for row in findings)
     return run, {'run_id': run.id if run else None, 'input_hash': run.input_hash if run else None,
-        'findings_hash': facts_hash(mail_facts(run.findings)) if run else None,
-        'is_current': bool(run and is_current(run, task))}
+        'findings_hash': facts_hash(mail_facts(findings)) if run else None,
+        'rules_pending': pending, 'is_current': bool(run and not pending and is_current(run, task))}
 
 
 def version_matches(version, binding):
@@ -178,7 +192,7 @@ def save_mail(db, task, user, payload):
     # Editing a stale draft never claims its findings were synchronized.
     basis = version_content(prior) if prior else {
         'review_run_id': run.id if run else None, 'input_hash': run.input_hash if run else None,
-        'source_findings': mail_facts(run.findings) if run else []}
+        'source_findings': mail_facts(current_configuration_findings(db, run.findings)) if run else []}
     version = _append(db, task, state, content, run_id=basis['review_run_id'], input_hash=basis['input_hash'],
         facts=basis['source_findings'], origin='maker', actor_id=user.id, changes_summary='经办人编辑保存')
     binding = current_binding(db, task)[1]
@@ -232,25 +246,29 @@ def _version_out(version, include_body=True):
     return result
 
 
-def _binding_for_display(db, task_id, digest):
+def _binding_for_display(db, task_id, digest, *, frozen=False):
     if db.get_bind().dialect.name == 'postgresql':
         row = db.execute(text(_MAIL_REVIEW_SQL), {'task_id': task_id}).mappings().first()
-        facts = sorted(row['facts'] or [], key=lambda item: item.get('finding_id') or '') if row else None
+        findings = (row['facts'] or []) if row else []
     else:
         # Isolated SQLite checks use the same original hash algorithm without
         # loading decision_model, advisories or any other run audit columns.
         row = db.execute(select(models.BusinessReviewRun.id, models.BusinessReviewRun.input_hash,
             models.BusinessReviewRun.findings).where(models.BusinessReviewRun.task_id == task_id)
             .order_by(models.BusinessReviewRun.id.desc()).limit(1)).mappings().first()
-        facts = mail_facts(row['findings']) if row else None
+        findings = (row['findings'] or []) if row else []
+    if row and not frozen:
+        findings = current_configuration_findings(db, findings)
+    facts = mail_facts(findings)
+    pending = any((item.get('current_rule_configuration') or {}).get('pending_review') for item in findings)
     return {'run_id': row['id'] if row else None, 'input_hash': row['input_hash'] if row else None,
             'findings_hash': facts_hash(facts) if row else None,
-            'is_current': bool(row and row['input_hash'] == digest)}
+            'rules_pending': pending, 'is_current': bool(row and not pending and row['input_hash'] == digest)}
 
 
 def mail_response(db, task, user):
     digest = input_digest_for_display(db, task)
-    binding = _binding_for_display(db, task.id, digest)
+    binding = _binding_for_display(db, task.id, digest, frozen=task.status == models.TaskStatus.COMPLETED)
     state = db.get(WorkbenchMailState, task.id)
     version = None
     if state and state.current_version_id:
@@ -267,7 +285,8 @@ def mail_response(db, task, user):
     return {'current': _version_out(version) if version else None,
         'versions': [dict(v) for v in versions], 'current_review': binding,
         'task_input_hash': digest, 'sync_status': sync_status,
-        'sync_error': state.sync_error if state and not current else None,
+        'sync_error': ('规则配置已变更，请先在审核页重审受影响项，再同步邮件。' if binding['rules_pending'] else
+                       state.sync_error if state and not current else None),
         'reviewed': bool(reviewed), 'review_record': record,
         'can_edit': user.role == models.Role.OPERATOR and task.status != models.TaskStatus.COMPLETED,
         'can_review': user.role == models.Role.REVIEWER and task.status != models.TaskStatus.COMPLETED}
