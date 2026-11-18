@@ -1,0 +1,516 @@
+- banner:
+  - link "返回我的待办":
+    - /url: /dashboard
+    - generic: 贷
+    - generic: 境外贷款单据审核平台
+  - button "设置":
+    - generic: 设置
+  - button "慧眼助手" [expanded]:
+    - img "robot":
+    - generic: 慧眼助手
+  - generic: 初审人 maker
+  - generic: 试用经办人
+  - generic: 试
+- main:
+  - heading "我的待办" [level=2]
+  - paragraph: 查看任务进度，继续处理审核与补件事项。
+  - button "download 导出清单":
+    - img "download":
+    - generic: 导出清单
+  - button "reload 刷新任务":
+    - img "reload":
+    - generic: 刷新任务
+  - button "plus 发起审核":
+    - img "plus":
+    - generic: 发起审核
+  - generic "流程数量总览":
+    - button "待处理 2 件":
+      - generic: 待处理
+      - generic: "2"
+      - generic: 件
+    - button "智能审核中 3 件":
+      - generic: 智能审核中
+      - generic: "3"
+      - generic: 件
+    - button "待复核 0 件":
+      - generic: 待复核
+      - generic: "0"
+      - generic: 件
+    - button "已完成 0 件":
+      - generic: 已完成
+      - generic: "0"
+      - generic: 件
+  - generic: 材料处理进度
+  - table:
+    - rowgroup:
+      - row "上传材料 处理状态 操作":
+        - columnheader "上传材料"
+        - columnheader "处理状态"
+        - columnheader "操作"
+    - rowgroup:
+      - row "支付指令2（已编造）.pdf、支付指令（已编造）.pdf、英文发票20万美金.pdf、英文合同20万美金.pdf、德文合同30万美金.pdf、德文发票35万美金.pdf、FOL-中文.pdf、DD notice（已编造）.pdf 保存任务失败 查看原因后重试，无需重复上传 查看任务 重试保存":
+        - cell "支付指令2（已编造）.pdf、支付指令（已编造）.pdf、英文发票20万美金.pdf、英文合同20万美金.pdf、德文合同30万美金.pdf、德文发票35万美金.pdf、FOL-中文.pdf、DD notice（已编造）.pdf"
+        - cell "保存任务失败 查看原因后重试，无需重复上传":
+          - generic: 保存任务失败
+          - generic: 查看原因后重试，无需重复上传
+          - generic "错误详情"
+        - cell "查看任务 重试保存":
+          - button "查看任务":
+            - generic: 查看任务
+          - button "重试保存":
+            - generic: 重试保存
+  - generic "节点/状态": "节点/状态 :"
+  - combobox
+  - generic: 全部节点
+  - generic "客户号": "客户号 :"
+  - textbox "客户号"
+  - generic "客户名": "客户名 :"
+  - textbox "借款人/客户名称"
+  - generic "任务编号": "任务编号 :"
+  - textbox "任务编号"
+  - button "search 查询":
+    - img "search":
+    - generic: 查询
+  - button "reload 重置":
+    - img "reload":
+    - generic: 重置
+  - button "更多筛选":
+    - generic: 更多筛选
+  - text: 任务列表
+  - generic: 共 5 条
+  - table:
+    - rowgroup:
+      - row "任务编号 贷款合同 客户号 借款人（客户名） 金额 提交时间 状态（节点） 操作":
+        - columnheader "任务编号"
+        - columnheader "贷款合同"
+        - columnheader "客户号"
+        - columnheader "借款人（客户名）"
+        - columnheader "金额"
+        - columnheader "提交时间"
+        - columnheader "状态（节点）"
+        - columnheader "操作"
+    - rowgroup:
+      - row "2026-0006 未提取到合同号 001-666666 USG Co. Ltd. USD 500,000.00 2026-11-18 14:02 审核已结束，待处理 补件 查看详情":
+        - cell "2026-0006"
+        - cell "未提取到合同号"
+        - cell "001-666666":
+          - generic: 001-666666
+        - cell "USG Co. Ltd."
+        - cell "USD 500,000.00"
+        - cell "2026-11-18 14:02"
+        - cell "审核已结束，待处理":
+          - generic: 审核已结束，待处理
+        - cell "补件 查看详情":
+          - button "补件":
+            - generic: 补件
+          - button "查看详情":
+            - generic: 查看详情
+      - row "2026-0005 未提取到合同号 001-666666 USG USD 500,000.00 2026-11-17 16:07 审核已结束，待处理 补件 查看详情":
+        - cell "2026-0005"
+        - cell "未提取到合同号"
+        - cell "001-666666":
+          - generic: 001-666666
+        - cell "USG"
+        - cell "USD 500,000.00"
+        - cell "2026-11-17 16:07"
+        - cell "审核已结束，待处理":
+          - generic: 审核已结束，待处理
+        - cell "补件 查看详情":
+          - button "补件":
+            - generic: 补件
+          - button "查看详情":
+            - generic: 查看详情
+      - row "2026-0004 未提取到合同号 001-888888 AA (CHINA) CO., LTD SHANGHAI BRANCH 待核实 2026-11-17 11:54 待处理 补件 查看详情":
+        - cell "2026-0004"
+        - cell "未提取到合同号"
+        - cell "001-888888":
+          - generic: 001-888888
+        - cell "AA (CHINA) CO., LTD SHANGHAI BRANCH"
+        - cell "待核实"
+        - cell "2026-11-17 11:54"
+        - cell "待处理":
+          - generic: 待处理
+        - cell "补件 查看详情":
+          - button "补件":
+            - generic: 补件
+          - button "查看详情":
+            - generic: 查看详情
+      - row "2026-0003 未提取到合同号 12345 zxc CNY 12,000,000.00 2026-11-16 20:39 待处理 补件 查看详情":
+        - cell "2026-0003"
+        - cell "未提取到合同号"
+        - cell "12345":
+          - generic: "12345"
+        - cell "zxc"
+        - cell "CNY 12,000,000.00"
+        - cell "2026-11-16 20:39"
+        - cell "待处理":
+          - generic: 待处理
+        - cell "补件 查看详情":
+          - button "补件":
+            - generic: 补件
+          - button "查看详情":
+            - generic: 查看详情
+      - row "2026-0002 未提取到合同号 001-123456 Not provided in source documents CNY 12,000,000.00 2026-11-16 00:25 智能审核中 补件 查看详情":
+        - cell "2026-0002"
+        - cell "未提取到合同号"
+        - cell "001-123456":
+          - generic: 001-123456
+        - cell "Not provided in source documents"
+        - cell "CNY 12,000,000.00"
+        - cell "2026-11-16 00:25"
+        - cell "智能审核中":
+          - generic: 智能审核中
+        - cell "补件 查看详情":
+          - button "补件":
+            - generic: 补件
+          - button "查看详情":
+            - generic: 查看详情
+- dialog:
+  - region "慧眼助手":
+    - complementary:
+      - img "thunderbolt":
+      - strong: 慧眼助手
+      - button "plus 新建会话":
+        - img "plus":
+        - generic: 新建会话
+      - generic: 最近会话
+      - list:
+        - listitem "独立验收：请先按文件名查目录，确认我当前有权访问的《安理会制裁人":
+          - img "history":
+          - generic: 独立验收：请先按文件名查目录，确认我当前有权访问的《安理会制裁人
+          - button "会话操作：独立验收：请先按文件名查目录，确认我当前有权访问的《安理会制裁人":
+            - img "more":
+        - listitem "你能搜到我们会话里的能搜到我们会话里的那个知识库里面的制裁人员名":
+          - img "history":
+          - generic: 你能搜到我们会话里的能搜到我们会话里的那个知识库里面的制裁人员名
+          - button "会话操作：你能搜到我们会话里的能搜到我们会话里的那个知识库里面的制裁人员名":
+            - img "more":
+        - listitem "总结本套材料的问题清单":
+          - img "history":
+          - generic: 总结本套材料的问题清单
+          - button "会话操作：总结本套材料的问题清单":
+            - img "more":
+        - listitem "一小时时限发布验证-20261118":
+          - img "history":
+          - generic: 一小时时限发布验证-20261118
+          - button "会话操作：一小时时限发布验证-20261118":
+            - img "more":
+        - listitem "新会话":
+          - img "history":
+          - generic: 新会话
+          - button "会话操作：新会话":
+            - img "more":
+        - listitem "协作 · 这个怎么解决提款函引用的授信函日期为2023-10-24，卷内授":
+          - img "history":
+          - generic: 协作 · 这个怎么解决提款函引用的授信函日期为2023-10-24，卷内授
+          - button "会话操作：协作 · 这个怎么解决提款函引用的授信函日期为2023-10-24，卷内授":
+            - img "more":
+        - listitem "新会话":
+          - img "history":
+          - generic: 新会话
+          - button "会话操作：新会话":
+            - img "more":
+        - listitem "收款银行位于Bermuda，是否有风险涉及":
+          - img "history":
+          - generic: 收款银行位于Bermuda，是否有风险涉及
+          - button "会话操作：收款银行位于Bermuda，是否有风险涉及":
+            - img "more":
+      - generic: 模型服务就绪
+      - generic "连接状态仅表示服务在线，实际检索以本次返回结果为准":
+        - generic: 个人知识库已连接
+      - generic "连接状态仅表示服务在线，实际检索以本次返回结果为准":
+        - generic: 共享知识库已连接
+    - main:
+      - strong: 独立验收：请先按文件名查目录，确认我当前有权访问的《安理会制裁人
+      - generic: 办公助手
+      - generic "关联审核任务":
+        - combobox "关联审核任务"
+        - generic: 关联审核任务（可选）
+      - button "业务技能":
+        - img "thunderbolt":
+        - generic: 技能库
+      - button "知识库":
+        - img "file-search":
+        - generic: 知识库
+      - button "专家库":
+        - img "team":
+        - generic: 专家库
+      - button "收起慧眼助手":
+        - img "minus":
+      - button "会话成员，共 1 人":
+        - generic: 1 人
+      - generic: 个人会话
+      - log "聊天记录":
+        - img "user":
+        - generic: 试用经办人
+        - generic: 独立验收：请先按文件名查目录，确认我当前有权访问的《安理会制裁人员名单.pdf》。给出资料编号、所在个人库或公共库，并读取第1页，摘录一小段实际记录，附本轮来源引用。只验证文件发现和原文读取，不判断任何现实客户，不重新上传或解析。
+        - img "thunderbolt":
+        - generic: 慧眼助手
+        - generic: 只查知识库 · 未联网搜索
+        - status
+        - button "expanded check-circle 执行完成 · 4 项操作" [expanded]:
+          - img "expanded":
+          - img "check-circle":
+          - text: 执行完成 · 4 项操作
+        - generic: "1"
+        - generic: 只查知识库
+        - generic: 仅使用本轮知识库原文；资料范围：all；不联网
+        - generic: "2"
+        - generic: 生成审核建议
+        - generic: "3"
+        - generic: 查阅个人资料
+        - generic: 本会话已读取个人知识库资料，保持仅本人可见。
+        - generic: "4"
+        - generic: 检索知识库
+        - generic: 已检索 1 条证据
+        - paragraph: 独立验收结果如下：
+        - paragraph:
+          - strong: 1. 文件发现（目录检索）
+        - list:
+          - listitem: 文件名：《安理会制裁人员名单.pdf》
+          - listitem: 资料编号：144e2b4a-fda8-4cf8-b039-1ccd892d7eae
+          - listitem: 所在位置：个人库（personal）。本轮在公共库中未检索到同名文件。
+          - listitem: 状态：ready、可检索；共 1400 个片段、233 段。目录信息仅说明文件身份与状态，不作为正文证据。
+        - paragraph:
+          - strong: 2. 原文读取（第1页）
+          - text: 已成功读取该文件第1页，实际记录摘录如下：
+        - blockquote:
+          - paragraph:
+            - text: "“联合国安全理事会综合名单 … ⽂件⽣成⽇期 : 4 November 2026 … A. 个⼈ … SDi.007 名称 : 1: GEDO 2: HAMDAN 3: AHMED 4: ⽆ 头衔 : ⽆ 职务 : Commander for the North Darfur section of the Rapid Support Forces … 国籍 : 苏丹 … 列⼊名单⽇期 : 24 Feb. 2026 …”"
+            - link "查看依据 E1：安理会制裁人员名单.pdf，第 1 页":
+              - /url: "#assistant-citation-16-E1"
+              - text: "[E1]"
+        - paragraph:
+          - text: 同页还可见另一条个人记录，即 QDi.371 ABD AL-BASET AZZOUZ，列入名单日期为 29 Feb. 2016，修正日期为 24 Nov. 2020
+          - link "查看依据 E1：安理会制裁人员名单.pdf，第 1 页":
+            - /url: "#assistant-citation-16-E1"
+            - text: "[E1]"
+          - text: 。
+        - paragraph:
+          - strong: 3. 补充说明
+        - list:
+          - text: 页面显示，文件生成日期是指用户查阅名单的日期，并非名单最近一次实质性更新的日期；实质性更新信息载于委员会网站
+          - link "查看依据 E1：安理会制裁人员名单.pdf，第 1 页":
+            - /url: "#assistant-citation-16-E1"
+            - text: "[E1]"
+          - text: 。
+          - listitem: 本次只进行了文件发现与第1页原文读取；没有重新上传、没有重新解析，也未对任何现实客户作判断，也未就名单内容作出合规或审批结论。
+          - listitem: 上述摘录仅为该页开头的部分记录，不代表已读全文；第2页及以后内容本轮未读取。
+        - paragraph: 以上为审核辅助意见，不是贷款最终审批决定，请由有权限的审核人员复核。
+        - button "expanded 参考依据 · 1 条" [expanded]:
+          - img "expanded":
+          - generic: 参考依据 · 1 条
+        - list "本轮参考依据，共 1 条":
+          - generic: "[E1]"
+          - strong: 安理会制裁人员名单.pdf
+          - generic: 第 1 页
+          - paragraph: "联合国安全理事会综合名单 ⽂件⽣成⽇期 : 4 November 2026 ⽂件⽣成⽇期是指⽤⼾查阅名单的⽇期，不是制裁名单最近实质性更新⽇期。有关名单实质性更新的信息载于委员会⽹站。 名单的构成 名单由两部分组成，具体如下 : A. 个⼈ B. 实体和其他团体 有关除名的信息⻅以下⽹站 : https://www.un.org/securitycounci"
+          - generic: 安理会制裁人员名单.pdf
+          - button "查看来源":
+            - generic: 查看来源
+        - text: 复制答复
+        - button "复制":
+          - img "copy":
+      - radiogroup "消息发送方式":
+        - radio "问 AI"
+        - generic "问 AI"
+        - radio "查知识库" [checked]
+        - generic "查知识库"
+      - generic: 个人及公共知识库 · 仅查本地资料
+      - generic "查询资料范围":
+        - combobox "查询资料范围"
+        - generic "全部资料"
+      - textbox "查询个人及公共知识库，请描述具体问题…"
+      - button "发送消息" [disabled]:
+        - img "arrow-up":
+      - paragraph: 查询个人及公共知识库；问题与答复保留在当前会话。
+      - status: Enter 发送 · Shift + Enter 换行
+- dialog "知识库":
+  - button "关闭":
+    - img "close":
+  - generic: 知识库
+  - tablist:
+    - tab "个人知识库"
+    - tab "公共知识库" [active] [selected]
+  - tabpanel "公共知识库"
+  - heading "团队公共资料" [level=3]
+  - button "申请加入公共知识库":
+    - generic: 申请加入公共知识库
+  - paragraph: 从个人知识库选择已入库文件提交，Checker 批准后发布。
+  - paragraph: 行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。
+  - generic: 公共知识库已连接
+  - paragraph: 助手按当前会话权限查询资料，实际范围会在输入区显示。
+  - generic: 公共资料目录
+  - button "刷新公共资料":
+    - img "reload":
+    - generic: 刷新
+  - list:
+    - heading "企业经营范围-官方登记查询来源指南-20261119.md" [level=4]
+    - generic: 系统初始化资料
+    - generic: 可检索
+    - generic: 来源：开发初始化（用户授权）
+    - text: 资料编号：
+    - text: a609b574-a04d-4b6a-9b43-bba288af9440
+    - button "复制资料编号 a609b574-a04d-4b6a-9b43-bba288af9440":
+      - img "copy":
+    - generic: 版本 SHA-256：1c033ea5b4bb87460df013a210b3cb4b021c3b774bcaf958b4365ecc60f43f4e
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "official-holidays-2023-2026-development-import.md" [level=4]
+    - generic: 系统初始化资料
+    - generic: 可检索
+    - generic: 来源：开发初始化（用户授权）
+    - text: 资料编号：
+    - text: ab7f3074-27e0-43c5-9293-183b2443ad8c
+    - button "复制资料编号 ab7f3074-27e0-43c5-9293-183b2443ad8c":
+      - img "copy":
+    - generic: 版本 SHA-256：acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "商业合同 - 编造完.pdf" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: b575604b-b616-4794-8472-ba229a05a7b6
+    - button "复制资料编号 b575604b-b616-4794-8472-ba229a05a7b6":
+      - img "copy":
+    - generic: 版本 SHA-256：1985c2a01710dd28d20d574d45cd6a08a6281d26f5c0fb3226a0afa17db86b17
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "backend-invalid-acceptance.pdf" [level=4]
+    - generic: 历史导入
+    - generic: 入库失败
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: 744bff0f-bd8f-4ed5-84d3-f9499d1c9a61
+    - button "复制资料编号 744bff0f-bd8f-4ed5-84d3-f9499d1c9a61":
+      - img "copy":
+    - generic: 版本 SHA-256：30b34fe2be1e4fbb984a28e89efb4d2d689e03f5a4e6147b5351c60a036661a4
+    - list:
+      - button "查看原文" [disabled]:
+        - generic: 查看原文
+    - heading "backend-api-acceptance.pdf" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: bc363373-1316-4576-8297-829a594135fb
+    - button "复制资料编号 bc363373-1316-4576-8297-829a594135fb":
+      - img "copy":
+    - generic: 版本 SHA-256：bac165fa7074a887b92022101035e3772f07378334567d032717788292eacb1b
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "backend-ocr-acceptance.png" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: 2e385c5b-582b-4728-bbb8-1c82c95b309e
+    - button "复制资料编号 2e385c5b-582b-4728-bbb8-1c82c95b309e":
+      - img "copy":
+    - generic: 版本 SHA-256：d08b1f6a614cec0556cd3cb34e9f2116b77f24016bafa671a40b32cd22c47971
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "backend-api-acceptance.pdf" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: b0ec43f4-7fed-4d59-ba08-7df5f060cec9
+    - button "复制资料编号 b0ec43f4-7fed-4d59-ba08-7df5f060cec9":
+      - img "copy":
+    - generic: 版本 SHA-256：2bb8df6dac98a184a23d6f660980cc58efe36b92e31c120cc4a923ee69091fda
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "cn-overseas-loan-banks-2026-72.pdf" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: 4bea728a-0a5c-4aa1-af85-2ee68db3e909
+    - button "复制资料编号 4bea728a-0a5c-4aa1-af85-2ee68db3e909":
+      - img "copy":
+    - generic: 版本 SHA-256：50a86469ae132b8c124ad89e6fdfe64f1c3571ba3e0037df788fe11e7c33850a
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "cn-overseas-loan-banks-2022.pdf" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: 5666d1bf-b866-421b-aff6-49ec142e92af
+    - button "复制资料编号 5666d1bf-b866-421b-aff6-49ec142e92af":
+      - img "copy":
+    - generic: 版本 SHA-256：0bd45491e8d15ebce8f42a25683360af1439f14a3b17509b5617166cc148e92a
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "FOL 贷款用途（流贷+固贷）.docx" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: 2a591ced-cd24-4dcd-918b-58b9c9bc51db
+    - button "复制资料编号 2a591ced-cd24-4dcd-918b-58b9c9bc51db":
+      - img "copy":
+    - generic: 版本 SHA-256：cc405c0750f415856a459a0c8987db044484e26c62b4ea50be0d9131069e82ef
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "贷款用途常见描述.xlsx" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: 27d0c611-2b18-49de-8835-64247411353b
+    - button "复制资料编号 27d0c611-2b18-49de-8835-64247411353b":
+      - img "copy":
+    - generic: 版本 SHA-256：f7bf2e4f87d4d6c5ad30982fa502fe8008c1be86d64289cc048d273ffa4ae6fc
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "贷款文件比对要求.xlsx" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: fabeafdb-6318-4b1e-bb39-ecd928c88814
+    - button "复制资料编号 fabeafdb-6318-4b1e-bb39-ecd928c88814":
+      - img "copy":
+    - generic: 版本 SHA-256：53b8e61b2d6f8aa9038a3d6cfd6ae7476b7b926f05ff9d4c0a42d7c21d0bd490
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "贷款文件比对要求- V2 20261013.xlsx" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: e1433f17-d1e2-4089-bfc1-9ffe9c050e8f
+    - button "复制资料编号 e1433f17-d1e2-4089-bfc1-9ffe9c050e8f":
+      - img "copy":
+    - generic: 版本 SHA-256：69787e4511feeaad3ae5c3ca879f85f02369e8a777da58ff946068c0457ed8bb
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+    - heading "backend-acceptance.txt" [level=4]
+    - generic: 历史导入
+    - generic: 可检索
+    - generic: 来源：历史共享导入
+    - text: 资料编号：
+    - text: cb5b899a-dee0-4458-97ea-d96095d807d8
+    - button "复制资料编号 cb5b899a-dee0-4458-97ea-d96095d807d8":
+      - img "copy":
+    - generic: 版本 SHA-256：96581973f96fc77049cd522ecae2b1fc1a50b233c9c1a587fe303020ccecf663
+    - list:
+      - button "查看原文":
+        - generic: 查看原文
+  - paragraph: 公共资料请在关联任务或协作会话中查询。
