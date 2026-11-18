@@ -261,6 +261,12 @@ def _rag_search(
             warnings.append(warning)
 
     for index, item in enumerate(result.get("evidence", []), start=1):
+        version = None
+        if not personal and 'shared_knowledge_documents' in context:
+            version = next((doc for doc in context['shared_knowledge_documents']
+                            if doc['document_id'] == item.get('document_id')), None)
+            if version is None:
+                continue
         qualifications = []
         if result.get('evidence_status') in {'insufficient', 'clarification'}:
             qualifications.append('检索覆盖未完整核实，仅供参考，不能据此生成确定性审核结论')
@@ -272,6 +278,8 @@ def _rag_search(
             text = '【知识库候选提示：' + '；'.join(qualifications) + '】\n' + text
         hits.append({
             "type": "knowledge",
+            'library': 'personal' if personal else 'shared',
+            **({'content_sha256': version['content_sha256']} if version else {}),
             "id": str(item.get("chunk_id") or item.get("id") or item.get("document_id") or f"kb-{index}"),
             "text": text,
             "source": str(item.get("document_name") or item.get("source_name") or item.get("title") or "知识库"),
@@ -398,6 +406,9 @@ async def run_agent_events(
             retrieved = ([] if knowledge_only else search_evidence(context, message)
                          if full_task_reader else await asyncio.to_thread(_rag_search, context, message, retrieval_warnings))
             evidence = prepare_evidence(retrieved, context.get("expert_candidates", []))
+            if any(item.get('library') == 'personal' for item in evidence):
+                yield {'event': 'step', 'step': {'key': 'personal-knowledge-accessed', 'label': '查阅个人资料',
+                    'detail': '本会话已读取个人知识库资料，保持仅本人可见。', 'status': 'completed'}}
             if (full_task_reader or len(context.get('documents', [])) + len(context.get('results', [])) > 7
                     or len(evidence) < len(retrieved) + len(context.get('expert_candidates', []))
                     or any(len(str(item.get('text') or '')) > 4000 for item in retrieved)):
@@ -456,7 +467,7 @@ async def run_agent_events(
                                 answer = '本轮检索到了资料，但未形成带有效原文引用的答复，请缩小问题范围后重试。'
                             yield {"event": "step", "step": {"key": "citation-warning-missing",
                                    "label": "答复依据提示", "detail": "本轮已读取材料，但答复未标明具体引用；请人工核实，不将候选材料视为已核实依据。", "status": "error"}}
-                        if knowledge_only and (not tool_used or not evidence):
+                        if knowledge_only and (not tool_used or (not evidence and not event.get('knowledge_directory_read'))):
                             answer = ('本轮知识库检索未完成，未取得可引用依据，请稍后重试。' if event.get('knowledge_failed') or not tool_used
                                       else '在本轮所选知识库范围内未查到可引用的原文依据，暂时无法据此回答；这不代表不存在相关规定。')
                             citations = []
@@ -477,6 +488,7 @@ async def run_agent_events(
                             "tool": {
                                 "name": "rag_search" if knowledge_only else event.get('tool', {}).get('name', 'read_authorized_evidence'),
                                 "status": status if status in {"running", "completed", "error"} else "error",
+                                'personal_accessed': event.get('tool', {}).get('personal_accessed') is True,
                                 **({'result_count': (event.get('tool', {}).get('result_count', 0) if knowledge_only or event.get('tool', {}).get('name') == 'rag_search'
                                                  else sum(bool(item.get('reference_id')) for item in evidence))}
                                    if knowledge_only or event.get('tool', {}).get('name') != 'file_workspace' else {}),
@@ -529,10 +541,19 @@ def _prepare_assistant_turn(
             context.update(task_context(task, db))
     context.update(source_policy=source_policy, knowledge_scope=knowledge_scope)
     from .assistant_collaboration import is_shared
-    # Unlinked rooms cannot later invite members or switch to a shared task.
-    # Task-linked rooms always use public rules, including before an invitation.
-    context["rag_user_id"] = (user.id if session.task_code is None and session.user_id == user.id
-                              and not is_shared(db, session.id) else None)
+    # Personal evidence is only available to the owner in a private room;
+    # invited/shared rooms keep public knowledge only. Business initial review
+    # has its separate public-only adapter and never uses this chat identity.
+    context["rag_user_id"] = (user.id if session.user_id == user.id
+                              and not is_shared(db, session.id)
+                              and personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL
+                              and personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN.get_secret_value() else None)
+    from .assistant_rag_catalog import live_shared_catalog
+    try:
+        context['shared_knowledge_documents'] = live_shared_catalog(db)
+    except Exception:
+        context['shared_knowledge_documents'] = []
+        context['shared_knowledge_unavailable'] = True
     citations: list[dict[str, Any]] = []
     conversation = []
     for item in session.messages[-12:]:
@@ -651,6 +672,11 @@ async def stream_assistant(
             yield event
         elif event.get("event") == "tool" and event.get("tool"):
             tool = event["tool"]
+            if tool.get('personal_accessed') is True:
+                private_step = {'key': 'personal-knowledge-accessed', 'label': '查阅个人资料',
+                    'detail': '本会话已读取个人知识库资料，保持仅本人可见。', 'status': 'completed'}
+                runtime_steps[private_step['key']] = private_step
+                yield {'event': 'step', 'step': private_step}
             tool_status = tool.get("status")
             tool_steps[tool["name"]] = {
                 "key": f"tool:{tool['name']}",

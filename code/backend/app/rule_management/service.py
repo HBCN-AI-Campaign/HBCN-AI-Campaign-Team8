@@ -108,12 +108,19 @@ def save_revision(db, rule_id, edit: RuleEdit, actor):
     editable = edit.model_dump(mode="json", exclude={"expected_version", "reason"})
     if edit.data_dependencies:
         from ..assistant_rag_submissions import validate_published_document
+        from ..assistant_rag_catalog import trusted_shared_document
         former = {item["document_id"]: item for item in current.get("data_dependencies") or []}
         for item, saved in zip(edit.data_dependencies, editable["data_dependencies"]):
             document_id = str(item.document_id)
             previous = former.get(document_id, {})
             expected_sha = item.content_sha256 or previous.get("content_sha256")
             published = validate_published_document(db, document_id, expected_sha)
+            if published is None:
+                import httpx
+                try:
+                    published = trusted_shared_document(db, document_id, expected_sha)
+                except (httpx.HTTPError, ValueError):
+                    raise ValueError("公共资料目录暂时无法读取，请稍后重新保存") from None
             if published is None:
                 raise ValueError("绑定的公共资料尚未发布或版本已变化，请从公共资料目录重新选择")
             saved["content_sha256"] = expected_sha or published.content_sha256

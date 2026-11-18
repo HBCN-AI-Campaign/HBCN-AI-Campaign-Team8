@@ -14,6 +14,8 @@ KNOWLEDGE_INSTRUCTIONS = (
     '直接给出清晰简洁的回答，说明适用条件；不要堆砌整段原文，不输出思维链或工具参数。'
     '面向业务人员使用业务名称和自然语言，不直接输出内部规则标识、数据库批次或运行编号、字段名、状态或枚举代码；准确保留事实、风险和未决含义，不改写判断。'
     '原件名称、原件真实业务编号、真实页码和本轮工具提供的 [E编号] 引用必须保留。'
+    '问某个文件是否存在、文件名称或资料编号时，先用rag_search的directory按名称/UUID查目录；不能用正文无命中推断文件不存在。'
+    '目录可发现本轮获授权个人库和公共库，选定library与document_id后用read读原文或search限定正文；目录项本身不是正文证据。'
 )
 
 
@@ -29,8 +31,17 @@ def knowledge_config(context: dict) -> dict:
             raise ValueError('共享知识库尚未配置')
         headers = {'Authorization': f'Bearer {settings.RAG_SERVICE_TOKEN}', 'Accept': 'application/json'}
         library = 'shared'
-    return {'base_url': base, 'headers': headers, 'library': library,
-            'scope': context.get('knowledge_scope', 'all')}
+    result = {'base_url': base, 'headers': headers, 'library': library,
+              'scope': context.get('knowledge_scope', 'all')}
+    if library == 'personal' and settings.RAG_BASE_URL and settings.RAG_SERVICE_TOKEN:
+        result['shared'] = {'base_url': settings.RAG_BASE_URL.rstrip('/'),
+            'headers': {'Authorization': f'Bearer {settings.RAG_SERVICE_TOKEN}', 'Accept': 'application/json'},
+            'library': 'shared', 'scope': context.get('knowledge_scope', 'all')}
+    shared = result.get('shared') or (result if library == 'shared' else None)
+    if shared is not None and 'shared_knowledge_documents' in context:
+        shared['documents'] = context['shared_knowledge_documents']
+        shared['unavailable'] = context.get('shared_knowledge_unavailable', False)
+    return result
 
 
 def knowledge_evidence(items: list, config: dict, existing: list | None = None) -> list[dict]:
@@ -49,10 +60,20 @@ def knowledge_evidence(items: list, config: dict, existing: list | None = None) 
         if scope not in {'law', 'business_rules', 'project_design'} or config['scope'] not in {'all', scope}:
             raise ValueError('Knowledge evidence scope mismatch')
         doc_id = quote(item['document_id'], safe='')
-        root = '/api/assistant/v1/rag/' + ('library/' if config['library'] == 'shared' else '') + f'documents/{doc_id}'
+        library = item.get('library', config['library'])
+        allowed = {config['library'], *([config['shared']['library']] if config.get('shared') else [])}
+        if library not in allowed:
+            raise ValueError('Knowledge evidence library mismatch')
+        shared = config.get('shared') or (config if config['library'] == 'shared' else None)
+        if library == 'shared' and shared is not None and 'documents' in shared:
+            if not any(doc['document_id'] == item['document_id'] and doc['content_sha256'] == item.get('content_sha256')
+                       for doc in shared['documents']):
+                raise ValueError('Knowledge evidence is outside public directory version')
+        root = '/api/assistant/v1/rag/' + ('library/' if library == 'shared' else '') + f'documents/{doc_id}'
         chunk = str(item.get('chunk_id') or '')
         hits.append({**{key: item.get(key) for key in ('id', 'text', 'source', 'page', 'document_id')},
                      'type': 'knowledge', 'chunk_id': chunk or None,
+                     'library': library, 'content_sha256': item.get('content_sha256'),
                      'source_url': root + '/source',
                      'reader_url': root + '/content' + (f'?chunk_id={quote(chunk, safe="")}' if chunk else '')})
     added = prepare_evidence(hits, [])

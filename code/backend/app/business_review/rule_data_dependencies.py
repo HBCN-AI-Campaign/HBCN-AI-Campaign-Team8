@@ -130,10 +130,16 @@ def load_rule_data_dependency(dependency: dict, task, *, rule: dict | None = Non
     if not isinstance(expected_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_sha):
         raise DependencyUnavailable("规则缺少已冻结的公共资料版本")
     from ..assistant_rag_submissions import validate_published_document
+    from ..assistant_rag_catalog import trusted_shared_document
     from ..database import SessionLocal
 
     with SessionLocal() as db:
         submission = validate_published_document(db, document_id, expected_sha)
+        if submission is None:
+            try:
+                submission = trusted_shared_document(db, document_id, expected_sha)
+            except (httpx.HTTPError, ValueError):
+                raise DependencyUnavailable("公共资料目录暂时无法读取，请稍后重试") from None
         if submission is None:
             raise DependencyUnavailable("绑定的公共资料未发布，或其资料编号/版本已变化")
         title = submission.title

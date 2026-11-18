@@ -1,6 +1,6 @@
 import { AssistantLibrarySurface as Drawer } from './AssistantLibrarySurface'
 import {useEffect,useRef,useState} from 'react'
-import {Alert,Badge,Button,Empty,Input,List,Modal,Select,Space,Tabs,Tag,Timeline,Upload} from 'antd'
+import {Alert,Badge,Button,Empty,Input,List,Modal,Select,Space,Tabs,Tag,Timeline,Typography,Upload} from 'antd'
 import {ArrowLeftOutlined,FileTextOutlined,PlusOutlined,ReloadOutlined,UploadOutlined} from '@ant-design/icons'
 import {useAuthStore} from '@/stores/auth'
 import {ragApi,isRagLocator,ragScopeOptions,type PublicRagDocument,type PublicRagSubmission,type RagContent,type RagDocument,type RagScope,type RagSource} from './ragApi'
@@ -11,6 +11,10 @@ export {documentStatus} from './knowledgeState'
 
 const failure=(e:unknown)=>e instanceof Error?e.message:'知识库请求失败'
 const qualityReminder='部分内容尚未与原件核对'
+
+function DocumentIdentifier({id}:{id:string}){
+ return <div>资料编号：<Typography.Text style={{overflowWrap:'anywhere',userSelect:'all'}} copyable={{text:id,tooltips:[`复制资料编号 ${id}`,'编号已复制']}}>{id}</Typography.Text></div>
+}
 
 /** Reuses the authenticated locator as supplied; shared citations never become personal IDs. */
 export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>void}){
@@ -47,6 +51,8 @@ export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>v
  },[source.document_id,source.reader_url,source.source_url,source.chunk_id,version])
  return <Modal open title={source.document_name||content?.document?.name||'知识库来源'} footer={null} width={1100} onCancel={onClose} className="hy-knowledge-source">
    <div>
+     {source.document_id&&<DocumentIdentifier id={source.document_id}/>}
+     {content?.document?.sha256&&<p style={{overflowWrap:'anywhere'}}>版本 SHA-256：{content.document.sha256}</p>}
      {error&&<Alert type="error" message={error} action={<Button size="small" onClick={()=>setVersion(v=>v+1)}>重试</Button>}/>}
      {content?.document&&needsQualityCheck(content.document)&&<Alert type="warning" message={qualityReminder} description="原件图像与解析文字可能存在差异，请结合原文使用。"/>}
      <div className="kl-source-columns">
@@ -90,6 +96,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
    finally{if(request===workflowRequest.current)setWorkflowLoading(false)}
  }
  useEffect(()=>{void refreshWorkflow();return()=>{workflowRequest.current++}},[open,library,role,userId])
+ useEffect(()=>{setSource(null);setMySubmissions([]);setSubmissions([]);setRejecting(null);setSubmitNotice('')},[userId])
  useEffect(()=>{
    if(!open){setSource(null);setUploadOpen(false)}
  },[open])
@@ -99,7 +106,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const detail=docs.find(doc=>doc.id===selected)||(receiptDocument?.id===selected?receiptDocument:undefined)
  const currentSubmission=detail?mySubmissions.find(item=>item.personal_document_id===detail.id):undefined
  const showDetail=library==='personal'&&Boolean(selected)
- const visible=docs.filter(doc=>(scope==='all'||doc.scope===scope)&&nameOf(doc).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&(status==='all'||status==='ready'&&searchableDocument(doc)||status==='processing'&&processing(doc)||status==='failed'&&doc.state==='failed'||status==='other'&&!processing(doc)&&!searchableDocument(doc)))
+ const visible=docs.filter(doc=>(scope==='all'||doc.scope===scope)&&`${nameOf(doc)} ${doc.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&(status==='all'||status==='ready'&&searchableDocument(doc)||status==='processing'&&processing(doc)||status==='failed'&&doc.state==='failed'||status==='other'&&!processing(doc)&&!searchableDocument(doc)))
  const openSource=(doc:RagDocument)=>setSource({document_id:doc.id,document_name:nameOf(doc)})
  const filtered=Boolean(query.trim())||scope!=='all'||status!=='all'
  const canApply=role==='operator'||role==='reviewer'
@@ -143,9 +150,9 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        {canApply&&<><Button onClick={()=>{setLibrary('personal');setSelected(null)}}>申请加入公共知识库</Button><p className="hy-muted">从个人知识库选择已入库文件提交，Checker 批准后发布。</p></>}
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
        <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'公共知识库已连接':sharedAvailable===false?'公共知识库暂不可用':'公共知识库连接状态待确认'}/>
-       <p className="hy-muted">任务及协作会话查询公共资料；个人会话查询个人资料。实际范围会在输入区显示。</p>
-       <div className="kl-search"><span>已批准的公共资料</span><Button aria-label="刷新公共资料" icon={<ReloadOutlined/>} loading={workflowLoading} onClick={()=>void refreshWorkflow()}>刷新</Button></div>
-       <List loading={workflowLoading} dataSource={publicDocs} locale={{emptyText:<Empty description="暂无已批准的公共资料"/>}} renderItem={item=><List.Item actions={[<Button key="source" disabled={item.status!=='published'} onClick={()=>setSource({document_id:item.document_id,document_name:item.title,reader_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/content`,source_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/source`})}>查看原文</Button>]}><List.Item.Meta title={item.title} description={<><Tag color={item.status==='published'?'green':'orange'}>{item.status==='published'?'已发布':'暂不可用'}</Tag><div>资料编号：{item.document_id}</div><div>版本 SHA-256：{item.content_sha256}</div></>}/></List.Item>}/>
+       <p className="hy-muted">助手按当前会话权限查询资料，实际范围会在输入区显示。</p>
+       <div className="kl-search"><span>公共资料目录</span><Button aria-label="刷新公共资料" icon={<ReloadOutlined/>} loading={workflowLoading} onClick={()=>void refreshWorkflow()}>刷新</Button></div>
+       <List loading={workflowLoading} dataSource={publicDocs} locale={{emptyText:<Empty description="暂无公共资料"/>}} renderItem={item=><List.Item actions={[<Button key="source" disabled={item.state==='failed'||item.state==='withdrawn'} onClick={()=>setSource({document_id:item.document_id,document_name:item.title,reader_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/content`,source_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/source`})}>查看原文</Button>]}><List.Item.Meta title={item.title} description={<><Tag>{(item.source_kind||item.origin)==='system'?'系统初始化资料':item.source_kind==='published'?'已审批公共资料':(item.source_kind||item.origin)==='legacy'?'历史导入':'公共资料'}</Tag><Tag color={item.retrievable===true?'green':'orange'}>{item.retrievable===true?'可检索':item.state==='failed'?'入库失败':item.retrievable===false?'暂不可检索':'检索状态待确认'}</Tag>{item.origin&&<div>来源：{item.origin}</div>}<DocumentIdentifier id={item.document_id}/><div>版本 SHA-256：{item.content_sha256}</div></>}/></List.Item>}/>
        {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询公共资料</Button>
          : <p className="hy-muted">公共资料请在关联任务或协作会话中查询。</p>}
      </section>:<>
@@ -159,6 +166,8 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
      </div>
      {detail?<>
        <h2 className="kl-detail-name">{nameOf(detail)}</h2><Tag color={documentStatus(detail).color}>{documentStatus(detail).label}</Tag>
+       <DocumentIdentifier id={detail.id}/>
+       {detail.sha256&&<p style={{overflowWrap:'anywhere'}}>版本 SHA-256：{detail.sha256}</p>}
        <p className="kl-detail-guidance">{documentGuidance(detail)}</p>
        {!docs.some(doc=>doc.id===detail.id)&&<Alert type="info" message="列表暂未同步此文件，当前显示服务接收回执。"/>}
        <p className="hy-muted">{ragScopeOptions.find(item=>item.value===detail.scope)?.label||detail.scope||'资料范围未返回'} · {typeof detail.page_count==='number'?detail.page_count+' 页':detail.section_count?detail.section_count+' 个章节':'页数未返回'} · {typeof detail.chunk_count==='number'?detail.chunk_count+' 个片段':'片段数未返回'}</p>
@@ -182,10 +191,10 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        </Space>
      </>:selected?<Empty description={loading?'正在同步文件状态…':'本次列表未找到该文件，请返回文件列表核对。'}/>:<>
        <div className="kl-overview"><div><strong>{loaded?docs.length:'—'}</strong><span>个人文件</span></div><div><strong>{loaded?docs.filter(searchableDocument).length:'—'}</strong><span>可检索</span></div><div><strong>{loaded?docs.filter(processing).length:'—'}</strong><span>处理中</span></div></div>
-       <div className="kl-search"><Input.Search aria-label="搜索库内文件名" placeholder="搜索库内文件名" allowClear value={query} onChange={event=>setQuery(event.target.value)}/><Button aria-label="文件入库" type="primary" icon={<PlusOutlined/>} disabled={uploading} onClick={()=>setUploadOpen(true)}>文件入库</Button><Button aria-label="刷新文件列表" icon={<ReloadOutlined/>} loading={loading} onClick={()=>void refresh()}/></div>
+       <div className="kl-search"><Input.Search aria-label="搜索库内文件名" placeholder="文件名或资料编号" allowClear value={query} onChange={event=>setQuery(event.target.value)}/><Button aria-label="文件入库" type="primary" icon={<PlusOutlined/>} disabled={uploading} onClick={()=>setUploadOpen(true)}>文件入库</Button><Button aria-label="刷新文件列表" icon={<ReloadOutlined/>} loading={loading} onClick={()=>void refresh()}/></div>
        <Space className="kl-filter" wrap><Select aria-label="文件资料范围" value={scope} onChange={setScope} options={[{value:'all',label:'全部范围'},...ragScopeOptions]} style={{width:155}}/><Select aria-label="入库状态" value={status} onChange={setStatus} options={[{value:'all',label:'全部状态'},{value:'ready',label:'可检索'},{value:'processing',label:'处理中'},{value:'failed',label:'入库失败'},{value:'other',label:'其他状态'}]} style={{width:130}}/></Space>
        {loaded&&<p className="kl-list-count">当前显示 {visible.length} / {docs.length} 个文件；上方统计包含全部范围与状态。</p>}
-       <List className="kl-documents" loading={loading} dataSource={visible} locale={{emptyText:loadError?'文档列表尚未同步，请重新加载':!loaded?'正在读取文件列表…':filtered?'没有符合当前搜索或筛选条件的文件':'个人知识库还没有文件'}} renderItem={doc=><List.Item actions={[<Button key="details" size="small" onClick={()=>setSelected(doc.id)}>详情</Button>,...(canApply?[applicationButton(doc)]:[])]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={<span className="kl-filename" title={nameOf(doc)}>{nameOf(doc)}</span>} description={<><span>{ragScopeOptions.find(item=>item.value===doc.scope)?.label||doc.scope}</span><Tag color={documentStatus(doc).color}>{documentStatus(doc).label}</Tag>{needsQualityCheck(doc)&&<Tag color="orange">待原文核对</Tag>}{doc.state==='failed'&&<p className="kl-row-error">{doc.error||'服务未提供具体失败原因，请查看详情。'}</p>}</>}/></List.Item>}/>
+       <List className="kl-documents" loading={loading} dataSource={visible} locale={{emptyText:loadError?'文档列表尚未同步，请重新加载':!loaded?'正在读取文件列表…':filtered?'没有符合当前搜索或筛选条件的文件':'个人知识库还没有文件'}} renderItem={doc=><List.Item actions={[<Button key="details" size="small" onClick={()=>setSelected(doc.id)}>详情</Button>,...(canApply?[applicationButton(doc)]:[])]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={<span className="kl-filename" title={nameOf(doc)}>{nameOf(doc)}</span>} description={<><DocumentIdentifier id={doc.id}/><span>{ragScopeOptions.find(item=>item.value===doc.scope)?.label||doc.scope}</span><Tag color={documentStatus(doc).color}>{documentStatus(doc).label}</Tag>{needsQualityCheck(doc)&&<Tag color="orange">待原文核对</Tag>}{doc.state==='failed'&&<p className="kl-row-error">{doc.error||'服务未提供具体失败原因，请查看详情。'}</p>}</>}/></List.Item>}/>
      </>}
      </>}
    </Drawer>

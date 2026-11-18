@@ -94,6 +94,32 @@ async function send(text = '你好') {
   fireEvent.click(screen.getByRole('button', { name: '发送消息' }))
 }
 
+it.each([
+  { knowledge_libraries: ['personal','shared'] as Array<'personal'|'shared'>, label: '个人及公共知识库' },
+  { knowledge_libraries: ['shared'] as Array<'personal'|'shared'>, label: '公共知识库' },
+  { knowledge_libraries: undefined, label: '当前会话可见资料（以服务回执为准）' },
+])('uses server knowledge_libraries for a task session: $label',async({knowledge_libraries,label})=>{
+  const room={...session,task_code:'TASK-1',knowledge_libraries,messages:[]}
+  vi.mocked(assistantApi.sessions).mockResolvedValue([room])
+  vi.mocked(assistantApi.session).mockResolvedValue(room)
+  mount('/assistant?session_id=7&task_code=TASK-1')
+  await waitFor(()=>expect(assistantApi.session).toHaveBeenCalledWith(7))
+  fireEvent.click(screen.getByRole('radio',{name:'查知识库'}))
+  expect(await screen.findByText(`${label} · 仅查本地资料`)).toBeTruthy()
+})
+
+it('shows and removes a freshly selected skill absent from the initial skills cache',async()=>{
+  vi.mocked(assistantApi.skills).mockResolvedValue([])
+  mount()
+  await waitFor(()=>expect(assistantApi.skills).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button',{name:'业务技能'}))
+  fireEvent.click(await screen.findByRole('button',{name:'选择风险梳理'}))
+  expect(await screen.findByText(/本轮技能/)).toBeTruthy()
+  const tag=screen.getByText('风险梳理')
+  fireEvent.click(tag.closest('.ant-tag')!.querySelector('.ant-tag-close-icon')!)
+  expect(screen.queryByText(/本轮技能/)).toBeNull()
+})
+
 describe('React assistant user flows with real Ant Design X components', () => {
   it.each([['问 AI', true], ['发给成员', true], ['问 AI', false], ['发给成员', false]] as const)('clears only the acknowledged draft: %s, edited=%s', async (mode, edited) => {
     const sharedRoom = { ...session, shared: true, can_manage: true, messages: [] }

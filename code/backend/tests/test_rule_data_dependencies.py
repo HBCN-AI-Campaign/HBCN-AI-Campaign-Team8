@@ -16,6 +16,7 @@ class RuleDataDependencyTests(unittest.TestCase):
         dependency = {"document_id": DOCUMENT_ID, "content_sha256": CONTENT_SHA,
             "purpose": "sanctions check", "applicability": "current review date"}
         with patch("app.assistant_rag_submissions.validate_published_document", return_value=None), \
+             patch("app.assistant_rag_catalog.trusted_shared_document", return_value=None), \
              patch("app.database.SessionLocal") as session_local, \
              patch("app.business_review.rule_data_dependencies.httpx.get") as get:
             session_local.return_value.__enter__ = Mock()
@@ -23,6 +24,34 @@ class RuleDataDependencyTests(unittest.TestCase):
             with self.assertRaisesRegex(DependencyUnavailable, "未发布"):
                 load_rule_data_dependency(dependency, SimpleNamespace(documents=[]))
             get.assert_not_called()
+
+    def test_historical_shared_exact_version_is_loaded_without_approval(self):
+        dependency = {"document_id": DOCUMENT_ID, "content_sha256": CONTENT_SHA}
+        session = Mock()
+        session.__enter__ = Mock(return_value=session)
+        session.__exit__ = Mock(return_value=False)
+        expected = {"document_id": DOCUMENT_ID, "content_sha256": CONTENT_SHA, "status": "loaded"}
+        with patch("app.assistant_rag_submissions.validate_published_document", return_value=None), \
+             patch("app.assistant_rag_catalog.trusted_shared_document",
+                   return_value=SimpleNamespace(title="历史共享规则")) as trusted, \
+             patch("app.database.SessionLocal", return_value=session), \
+             patch("app.business_review.rule_data_dependencies._retrieve_bound_document",
+                   return_value=expected) as retrieve:
+            task = SimpleNamespace(documents=[])
+            self.assertEqual(load_rule_data_dependency(dependency, task), expected)
+            trusted.assert_called_once_with(session, DOCUMENT_ID, CONTENT_SHA)
+            retrieve.assert_called_once_with(dependency, task, {}, DOCUMENT_ID, CONTENT_SHA, "历史共享规则")
+
+    def test_shared_catalog_failure_is_reported_as_dependency_unavailable(self):
+        session = Mock()
+        session.__enter__ = Mock(return_value=session)
+        session.__exit__ = Mock(return_value=False)
+        with patch("app.assistant_rag_submissions.validate_published_document", return_value=None), \
+             patch("app.assistant_rag_catalog.trusted_shared_document", side_effect=ValueError("unconfigured")), \
+             patch("app.database.SessionLocal", return_value=session):
+            with self.assertRaisesRegex(DependencyUnavailable, "目录暂时无法读取"):
+                load_rule_data_dependency({"document_id": DOCUMENT_ID, "content_sha256": CONTENT_SHA},
+                                          SimpleNamespace(documents=[]))
 
     def test_exact_retrieval_checks_id_sha_and_returns_source_receipt(self):
         dependency = {"document_id": DOCUMENT_ID, "content_sha256": CONTENT_SHA,

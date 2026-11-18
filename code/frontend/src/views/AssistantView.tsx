@@ -5,7 +5,7 @@ import { Alert, App, Badge, Button, Collapse, Drawer, Dropdown, Empty, Popover, 
 import { CheckCircleOutlined, CloseCircleOutlined, CloseOutlined, ExpandOutlined, ShrinkOutlined, InfoCircleOutlined, PaperClipOutlined, StopOutlined, DeleteOutlined, DownOutlined, FileSearchOutlined, FileTextOutlined, HistoryOutlined, LoadingOutlined, MailOutlined, MoreOutlined, MinusOutlined, PlusOutlined, ReloadOutlined, TeamOutlined, ThunderboltOutlined, TranslationOutlined, UserOutlined } from '@ant-design/icons'
 import { renderMarkdownWithEvidence } from '@/assistant/markdown'
 import { useAssistant } from '@/assistant/useAssistant'
-import type { AssistantCitation, AssistantMessage } from '@/assistant/types'
+import type { AssistantCitation, AssistantMessage, AssistantSkill } from '@/assistant/types'
 import PdfSourceViewer from '@/components/PdfSourceViewer'
 import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
@@ -278,6 +278,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const [showJumpToLatest, setShowJumpToLatest] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [skillsOpen, setSkillsOpen] = useState(false)
+  const [chosenSkill, setChosenSkill] = useState<AssistantSkill | undefined>()
   const [collaborationOpen, setCollaborationOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [messageMode, setMessageMode] = useState('问 AI')
@@ -298,14 +299,19 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const pendingRouteSession = useRef<string | null>(null)
   const disabled = assistant.loading || assistant.switching || assistant.sending
   const activeSession = assistant.sessions.find((item) => item.id === assistant.activeId)
-  const knowledgeLibrary = assistant.taskCode || assistant.shared ? '共享知识库' : '个人知识库'
-  const activeSkill = assistant.skills.find((skill) => skill.id === assistant.skillId)
+  const libraries = activeSession?.knowledge_libraries
+  const knowledgeLibrary = libraries?.includes('personal') && libraries.includes('shared') ? '个人及公共知识库'
+    : libraries?.includes('shared') ? '公共知识库' : libraries?.includes('personal') ? '个人知识库'
+      : '当前会话可见资料（以服务回执为准）'
+  const activeSkill = chosenSkill?.id === assistant.skillId ? chosenSkill
+    : assistant.skills.find((skill) => skill.id === assistant.skillId)
   const requestedSession = floating?null:query.get('session_id')
   const waitingForRun = Boolean(assistant.activeRun) && !(assistant.shared && messageMode === '发给成员')
   const visibleError = stopError?.sessionId === assistant.activeId ? stopError.message : assistant.error
   const clearError = () => { setStopError(null); assistant.setError('') }
 
   useEffect(() => { setStopError(null) }, [assistant.activeId, assistant.activeRun?.id])
+  useEffect(() => { setChosenSkill(undefined) }, [userId])
 
   useEffect(() => {
     if (!workbench) return
@@ -615,7 +621,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
               <Tooltip title="Enter 发送，Shift + Enter 换行。引用不会自动发送；可将答复带入输入框修改后再发给协作成员。附件支持 PDF、Excel、CSV、TXT、JSON，暂不支持图片。聊天仅解释，不操作审核流程。"><Button type="text" size="small" aria-label="输入与引用说明" icon={<InfoCircleOutlined />} /></Tooltip>
               <span className="hy-composer-send">{assistant.sending ? <LoadingButton aria-label="停止运行" title="停止运行" /> : <SendButton aria-label="发送消息" title={waitingForRun ? '请等待当前运行完成' : '发送消息'} disabled={!draft.trim() || disabled || waitingForRun || uploadingAttachment} />}</span>
             </div> : undefined}
-            header={<div className="hy-sender-options"><Segmented size="small" aria-label="消息发送方式" options={assistant.shared?['问 AI','发给成员','查知识库']:['问 AI','查知识库']} value={messageMode} onChange={(value) => setMessageMode(String(value))} disabled={assistant.sending} />{messageMode === '查知识库' && <span className="hy-muted">{assistant.taskCode||assistant.shared?'共享知识库':'个人知识库'} · 仅查本地资料</span>}{messageMode === '查知识库' && <Select aria-label="查询资料范围" size="small" value={knowledgeScope} options={[{value:'all',label:'全部资料'},...ragScopeOptions]} onChange={setKnowledgeScope} disabled={assistant.sending} />}{activeSkill && messageMode==='问 AI' && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
+            header={<div className="hy-sender-options"><Segmented size="small" aria-label="消息发送方式" options={assistant.shared?['问 AI','发给成员','查知识库']:['问 AI','查知识库']} value={messageMode} onChange={(value) => setMessageMode(String(value))} disabled={assistant.sending} />{messageMode === '查知识库' && <span className="hy-muted">{knowledgeLibrary} · 仅查本地资料</span>}{messageMode === '查知识库' && <Select aria-label="查询资料范围" size="small" value={knowledgeScope} options={[{value:'all',label:'全部资料'},...ragScopeOptions]} onChange={setKnowledgeScope} disabled={assistant.sending} />}{activeSkill && messageMode==='问 AI' && <span className="hy-selected-skill"><ThunderboltOutlined /> 本轮技能：<Tag closable onClose={() => assistant.setSkillId(undefined)}>{activeSkill.name}</Tag></span>}</div>}
           />
           {messageMode === '查知识库' && <p className="hy-knowledge-query-note">查询{knowledgeLibrary}；问题与答复保留在当前会话{assistant.shared ? '，会话成员可见' : ''}。</p>}
           <div className={`hy-composer-footer ${workbench ? 'hy-workbench-footer' : ''}`}><span role="status">{assistant.sending ? '正在处理；离开页面后可在会话记录中恢复，点击停止会取消运行' : waitingForRun ? '正在恢复本轮执行，请等待完成或先停止运行' : 'Enter 发送 · Shift + Enter 换行'}</span><span>审核结论须由有权限人员确认</span></div>
@@ -631,7 +637,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
         disabled={disabled}
         selectedSkillId={assistant.skillId}
         onClose={() => workbench ? backToChat() : setSkillsOpen(false)}
-        onChoose={(skill) => assistant.setSkillId(skill?.id)}
+        onChoose={(skill) => { setChosenSkill(skill); assistant.setSkillId(skill?.id) }}
         onRefreshSkills={assistant.refreshSkills}
       />
         </div>

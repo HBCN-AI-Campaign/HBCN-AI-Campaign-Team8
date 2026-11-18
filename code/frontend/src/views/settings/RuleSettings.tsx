@@ -256,7 +256,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                 {items.map(item => {
                   const current = form.getFieldValue(['data_dependencies', item.name, 'document_id'])
                   const historical = (selected?.data_dependencies || []).find(dep => dep.document_id === current)
-                  const options = sharedDocuments.filter(document => document.status === 'published').map(document => ({
+                  const options = sharedDocuments.filter(document => document.status === 'published' && document.retrievable !== false && !['failed','withdrawn','quarantined'].includes(document.state || '')).map(document => ({
                     value: document.document_id,
                     label: document.title,
                     searchText: `${document.title} ${document.document_id}`,
@@ -269,6 +269,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                     <Form.Item name={[item.name, 'document_id']} label="公共资料"
                       rules={[{ required: true, message: '请选择已发布的公共资料' }]}>
                       <Select showSearch options={options}
+                        optionRender={option => <div><div>{option.label}</div><small>{option.value}</small></div>}
                         filterOption={(input, option) => (option?.searchText || '').toLocaleLowerCase().includes(input.trim().toLocaleLowerCase())}
                         placeholder="搜索文件名或粘贴资料编号后选择" onChange={value => {
                           const document = sharedDocuments.find(row => row.document_id === value)
@@ -284,9 +285,10 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                     <Form.Item name={[item.name, 'applicability']} hidden><Input readOnly /></Form.Item>
                     <Form.Item noStyle shouldUpdate>{() => {
                       const version = form.getFieldValue(['data_dependencies', item.name, 'content_sha256']) as string | undefined
-                      return version ? <Typography.Paragraph type="secondary">
-                        已绑定版本：{version.slice(0, 12)} · 用途沿用本条规则要求
-                      </Typography.Paragraph> : null
+                      const documentId = form.getFieldValue(['data_dependencies', item.name, 'document_id']) as string | undefined
+                      return <>{documentId && <Typography.Paragraph>资料编号：<Typography.Text copyable={{ text: documentId }}>{documentId}</Typography.Text></Typography.Paragraph>}{version && <Typography.Paragraph type="secondary">
+                        已绑定版本：{version.slice(0, 12)} · 用途沿用本条规则要求<br/><Typography.Text copyable={{ text: version }}>{version}</Typography.Text>
+                      </Typography.Paragraph>}</>
                     }}</Form.Item>
                     <Button type="link" danger onClick={() => remove(item.name)}>移除这项资料依赖</Button>
                   </div>

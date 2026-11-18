@@ -26,7 +26,7 @@ from ..assistant_schemas import (
 )
 from ..assistant_service import _safe_final_answer, sdk_configured, stream_assistant, task_for_user
 from ..assistant_readiness import rag_connection, runtime_readiness, runtime_problem
-from ..assistant_rag_scope import personal_connection
+from ..assistant_rag_scope import personal_connection, personal_settings
 from ..assistant_skills import get_skill_for_user, list_available_skills
 from ..config import settings
 from ..database import get_db
@@ -61,6 +61,13 @@ def _session_for_user(db: Session, session_id: int, user: models.User) -> models
 
 
 def _session_out(session: models.AssistantSession, db: Session, user: models.User) -> AssistantSessionOut:
+    shared = is_shared(db, session.id)
+    libraries = []
+    if (session.user_id == user.id and not shared and personal_settings.ASSISTANT_PERSONAL_RAG_BASE_URL
+            and personal_settings.ASSISTANT_PERSONAL_RAG_TOKEN.get_secret_value()):
+        libraries.append('personal')
+    if settings.RAG_BASE_URL and settings.RAG_SERVICE_TOKEN:
+        libraries.append('shared')
     return AssistantSessionOut(
         id=session.id,
         title=session.title,
@@ -70,6 +77,7 @@ def _session_out(session: models.AssistantSession, db: Session, user: models.Use
         owner_id=session.user_id,
         shared=is_shared(db, session.id),
         can_manage=session.user_id == user.id,
+        knowledge_libraries=libraries,
     )
 
 

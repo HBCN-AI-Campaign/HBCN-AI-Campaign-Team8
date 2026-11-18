@@ -13,6 +13,7 @@ export interface AssistantSession {
   updated_at: string
   owner_id?: number
   shared?: boolean
+  knowledge_libraries?: Array<'personal' | 'shared'>
   can_manage?: boolean
 }
 

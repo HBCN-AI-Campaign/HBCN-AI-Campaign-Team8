@@ -241,6 +241,18 @@ def invite(session_id: int, payload: MemberIn, db: Session = Depends(get_db), us
         raise HTTPException(404, "专家不存在或无权访问此任务")
     if target.id == session.user_id or db.get(AssistantMember, (session_id, target.id)):
         return {"joined": True}
+    # A private answer may contain personal text even when no citation was
+    # selected. Preserve the room instead of granting its history to invitees.
+    personal_access = any((row.payload.get('event') == 'step'
+        and row.payload.get('step', {}).get('key') == 'personal-knowledge-accessed')
+        or (row.payload.get('event') == 'tool' and row.payload.get('tool', {}).get('personal_accessed') is True)
+        for row in db.query(AssistantEvent).filter_by(session_id=session_id))
+    personal_citation = any(citation.get('library') == 'personal'
+        for message in session.messages for citation in (message.citations or []) if isinstance(citation, dict))
+    if personal_access or personal_citation:
+        raise HTTPException(409, '此会话含个人资料，请另建关联任务的共享讨论；原会话及资料保留。')
+    if not db.query(AssistantMember).filter_by(session_id=session_id).first() and db.query(AssistantRun).filter_by(active_session_id=session_id).first():
+        raise HTTPException(409, '本人会话正在读取资料，请等本轮结束后再邀请，避免将个人资料带入共享讨论。')
     db.add(AssistantMember(session_id=session_id, user_id=target.id, invited_by=user.id))
     db.add(AssistantAudit(session_id=session_id, actor_id=user.id, subject_id=target.id, action="member_invited"))
     public_event(db, session_id, {"event": "members_changed", "action": "joined",

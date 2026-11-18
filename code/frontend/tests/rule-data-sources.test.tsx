@@ -24,6 +24,8 @@ describe('actual rule data receipts', () => {
     expect(screen.getByText(/本次检索到 · 第 12 页、第 15 页/)).toBeTruthy()
     expect(screen.queryByText('d'.repeat(64))).toBeNull()
     fireEvent.click(screen.getByText(/已批准的业务名单.pdf · 本次检索到/))
+    expect(screen.getByText(documentId)).toBeTruthy()
+    expect(screen.getByTitle(receipt.content_sha256).textContent).toContain('d'.repeat(12))
     expect(screen.getAllByText(passage.text)).toHaveLength(1)
     const actions = screen.getAllByRole('button', { name: '查看原文' })
     expect(actions).toHaveLength(2)

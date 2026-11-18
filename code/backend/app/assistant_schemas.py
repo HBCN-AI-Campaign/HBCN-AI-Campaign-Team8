@@ -25,6 +25,7 @@ class AssistantSessionOut(BaseModel):
     owner_id: int = 0
     shared: bool = False
     can_manage: bool = False
+    knowledge_libraries: list[Literal['personal', 'shared']] = Field(default_factory=list)
 
 
 class AssistantMessageOut(BaseModel):

@@ -204,7 +204,8 @@ class RuleManagementTests(unittest.TestCase):
             "purpose": "核对交易参与方是否命中名单", "applicability": "按本次审核日期使用"}
         with Session(self.engine) as db:
             current = get_revision(db, self.rule_id)
-            with patch("app.assistant_rag_submissions.validate_published_document", return_value=None):
+            with patch("app.assistant_rag_submissions.validate_published_document", return_value=None), \
+                 patch("app.assistant_rag_catalog.trusted_shared_document", return_value=None):
                 with self.assertRaisesRegex(ValueError, "尚未发布或版本已变化"):
                     save_revision(db, self.rule_id, self.edit(current, data_dependencies=[dependency]), self.reviewer)
             self.assertEqual(get_revision(db, self.rule_id)["version"], current["version"])
@@ -241,6 +242,21 @@ class RuleManagementTests(unittest.TestCase):
                 self.edit(edited, data_dependencies=[{"document_id": document_id}]), self.reviewer)
             self.assertEqual(kept["data_dependencies"], [previous])
             validate.assert_called_with(db, document_id, "d" * 64)
+
+    def test_historical_shared_binding_freezes_live_version_without_approval(self):
+        document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
+        with Session(self.engine) as db, patch(
+            "app.assistant_rag_submissions.validate_published_document", return_value=None,
+        ), patch("app.assistant_rag_catalog.trusted_shared_document",
+                 return_value=SimpleNamespace(content_sha256="d" * 64)) as trusted:
+            current = get_revision(db, self.rule_id)
+            saved = save_revision(db, self.rule_id,
+                self.edit(current, data_dependencies=[{"document_id": document_id}]), self.reviewer)
+            trusted.assert_called_once_with(db, document_id, None)
+            self.assertEqual(saved["data_dependencies"][0]["content_sha256"], "d" * 64)
+            db.commit()
+            self.assertEqual(capture_snapshot(db)["rules"][self.rule_id]["data_dependencies"],
+                             saved["data_dependencies"])
 
     def test_revisions_reject_orm_and_direct_sql_mutation(self):
         with Session(self.engine) as db:

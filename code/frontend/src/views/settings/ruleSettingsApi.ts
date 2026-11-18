@@ -13,6 +13,10 @@ export interface SharedDataDocument {
   content_sha256: string
   title: string
   status: 'published' | string
+  source_kind?: string
+  origin?: string
+  retrievable?: boolean
+  state?: string
 }
 export interface RuleField extends RuleDependency { document_label: string; field_label: string }
 export interface RuleRevision {

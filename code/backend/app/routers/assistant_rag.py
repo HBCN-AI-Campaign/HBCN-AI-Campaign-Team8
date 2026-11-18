@@ -25,6 +25,7 @@ from ..models import Role, User
 from ..security import get_current_user, require_role
 from ..database import get_db
 from ..assistant_rag_scope import personal_config, verify_handshake, verify_namespace
+from ..assistant_rag_catalog import shared_catalog
 from ..assistant_rag_submissions import (
     PublicRagSubmission, event_record, list_owned, list_published, serialize,
 )
@@ -103,17 +104,24 @@ def _source_links(payload):
 
 
 @router.get("/library/documents/{document_id}/content")
-async def library_content(document_id: str, chunk_id: str | None = None, user: User = Depends(get_current_user)):
+async def library_content(document_id: str, chunk_id: str | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Shared rules remain a separate read-only source for task-bound chats.
     path = f"/api/v1/documents/{_id(document_id)}/content"
     if chunk_id:
         path += f"?chunk_id={_id(chunk_id)}"
-    return (await _request("GET", path)).json()
+    visible = await _visible_shared_document(document_id, db)
+    payload = (await _request("GET", path)).json()
+    if _rag_doc(payload).get('sha256') != visible['content_sha256']:
+        raise HTTPException(409, '资料版本已变化，请刷新目录')
+    return payload
 
 
 @router.get("/library/documents/{document_id}/source")
-async def library_source(document_id: str, user: User = Depends(get_current_user)):
+async def library_source(document_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    visible = await _visible_shared_document(document_id, db)
     response = await _request("GET", f"/api/v1/documents/{_id(document_id)}/source")
+    if hashlib.sha256(response.content).hexdigest() != visible['content_sha256']:
+        raise HTTPException(409, '资料版本已变化，请刷新目录')
     return Response(content=response.content, media_type=response.headers.get("content-type", "application/octet-stream"),
         headers={"Content-Disposition": response.headers.get("content-disposition", "attachment"),
                  "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
@@ -139,25 +147,21 @@ def _ready_and_retrievable(document):
             and isinstance(document.get("chunk_count"), int) and document["chunk_count"] > 0)
 
 
+async def _visible_shared_document(document_id: str, db):
+    document_id = _id(document_id)
+    payload = (await _request('GET', '/api/v1/documents')).json()
+    visible = next((doc for doc in shared_catalog(db, payload.get('documents', []))
+                    if doc['document_id'] == document_id), None)
+    if visible is None:
+        raise HTTPException(404, '公共资料不存在或当前不可见')
+    return visible
+
+
 @router.get("/library/documents", dependencies=[assistant_user])
 async def public_library_documents(db: Session = Depends(get_db)):
-    """List only records approved through the Checker publication flow."""
-    rows = list_published(db)
-    if not rows:
-        return {"documents": []}
+    """List the same approved and existing imported shared sources used by tools."""
     response = await _request("GET", "/api/v1/documents")
-    upstream = response.json().get("documents", [])
-    by_id = {str(item.get("id")): item for item in upstream if isinstance(item, dict)}
-    documents = []
-    for row in rows:
-        current = by_id.get(row.shared_document_id)
-        if not current or current.get("sha256") != row.content_sha256:
-            continue
-        status = "published" if _ready_and_retrievable(current) else "unavailable"
-        documents.append({"document_id": row.shared_document_id,
-                          "content_sha256": row.content_sha256,
-                          "title": row.title, "status": status})
-    return {"documents": documents}
+    return {"documents": shared_catalog(db, response.json().get("documents", []))}
 
 
 @router.post("/documents/{document_id}/public-submission", status_code=201,

@@ -100,6 +100,9 @@ describe('settings rule maintenance', () => {
   })
 
   it('searches by UUID and binds the automatic version without asking for purpose, SHA or dates', async () => {
+    const bound = { document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc', content_sha256: 'd'.repeat(64) }
+    const saved = { ...newer, data_dependencies: [bound] }
+    vi.mocked(ruleSettingsApi.save).mockResolvedValue(saved)
     mount()
     await openEditor()
     fireEvent.click(screen.getByText('添加公共资料'))
@@ -111,11 +114,20 @@ describe('settings rule maintenance', () => {
     expect(screen.queryByLabelText('适用范围或日期')).toBeNull()
     expect(screen.queryByLabelText('资料版本 SHA256')).toBeNull()
     expect(screen.getByText(/已绑定版本：dddddddddddd/)).toBeTruthy()
+    expect(screen.getAllByText(bound.document_id).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText('保存为新版本'))
     await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith('R17S01', expect.objectContaining({
       data_dependencies: [{ document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
         content_sha256: 'd'.repeat(64) }],
     })))
+    vi.mocked(ruleSettingsApi.get).mockResolvedValue(saved)
+    vi.mocked(ruleSettingsApi.history).mockResolvedValue([saved, row])
+    fireEvent.click(screen.getByRole('button', { name: /关\s*闭/ }))
+    fireEvent.click(screen.getByText('编辑'))
+    await screen.findByRole('combobox', { name: '查看版本历史' })
+    expect(screen.getAllByText(bound.document_id).length).toBeGreaterThan(0)
+    expect(screen.getByText(bound.content_sha256)).toBeTruthy()
+    expect(screen.getByText(/已绑定版本：dddddddddddd/)).toBeTruthy()
   })
 
   it('keeps a historical binding and its context unchanged when saving unrelated rule edits', async () => {

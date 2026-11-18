@@ -22,8 +22,9 @@ vi.mock('@/assistant/ragApi',async original=>({...await original<typeof import('
   myPublicSubmissions:vi.fn(),publicSubmissions:vi.fn(),publicDocuments:vi.fn(),submitPublic:vi.fn(),approvePublic:vi.fn(),rejectPublic:vi.fn(),
   readLocator:vi.fn(),sourceLocator:vi.fn(),
 }}))
-vi.mock('antd',async()=>{
+vi.mock('antd',async original=>{
   const React=await import('react')
+  const {Typography}=await original<typeof import('antd')>()
   const Button=({children,onClick,disabled,loading,...props}:any)=>React.createElement('button',{...props,onClick,disabled:disabled||loading},children)
   const Alert=({message,description,action}:any)=>React.createElement('div',{role:'alert'},message,description,action)
   const Empty=({description}:any)=>React.createElement('div',{},description)
@@ -35,7 +36,7 @@ vi.mock('antd',async()=>{
   const Modal=({open,title,children,onOk,okText='确定',okButtonProps={},onCancel}:any)=>open?React.createElement('div',{role:'dialog'},title,children,React.createElement('button',{onClick:onCancel},'取消'),React.createElement('button',{onClick:onOk,disabled:okButtonProps.disabled||okButtonProps.loading},okText)):null
   const Input:any=()=>null
   Input.Search=()=>null;Input.TextArea=({value,onChange,placeholder}:any)=>React.createElement('textarea',{value,onChange,placeholder})
-  const components={Alert,Badge,Button,Empty,Input,List,Modal,Select:()=>null,Space:({children}:any)=>React.createElement('div',{},children),Tabs,Tag:({children}:any)=>React.createElement('span',{},children),Timeline:()=>null,Upload:{Dragger:({children}:any)=>React.createElement('div',{},children)}}
+  const components={Alert,Badge,Button,Empty,Input,List,Modal,Select:()=>null,Space:({children}:any)=>React.createElement('div',{},children),Tabs,Tag:({children}:any)=>React.createElement('span',{},children),Timeline:()=>null,Typography,Upload:{Dragger:({children}:any)=>React.createElement('div',{},children)}}
   return {...components,default:components}
 })
 vi.mock('@ant-design/icons',()=>({ArrowLeftOutlined:()=>null,FileTextOutlined:()=>null,PlusOutlined:()=>null,ReloadOutlined:()=>null,UploadOutlined:()=>null}))
@@ -54,6 +55,46 @@ beforeEach(()=>{
 afterEach(()=>{useAuthStore.getState().logout()})
 
 describe('public RAG approval controls',()=>{
+  it('shows and copies the existing personal UUID from detail and list',async()=>{
+    const clipboardDescriptor=Object.getOwnPropertyDescriptor(navigator,'clipboard')
+    const commandDescriptor=Object.getOwnPropertyDescriptor(document,'execCommand')
+    try{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined})
+    const copied:string[]=[]
+    const copy=vi.fn(()=>{copied.push(document.getSelection()?.toString()||'');return true})
+    Object.defineProperty(document,'execCommand',{configurable:true,value:copy})
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'复制资料编号 doc-1'}))
+    await waitFor(()=>expect(copy).toHaveBeenCalledWith('copy'))
+    expect(copied).toEqual(['doc-1'])
+    fireEvent.click(screen.getByRole('button',{name:'返回文件列表'}))
+    expect(screen.getByRole('button',{name:'复制资料编号 doc-1'})).toBeTruthy()
+    }finally{
+      if(clipboardDescriptor)Object.defineProperty(navigator,'clipboard',clipboardDescriptor)
+      else Reflect.deleteProperty(navigator,'clipboard')
+      if(commandDescriptor)Object.defineProperty(document,'execCommand',commandDescriptor)
+      else Reflect.deleteProperty(document,'execCommand')
+    }
+  })
+
+  it('lists system and approved public files without inventing approval for system files',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    vi.mocked(ragApi.publicDocuments).mockResolvedValue([
+      {document_id:'system-uuid',title:'系统规则原件',content_sha256:'b'.repeat(64),status:'published',source_kind:'system',state:'ready',retrievable:true},
+      {document_id:'public-uuid',title:'公共名单',content_sha256:'c'.repeat(64),status:'published',source_kind:'published',state:'failed',retrievable:false},
+      {document_id:'legacy-uuid',title:'历史规则Excel',content_sha256:'d'.repeat(64),status:'published',source_kind:'legacy',state:'ready',retrievable:true},
+    ])
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    expect(await screen.findByText('系统初始化资料')).toBeTruthy()
+    expect(screen.getByText('已审批公共资料')).toBeTruthy()
+    expect(screen.getAllByText('可检索')).toHaveLength(2)
+    expect(screen.getByText('历史导入')).toBeTruthy()
+    expect(screen.getByText('入库失败')).toBeTruthy()
+    expect(screen.getByRole('button',{name:'复制资料编号 system-uuid'})).toBeTruthy()
+    expect(screen.queryByRole('button',{name:'批准并发布'})).toBeNull()
+  })
+
   it('lets a Maker submit an eligible personal document',async()=>{
     render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
     await waitFor(()=>expect(ragApi.myPublicSubmissions).toHaveBeenCalled())

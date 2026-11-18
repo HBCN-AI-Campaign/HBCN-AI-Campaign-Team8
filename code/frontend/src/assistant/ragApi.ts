@@ -19,7 +19,7 @@ export type PublicRagSubmission = {
   rejection_reason?:string; applicant_id?:number; reviewer_name?:string|null; source_url:string; reader_url:string;
   events?:Array<{action:string;at:string;reason?:string}>;
 }
-export type PublicRagDocument = {document_id:string;content_sha256:string;title:string;status:string}
+export type PublicRagDocument = {document_id:string;content_sha256:string;title:string;status:string;source_kind?:string;origin?:string;retrievable?:boolean;state?:string}
 export type RagTextPage = {page?:number;section?:string;text?:string}
 export type RagContent = {document?:RagDocument;pages?:RagTextPage[];focus?:{text?:string;chunk_id?:string;page?:number|null}}
 export type RagSource = {citation?:number;document_id?:string;document_name?:string;chunk_id?:string;page?:number|null;content?:string;source_url?:string;reader_url?:string;[key:string]:unknown}

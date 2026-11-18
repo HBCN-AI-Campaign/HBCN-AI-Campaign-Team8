@@ -18,6 +18,7 @@ import { compactionTrace } from './compaction-trace'
 import { RunAdmission } from './run-admission'
 import { APPROVED_MODELS, providerModels } from './model-config'
 import { knowledgePermissions, parseKnowledge, searchKnowledge, type KnowledgeConfig, type KnowledgeState, type SourcePolicy } from './knowledge-mode'
+import {ragDocumentTool, type RagInput} from './rag-tools'
 
 // The HSBC Model Studio API (AI_BASE_URL) is a direct endpoint and must never be
 // routed through a local proxy such as CCSwitch. Clear any inherited HTTP(S)_PROXY
@@ -316,14 +317,19 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
         })
         tools.add({
           name: RAG_TOOL,
-          description: "Query the internal loan-review knowledge base. Returns cited passages with document name, page and excerpt.",
+          description: "Find files by name/UUID with action=directory (no embedding); read their original text with action=read; search content with action=search. Select library and document_id from the directory for document-specific questions. Directory misses never prove content is absent. Only returned passages are citation evidence.",
           input: {
             type: "object",
             properties: {
+              action: {type: 'string', enum: ['directory', 'read', 'search']},
+              library: {type: 'string', enum: ['personal', 'shared']},
+              document_id: {type: 'string', description: 'Actual UUID from directory'},
+              start: {type: 'integer', minimum: 0},
+              limit: {type: 'integer', minimum: 1, maximum: 50},
               query: { type: "string", description: "The knowledge-base question." },
               top_k: { type: "integer", minimum: 1, maximum: 8, description: "How many passages to return (default 4)." },
             },
-            required: ["query"],
+            required: [],
             additionalProperties: false,
           } as const,
           options: { codemode: false, permission: RAG_TOOL },
@@ -331,12 +337,18 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
             const run = activeRuns.get(toolContext.sessionID)
             if (!run) throw new Error("No authorized evidence context is attached to this session")
             const question = String((input as { query?: unknown }).query ?? "").trim()
-            if (!question) throw new Error("A non-empty query is required")
             const topK = boundedInteger(String((input as { top_k?: unknown }).top_k ?? ""), 4, 1, 8)
             if (run.mode === 'chat') {
               if (!run.knowledge) throw new Error('本轮知识库未配置，请稍后重试。')
+              const request = input as RagInput
+              if (request.action === 'directory' || request.action === 'read' || request.document_id || request.library) {
+                return ragDocumentTool(run.knowledge, run.knowledge_state, request)
+              }
               return searchKnowledge(run.knowledge, run.knowledge_state, question, topK)
             }
+            if (!question) throw new Error("A non-empty query is required")
+            if ((input as RagInput).action && (input as RagInput).action !== 'search'
+              || (input as RagInput).library === 'personal' || (input as RagInput).document_id) throw new Error('业务初审只使用既有公共资料检索')
             const controller = new AbortController()
             const timer = setTimeout(() => controller.abort(), 30_000)
             let responseStatus: number | undefined
@@ -684,7 +696,8 @@ async function handleRun(request: Request) {
               toolInputCapture?.discard(event.data.id)
               const name = toolNames.get(event.data.id) || "unknown"
               sendTool({ name, status: "completed",
-                ...(name === RAG_TOOL && input!.mode === 'chat' ? { result_count: input!.knowledge_state.evidence.length } : {}),
+                ...(name === RAG_TOOL && input!.mode === 'chat' ? { result_count: input!.knowledge_state.evidence.length,
+                  personal_accessed: input!.knowledge_state.personalAccessed === true } : {}),
                 ...(name === EVIDENCE_TOOL ? { result_count: input!.evidence.filter((item) => item.type !== "expert").length, ...(input!.mode === "business" ? { evidence_read: input!.evidence_reads?.at(-1) } : {}) } : {}) })
               if (input!.mode === 'business' && input!.operation === 'rule_review'
                   && name === BUSINESS_RESULT_TOOL && input!.business_result
@@ -724,6 +737,7 @@ async function handleRun(request: Request) {
               sendSse(controller, "assistant_result", { answer: answer || null, structured,
                 ...(input!.mode === 'chat' ? {
                   knowledge_evidence: input!.knowledge_state.evidence, knowledge_failed: input!.knowledge_state.failed,
+                  knowledge_directory_read: input!.knowledge_state.directoryRead === true,
                 } : {}) })
               terminalEventSent = true
               return
