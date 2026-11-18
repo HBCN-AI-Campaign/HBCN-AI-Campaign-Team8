@@ -124,7 +124,35 @@ def _annotate_review_references(finding):
         for subrule in review.get('subrule_results') or []:
             if isinstance(subrule, dict):
                 subrule['evidence_refs'] = _legacy_reference_status(subrule.get('evidence_refs'))
+    _attach_retrieval_sources(finding, review if isinstance(review, dict) else {})
     return finding
+
+
+def _attach_retrieval_sources(finding, review):
+    """Expose saved runtime receipts before compacting traces; never run retrieval."""
+    from ..assistant_business import _external_sources
+    from .c1 import _external_ref_supported
+
+    sources = {}
+    for entry in review.get('trace') or []:
+        if isinstance(entry, dict) and entry.get('runtime_event') == 'external_source_receipts':
+            payload = {key: entry.get(key) for key in ('task_id', 'task_version')}
+            sources.update(_external_sources(payload, [entry], entry.get('request_id')))
+    groups = [finding.get('evidence_refs'), review.get('evidence_refs')]
+    groups.extend(row.get('evidence_refs') for row in review.get('subrule_results') or [] if isinstance(row, dict))
+    for refs in groups:
+        for ref in refs or []:
+            if not isinstance(ref, dict):
+                continue
+            # This display field can only come from a matching runtime receipt.
+            ref.pop('retrieval_source', None)
+            if (ref.get('verification_status') == 'verified'
+                    and ref.get('source_kind') == 'external_excerpt'
+                    and _external_ref_supported(ref, sources)):
+                source = sources[ref['external_source_ref']]
+                ref['retrieval_source'] = {key: source[key] for key in (
+                    'tool_name', 'scope', 'document_id', 'document', 'page', 'chunk_id',
+                    'source_url', 'reader_url', 'source_type') if key in source}
 
 
 def display_reference_provenance(finding):
@@ -284,9 +312,18 @@ SELECT r.id, r.task_id, r.input_hash, r.status, r.created_at, r.advisories,
            CASE WHEN jsonb_typeof(f.value -> 'c1_review') = 'object'
              THEN jsonb_build_object('c1_review',
                ((f.value -> 'c1_review') - ARRAY['trace', 'model_trace']) ||
-               jsonb_strip_nulls(jsonb_build_object('trace',
+               jsonb_build_object('trace',
                  (SELECT jsonb_agg(
-                   jsonb_build_object('analysis_issue', t.value -> 'analysis_issue') ||
+                   CASE WHEN t.value ->> 'runtime_event' = 'external_source_receipts'
+                     THEN (t.value - 'sources') || jsonb_build_object('sources', COALESCE(
+                       (SELECT jsonb_agg(s.value)
+                        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.value -> 'sources') = 'array'
+                          THEN t.value -> 'sources' ELSE '[]'::jsonb END) s
+                        WHERE s.value -> 'source_ref' IN (
+                          SELECT jsonb_path_query(f.value, '$.evidence_refs[*].external_source_ref')
+                          UNION SELECT jsonb_path_query(f.value, '$.c1_review.evidence_refs[*].external_source_ref')
+                          UNION SELECT jsonb_path_query(f.value, '$.c1_review.subrule_results[*].evidence_refs[*].external_source_ref'))), '[]'::jsonb))
+                     ELSE jsonb_build_object('analysis_issue', t.value -> 'analysis_issue') ||
                    CASE WHEN jsonb_typeof(t.value -> 'original_result') = 'object'
                      THEN jsonb_build_object('original_result', jsonb_strip_nulls(jsonb_build_object(
                        'status', t.value -> 'original_result' -> 'status',
@@ -296,11 +333,12 @@ SELECT r.id, r.task_id, r.input_hash, r.status, r.created_at, r.advisories,
                        'risk_level', t.value -> 'original_result' -> 'risk_level',
                        'risk_reason', t.value -> 'original_result' -> 'risk_reason',
                        'subrule_results', CASE WHEN t.value -> 'original_result' -> 'subrule_results' = '[]'::jsonb THEN '[]'::jsonb ELSE NULL END)))
-                     ELSE '{}'::jsonb END)
+                     ELSE '{}'::jsonb END END)
                   FROM jsonb_array_elements(CASE
                     WHEN jsonb_typeof(f.value -> 'c1_review' -> 'trace') = 'array'
                     THEN f.value -> 'c1_review' -> 'trace' ELSE '[]'::jsonb END) t
-                  WHERE jsonb_typeof(t.value -> 'analysis_issue') = 'string'))))
+                  WHERE jsonb_typeof(t.value -> 'analysis_issue') = 'string'
+                    OR t.value ->> 'runtime_event' = 'external_source_receipts')))
              ELSE '{}'::jsonb END ORDER BY f.ordinality), '[]'::jsonb)
         FROM jsonb_array_elements(COALESCE(NULLIF(r.findings::jsonb, 'null'::jsonb), '[]'::jsonb)) WITH ORDINALITY f) AS findings,
        (COALESCE(NULLIF(r.decision_model::jsonb, 'null'::jsonb), '{}'::jsonb) - ARRAY['runs', 'calls', 'reuse_scope']) ||

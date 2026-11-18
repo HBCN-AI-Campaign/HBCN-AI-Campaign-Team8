@@ -19,6 +19,10 @@
 .prs .prs-group-description { display: block; flex-basis: 100%; margin: 0 0 2px; color: #596b81; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .prs .prs-brief-link { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 4px; border: 0; border-radius: 4px; text-align: left; color: #344156; background: transparent; cursor: pointer; font: inherit; }
 .prs .prs-brief-link:hover { background: #f5f8fc; }
+.prs-issue-card { margin: 6px 0; padding: 3px 10px; border: 1px solid #e8edf4; border-radius: 8px; background: #f8fafd; }
+.prs .prs-issue-card .prs-brief-link { padding: 8px 0; }
+.prs-affected-checks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; padding: 0 0 8px; color: #64758a; font-size: 12px; line-height: 1.7; }
+.prs-affected-checks .prs-more { padding: 0 5px; border: 1px solid #dde5f0; background: #fff; }
 .prs-brief-text { flex: 1; min-width: 120px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
 .prs-group-heading { display: flex; align-items: center; gap: 8px; flex-basis: 100%; }
 .prs-other-points { margin: 0 4px 10px; }

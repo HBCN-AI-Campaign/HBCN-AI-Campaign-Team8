@@ -15,7 +15,11 @@ it('shows one common gap with affected checks and keeps both grouped and individ
   const onSelectFindings = vi.fn()
   render(<PaymentReviewSummary documents={[]} review={review} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
   expect(document.querySelectorAll('.prs-summary-point')).toHaveLength(1)
-  expect(screen.getByText(/影响 2 项检查/)).toBeTruthy()
+  const affected = screen.getByText(/影响 2 项检查/)
+  const card = affected.closest('.prs-issue-card')
+  expect(card).toBeTruthy()
+  expect(card?.contains(screen.getByRole('button', { name: /高风险 缺少合同通用条款/ }))).toBe(true)
+  expect(card?.contains(screen.getByRole('button', { name: '合同有效期' }))).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: /高风险 缺少合同通用条款/ }))
   expect(onSelectFindings).toHaveBeenLastCalledWith(['effective', 'expiry'])
   fireEvent.click(screen.getByRole('button', { name: '合同有效期' }))
@@ -131,38 +135,29 @@ it('places the section explanation after its heading and before the detailed poi
   expect(heading!.compareDocumentPosition(description!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(description!.compareDocumentPosition(detailShortcut!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
-it('uses only explicitly linked current goods facts and retains their source instead of guessing a payment purpose', () => {
-  const docs = [...documents, { id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '钢卷' } },
-    { id: 4, doc_code: 'I1', type_code: 'PROFORMA_INVOICE', fields: { goods_or_service: '钢卷' } },
-    { id: 5, doc_code: 'C2', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '设备' } },
-    { id: 6, type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '不应泄入的旧货物' },
-      field_decisions: { goods_or_service: { value: null } } },
-    { id: 7, type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '未关联的货物' } },
+it('keeps payment facts short without copying linked product inventories or hiding their risks', () => {
+  const goods = "Living expenses; PURCHASE ITEM; Men's Wool Suit; " .repeat(30)
+  const docs = [{ ...documents[0], fields: { remitter_name: '付款人', payee: '收款人', currency: 'USD', amount: '200000.00', purpose: '货款' } },
+    { id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: goods } },
+    { id: 4, doc_code: 'I1', type_code: 'PROFORMA_INVOICE', fields: { goods_or_service: goods + '另一商品' } },
   ] as DocumentOut[]
-  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }), finding('b', { transaction_scope: { payment_doc_id: 2 } })]
-  render(<PaymentReviewSummary documents={docs} review={summaryReview(rows)} selectedDocumentId={null}
-    paymentMaterialIds={new Map([[1, [3, 4, 6, 999]], [2, [5]]])} />)
-  const first = screen.getByRole('button', { name: /第1笔支付/ })
-  const second = screen.getByRole('button', { name: /第2笔支付/ })
-  expect(first.textContent).toContain('商业合同、形式发票记载标的：钢卷')
-  expect(first.textContent).not.toMatch(/C1|I1/)
-  expect(first.textContent?.match(/钢卷/g)).toHaveLength(1)
-  expect(first.textContent).not.toContain('设备')
-  expect(second.textContent).toContain('商业合同记载标的：设备')
-  expect(second.textContent).not.toContain('钢卷')
-  expect(screen.queryByText(/不应泄入的旧货物|未关联的货物/)).toBeNull()
-})
-it('retains the payment purpose and different linked descriptions without deciding that they agree', () => {
-  const docs = [{ ...documents[0], fields: { purpose: '货款' } },
-    { id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '钢卷' } },
-    { id: 4, doc_code: 'I1', type_code: 'PROFORMA_INVOICE', fields: { goods_or_service: '设备' } },
-  ] as DocumentOut[]
-  render(<PaymentReviewSummary documents={docs} review={summaryReview([finding('a', { transaction_scope: { payment_doc_id: 1 } })])}
+  const row = finding('a', { transaction_scope: { payment_doc_id: 1 }, risk_level: 'high', reason: '合同与发票的标的不一致' })
+  render(<PaymentReviewSummary documents={docs} review={summaryReview([row])}
     selectedDocumentId={null} paymentMaterialIds={new Map([[1, [3, 4]]])} />)
   const text = screen.getByRole('button', { name: /第1笔支付/ }).textContent
-  expect(text).toContain('用于货款')
-  expect(text).toContain('商业合同记载标的：钢卷；形式发票记载标的：设备')
-  expect(text).not.toMatch(/一致|确认购买/)
+  expect(text).toContain('付款人 → 收款人，USD 200000.00，用于货款')
+  expect(text).not.toMatch(/PURCHASE ITEM|另一商品|记载标的/)
+  expect(screen.getByRole('button', { name: /高风险 合同与发票的标的不一致/ })).toBeTruthy()
+})
+it('does not substitute linked goods for an explicitly cleared payment purpose', () => {
+  const docs = [{ ...documents[0], fields: { purpose: '旧用途' }, field_decisions: { purpose: { value: null } } },
+    { id: 3, type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '钢卷' } },
+  ] as DocumentOut[]
+  render(<PaymentReviewSummary documents={docs} review={summaryReview([finding('a', { transaction_scope: { payment_doc_id: 1 } })])}
+    selectedDocumentId={null} paymentMaterialIds={new Map([[1, [3]]])} />)
+  const text = screen.getByRole('button', { name: /第1笔支付/ }).textContent
+  expect(text).toContain('用途未提供')
+  expect(text).not.toMatch(/旧用途|钢卷/)
 })
 it('puts actual drawdown and each payment ahead of compliance issues without combining their amounts', () => {
   const docs = [{ id: 3, type_code: 'DRAWDOWN_INSTRUCTION', fields: { borrower: '借款方 A', currency: 'CNY', amount: '12000000', purpose: '营运资金' } },

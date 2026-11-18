@@ -1,7 +1,6 @@
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { findingReferencesDocument, highestRisk, riskLabels, riskRank, type RiskLevel } from './reviewRisk'
 import { fieldValueText } from '@/parsing/fieldRowsText'
-import { typeLabel } from '@/utils'
 import './PaymentReviewSummary.css'
 
 type ScopedFinding = BusinessReviewFinding & {
@@ -55,7 +54,7 @@ function documentFieldText(document: DocumentOut, key: string): string {
   return text && text !== '未识别' ? text : ''
 }
 
-function paymentDescription(document: DocumentOut | undefined, index: number, documents: DocumentOut[], supportIds: number[] = []): string {
+function paymentDescription(document: DocumentOut | undefined, index: number): string {
   const label = index >= 0 ? `第${index + 1}笔支付` : '该笔支付'
   if (!document) return `${label}材料未提供。`
   const payer = documentFieldText(document, 'remitter_name') || '付款人未识别'
@@ -63,24 +62,16 @@ function paymentDescription(document: DocumentOut | undefined, index: number, do
   const amount = documentFieldText(document, 'amount') || '金额未识别'
   const currency = documentFieldText(document, 'currency') || '币种未识别'
   const purpose = documentFieldText(document, 'purpose')
-  const goods = new Map<string, string[]>()
-  for (const support of documents.filter(item => supportIds.includes(item.id) && item.id !== document.id)) {
-    const text = documentFieldText(support, 'goods_or_service')
-    if (!text) continue
-    const source = typeLabel(support.type_code)
-    goods.set(text, [...(goods.get(text) ?? []), source])
-  }
-  const goodsText = [...goods].map(([text, sources]) => `${sources.join('、')}记载标的：${text}`).join('；')
-  return `${label}：${payer} → ${payee}，${currency} ${amount}${purpose ? `，用于${purpose}` : goodsText ? '' : '，用途未提供'}。${goodsText ? `关联${goodsText}。` : ''}`
+  return `${label}：${payer} → ${payee}，${currency} ${amount}，${purpose ? `用于${purpose}` : '用途未提供'}。`
 }
 
-function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number, documents: DocumentOut[], paymentMaterialIds?: Map<number, number[]>): string {
-  if (sectionKey.startsWith('payment:')) return paymentDescription(payment, paymentIndex, documents, payment ? paymentMaterialIds?.get(payment.id) : [])
+function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number, documents: DocumentOut[]): string {
+  if (sectionKey.startsWith('payment:')) return paymentDescription(payment, paymentIndex)
   const drawdowns = documents.filter(document => document.type_code === 'DRAWDOWN_INSTRUCTION')
   if (sectionKey === 'compliance') {
     const drawdownText = drawdowns.map((drawdown, index) => drawdownDescription(drawdown, drawdowns.length > 1 ? `第${index + 1}份提款` : '本次提款')).join('')
     const payments = documents.filter(document => document.type_code === 'PAYMENT_INSTRUCTION')
-    const paymentText = payments.map((item, index) => paymentDescription(item, index, documents, paymentMaterialIds?.get(item.id))).join('')
+    const paymentText = payments.map((item, index) => paymentDescription(item, index)).join('')
     return `${drawdownText || '提款金额、币种及用途未提供。'}${paymentText || '支付指令未提供。'}`
   }
   const drawdown = drawdowns.length === 1 ? drawdowns[0] : undefined
@@ -145,16 +136,16 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
       .sort((left, right) => (right.risk ? riskRank[right.risk] : 0) - (left.risk ? riskRank[left.risk] : 0))
     const visiblePoints = review?.is_current ? points.filter(point => point.risk !== 'low') : points
     const foldedPoints = review?.is_current ? points.filter(point => point.risk === 'low') : []
-    return { key: section.key, scope, description: sectionDescription(section.key, payment, paymentIndex, documents, paymentMaterialIds), ids, points, visiblePoints, foldedPoints,
+    return { key: section.key, scope, description: sectionDescription(section.key, payment, paymentIndex, documents), ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
-  const renderPoint = (point: typeof groups[number]['points'][number]) => <div key={point.key}>
+  const renderPoint = (point: typeof groups[number]['points'][number]) => <div key={point.key} className="prs-issue-card">
     <button type="button" className={`prs-brief-link${point.risk !== 'low' ? ' prs-summary-point' : ''}`} onClick={() => navigate(point.finding_ids)}>
       {point.risk && <span className={`prs-risk prs-risk-${point.risk}`}>{riskLabels[point.risk]}</span>}
       <span className="prs-brief-text">{point.text}</span><span className="prs-brief-arrow" aria-hidden="true">›</span>
     </button>
-    {point.affectedChecks.length > 1 && <p className="prs-group-description">
+    {point.affectedChecks.length > 1 && <p className="prs-affected-checks">
       影响 {point.affectedChecks.length} 项检查：{point.affectedChecks.map((check, index) =>
         <span key={check.finding_id}>{index > 0 && '、'}<button type="button" className="prs-more"
           onClick={() => navigate([check.finding_id])}>{check.name}</button></span>)}

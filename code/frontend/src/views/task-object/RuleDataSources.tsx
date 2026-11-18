@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Typography } from 'antd'
+import { Button, Tag, Typography } from 'antd'
 import type { BusinessReviewFinding } from '@/types'
 import { KnowledgeSource } from '@/assistant/KnowledgeLibrary'
 import { isRagLocator, type RagSource } from '@/assistant/ragApi'
@@ -51,7 +51,7 @@ export default function RuleDataSources({ finding }: { finding: BusinessReviewFi
   const [source, setSource] = useState<RagSource | null>(null)
   if (!receipts.length) return null
   return <section aria-label="本次资料依据">
-    <Typography.Text strong>本次资料依据</Typography.Text>
+    <Typography.Text strong>本次资料依据</Typography.Text> <Tag color="blue">知识库 RAG</Tag>
     {receipts.map((receipt, index) => {
       const pages = [...new Set(receipt.passages.map(passage => passage.page))]
       const loaded = receipt.status === 'loaded' && receipt.passages.length > 0

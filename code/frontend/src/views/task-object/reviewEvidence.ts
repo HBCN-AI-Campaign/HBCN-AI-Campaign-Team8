@@ -77,7 +77,8 @@ export function reviewEvidenceRows(value: unknown, documents: EvidenceDocument[]
     const sourceNote = verification === 'unknown'
       ? '原文引用尚未核验，请以原件为准；本引用不提供可靠定位。'
       : typeof note === 'string' ? note : ''
-    return { text: reviewDisplayText(text), source, sourceNote }
+    const retrieval = verification === 'verified' ? evidenceRecord(record?.retrieval_source) : null
+    return { text: reviewDisplayText(text), source, sourceNote, retrieval }
   }).filter(row => row.text || row.source?.doc_code || row.source?.pdf_file)
 }
 

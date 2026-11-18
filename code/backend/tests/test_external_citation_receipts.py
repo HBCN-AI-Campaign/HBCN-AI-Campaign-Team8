@@ -40,6 +40,39 @@ class ExternalCitationTests(unittest.TestCase):
         return _evidence_refs_supported([self.ref if ref is None else ref], [],
                                         (result or self.normalize())["external_sources"])
 
+    def test_compact_read_exposes_only_receipt_matched_citation_sources_without_rerunning_ai(self):
+        from app.business_review.read_projection import display_review
+        ref = {**deepcopy(self.ref), 'verification_status': 'verified', 'source_kind': 'external_excerpt'}
+        finding = {'finding_id': 'R1', 'status': 'needs_review', 'reason': 'Unchanged finding',
+            'evidence_refs': [ref], 'c1_review': {'evidence_refs': [deepcopy(ref)],
+                'trace': deepcopy(self.trace), 'subrule_results': [{'evidence_refs': [deepcopy(ref)]}]}}
+        before = deepcopy(finding)
+        with patch('app.assistant_business.run_business_analysis', side_effect=AssertionError('No AI on reads')):
+            result = display_review([finding], {})[0][0]
+        self.assertEqual(finding, before)
+        self.assertEqual(result['status'], finding['status'])
+        self.assertEqual(result['reason'], finding['reason'])
+        self.assertNotIn('trace', result['c1_review'])
+        for item in (result, result['c1_review'], result['c1_review']['subrule_results'][0]):
+            source = item['evidence_refs'][0]['retrieval_source']
+            self.assertEqual(source['tool_name'], 'rag_search')
+            self.assertEqual(source['document'], self.receipt['sources'][0]['document'])
+            self.assertNotIn('excerpt', source)
+        for mutation in ('missing_receipt', 'wrong_quote', 'unverified'):
+            bad = deepcopy(finding)
+            if mutation == 'missing_receipt':
+                bad['c1_review']['trace'] = []
+            elif mutation == 'wrong_quote':
+                bad['evidence_refs'][0]['text'] = 'Not present in the saved source'
+                bad['evidence_refs'][0].pop('quote', None)
+            else:
+                bad['evidence_refs'][0]['verification_status'] = 'unverified'
+            # Model-written display metadata is never proof of tool use.
+            bad['evidence_refs'][0]['retrieval_source'] = {'tool_name': 'rag_search'}
+            self.assertNotIn('retrieval_source', display_review([bad], {})[0][0]['evidence_refs'][0])
+        ordinary = {'finding_id': 'R2', 'evidence_refs': [{'text': 'Original material only'}]}
+        self.assertNotIn('retrieval_source', display_review([ordinary], {})[0][0]['evidence_refs'][0])
+
     def transport(self, payload, items, *, events=None, structured_extra=None):
         """Actual Python SSE client/normalizer, with HTTP replaced in memory."""
         requests = []
@@ -228,6 +261,17 @@ class ExternalCitationTests(unittest.TestCase):
         trace[-1]["lookups"][0]["tool_name"] = tool
         ref = {"external_source_ref": source["source_ref"], "page": None, "text": text}
         return trace, ref
+
+    def test_saved_law_receipt_is_displayed_as_law_and_never_as_rag(self):
+        from app.business_review.read_projection import display_review
+        trace, ref = self.law_receipt()
+        finding = {'evidence_refs': [{**ref, 'verification_status': 'verified', 'source_kind': 'external_excerpt'}],
+                   'c1_review': {'trace': trace}}
+        source = display_review([finding], {})[0][0]['evidence_refs'][0]['retrieval_source']
+        self.assertEqual(source['source_type'], 'pkulaw')
+        self.assertEqual(source['tool_name'], 'pkulaw-law-search_search_article')
+        self.assertEqual(source['document'], '合成法规')
+        self.assertEqual(source['source_url'], 'https://pkulaw.com/chl/synthetic.html')
 
     def test_law_search_and_article_receipts_reach_sse_and_c1_as_external_excerpts(self):
         for tool in ("pkulaw-law-search_search_article", "pkulaw-law-search_get_article",

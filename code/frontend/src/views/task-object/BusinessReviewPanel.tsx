@@ -11,18 +11,18 @@ import {
   Input,
   Space,
   Spin,
-  Table,
   Tag,
   Typography,
 } from 'antd'
 import { CheckOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from '@/api'
 import type { BusinessReviewFinding, BusinessReviewRun, FieldSource } from '@/types'
-import { reviewEvidenceRows, validReviewLocation, type EvidenceDocument } from './reviewEvidence'
+import { reviewEvidenceRows, type EvidenceDocument } from './reviewEvidence'
 import { aiExecutionError, findingNotApplicable, findingRisk, isParsingDiagnostic } from './reviewRisk'
 import GlossaryText from './glossary/GlossaryText'
 import type { GlossaryIndex } from './glossary/glossaryData'
 import RuleDataSources from './RuleDataSources'
+import ReviewEvidenceTable from './ReviewEvidenceTable'
 
 const riskLabel: Record<NonNullable<BusinessReviewFinding['risk_level']>, string> = {
   high: '高风险', medium: '中风险', low: '低风险',
@@ -211,6 +211,8 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     const evidence = reviewEvidenceRows(hasReviewRefs ? finding.evidence_refs : finding.evidence, current ? documents : [])
     const candidateEvidence = reviewEvidenceRows(finding.candidate_reference?.evidence, current ? documents : [])
     const evidenceRows = [...evidence, ...candidateEvidence.map(row => ({ ...row, text: `待核实：${row.text}` }))]
+    const retrievedEvidence = evidenceRows.filter(row => row.retrieval)
+    const detailEvidence = evidenceRows.filter(row => !row.retrieval)
     const sourceNotes = [...new Set(evidenceRows.map(row => row.sourceNote).filter(Boolean))]
     const conclusion = invalidResult ? '' : finding.reason?.trim() || finding.why?.trim() || ''
     const notes = [...new Set([finding.risk_reason, invalidResult ? undefined : finding.why,
@@ -219,16 +221,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     const diagnostics = finding.c1_review?.analysis_diagnostics ?? []
     const canResolve = canReview && current && finding.requires_resolution
       && !finding.resolution_blocked_reason
-    const renderEvidence = (rows: ReturnType<typeof reviewEvidenceRows>) => <Table
-      className="review-evidence-table" size="small" pagination={false}
-      dataSource={rows.map((row, index) => ({ ...row, key: index }))}
-      columns={[
-        { title: '比较依据', dataIndex: 'text' },
-        { title: '看原文', width: 110, render: (_, row) => row.source?.pdf_file
-          ? <Button type="link" size="small" title={validReviewLocation(row.source) ? `第 ${row.source.page} 页` : '可打开原件，当前引用无法框定位'}
-              onClick={() => onLocate?.(row.source)}>查看原文</Button>
-          : <Typography.Text type="secondary">无法定位</Typography.Text> },
-      ]} />
+    const renderEvidence = (rows: ReturnType<typeof reviewEvidenceRows>) => <ReviewEvidenceTable rows={rows} onLocate={onLocate} />
     return {
       key: finding.finding_id,
       label: <Space wrap>
@@ -247,16 +240,17 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
         {conclusion && <Typography.Paragraph className="review-finding-conclusion">{explain(conclusion)}</Typography.Paragraph>}
         {index === 0 && comparisonTable}
         {!hasComparisonTable && evidenceRows.length > 0 && renderEvidence(evidenceRows)}
+        {hasComparisonTable && retrievedEvidence.length > 0 && renderEvidence(retrievedEvidence)}
         {!hasComparisonTable && !evidenceRows.length
           && <Typography.Text type="secondary">本项未提供可定位的字段依据。</Typography.Text>}
         <RuleDataSources key={`${review.run_id}:${finding.finding_id}`} finding={finding} />
         {finding.completion_blocked_reason && <div className="review-blocking-note">{finding.completion_blocked_reason}</div>}
         {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason
           && <div className="review-blocking-note">{finding.resolution_blocked_reason}</div>}
-        {((hasComparisonTable && evidenceRows.length > 0) || sourceNotes.length > 0 || notes.length > 0 || diagnostics.length > 0 || finding.business_conflict || finding.candidate_reference || advisory) &&
+        {((hasComparisonTable && detailEvidence.length > 0) || sourceNotes.length > 0 || notes.length > 0 || diagnostics.length > 0 || finding.business_conflict || finding.candidate_reference || advisory) &&
           <details className="review-finding-details">
             <summary>完整分析与提醒</summary>
-            {hasComparisonTable && evidenceRows.length > 0 && renderEvidence(evidenceRows)}
+            {hasComparisonTable && detailEvidence.length > 0 && renderEvidence(detailEvidence)}
             {sourceNotes.map(text => <p key={text}>{text}</p>)}
             {notes.map(text => <p key={text}>{explain(text)}</p>)}
             {finding.business_conflict && <p>规则原文存在口径冲突，需结合适用口径核实。</p>}
