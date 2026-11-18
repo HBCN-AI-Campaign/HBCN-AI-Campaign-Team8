@@ -158,6 +158,6 @@ def run_c1(task, findings, valid_location, *, review_all=True, previous_findings
         'retryable': any(r.get('service_error') for r in rows.values()),
         'reused_rule_ids': (output or {}).get('reused_rule_ids', []),
         'skipped': [{'rule_id': f['rule_id'], 'finding_id': f['finding_id'],
-                     'code': 'rule_settings_disabled' if f['finding_id'] in rows else 'diagnostic',
+                     'code': (rows[f['finding_id']].get('route') or 'not_run') if f['finding_id'] in rows else 'diagnostic',
                      'reason': rows[f['finding_id']]['reason'] if f['finding_id'] in rows else '系统解析质量提示，非业务规则'}
                     for f in findings if f['finding_id'] not in rows or rows[f['finding_id']].get('stage') == 'skipped']}

@@ -198,14 +198,46 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
     for ref in refs:
         if isinstance(ref, dict):
             item = deepcopy(ref)
+            # Model metadata is a report, never an original-file locator. Keep
+            # it as audit text so recursive evidence readers cannot adopt it.
+            locator_keys = ('source', 'pdf_file', 'doc_id', 'source_sha256', 'bbox',
+                            'source_url', 'reader_url', 'url', 'link', 'retrieval_source')
+            reported = {key: ref[key] for key in locator_keys if key in ref}
+            item.pop('reported_locator_json', None)
+            if reported:
+                item['reported_locator_json'] = json.dumps(reported, ensure_ascii=False, default=str)
+            for key in locator_keys:
+                item.pop(key, None)
             external = 'external_source_ref' in ref
+            document = by_code.get(ref.get('doc_code')) if not external else None
+            # This mapping comes from the detached inputs of THIS run. An empty
+            # source deliberately supplies no identity for a latest-file fallback.
+            source = {}
+            if document:
+                for key in ('doc_code', 'doc_id', 'pdf_file', 'source_sha256', 'type_code'):
+                    item.pop(key, None)
+                    if document.get(key) is not None:
+                        item[key] = deepcopy(document[key])
+                if document.get('pdf_file'):
+                    source = {key: deepcopy(document[key]) for key in
+                              ('doc_code', 'doc_id', 'pdf_file', 'source_sha256', 'type_code')
+                              if document.get(key) is not None}
+            item['source'] = source
+            receipt = (external_sources or {}).get(ref.get('external_source_ref')) if external else None
+            if isinstance(receipt, dict):
+                for key in ('source_url', 'reader_url'):
+                    if receipt.get(key):
+                        item[key] = receipt[key]
+                for key in ('url', 'link'):
+                    if ref.get(key) and ref[key] in (receipt.get('source_url'), receipt.get('reader_url')):
+                        item[key] = ref[key]
             if _is_visual_observation_ref(ref) and not external:
                 # Match an authorized model record, never promote its short text
                 # to an original OCR quotation or an independent visual check.
                 records = _visual_observation_records(ref, by_code.get(ref.get('doc_code')))
                 # Claimed hashes/labels/geometry are not source receipts. All
                 # actual identity and ambiguous same-text labels stay in records.
-                for key in ('source', 'source_sha256', 'image_sha256', 'block_id',
+                for key in ('image_sha256', 'block_id',
                             'block_ids', 'method', 'label', 'visual_state'):
                     item.pop(key, None)
                 item['verification_status'] = 'verified' if records else 'unverified'
@@ -219,6 +251,7 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
                 item['bbox'] = None
                 if records:
                     item['page'] = records[0]['page']
+                    source['page'] = records[0]['page']
                 else:
                     item.pop('page', None)
                 annotated.append(item)
@@ -230,9 +263,12 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
                 item['verification_note'] = '已匹配获准外部来源回执摘录（仅核实摘录来源，不代表业务结论已核实）'
             elif supported:
                 quote = _normalise_quote(ref.get('text') or ref.get('quote'))
-                matches = [method for source, page, _, method in _source_spans(by_code[ref.get('doc_code')])
-                           if quote in source and (ref.get('page') is None or page == ref.get('page'))]
-                native = all(method in {'pdf_text', 'native_text'} for method in matches)
+                matches = [(page, method) for text, page, _, method in _source_spans(document)
+                           if quote in text and (ref.get('page') is None or page == ref.get('page'))]
+                pages = {page for page, _ in matches}
+                if len(pages) == 1:
+                    item['page'] = source['page'] = next(iter(pages))
+                native = all(method in {'pdf_text', 'native_text'} for _, method in matches)
                 item['source_kind'] = 'original_native_quote' if native else 'original_ocr_quote'
                 item['verification_note'] = ('已匹配原件 PDF 文字层引文' if native else '已匹配原件 OCR 引文') + '（仅核实文字来源，不代表业务结论已核实）'
             else:
@@ -251,8 +287,6 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
                 # A page/box from an unsupported quotation is not a locator.
                 item.pop('page', None)
                 item.pop('bbox', None)
-                if isinstance(item.get('source'), dict):
-                    item['source'] = {k: v for k, v in item['source'].items() if k not in {'page', 'bbox'}}
             annotated.append(item)
         else:
             annotated.append({'text': str(ref), 'verification_status': 'unknown',

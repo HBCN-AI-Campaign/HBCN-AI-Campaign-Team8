@@ -178,7 +178,8 @@ class CitationIntegrityTests(unittest.TestCase):
                                                         'bbox': [0.1, 0.1, 0.4, 0.2],
                                                         'pdf_file': '/private/FOL.pdf'})
         annotated = _annotate_evidence_refs([ref], [self.document()])[0]
-        self.assertEqual(annotated['source'], {'doc_code': 'FOL', 'pdf_file': '/private/FOL.pdf'})
+        # The path only appeared in model metadata, not in the authorized run.
+        self.assertEqual(annotated['source'], {})
         self.assertNotIn('page', annotated)
         self.assertNotIn('bbox', annotated)
 

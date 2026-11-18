@@ -295,15 +295,23 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             dependency_receipts[rid] = receipts
             finding['data_dependency_receipts'] = deepcopy(receipts)
             if any(receipt['status'] != 'loaded' for receipt in receipts):
-                reason = '本规则绑定的公共资料当前不可用；缺少该依据，未据此作确定性结论。'
+                no_match = all(receipt['status'] in {'loaded', 'no_match'} for receipt in receipts)
+                reason = ('本规则绑定的公共资料本次未检索到可用依据；未命中不等于名单排除或符合规则，本项尚未完成判断。'
+                          if no_match else '本规则绑定的公共资料当前不可用；缺少该依据，未据此作确定性结论。')
                 row = {'status': 'needs_review', 'value': None, 'stage': 'skipped',
-                    'route': 'rule_data_dependency_unavailable', 'execution_status': 'not_run',
+                    'route': 'rule_data_dependency_no_match' if no_match else 'rule_data_dependency_unavailable',
+                    'execution_status': 'not_run',
                     'model': None, 'confidence': None, 'evidence_refs': [], 'trace': [],
-                    'reason': reason, 'reminder': [reason], 'service_error': 'rule_data_dependency_unavailable',
+                    'reason': reason, 'reminder': [reason],
                     'data_dependency_receipts': deepcopy(receipts)}
+                if no_match:
+                    row.update(review_issue='missing_evidence', completion_cause='required_evidence_missing')
+                else:
+                    row['service_error'] = 'rule_data_dependency_unavailable'
                 disabled[rid] = row
                 finding.update(status='needs_review', why=reason, reason=reason,
-                    requires_resolution=True, route=row['route'], c1_review={**row, 'final_approval': False})
+                    requires_resolution=True, completion_cause=row.get('completion_cause'),
+                    route=row['route'], c1_review={**row, 'final_approval': False})
                 continue
             binding['_resolved_data_dependencies'] = loaded
         baseline = rule_risk_baseline(finding['rule_id'])
@@ -456,6 +464,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         for key, decision in decisions.items():
             working_fields[key] = decision['working_value']
         documents.append({'doc_code': doc.doc_code, 'doc_id': getattr(doc, 'id', None),
+            'pdf_file': getattr(doc, 'pdf_file', None), 'source_sha256': parsing.get('source_sha256'),
             'type_code': getattr(doc.type_code, 'value', doc.type_code),
             'classification': deepcopy(parsing.get('classification')),
             'field_source_context': field_source_context(getattr(doc.type_code, 'value', doc.type_code)),
@@ -637,7 +646,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             reminder=row.get('reminder') or [], evidence_refs=row.get('evidence_refs') or [],
             route=row.get('route'), model_trace=row.get('trace') or [],
             requires_resolution=status in {'fail', 'needs_review'} or finding['hard_rule_difference'],
-            automation_blocked=False, completion_cause=None)
+            automation_blocked=False, completion_cause=row.get('completion_cause'))
         finding['why'] = row.get('reason') or 'C1未决'
         finding['initial_review_basis'] = {'kind': 'c1_initial_review', 'task_version': base['task_version'],
                                           'stage': row.get('stage'), 'final_approval': False}
