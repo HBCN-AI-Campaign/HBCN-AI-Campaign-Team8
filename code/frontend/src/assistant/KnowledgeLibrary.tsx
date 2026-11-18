@@ -102,6 +102,16 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const visible=docs.filter(doc=>(scope==='all'||doc.scope===scope)&&nameOf(doc).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&(status==='all'||status==='ready'&&searchableDocument(doc)||status==='processing'&&processing(doc)||status==='failed'&&doc.state==='failed'||status==='other'&&!processing(doc)&&!searchableDocument(doc)))
  const openSource=(doc:RagDocument)=>setSource({document_id:doc.id,document_name:nameOf(doc)})
  const filtered=Boolean(query.trim())||scope!=='all'||status!=='all'
+ const canApply=role==='operator'||role==='reviewer'
+ const submissionFor=(doc:RagDocument)=>mySubmissions.find(item=>item.personal_document_id===doc.id)
+ const applicationLabels:Record<string,string>={pending:'待审批',publishing:'发布中',published:'已加入公共库',rejected:'重新申请'}
+ const applicationLabel=(doc:RagDocument)=>applicationLabels[submissionFor(doc)?.status||'']||'申请加入公共知识库'
+ const applyPublic=async(doc:RagDocument)=>{
+   setWorkflowBusy(doc.id);setWorkflowError('');setSubmitNotice('')
+   try{const result=await ragApi.submitPublic(doc.id);setMySubmissions(rows=>[result,...rows.filter(row=>row.personal_document_id!==doc.id)]);setSubmitNotice('资料已提交给 Checker 审批，批准并完成入库前不会进入公共知识库。')}
+   catch(cause){setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}
+ }
+ const applicationButton=(doc:RagDocument)=><Button key="apply" type="primary" size="small" disabled={Boolean(workflowBusy)||!searchableDocument(doc)||['pending','publishing','published'].includes(submissionFor(doc)?.status||'')} loading={workflowBusy===doc.id} onClick={()=>void applyPublic(doc)}>{applicationLabel(doc)}</Button>
  const uploadFeedback=uploadNotice&&<Alert className="kl-upload-feedback" showIcon
    type={uploadNotice.kind==='rejected'?'error':uploadNotice.kind==='unknown'?'warning':'info'}
    message={uploadNotice.kind==='uploading'?'正在发送文件，等待服务接收回执':uploadNotice.kind==='duplicate'?'已复用服务器中的同一文件':uploadNotice.kind==='accepted'?'文件已接收；入库结果以服务状态为准':uploadNotice.kind==='rejected'?'上传未完成':'尚未确认文件是否已接收'}
@@ -130,6 +140,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        ]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={item.title} description={<><span>{ragScopeOptions.find(option=>option.value===item.scope)?.label||item.scope}</span><Tag color="gold">待审批</Tag><div>SHA-256：{item.content_sha256}</div><div>申请人编号：{item.applicant_id}</div></>}/></List.Item>}/>
      </section>:library==='shared'?<section className="kl-shared-library">
        <h3>团队公共资料</h3>
+       {canApply&&<><Button onClick={()=>{setLibrary('personal');setSelected(null)}}>申请加入公共知识库</Button><p className="hy-muted">从个人知识库选择已入库文件提交，Checker 批准后发布。</p></>}
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
        <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'公共知识库已连接':sharedAvailable===false?'公共知识库暂不可用':'公共知识库连接状态待确认'}/>
        <p className="hy-muted">任务及协作会话查询公共资料；个人会话查询个人资料。实际范围会在输入区显示。</p>
@@ -138,7 +149,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询公共资料</Button>
          : <p className="hy-muted">公共资料请在关联任务或协作会话中查询。</p>}
      </section>:<>
-     {!selected&&<p className="kl-library-description">管理你上传的个人资料。查询范围及会话成员可见性请查看助手输入区。</p>}
+     {!selected&&<p className="kl-library-description">管理你上传的个人资料。可在文件旁申请加入公共知识库，由 Checker 审批发布。</p>}
      {loadError&&<Alert type="error" message={loadError} action={<Button size="small" loading={loading} onClick={()=>void refresh()}>重新加载</Button>}/>}
      {actionError&&<Alert type="error" message={actionError} description="操作结果以同步后的服务状态为准；未自动重复执行。"/>}
      {!uploadOpen&&uploadFeedback}
@@ -159,7 +170,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
          {currentSubmission?.status==='publishing'&&<Alert type="info" message="Checker 正在发布，公共资料入库完成后才会开放检索。"/>}
          {currentSubmission?.status==='published'&&<Alert type="success" message="已发布到公共知识库。"/>}
          {currentSubmission?.status==='rejected'&&<Alert type="warning" message="申请已退回" description={currentSubmission.rejection_reason||'请核对资料后重新申请。'}/>}
-         <Button type="primary" disabled={!searchableDocument(detail)||['pending','publishing','published'].includes(currentSubmission?.status||'')} loading={workflowBusy===detail.id} onClick={async()=>{setWorkflowBusy(detail.id);setWorkflowError('');try{const result=await ragApi.submitPublic(detail.id);setMySubmissions(rows=>[result,...rows.filter(row=>row.submission_id!==result.submission_id)]);setSubmitNotice('资料已提交给 Checker 审批，批准并完成入库前不会进入公共知识库。')}catch(cause){setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}}}>申请加入公共知识库</Button>
+         {applicationButton(detail)}
          {!searchableDocument(detail)&&<span className="hy-muted">资料处理完成且可检索后才能申请。</span>}
        </div>}
        <div className="kl-process" aria-label="服务处理记录"><Timeline items={(detail.events||[]).map((event,index)=>({color:event.stage==='failed'?'red':processing(detail)&&index===(detail.events||[]).length-1?'blue':'gray',children:<><strong>{event.label}</strong><div>{eventTime(event.at)}</div></>}))}/>{!detail.events?.length&&<p>服务未返回处理事件</p>}</div>
@@ -174,7 +185,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        <div className="kl-search"><Input.Search aria-label="搜索库内文件名" placeholder="搜索库内文件名" allowClear value={query} onChange={event=>setQuery(event.target.value)}/><Button aria-label="文件入库" type="primary" icon={<PlusOutlined/>} disabled={uploading} onClick={()=>setUploadOpen(true)}>文件入库</Button><Button aria-label="刷新文件列表" icon={<ReloadOutlined/>} loading={loading} onClick={()=>void refresh()}/></div>
        <Space className="kl-filter" wrap><Select aria-label="文件资料范围" value={scope} onChange={setScope} options={[{value:'all',label:'全部范围'},...ragScopeOptions]} style={{width:155}}/><Select aria-label="入库状态" value={status} onChange={setStatus} options={[{value:'all',label:'全部状态'},{value:'ready',label:'可检索'},{value:'processing',label:'处理中'},{value:'failed',label:'入库失败'},{value:'other',label:'其他状态'}]} style={{width:130}}/></Space>
        {loaded&&<p className="kl-list-count">当前显示 {visible.length} / {docs.length} 个文件；上方统计包含全部范围与状态。</p>}
-       <List className="kl-documents" loading={loading} dataSource={visible} locale={{emptyText:loadError?'文档列表尚未同步，请重新加载':!loaded?'正在读取文件列表…':filtered?'没有符合当前搜索或筛选条件的文件':'个人知识库还没有文件'}} renderItem={doc=><List.Item actions={[<Button key="details" size="small" onClick={()=>setSelected(doc.id)}>详情</Button>]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={<span className="kl-filename" title={nameOf(doc)}>{nameOf(doc)}</span>} description={<><span>{ragScopeOptions.find(item=>item.value===doc.scope)?.label||doc.scope}</span><Tag color={documentStatus(doc).color}>{documentStatus(doc).label}</Tag>{needsQualityCheck(doc)&&<Tag color="orange">待原文核对</Tag>}{doc.state==='failed'&&<p className="kl-row-error">{doc.error||'服务未提供具体失败原因，请查看详情。'}</p>}</>}/></List.Item>}/>
+       <List className="kl-documents" loading={loading} dataSource={visible} locale={{emptyText:loadError?'文档列表尚未同步，请重新加载':!loaded?'正在读取文件列表…':filtered?'没有符合当前搜索或筛选条件的文件':'个人知识库还没有文件'}} renderItem={doc=><List.Item actions={[<Button key="details" size="small" onClick={()=>setSelected(doc.id)}>详情</Button>,...(canApply?[applicationButton(doc)]:[])]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={<span className="kl-filename" title={nameOf(doc)}>{nameOf(doc)}</span>} description={<><span>{ragScopeOptions.find(item=>item.value===doc.scope)?.label||doc.scope}</span><Tag color={documentStatus(doc).color}>{documentStatus(doc).label}</Tag>{needsQualityCheck(doc)&&<Tag color="orange">待原文核对</Tag>}{doc.state==='failed'&&<p className="kl-row-error">{doc.error||'服务未提供具体失败原因，请查看详情。'}</p>}</>}/></List.Item>}/>
      </>}
      </>}
    </Drawer>

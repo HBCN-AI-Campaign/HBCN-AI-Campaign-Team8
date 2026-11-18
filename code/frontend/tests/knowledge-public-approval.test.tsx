@@ -62,6 +62,25 @@ describe('public RAG approval controls',()=>{
     expect(await screen.findByText('资料已提交给 Checker 审批，批准并完成入库前不会进入公共知识库。')).toBeTruthy()
   })
 
+  it('opens personal files from the public library and submits directly from the list',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    fireEvent.click(screen.getByRole('button',{name:'申请加入公共知识库'}))
+    await waitFor(()=>expect(ragApi.myPublicSubmissions).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button',{name:'申请加入公共知识库'}))
+    await waitFor(()=>expect(ragApi.submitPublic).toHaveBeenCalledExactlyOnceWith('doc-1'))
+    expect(await screen.findByRole('button',{name:'待审批',exact:true})).toHaveProperty('disabled',true)
+  })
+
+  it('shows a published file without allowing another application',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    vi.mocked(ragApi.myPublicSubmissions).mockResolvedValue([{...submission,status:'published'}])
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    expect(await screen.findByRole('button',{name:'已加入公共库'})).toHaveProperty('disabled',true)
+    expect(ragApi.submitPublic).not.toHaveBeenCalled()
+  })
+
   it('shows the Checker queue and approves a pending submission',async()=>{
     useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
     vi.mocked(ragApi.approvePublic).mockResolvedValue({...submission,status:'published',document_id:'shared-1',shared_document_id:'shared-1'})
