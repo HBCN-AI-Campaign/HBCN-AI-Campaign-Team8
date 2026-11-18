@@ -13,12 +13,13 @@ function ragSource(receipt: NonNullable<Row['retrieval']>): RagSource | null {
   if (receipt.tool_name !== 'rag_search' || receipt.scope !== 'business_rules') return null
   const documentId = string(receipt.document_id)
   if (!documentId || !/^[a-zA-Z0-9_-]+$/.test(documentId)) return null
-  // Business RAG receipts refer to the shared rules service. Keep personal
-  // locators distinct and route raw service links through its existing proxy.
+  // Keep the receipt's personal/shared namespace and exact document identity.
+  // Legacy raw service links still use the existing shared proxy.
   const locator = (value: unknown) => {
     const url = string(value)
     if (!url) return undefined
-    if (isRagLocator(url) && url.startsWith('/api/assistant/v1/rag/library/documents/')) return url
+    if (isRagLocator(url) && ['', 'library/'].some(namespace =>
+      url.startsWith(`/api/assistant/v1/rag/${namespace}documents/${documentId}/`))) return url
     const root = `/api/v1/documents/${documentId}/`
     if (!url.startsWith(root)) return undefined
     const path = url.replace('/api/v1/documents/', '/api/assistant/v1/rag/library/documents/')
@@ -26,7 +27,7 @@ function ragSource(receipt: NonNullable<Row['retrieval']>): RagSource | null {
   }
   const reader = locator(receipt.reader_url)
   const original = locator(receipt.source_url)
-  if (!reader || !original) return null
+  if (!reader || !original || reader.split('/content')[0] !== original.split('/source')[0]) return null
   return { document_id: documentId, document_name: string(receipt.document),
     page: typeof receipt.page === 'number' ? receipt.page : undefined,
     chunk_id: string(receipt.chunk_id), reader_url: reader, source_url: original }

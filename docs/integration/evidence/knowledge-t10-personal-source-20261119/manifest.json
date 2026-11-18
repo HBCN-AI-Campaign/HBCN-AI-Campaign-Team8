@@ -1,0 +1,34 @@
+{
+  "work": "T10 personal actual RAG source locator rendering",
+  "files": [
+    {
+      "path": "code/frontend/src/views/task-object/ReviewEvidenceTable.tsx",
+      "bytes": 4825,
+      "sha256": "4017425f5a8aadf0861b25567a591c95dd6c9f7cf46b734b0beb94ee5ac462c3",
+      "base_blob": "b359e253b734705d78dee34fa2ff70304a5531e5"
+    },
+    {
+      "path": "code/frontend/tests/review-evidence-table.test.tsx",
+      "bytes": 4704,
+      "sha256": "9906a5312fcbef4e407ac11d8f72cb1223c23c6fc8c1fb84ab960e3f244be463",
+      "base_blob": "ed3f182d3cbe29b3a91470435de49fcf1a6af07d"
+    }
+  ],
+  "patch": {
+    "path": "docs\\integration\\evidence\\knowledge-t10-personal-source-20261119\\t10-source-link.patch",
+    "bytes": 4569,
+    "sha256": "5b4ce4e3431b27eaff86a901ae439063a13a689278406068a606b0cf80006a95"
+  },
+  "tests": {
+    "command": "npm test -- tests/review-evidence-table.test.tsx tests/review-evidence.test.ts tests/rule-data-sources.test.tsx",
+    "files_passed": 3,
+    "tests_passed": 20,
+    "duration_seconds": 13.31,
+    "typecheck": {
+      "command": "npx tsc --noEmit -p tsconfig.app.json --incremental false",
+      "exit_code": 0
+    },
+    "diff_check_exit_code": 0
+  },
+  "limits": "Offline UI behavior checks. Actual saved run32 PDF p4 verification remains pending incremental deploy; no new AI/OCR/ingestion."
+}
