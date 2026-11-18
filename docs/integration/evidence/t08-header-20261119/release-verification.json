@@ -1,0 +1,360 @@
+{
+  "commit": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+  "environments": {
+    "preview": {
+      "verification": {
+        "current": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+        "business_preserved": "separate verification pending",
+        "units": {
+          "api": {
+            "MainPID": "885767",
+            "WorkingDirectory": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/backend",
+            "ActiveState": "active"
+          },
+          "worker": {
+            "MainPID": "885774",
+            "WorkingDirectory": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/backend",
+            "ActiveState": "active"
+          },
+          "runtime": {
+            "MainPID": "885705",
+            "WorkingDirectory": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/assistant-runtime",
+            "ActiveState": "active"
+          },
+          "rag": {
+            "MainPID": "885712",
+            "WorkingDirectory": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/rag-service",
+            "ActiveState": "active"
+          },
+          "rag-personal": {
+            "MainPID": "885714",
+            "WorkingDirectory": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/rag-service",
+            "ActiveState": "active"
+          }
+        },
+        "release": {
+          "environment": "preview",
+          "source_branch": "main",
+          "commit": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+          "deployed_at_utc": "2026-11-18T21:06:26.679196+00:00",
+          "components": {
+            "frontend": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "backend": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "worker": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "runtime": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "rag": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "rag_personal": "e9386382b09bf66da528d4f9bd9308674a4c73a4"
+          },
+          "full_business_acceptance": false
+        },
+        "visible_tasks": [
+          "KB-P12-20261119",
+          "2026-0006",
+          "2026-0005",
+          "2026-0004",
+          "2026-0003",
+          "2026-0002"
+        ],
+        "role_logins": [
+          {
+            "label": "初审人 maker",
+            "role": "operator",
+            "login": 200
+          },
+          {
+            "label": "复核人 checker",
+            "role": "reviewer",
+            "login": 200
+          },
+          {
+            "label": "审核专家甲",
+            "role": "reviewer",
+            "login": 200
+          },
+          {
+            "label": "审核专家乙",
+            "role": "reviewer",
+            "login": 200
+          }
+        ],
+        "static_assets_verified": 2,
+        "api_health": {
+          "status": "ok",
+          "app": "境外贷款单据智能审核平台 · API"
+        },
+        "mail_read_only_check": {
+          "binding_matches": true,
+          "rules_pending": true,
+          "is_current": false
+        },
+        "runtime_budget_ms": 3600000,
+        "assistant_contract_version": "1.4.0",
+        "assistant_contract_limits": {
+          "content_chars": 8000,
+          "knowledge_query_chars": 4000,
+          "event_page_size": 100,
+          "active_runs_per_session": 1,
+          "run_timeout_seconds": 3600,
+          "client_wait_seconds": 3640
+        },
+        "review_sources": {
+          "run_id": 31,
+          "citations": {
+            "rag_search": 31,
+            "pkulaw-law-search_search_law_articles": 9
+          }
+        }
+      },
+      "preservation_before_controlled_cache_change": {
+        "sha": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+        "activation_completed_at": "2026-11-19T05:06:33.118759+08:00",
+        "selected_business_rules_publication_rows_unchanged": true,
+        "tables": {
+          "review_tasks": 6,
+          "documents": 34,
+          "field_verifications": 4,
+          "business_review_runs": 13,
+          "workbench_mail_states": 4,
+          "workbench_mail_versions": 11,
+          "workbench_mail_reviews": 0,
+          "rule_management_heads": 87,
+          "rule_management_revisions": 117,
+          "assistant_rag_public_submissions": 2
+        },
+        "latest": [
+          {
+            "task_id": 4,
+            "latest_run": 21
+          },
+          {
+            "task_id": 7,
+            "latest_run": 22
+          },
+          {
+            "task_id": 8,
+            "latest_run": 31
+          },
+          {
+            "task_id": 9,
+            "latest_run": 30
+          }
+        ],
+        "persistent_files_unchanged": true,
+        "business_data_reset": false,
+        "deployment_model_ocr_embedding_calls": 0
+      }
+    },
+    "develop": {
+      "verification": {
+        "current": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+        "business_preserved": "separate verification pending",
+        "units": {
+          "api": {
+            "MainPID": "886704",
+            "WorkingDirectory": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/backend",
+            "ActiveState": "active"
+          },
+          "worker": {
+            "MainPID": "886713",
+            "WorkingDirectory": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/backend",
+            "ActiveState": "active"
+          },
+          "runtime": {
+            "MainPID": "886675",
+            "WorkingDirectory": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/assistant-runtime",
+            "ActiveState": "active"
+          },
+          "rag": {
+            "MainPID": "886677",
+            "WorkingDirectory": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/rag-service",
+            "ActiveState": "active"
+          },
+          "rag-personal": {
+            "MainPID": "886679",
+            "WorkingDirectory": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/rag-service",
+            "ActiveState": "active"
+          }
+        },
+        "release": {
+          "environment": "develop",
+          "source_branch": "dev",
+          "commit": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+          "deployed_at_utc": "2026-11-18T21:10:20.492944+00:00",
+          "components": {
+            "frontend": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "backend": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "worker": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "runtime": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "rag": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+            "rag_personal": "e9386382b09bf66da528d4f9bd9308674a4c73a4"
+          },
+          "full_business_acceptance": false
+        },
+        "visible_tasks": [
+          "2026-0004",
+          "2026-0003",
+          "2026-0002",
+          "2026-0001"
+        ],
+        "role_logins": [
+          {
+            "label": "业务经办人",
+            "role": "operator",
+            "login": 200
+          },
+          {
+            "label": "审核人员",
+            "role": "reviewer",
+            "login": 200
+          },
+          {
+            "label": "审核专家甲",
+            "role": "reviewer",
+            "login": 200
+          },
+          {
+            "label": "审核专家乙",
+            "role": "reviewer",
+            "login": 200
+          }
+        ],
+        "static_assets_verified": 2,
+        "api_health": {
+          "status": "ok",
+          "app": "境外贷款单据智能审核平台 · API"
+        },
+        "mail_read_only_check": {
+          "task_absent": true
+        },
+        "runtime_budget_ms": 3600000,
+        "assistant_contract_version": "1.4.0",
+        "assistant_contract_limits": {
+          "content_chars": 8000,
+          "knowledge_query_chars": 4000,
+          "event_page_size": 100,
+          "active_runs_per_session": 1,
+          "run_timeout_seconds": 3600,
+          "client_wait_seconds": 3640
+        }
+      },
+      "preservation_before_controlled_cache_change": {
+        "sha": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+        "activation_completed_at": "2026-11-19T05:10:25.919714+08:00",
+        "selected_business_rules_publication_rows_unchanged": true,
+        "tables": {
+          "review_tasks": 4,
+          "documents": 31,
+          "field_verifications": 22,
+          "business_review_runs": 19,
+          "workbench_mail_states": 4,
+          "workbench_mail_versions": 20,
+          "workbench_mail_reviews": 0,
+          "rule_management_heads": 86,
+          "rule_management_revisions": 112,
+          "assistant_rag_public_submissions": 3
+        },
+        "latest": [
+          {
+            "task_id": 3,
+            "latest_run": 18
+          },
+          {
+            "task_id": 4,
+            "latest_run": 21
+          },
+          {
+            "task_id": 5,
+            "latest_run": 28
+          },
+          {
+            "task_id": 6,
+            "latest_run": 27
+          }
+        ],
+        "persistent_files_unchanged": true,
+        "business_data_reset": false,
+        "deployment_model_ocr_embedding_calls": 0
+      }
+    }
+  },
+  "business_acceptance": "pending designated QA controlled A/B; no new review started by deployer",
+  "deployment_model_ocr_embedding_calls": 0,
+  "backups": {
+    "preview": "/var/backups/hbcn-preview/20261118T210606Z-release-e938638",
+    "develop": "/var/backups/hbcn-develop/20261118T210958Z-release-e938638"
+  },
+  "controlled_cache_install": {
+    "release": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+    "at_utc": "2026-11-18T21:12:45.168871+00:00",
+    "target": "/var/lib/hbcn/preview/cache/parser-results/449471bd78fe6bd5d8619f19489b2b9ccd437e630adbda3ae86d59f3965fa3ff.json",
+    "backup": "/var/backups/hbcn-preview/20261118T211245Z-t02-source-geometry/449471bd78fe6bd5d8619f19489b2b9ccd437e630adbda3ae86d59f3965fa3ff.json",
+    "before_sha256": "5ee20cdbe63a5908646d3e023202bda55ed265b285cf6c872ffcd2a8b2b3e691",
+    "after_sha256": "ae96591a1c2f1de54f0721a323c324db88843868dc7a8780728df83bae2b33c0",
+    "source_pages": 1,
+    "blocks": 15,
+    "only_ocr_text_pages_changed": true,
+    "context_fields_run_key_preserved": true,
+    "business_database_writes": 0,
+    "model_ocr_embedding_calls": 0
+  },
+  "normal_cache_readback": {
+    "environment": "preview",
+    "release": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4",
+    "source_sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+    "enabled": true,
+    "cache_root": "/var/lib/hbcn/preview/cache/parser-results",
+    "expected_entry": "/var/lib/hbcn/preview/cache/parser-results/449471bd78fe6bd5d8619f19489b2b9ccd437e630adbda3ae86d59f3965fa3ff.json",
+    "current_context_version": "loan-fields/1.3:rule-fields/1.0:context-v1:c504c4bc3d528e0760541b4e4ae37736445d36743b59c1c928931dd7f62ff4cf",
+    "current_hit": true,
+    "matches": [
+      {
+        "path": "/var/lib/hbcn/preview/cache/parser-results/449471bd78fe6bd5d8619f19489b2b9ccd437e630adbda3ae86d59f3965fa3ff.json",
+        "sha256": "ae96591a1c2f1de54f0721a323c324db88843868dc7a8780728df83bae2b33c0",
+        "bytes": 910693,
+        "is_current_key": true,
+        "provider": "textin",
+        "vision_model": "qwen3.8-flash",
+        "schema_version": "loan-fields/1.3:rule-fields/1.0:context-v1:c504c4bc3d528e0760541b4e4ae37736445d36743b59c1c928931dd7f62ff4cf",
+        "run_id": "c3b91905231399f132eaf89da1bc202c",
+        "type_code": "PAYMENT_INSTRUCTION",
+        "page_count": 1,
+        "source_pages": 1,
+        "has_geometry": true
+      }
+    ],
+    "ocr_model_calls": 0,
+    "business_writes": 0
+  },
+  "cache_transfer_recovery": "Initial SFTP confirmation lost connection after full file upload; read-only checksum proved complete and target unchanged, then verified staged bytes and performed single backup/CAS. No duplicate install.",
+  "layout_readback": {
+    "viewport": {
+      "width": 1417,
+      "height": 652,
+      "dpr": 1.75
+    },
+    "old_columns_y": 231.96429443359375,
+    "new_columns_y": 131.85714721679688,
+    "saved_css_px": 100.10714721679688,
+    "four_action_buttons_visible": true,
+    "read_only": true,
+    "not_a_new_review": true,
+    "default_snapshot": "preview-after.jpg",
+    "metrics": "preview-after-metrics.json",
+    "dom": "preview-after-dom.txt"
+  },
+  "layout_test_limit": "28 of 29 distinct frontend tests passed; remaining operator initial/results timeout also reproduced against original source. Build passed. Not all tests green.",
+  "download_cache_cleanup": {
+    "before_free_bytes": 1050910720,
+    "after_initial_cleanup_free_bytes": 3461292032,
+    "after_build_cache_cleanup_free_bytes": 475537408,
+    "all_existing_releases_installed_dependencies_business_and_backups_preserved": true,
+    "same_environment_pip_download_cache_hardlinks_only": true,
+    "installed_dependencies_built_clean": true,
+    "next_clean_release_requires_space_review": true
+  },
+  "artifact_hashes": {
+    "preview-after.jpg": "afc539489f33742265df73c968f33611c43d26059d79eb47fe285c5e8a2484b3",
+    "preview-after-metrics.json": "5f0b437616db721d98fd79fa313126ac729ad08d55d4ce82692c1387988bbf5d",
+    "preview-after-dom.txt": "adb7304e6f36b40671eb066e69037113d51ed7b156da4d4f2342ce3e644294db"
+  }
+}

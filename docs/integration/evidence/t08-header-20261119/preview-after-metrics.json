@@ -1,0 +1,92 @@
+{
+  "body": {
+    "clientWidth": 1417,
+    "fontSize": "16px",
+    "height": 652,
+    "scrollWidth": 1417,
+    "text": "贷\n境外贷款单据审核平台\n设置\n初审人 maker\n试用经办人\n试\n返回我的待办\n2026-0006\n智能审核\nUSG有限公司\nUSG Co. Ltd.\n审核已结束，待处理\n客户号 001-666666\n单据 8 份\n重审受影响项\n全部重新审核\n提交终审\n慧眼助手\n有3项规则已更新，重审后应用；历史结论保持原版本。\n客户与材料\nUSG有限公司\n\nUSG Co. Ltd.\n\n客户号：001-666666\n\n8 份材料\n全 案\n收 起\n提款指令\n授信函/贷款合同\n支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.\n商业合同 2 · Global Service (Bermuda) Co. Ltd.\n形式发票 2 · Global Service (Bermuda) Co. Ltd.\n支付指令 2 · 收款人 HCW Co. Ltd.\n商业合同 1 · HCW Int.\n形式发票 1 · HCW Co. Ltd.\n未关联支付的材料\n管理材料与关联\n智能审核\n识别与证据\n案情概览\n\n建单客户：USG Co. Ltd.。\n\n本次提款：USD 500000.00，利息期 3个月，到期日 2024-01-24，用于pay for vendor。\n\n第1笔支",
+    "width": 1417.1429443359375,
+    "x": 0,
+    "y": 0
+  },
+  "buttons": [
+    {
+      "disabled": false,
+      "height": 32,
+      "text": "重审受影响项",
+      "width": 115.14286041259766,
+      "x": 21.571430206298828,
+      "y": 93.28572082519533
+    },
+    {
+      "disabled": false,
+      "height": 32,
+      "text": "全部重新审核",
+      "width": 115.14286041259766,
+      "x": 144.71429443359375,
+      "y": 93.28572082519533
+    },
+    {
+      "disabled": false,
+      "height": 32,
+      "text": "提交终审",
+      "width": 109.14286041259766,
+      "x": 267.8571472167969,
+      "y": 93.28572082519533
+    },
+    {
+      "disabled": false,
+      "height": 32,
+      "text": "慧眼助手",
+      "width": 109.14286041259766,
+      "x": 385.0000305175781,
+      "y": 93.28572082519533
+    }
+  ],
+  "columns": {
+    "clientWidth": 1398,
+    "fontSize": "14px",
+    "height": 511.5714416503906,
+    "scrollWidth": 1398,
+    "text": "客户与材料\nUSG有限公司\n\nUSG Co. Ltd.\n\n客户号：001-666666\n\n8 份材料\n全 案\n收 起\n提款指令\n授信函/贷款合同\n支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.\n商业合同 2 · Global Service (Bermuda) Co. Ltd.\n形式发票 2 · Global Service (Bermuda) Co. Ltd.\n支付指令 2 · 收款人 HCW Co. Ltd.\n商业合同 1 · HCW Int.\n形式发票 1 · HCW Co. Ltd.\n未关联支付的材料\n管理材料与关联\n智能审核\n识别与证据\n案情概览\n\n建单客户：USG Co. Ltd.。\n\n本次提款：USD 500000.00，利息期 3个月，到期日 2024-01-24，用于pay for vendor。\n\n第1笔支付：USG Co. Ltd. → Global Service (Bermuda) Co. Ltd.，USD 300000.00，用于Goods Payment。\n\n第2笔支付：USG Co. Ltd. → HCW Co. Ltd.，USD 200000.00，用于货款。\n\n概览\n深度思考\n导出明细\n审核要点\n刷新\n",
+    "width": 1398.0001220703125,
+    "x": 9.571429252624512,
+    "y": 131.85714721679688
+  },
+  "header": {
+    "clientWidth": 1417,
+    "fontSize": "14px",
+    "height": 48.000003814697266,
+    "scrollWidth": 1417,
+    "text": "贷\n境外贷款单据审核平台\n设置\n初审人 maker\n试用经办人\n试",
+    "width": 1417.1429443359375,
+    "x": 0,
+    "y": 0
+  },
+  "taskHeader": {
+    "clientWidth": 1398,
+    "fontSize": "14px",
+    "height": 75.28572082519531,
+    "scrollWidth": 1398,
+    "text": "返回我的待办\n2026-0006\n智能审核\nUSG有限公司\nUSG Co. Ltd.\n审核已结束，待处理\n客户号 001-666666\n单据 8 份\n重审受影响项\n全部重新审核\n提交终审\n慧眼助手\n有3项规则已更新，重审后应用；历史结论保持原版本。",
+    "width": 1398.0001220703125,
+    "x": 9.571429252624512,
+    "y": 56.57143020629883
+  },
+  "toolbar": {
+    "clientWidth": 1374,
+    "fontSize": "14px",
+    "height": 32,
+    "scrollWidth": 1374,
+    "text": "重审受影响项\n全部重新审核\n提交终审\n慧眼助手\n有3项规则已更新，重审后应用；历史结论保持原版本。",
+    "width": 1374.0001220703125,
+    "x": 21.571430206298828,
+    "y": 93.28572082519533
+  },
+  "url": "http://preview.101.201.232.81.sslip.io/tasks/2026-0006",
+  "viewport": {
+    "dpr": 1.75,
+    "height": 652,
+    "width": 1417
+  }
+}
