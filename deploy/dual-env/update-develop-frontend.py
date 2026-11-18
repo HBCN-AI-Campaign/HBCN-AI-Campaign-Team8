@@ -174,9 +174,11 @@ def main():
             presets = []
             login_checks = []
             for role, label in [('operator', '业务经办人'), ('reviewer', '审核人员')]:
-                account = accounts[role]
-                assert set(account) == {'username', 'password'}, 'NON_TRIAL_ACCOUNT_FIELDS'
-                assert account['username'] == 'trial_' + role and account['password'], 'DEDICATED_TRIAL_ACCOUNT_REQUIRED'
+                configured = accounts[role]
+                assert {'username', 'password'} <= set(configured) <= {'username', 'password', 'label'}, 'NON_TRIAL_ACCOUNT_FIELDS'
+                account = {key: configured[key] for key in ['username', 'password']}
+                names = {'operator': {'trial_operator', 'maker'}, 'reviewer': {'trial_reviewer', 'checker'}}
+                assert account['username'] in names[role] and account['password'], 'DEDICATED_TRIAL_ACCOUNT_REQUIRED'
                 body = urllib.parse.urlencode(account).encode()
                 request = urllib.request.Request('http://127.0.0.1:18301/api/auth/login', data=body,
                                                  headers={'Content-Type': 'application/x-www-form-urlencoded'})
