@@ -174,6 +174,59 @@ def _is_visual_observation_ref(ref):
             or ref.get('method') == 'vision_image')
 
 
+def _original_quote_bbox(document, quote, page):
+    """Recover geometry only from original blocks in this detached run input."""
+    from ..parsing.original_text_context import SOURCE_METHODS
+
+    sha = document.get('source_sha256')
+    context = document.get('source_context') or {}
+    if (not isinstance(sha, str) or re.fullmatch(r'[0-9a-fA-F]{64}', sha) is None
+            or context.get('source_sha256') != sha or not document.get('pdf_file')
+            or context.get('source_issue') == 'ORIGINAL_SOURCE_MISMATCH'):
+        return None
+    # Whole-page original text disambiguates repeated words/amounts. A field's
+    # working value or its model evidence_refs cannot establish this identity.
+    pages = [row for row in context.get('pages') or []
+             if isinstance(row, dict) and row.get('page') == page
+             and row.get('method') in SOURCE_METHODS
+             and row.get('source_sha256', sha) == sha
+             and row.get('text_origin') != 'model_transcription'
+             and isinstance(row.get('text'), str)]
+    if (not pages or any(_normalise_quote(row['text']).count(quote) != 1 for row in pages)):
+        return None
+    boxes = set()
+
+    def walk(value, identity=None):
+        if isinstance(value, dict):
+            identity = {**(identity or {}), **{key: value[key] for key in
+                        ('source_sha256', 'doc_id', 'doc_code', 'pdf_file') if key in value}}
+            text, box = value.get('text'), value.get('bbox')
+            if (isinstance(text, str) and quote in _normalise_quote(text)
+                    and type(value.get('page')) is int and value['page'] == page
+                    and isinstance(value.get('block_id'), str) and value['block_id'].strip()
+                    and value.get('method') in SOURCE_METHODS
+                    and value.get('text_origin') != 'model_transcription'
+                    and all(identity.get(key, document.get(key)) == document.get(key)
+                            for key in ('source_sha256', 'doc_id', 'doc_code', 'pdf_file'))
+                    and isinstance(box, (list, tuple)) and len(box) == 4
+                    and all(type(v) in (int, float) and math.isfinite(v) for v in box)
+                    and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+                boxes.add((value['block_id'], tuple(box)))
+            for key, child in value.items():
+                if key not in {'value', 'raw_value', 'normalized_value', 'effective_value',
+                               'suggested_value', 'reason', 'reminder', 'evidence_refs', 'source'}:
+                    walk(child, identity)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child, identity)
+
+    # These are original parser block receipts, not doc.field_sources or the
+    # model's supplied locator. Duplicate copies of the same block are harmless.
+    walk(document.get('machine_fields') or {})
+    walk(context.get('pages') or [])
+    return list(next(iter(boxes))[1]) if len(boxes) == 1 else None
+
+
 def _visual_observation_records(ref, document):
     """Match authorized observation provenance, not an independent image check."""
     context = (document or {}).get('source_context') or {}
@@ -268,6 +321,9 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
                 pages = {page for page, _ in matches}
                 if len(pages) == 1:
                     item['page'] = source['page'] = next(iter(pages))
+                    bbox = _original_quote_bbox(document, quote, item['page'])
+                    if bbox is not None:
+                        item['bbox'] = source['bbox'] = bbox
                 native = all(method in {'pdf_text', 'native_text'} for _, method in matches)
                 item['source_kind'] = 'original_native_quote' if native else 'original_ocr_quote'
                 item['verification_note'] = ('已匹配原件 PDF 文字层引文' if native else '已匹配原件 OCR 引文') + '（仅核实文字来源，不代表业务结论已核实）'

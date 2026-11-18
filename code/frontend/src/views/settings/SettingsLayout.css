@@ -1,7 +1,7 @@
 .settings-layout { min-width: 0; }
 .settings-layout > h1 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
 .settings-layout-tabs { display: flex; gap: 24px; border-bottom: 1px solid #e8ecf2; margin-bottom: 16px; }
-.settings-layout-tabs > a { padding: 8px 0; border-bottom: 2px solid transparent; color: #68758a; text-decoration: none; white-space: nowrap; }
-.settings-layout-tabs > a[aria-current="page"] { color: #1677ff; border-bottom-color: #1677ff; }
-.settings-layout-tabs > a:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
+.settings-layout-tabs > a, .settings-layout-tabs > button { padding: 8px 0; border: 0; border-bottom: 2px solid transparent; background: transparent; font: inherit; cursor: pointer; color: #68758a; text-decoration: none; white-space: nowrap; }
+.settings-layout-tabs > [aria-current="page"] { color: #1677ff; border-bottom-color: #1677ff; }
+.settings-layout-tabs > :focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
 .settings-layout-content { min-width: 0; }

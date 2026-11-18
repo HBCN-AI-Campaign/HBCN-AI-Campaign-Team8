@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Layout, Tag, Avatar, Button, Dropdown, Drawer, type MenuProps } from 'antd'
 import AssistantView from '@/views/AssistantView'
+import SettingsLayout from '@/views/settings/SettingsLayout'
 import '@/assistant/assistant-panels.css'
 import { RobotOutlined } from '@ant-design/icons'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -25,6 +26,7 @@ export default function MainLayout() {
   const taskMatch = location.pathname.match(/^\/tasks\/([^/]+)$/)
   const taskCode = taskMatch ? decodeURIComponent(taskMatch[1]) : ''
   const [assistantOpen,setAssistantOpen]=useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const displayName = useAuthStore((s) => s.displayName)
   const role = useAuthStore((s) => s.role)
   const logout = useAuthStore((s) => s.logout)
@@ -78,8 +80,9 @@ export default function MainLayout() {
         </Link>
 
         <div className="main-header-user" style={{ display: 'flex', alignItems: 'center' }}>
-          <Button className="main-header-settings" aria-label="设置" type={isSettings ? 'primary' : 'text'}
-            aria-current={isSettings ? 'page' : undefined} onClick={() => navigate('/settings/rules')}>设置</Button>
+          <Button className="main-header-settings" aria-label="设置" type={isSettings || (taskCode && settingsOpen) ? 'primary' : 'text'}
+            aria-current={isSettings ? 'page' : undefined} aria-expanded={taskCode ? settingsOpen : undefined}
+            onClick={() => taskCode ? setSettingsOpen(value => !value) : navigate('/settings/rules')}>设置</Button>
           {!taskCode && (role === 'reviewer' || role === 'operator') && <Button type={isAssistant || assistantOpen ? 'primary' : 'text'} icon={<RobotOutlined />} aria-label="慧眼助手" aria-expanded={assistantOpen} onClick={() => { if (!isAssistant) setAssistantOpen(value=>!value) }}>慧眼助手</Button>}
           <Tag color={tag.color}>{tag.label}</Tag>
           <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>
@@ -94,6 +97,13 @@ export default function MainLayout() {
       <Content style={{ background: 'var(--bg)', padding: isAssistant ? 0 : taskCode ? 10 : 20, overflow: isAssistant || taskCode ? 'hidden' : 'auto', minHeight: 0 }}>
         <Outlet />
       </Content>
+      {taskCode && <Drawer title="设置" placement="right" open={settingsOpen}
+        onClose={() => setSettingsOpen(false)} mask={false} push={false}
+        destroyOnHidden autoFocus={false} width="min(92vw, 1100px)"
+        rootClassName="settings-float-drawer" rootStyle={{ top: 64 }}
+        styles={{ body: { padding: 20, overflow: 'auto' } }}>
+        <SettingsLayout floating />
+      </Drawer>}
       {!isAssistant && !taskCode && (role === 'reviewer' || role === 'operator') && <Drawer rootClassName="assistant-float-drawer" className="assistant-float-shell"
         placement="right" open={assistantOpen} onClose={()=>setAssistantOpen(false)} mask={false} push={false}
         closable={false} destroyOnHidden={false} autoFocus={false} width="min(66.6667vw, 980px)" zIndex={900}
