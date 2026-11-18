@@ -104,10 +104,12 @@ def main():
     parser.add_argument('--commit', required=True)
     parser.add_argument('--guard', type=Path, required=True)
     parser.add_argument('--tools', type=Path, required=True)
+    parser.add_argument('--embedding-budget', type=int, default=60_000)
     parser.add_argument('--preflight', action='store_true')
     args = parser.parse_args()
     assert os.geteuid() == 0, 'ROOT_REQUIRED'
     assert re.fullmatch('[0-9a-f]{40}', args.commit), 'FULL_COMMIT_REQUIRED'
+    assert 0 <= args.embedding_budget <= 1_000_000, 'EMBEDDING_BUDGET_OUT_OF_RANGE'
     os.umask(0o077)
     lock = open('/run/lock/hbcn-develop-release.lock', 'a')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -170,18 +172,20 @@ with engine.connect() as db:
     queue = json.loads(result.stdout)
     assert type(queue.get('maker_user_id')) is int and queue['maker_user_id'] > 0, 'ACTIVE_MAKER_NOT_FOUND'
     assert queue['active_jobs'] == 0 and queue['active_runs'] == 0, 'DEVELOP_QUEUE_BUSY'
-    personal_probe = r'''
-import json, re
-from pathlib import Path
+    rag_probe = r'''
+import json, os
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
-engine = create_engine(make_url(__import__('os').environ['RAG_DATABASE_URL']))
+engine = create_engine(make_url(os.environ['RAG_DATABASE_URL']))
 with engine.connect() as db:
- schemas = [row[0] for row in db.execute(text(
-  "SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'ragp_%' ORDER BY schema_name"
- ))]
-busy = {}
-with engine.connect() as db:
+ db.execute(text('SET TRANSACTION READ ONLY'))
+ if os.environ['RAG_DATABASE_SCHEMA'] == 'hbcn_rag_develop':
+  schemas = ['hbcn_rag_develop']
+ else:
+  schemas = [row[0] for row in db.execute(text(
+   "SELECT schema_name FROM information_schema.schemata WHERE schema_name ~ '^ragp_[a-z0-9_]+$' ORDER BY schema_name"
+  ))]
+ busy = {}
  for schema in schemas:
   exists = db.execute(text('SELECT to_regclass(:name)'), {'name': schema + '.documents'}).scalar_one()
   if exists is None:
@@ -189,16 +193,25 @@ with engine.connect() as db:
   busy[schema] = db.execute(text(
    'SELECT count(*) FROM "' + schema + '".documents WHERE state IN (\'queued\',\'processing\')'
   )).scalar_one()
-assert not any(busy.values()), 'PERSONAL_RAG_INGESTION_BUSY'
+assert not any(busy.values()), 'RAG_INGESTION_BUSY'
 print(json.dumps({'schemas_checked': len(schemas), 'busy_by_schema': busy}))
 '''
-    result = run([str(release / '.venvs/rag-service/bin/python'), '-c', personal_probe],
-                 'PERSONAL_RAG_QUEUE_PROBE_FAILED',
-                 env={**os.environ, **rag_personal, **env}, cwd=release / 'code/rag-service')
-    personal_queue = json.loads(result.stdout)
+    def check_rag_queues():
+        return {
+            name: json.loads(run(
+                [str(release / '.venvs/rag-service/bin/python'), '-c', rag_probe],
+                name.upper() + '_RAG_QUEUE_BUSY_OR_UNAVAILABLE',
+                env={**os.environ, **config, **env}, cwd=release / 'code/rag-service',
+            ).stdout)
+            for name, config in (('shared', rag), ('personal', rag_personal))
+        }
+
+    rag_queues = check_rag_queues()
     state = {'environment': 'develop', 'commit': args.commit, 'old_commit': old_release.name,
              'active_jobs_before': queue['active_jobs'], 'active_runs_before': queue['active_runs'],
-             'personal_rag_queue_before': personal_queue,
+             'shared_rag_queue_before': rag_queues['shared'],
+             'personal_rag_queue_before': rag_queues['personal'],
+             'embedding_budget_per_6_seconds': args.embedding_budget,
              'counts_before': queue['counts'], 'preview_changed': False,
              'model_ocr_embedding_calls': 0, 'business_data_reset': False}
     state['units_before'] = {unit: active(unit) for unit in UNITS}
@@ -283,10 +296,9 @@ print(json.dumps({'schemas_checked': len(schemas), 'busy_by_schema': busy}))
                      env={**os.environ, **backend, **env}, cwd=release / 'code/backend')
         queue = json.loads(result.stdout)
         assert queue['active_jobs'] == 0 and queue['active_runs'] == 0, 'DEVELOP_QUEUE_CHANGED'
-        result = run([str(release / '.venvs/rag-service/bin/python'), '-c', personal_probe],
-                     'PERSONAL_RAG_QUEUE_RECHECK_FAILED',
-                     env={**os.environ, **rag_personal, **env}, cwd=release / 'code/rag-service')
-        state['personal_rag_queue_quiesced'] = json.loads(result.stdout)
+        rag_queues = check_rag_queues()
+        state['shared_rag_queue_quiesced'] = rag_queues['shared']
+        state['personal_rag_queue_quiesced'] = rag_queues['personal']
         pgdump = dump_schemas('-quiesced')
         state['pg_dump_sha256_quiesced'] = pgdump
         (backup / 'activation.json').write_text(json.dumps(state, indent=2) + '\n')
@@ -318,6 +330,12 @@ print(json.dumps({'schemas_checked': len(schemas), 'busy_by_schema': busy}))
                       'rag': 'rag-service', 'rag-personal': 'rag-service'}
         for unit, command in commands.items():
             kind = unit.split('@', 1)[0].removeprefix('hbcn-')
+            if kind in ('rag', 'rag-personal'):
+                command = (
+                    f'EMBEDDING_RATE_LIMIT_TOKENS={args.embedding_budget} '
+                    'EMBEDDING_RATE_LIMIT_WINDOW_SECONDS=6 '
+                    f'EMBEDDING_RATE_LIMIT_STATE_FILE={DATA / "embedding-pacing.state"} ' + command
+                )
             dropin = SYSTEMD / (unit + '.d') / 'release.conf'
             dropin.parent.mkdir(mode=0o755, exist_ok=True)
             content = ('[Service]\nWorkingDirectory=' + str(release / 'code' / components[kind]) +

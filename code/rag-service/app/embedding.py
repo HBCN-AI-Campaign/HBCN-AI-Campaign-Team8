@@ -15,6 +15,7 @@ import time
 import httpx
 
 from .config import settings
+from .embedding_pacing import shared_pacer
 from .request_control import check_cancelled, run_async
 
 EMBEDDING_BATCH_SIZE = 20
@@ -43,6 +44,11 @@ class EmbeddingClient:
         self.api_key = settings.BAILIAN_API_KEY
         self.model = settings.EMBEDDING_MODEL
         self.timeout = settings.REQUEST_TIMEOUT_SECONDS
+        budget = settings.EMBEDDING_RATE_LIMIT_TOKENS
+        self._pacer = shared_pacer(
+            self.base_url, self.model, budget, settings.EMBEDDING_RATE_LIMIT_WINDOW_SECONDS,
+            settings.EMBEDDING_RATE_LIMIT_STATE_FILE,
+        ) if budget else None
 
     @property
     def configured(self) -> bool:
@@ -93,6 +99,10 @@ class EmbeddingClient:
         input_bytes = sum(len(value.encode("utf-8")) for value in batch)
         for attempt in range(EMBEDDING_429_MAX_RETRIES + 1):
             check_cancelled()
+            if self._pacer is not None:
+                # UTF-8 bytes are a conservative proxy for this tokenizer's
+                # input cost. Include headroom for each independent input.
+                self._pacer.acquire(input_bytes + 8 * len(batch))
             try:
                 response = run_async(lambda: self._post(batch))
             except (httpx.HTTPError, TimeoutError):
@@ -111,11 +121,14 @@ class EmbeddingClient:
                     self.model, len(batch), chars, input_bytes, attempt + 1,
                     retry_after, error_code or "unknown", error_type or "unknown", request_id or "unknown",
                 )
+                delay = retry_after if retry_after is not None else min(
+                    EMBEDDING_429_BACKOFF_SECONDS * (2 ** attempt), EMBEDDING_429_MAX_WAIT_SECONDS,
+                )
+                if self._pacer is not None:
+                    self._pacer.cool_down(delay)
                 if attempt < EMBEDDING_429_MAX_RETRIES:
-                    delay = retry_after if retry_after is not None else min(
-                        EMBEDDING_429_BACKOFF_SECONDS * (2 ** attempt), EMBEDDING_429_MAX_WAIT_SECONDS,
-                    )
-                    time.sleep(delay)
+                    if self._pacer is None:
+                        time.sleep(delay)
                     continue
                 raise EmbeddingRateLimitError(
                     f"Embedding 返回 HTTP 429（provider_code={error_code or 'unknown'}）"

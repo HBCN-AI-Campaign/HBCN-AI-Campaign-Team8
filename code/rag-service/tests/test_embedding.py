@@ -1,5 +1,8 @@
 import unittest
 import json
+import tempfile
+from pathlib import Path
+import sys
 import httpx
 from unittest.mock import patch
 
@@ -12,6 +15,18 @@ from app.embedding import (
     EmbeddingError,
     EmbeddingRateLimitError,
 )
+from app.embedding_pacing import EmbeddingPacer
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
 
 
 class EmbeddingClientTests(unittest.TestCase):
@@ -19,9 +34,14 @@ class EmbeddingClientTests(unittest.TestCase):
         self.values = {
             "BAILIAN_BASE_URL": settings.BAILIAN_BASE_URL,
             "BAILIAN_API_KEY": settings.BAILIAN_API_KEY,
+            "EMBEDDING_RATE_LIMIT_TOKENS": settings.EMBEDDING_RATE_LIMIT_TOKENS,
+            "EMBEDDING_RATE_LIMIT_WINDOW_SECONDS": settings.EMBEDDING_RATE_LIMIT_WINDOW_SECONDS,
+            "EMBEDDING_RATE_LIMIT_STATE_FILE": settings.EMBEDDING_RATE_LIMIT_STATE_FILE,
         }
         settings.BAILIAN_BASE_URL = "https://bailian.example/v1"
         settings.BAILIAN_API_KEY = "test-key"
+        settings.EMBEDDING_RATE_LIMIT_TOKENS = 0
+        settings.EMBEDDING_RATE_LIMIT_STATE_FILE = ""
 
     def tearDown(self):
         for key, value in self.values.items():
@@ -118,6 +138,46 @@ class EmbeddingClientTests(unittest.TestCase):
             [call.args[0] for call in sleep.call_args_list],
             [1.0, 2.0],
         )
+
+    def test_clients_share_utf8_budget_and_exhausted_retry_cooldown(self):
+        settings.EMBEDDING_RATE_LIMIT_TOKENS = 12
+        settings.EMBEDDING_RATE_LIMIT_WINDOW_SECONDS = 6
+        first, second = EmbeddingClient(), EmbeddingClient()
+        clock = FakeClock()
+        attempts = []
+        replies = iter([
+            httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]}),
+            *[httpx.Response(429, headers={"Retry-After": "7"}) for _ in range(3)],
+            httpx.Response(200, json={"data": [{"index": 0, "embedding": [2.0]}]}),
+        ])
+
+        async def post(batch):
+            attempts.append(clock.now)
+            return next(replies)
+
+        with patch("app.embedding_pacing.time", clock), \
+                patch.object(EmbeddingClient, "_post", side_effect=post), \
+                self.assertLogs("app.embedding", level="WARNING"):
+            self.assertEqual(first.embed(["名单"]), [[1.0]])
+            with self.assertRaises(EmbeddingRateLimitError):
+                second.embed(["a"])
+            self.assertEqual(first.embed(["b"]), [[2.0]])
+        self.assertEqual(attempts, [100, 107, 114, 121, 128])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux flock")
+    def test_independent_pacers_share_state_without_idle_burst_credit(self):
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory() as folder, patch("app.embedding_pacing.time", clock):
+            state = str(Path(folder) / "pace")
+            public = EmbeddingPacer(60, 6, state)
+            personal = EmbeddingPacer(60, 6, state)
+            public.acquire(10)
+            personal.acquire(10)
+            self.assertAlmostEqual(clock.now, 101)
+            clock.now = 200
+            public.acquire(20)
+            personal.acquire(10)
+            self.assertAlmostEqual(clock.now, 202)
 
     def test_non_429_http_errors_are_not_retried_and_diagnostics_are_sanitized(self):
         response = httpx.Response(403, headers={"x-request-id": "bad id with spaces"}, json={

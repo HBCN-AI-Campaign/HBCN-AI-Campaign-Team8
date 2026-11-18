@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     BAILIAN_BASE_URL: str = ""          # OpenAI 兼容地址，如 https://llm-xxx.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
     BAILIAN_API_KEY: str = ""
     EMBEDDING_MODEL: str = "qwen3.7-text-embedding-flash"
+    # Conservative local budget. Set a shared absolute path for multiple
+    # services on one host to coordinate requests using the same provider key.
+    EMBEDDING_RATE_LIMIT_TOKENS: int = Field(default=0, ge=0, le=1000000)
+    EMBEDDING_RATE_LIMIT_WINDOW_SECONDS: float = Field(default=6.0, gt=0, le=60)
+    EMBEDDING_RATE_LIMIT_STATE_FILE: str = ""
     LOCAL_STORE_PATH: str = "rag_store.sqlite3"   # 相对 rag-service 根目录
     OCR_BASE_URL: str = ""   # 汇丰云 OCR 服务 origin
     OCR_ENDPOINT_PATH: str = "/analyze"  # 同机/SSH 隧道默认路由；网关可配置为 /ocr/analyze
