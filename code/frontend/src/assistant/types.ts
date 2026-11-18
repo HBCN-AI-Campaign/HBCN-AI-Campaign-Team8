@@ -55,11 +55,13 @@ export interface AssistantMessage {
   streaming?: boolean
   author_id?: number | null
   author_name?: string
+  failure_message?: string
   run_id?: string | null
 }
 
 export interface AssistantSessionDetail extends AssistantSession {
   messages: AssistantMessage[]
+  runs?: import('./collaboration').Run[]
   event_cursor?: number
   active_run?: import('./collaboration').Run | null
   membership_events?: MembershipEvent[]
@@ -116,6 +118,7 @@ export interface AssistantSkill {
 }
 
 export interface AssistantStreamEvent {
+  status?: string
   event: string
   run?: import('./collaboration').Run
   message_id?: string

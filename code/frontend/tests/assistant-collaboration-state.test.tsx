@@ -204,3 +204,35 @@ describe('shared room authority and directory races', () => {
     expect(result.current.sessions.find((item) => item.id === 7)?.can_manage).toBe(false)
   })
 })
+
+
+it('marks a live turn stopped only after server confirmation and allows retry after a failed stop', async () => {
+  vi.mocked(assistantApi.session).mockResolvedValue({ ...detail, shared: false })
+  vi.mocked(assistantApi.sessions).mockResolvedValue([{ ...detail, shared: false }])
+  const run = { id: 'confirmed-stop', status: 'running', user_id: 1, session_id: 7, client_message_id: 'stop-request' }
+  let signal: AbortSignal | undefined
+  vi.spyOn(collaborationApi, 'streamMessage').mockImplementation(async function* (_id, _text, _task, _skill, supplied) {
+    signal = supplied
+    yield { event: 'run_started', run }
+    await new Promise<void>(resolve => supplied!.addEventListener('abort', () => resolve(), { once: true }))
+  })
+  let rejectStop!: (reason: Error) => void
+  const cancel = vi.spyOn(collaborationApi, 'cancel').mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectStop = reject }))
+  const { result } = renderHook(() => useAssistant())
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await result.current.selectSession(7) })
+  let send!: Promise<void>
+  await act(async () => { send = result.current.send('短问题'); await Promise.resolve() })
+  let stop!: Promise<void>
+  act(() => { stop = result.current.stop() })
+  expect(signal?.aborted).toBe(false)
+  expect(result.current.messages.at(-1)?.status).toBe('running')
+  await act(async () => { rejectStop(new Error('连接暂时中断')); await stop })
+  expect(signal?.aborted).toBe(false)
+  expect(result.current.error).toContain('停止请求未完成')
+  cancel.mockResolvedValueOnce({ ...run, status: 'cancelled' })
+  await act(async () => { await result.current.stop(); await send })
+  expect(signal?.aborted).toBe(true)
+  expect(result.current.messages.at(-1)?.status).toBe('stopped')
+  expect(cancel).toHaveBeenCalledTimes(2)
+})

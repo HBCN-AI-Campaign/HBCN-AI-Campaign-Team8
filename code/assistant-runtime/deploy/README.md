@@ -53,6 +53,8 @@ Linux 可执行 `bash scripts/linux-acceptance.sh`：临时安装官方 npm 包�
 
 参考 ../.env.example，把 AI_BASE_URL、AI_API_KEY、AI_MODEL、ASSISTANT_RUNTIME_TOKEN、AI_REQUEST_TIMEOUT_MS 放入 /etc/hbcn/runtime.env。与主后端的 runtime token 对齐，凭证不进仓库和前端。环境文件属主/权限限制为运行账号所需范围。runtime 的 `/readyz` 返回 `assistant_protocol: 2`，本版主后端要求此精确协议值；同时切换 runtime 与主后端版本，旧 runtime 不会显示就绪，也不接收新问答请求。
 
+普通助手默认及最大整轮预算为一小时：部署须显式设 `AI_REQUEST_TIMEOUT_MS=3600000`，覆盖旧环境中的45000；后端普通助手总时限3600秒、过期清理3630秒、SDK默认等待3640秒。就绪回执应核对 `request_timeout_ms: 3600000`。提前完成立即返回，工具的独立短时限和正规整案审核不随之扩大。chat SSE每15秒发送注释心跳，并关闭本请求的Bun idle timer，整轮仍由绝对deadline控制。代理900秒为读写空闲时限，发布时核实心跳透传及关闭buffering，无须把它误改为整轮预算。
+
 使用专用 hbcn 账号；部署者确认该账号和目录已准备好。Bun 放在 /usr/local/bin/bun 或修改 unit 为实际绝对路径；ProtectHome 会阻止从个人 home 执行 Bun。不要为通过启动而直接关闭所有保护，先检查具体写入需求。
 
 systemd 模板通过 `StateDirectory` 准备专属运行目录，并在启动前设置 `HOME`；SDK 初始化会读取用户目录，入口代码内稍后改变 HOME 不足以覆盖提前缓存的路径。保持 release 只读，仅放行 runtime 的私有状态目录。云端预览已真实验证这一写入边界。

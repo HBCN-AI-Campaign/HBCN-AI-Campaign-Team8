@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { chatDeadline, chatTimeout, CHAT_HEARTBEAT_MS } from './chat-lifetime'
 import { OpenCode } from "@opencode/sdk"
 import { timingSafeEqual } from "node:crypto"
 import { cp, mkdir, mkdtemp, rm } from "node:fs/promises"
@@ -82,7 +83,7 @@ const sharedToken = Bun.env.ASSISTANT_RUNTIME_TOKEN || ""
 const pkulawToken = Bun.env.PKULAW_MCP_TOKEN || ""
 const ragBaseURL = (Bun.env.RAG_BASE_URL || "").replace(/\/+$/, "")
 const ragServiceToken = Bun.env.RAG_SERVICE_TOKEN || ""
-const timeoutMs = boundedInteger(Bun.env.AI_REQUEST_TIMEOUT_MS, 40_000, 1_000, 240_000)
+const timeoutMs = chatTimeout(Bun.env.AI_REQUEST_TIMEOUT_MS)
 const maxConcurrentRuns = boundedInteger(Bun.env.ASSISTANT_RUNTIME_MAX_CONCURRENT_RUNS, 12, 1, 32)
 const providerID = "hsbc-bailian"
 // Only approved models may be served. A mistyped AI_MODEL must fail
@@ -556,7 +557,9 @@ async function handleRun(request: Request) {
     return Response.json({ detail: "Invalid agent run request" }, { status: 422 })
   }
   if (!input) return Response.json({ detail: "Invalid agent run request" }, { status: 422 })
-  if (input.mode === "business") server.timeout(request, 0)
+  // Chat has an absolute deadline and SSE heartbeats; the Bun idle timer must
+  // not turn a quiet model/tool step into an early failure.
+  server.timeout(request, 0)
   const taskKey = input.business_payload?.task_id ?? input.business_payload?.parse_run_id
   const admissionKey = input.mode === 'business' && (typeof taskKey === 'string' || typeof taskKey === 'number')
     ? `business:${taskKey}` : `request:${crypto.randomUUID()}`
@@ -574,11 +577,22 @@ async function handleRun(request: Request) {
   let sessionID: string | undefined
   let opencode: Awaited<ReturnType<typeof OpenCode.create>> | undefined
   let disconnect: (() => void) | undefined
+  const lifetime = input.mode === 'chat' ? chatDeadline(timeoutMs) : undefined
+  let rejectDisconnected: () => void
+  const disconnected = new Promise<never>((_, reject) => {
+    rejectDisconnected = () => reject(new Error('Request cancelled'))
+    if (request.signal.aborted) rejectDisconnected()
+    else request.signal.addEventListener('abort', rejectDisconnected, { once: true })
+  })
+  disconnected.catch(() => undefined)
+  const withinDeadline = <T>(work: Promise<T>): Promise<T> => Promise.race([
+    work, disconnected, ...(lifetime ? [lifetime.promise] : []),
+  ])
   try {
     request.signal.throwIfAborted()
-    opencode = await getHost()
+    opencode = await withinDeadline(getHost())
     request.signal.throwIfAborted()
-    const session = await opencode.sessions.create({
+    const sessionWork = opencode.sessions.create({
       agent: input.mode === "business" ? "loan-business-analysis" : "loan-review-assistant",
       ...(input.model ? { model: { id: input.model, providerID } } : {}),
       title: "慧眼助手单次运行",
@@ -586,6 +600,11 @@ async function handleRun(request: Request) {
       permissions: input.source_policy === 'knowledge_only' ? knowledgePermissions
         : [...(input.mode === 'business' && input.operation === 'rule_review' ? businessPermissions : permissions), ...(input.workspace ? [{action: WORKSPACE_TOOL, resource: '*', effect: 'allow' as const}] : [])],
     })
+    // If initialization finishes after expiry, remove its late session too.
+    void sessionWork.then(session => {
+      if (lifetime?.expired || request.signal.aborted) void opencode!.sessions.remove({ sessionID: session.id }).catch(() => undefined)
+    }).catch(() => undefined)
+    const session = await withinDeadline(sessionWork)
     sessionID = session.id
     activeRuns.set(session.id, input)
     const abort = new AbortController()
@@ -597,6 +616,9 @@ async function handleRun(request: Request) {
     request.signal.throwIfAborted()
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        const heartbeat = input!.mode === 'chat' ? setInterval(() => {
+          try { controller.enqueue(new TextEncoder().encode(': heartbeat\n\n')) } catch { /* disconnected observer */ }
+        }, CHAT_HEARTBEAT_MS) : undefined
         try {
         if (input!.mode === 'business') sendSse(controller, 'model_trace', { trace: {
           operation: input!.operation, route: 'opencode-sdk', runtime_event: 'admission',
@@ -615,8 +637,6 @@ async function handleRun(request: Request) {
         let followupPrompt: string | undefined
         let receiptAccepted: () => void
         const receiptComplete = new Promise<void>(resolve => { receiptAccepted = resolve })
-        let timedOut = false
-        let deadline: ReturnType<typeof setTimeout> | undefined
         let pumpPromise: Promise<void> | undefined
         const toolNames = new Map<string, string>()
         const diagnosticContext = { request_id: input!.external_receipts?.request_id,
@@ -751,13 +771,7 @@ async function handleRun(request: Request) {
               await Promise.race([
                 runPromise,
                 cancelled,
-                new Promise<never>((_, reject) => {
-                  deadline = setTimeout(() => {
-                    timedOut = true
-                    abort.abort()
-                    reject(new Error("Agent run timed out"))
-                  }, timeoutMs)
-                }),
+                lifetime!.promise,
               ])
             }
             nextPrompt = followupPrompt || ''
@@ -766,23 +780,26 @@ async function handleRun(request: Request) {
           if (!terminalEventSent) {
             sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })
             sendSse(controller, "warning", {
-              message: timedOut ? "OpenCode agent run timed out" : "OpenCode runtime request failed",
+              message: lifetime?.expired ? "OpenCode agent run timed out" : "OpenCode runtime request failed",
             })
             sendEvidenceTrace()
             sendSse(controller, "assistant_result", { answer: null, structured: input!.business_result ?? null,
               ...(input!.source_policy === 'knowledge_only' ? { knowledge_failed: true } : {}) })
           }
         } finally {
-          if (deadline) clearTimeout(deadline)
+          lifetime?.clear()
           abort.abort()
-          if (timedOut || input!.business_result || request.signal.aborted) await opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
+          if (lifetime?.expired || input!.business_result || request.signal.aborted) await opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
           try { await iterator.return?.() } catch { /* SDK event subscription is already closed. */ }
           if (pumpPromise) await Promise.race([pumpPromise.catch(() => undefined), sleep(1_000)])
         }
         } finally {
+          if (heartbeat) clearInterval(heartbeat)
+          lifetime?.clear()
           await opencode!.sessions.remove({ sessionID: session.id }).catch(() => undefined)
           activeRuns.delete(session.id)
           request.signal.removeEventListener('abort', disconnect!)
+          request.signal.removeEventListener('abort', rejectDisconnected!)
           release!()
           try { controller.close() } catch { /* Client already disconnected. */ }
         }
@@ -796,13 +813,15 @@ async function handleRun(request: Request) {
       headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" },
     })
   } catch {
+    lifetime?.clear()
     if (sessionID) {
       activeRuns.delete(sessionID)
       await opencode?.sessions.remove({ sessionID }).catch(() => undefined)
     }
     if (disconnect) request.signal.removeEventListener('abort', disconnect)
+    request.signal.removeEventListener('abort', rejectDisconnected!)
     release()
-    return Response.json({ detail: "OpenCode runtime request failed" }, { status: 503 })
+    return Response.json({ detail: lifetime?.expired ? "OpenCode agent run timed out" : "OpenCode runtime request failed" }, { status: 503 })
   }
 }
 

@@ -57,6 +57,10 @@ class AssistantRunOut(BaseModel):
     session_id: int
     user_id: int
     client_message_id: str
+    created_at: dt.datetime
+    deadline_at: dt.datetime
+    run_timeout_seconds: int = 3600
+    failure_message: str | None = None
 
 
 class AssistantRunDetail(AssistantRunOut):
@@ -93,6 +97,7 @@ class AssistantMembershipEvent(AssistantRoomEvent):
 
 
 class AssistantSessionDetail(AssistantSessionOut):
+    runs: list[AssistantRunOut] = Field(default_factory=list)
     messages: list[AssistantMessageOut] = Field(default_factory=list)
     event_cursor: int = 0
     active_run: AssistantRunOut | None = None

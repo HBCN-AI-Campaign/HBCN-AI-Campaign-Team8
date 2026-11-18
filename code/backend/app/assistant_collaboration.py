@@ -121,8 +121,7 @@ def admit_run(db: Session, user: models.User, session: models.AssistantSession, 
     run = AssistantRun(
         id=str(uuid4()), session_id=session.id, user_id=user.id, client_message_id=client_id,
         request_hash=digest, active_session_id=session.id, status="running",
-        # Enhanced RAG retrieval may use its full 240s budget before the model
-        # call; leave time for model completion and event persistence.
+        # Expiry allows only persistence/cleanup margin beyond the turn deadline.
         expires_at=datetime.now(timezone.utc) + timedelta(seconds=ASSISTANT_RUN_EXPIRY_SECONDS),
     )
     db.add(run)
@@ -138,9 +137,18 @@ def admit_run(db: Session, user: models.User, session: models.AssistantSession, 
     return run, True
 
 
+def run_remaining_seconds(run: AssistantRun) -> float:
+    created = run.created_at.replace(tzinfo=timezone.utc) if run.created_at.tzinfo is None else run.created_at
+    return max(0.0, ASSISTANT_RUN_TIMEOUT_SECONDS - (datetime.now(timezone.utc) - created).total_seconds())
+
+
 def run_out(run: AssistantRun) -> dict:
+    created = run.created_at.replace(tzinfo=timezone.utc) if run.created_at.tzinfo is None else run.created_at.astimezone(timezone.utc)
     return {"id": run.id, "status": run.status, "session_id": run.session_id, "user_id": run.user_id,
-            "client_message_id": run.client_message_id}
+            "client_message_id": run.client_message_id,
+            "created_at": created,
+            "deadline_at": created + timedelta(seconds=ASSISTANT_RUN_TIMEOUT_SECONDS),
+            "run_timeout_seconds": ASSISTANT_RUN_TIMEOUT_SECONDS}
 
 
 async def execute_run(factory, run_id: str, content: str, skill_id: str | None,
@@ -155,7 +163,7 @@ async def execute_run(factory, run_id: str, content: str, skill_id: str | None,
                 return
             run, user, session = loaded
             # wait_for bounds both model access and retrieval; no immortal room lock.
-            async with asyncio.timeout(ASSISTANT_RUN_TIMEOUT_SECONDS):
+            async with asyncio.timeout(run_remaining_seconds(run)):
                 async for event in stream_assistant(db, user, session, content, session.task_code, skill_id,
                                                    run_id=run.id, source_policy=source_policy, knowledge_scope=knowledge_scope):
                     status = await run_in_threadpool(_save_run_event, db, run, user, session, event)
@@ -164,6 +172,8 @@ async def execute_run(factory, run_id: str, content: str, skill_id: str | None,
                         break
         except asyncio.CancelledError:
             terminal = "cancelled"
+        except TimeoutError:
+            failed = "本轮已达到1小时时限，运行已结束。可查看本轮记录或重新提问。"
         except Exception:
             failed = True
             log.exception("Assistant collaboration run failed")
@@ -206,7 +216,7 @@ def _finish_run(db, run_id, terminal, failed=False):
         run.status = terminal
         run.active_session_id = None
         if failed:
-            public_event(db, run.session_id, {"event": "error", "message": "助手运行未完成，请检查模型或知识库状态后重试。"}, run.id)
+            public_event(db, run.session_id, {"event": "error", "message": failed if isinstance(failed, str) else "助手运行未完成，请检查模型或知识库状态后重试。"}, run.id)
         public_event(db, run.session_id, {"event": "run_end", "status": terminal}, run.id)
         db.commit()
     else:

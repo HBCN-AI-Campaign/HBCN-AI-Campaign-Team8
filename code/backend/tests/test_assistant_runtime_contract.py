@@ -77,6 +77,11 @@ class RunTransportBudgetTests(unittest.TestCase):
         self.assertEqual(derived.read, 45.0)
         self.assertEqual(derived.read, 40.0 + 5.0)
 
+    def test_one_hour_budget_is_not_clamped_to_four_minutes(self):
+        timeout = run_transport_timeout({'run_timeout_ms': 3_600_000}, FALLBACK)
+        self.assertEqual(timeout.read, 3605)
+        self.assertEqual(timeout.connect, 5)
+
     def test_absent_or_nonsense_budget_keeps_the_fallback(self):
         for readiness in ({}, {"run_timeout_ms": None}, {"run_timeout_ms": 0},
                           {"run_timeout_ms": -1}, {"run_timeout_ms": "40000"}):

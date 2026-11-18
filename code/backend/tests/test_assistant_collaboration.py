@@ -349,6 +349,37 @@ class CollaborationTests(unittest.TestCase):
             self.assertEqual(db.query(AssistantEvent).filter_by(session_id=self.room).count(), 0)
             self.assertEqual(db.query(AssistantAudit).filter_by(session_id=self.room).count(), 0)
 
+    def test_one_hour_deadline_and_timeout_survive_refresh(self):
+        from datetime import datetime, timedelta, timezone
+        from app.assistant_collaboration import execute_run, run_remaining_seconds
+        from app.assistant_contract import (ASSISTANT_RUN_TIMEOUT_SECONDS,
+            ASSISTANT_RUN_EXPIRY_SECONDS, ASSISTANT_CLIENT_WAIT_SECONDS)
+        self.assertEqual((ASSISTANT_RUN_TIMEOUT_SECONDS, ASSISTANT_RUN_EXPIRY_SECONDS,
+                          ASSISTANT_CLIENT_WAIT_SECONDS), (3600, 3630, 3640))
+        with self.session_factory() as db:
+            run, _ = admit_run(db, db.get(models.User, self.reviewer_id), db.get(models.AssistantSession, self.room),
+                               AssistantChatIn(content='deadline regression'))
+            run_id = run.id
+            self.assertGreater(run_remaining_seconds(run), 3590)
+            run.created_at = datetime.now(timezone.utc) - timedelta(seconds=3590)
+            self.assertGreater(run_remaining_seconds(run), 9)
+            self.assertLessEqual(run_remaining_seconds(run), 10)
+            run.created_at -= timedelta(seconds=11)
+            db.commit()
+        async def silent_model(*args, **kwargs):
+            await asyncio.sleep(60)
+            yield {'event': 'delta', 'delta': 'must not complete'}
+        with patch('app.assistant_service.stream_assistant', silent_model):
+            asyncio.run(execute_run(self.session_factory, run_id, 'deadline regression', None))
+        refreshed = self.client.get(self.base, headers=self.reviewer_headers).json()
+        self.assertIsNone(refreshed['active_run'])
+        saved = next(row for row in refreshed['runs'] if row['id'] == run_id)
+        self.assertEqual(saved['status'], 'error')
+        self.assertIn('1小时', saved['failure_message'])
+        self.assertEqual(saved['run_timeout_seconds'], 3600)
+        self.assertTrue(saved['deadline_at'].endswith('Z'))
+        self.assertFalse(any(row['role'] == 'assistant' for row in refreshed['messages']))
+
     def test_expired_run_releases_database_lock_without_rerunning_model(self):
         from datetime import datetime, timedelta, timezone
         with self.session_factory() as db:
@@ -435,3 +466,18 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(result['content'], '需人工确认')
         self.assertTrue(all(request.headers['Authorization'] == 'Bearer delegated-jwt' for request in requests))
         self.assertTrue(all(request.url.path.startswith('/api/assistant/') for request in requests))
+
+
+class RunTimestampTests(unittest.TestCase):
+    def test_naive_database_timestamp_serializes_as_utc(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from app.assistant_collaboration import run_out
+        from app.assistant_schemas import AssistantRunOut
+        source = SimpleNamespace(id='clock-test', status='running', session_id=1, user_id=1,
+                                 client_message_id='clock-test', created_at=datetime(2026, 11, 18, 12))
+        value = run_out(source)
+        self.assertEqual(value['created_at'].tzinfo, timezone.utc)
+        saved = AssistantRunOut.model_validate(value).model_dump(mode='json')
+        self.assertEqual(saved['created_at'], '2026-11-18T12:00:00Z')
+        self.assertEqual(saved['deadline_at'], '2026-11-18T13:00:00Z')

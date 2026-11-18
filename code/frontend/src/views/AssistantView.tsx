@@ -11,6 +11,7 @@ import type { FieldSource } from '@/types'
 import { CollaborationPanel } from '@/assistant/CollaborationPanel'
 import { ConversationFiles } from '@/assistant/ConversationFiles'
 import { SkillLibraryDrawer } from '@/assistant/SkillLibraryDrawer'
+import { AssistantRunBudget } from '@/assistant/AssistantRunBudget'
 import { collaborationApi } from '@/assistant/collaboration'
 import { isRagLocator, ragScopeOptions, type RagScope, type RagAnswer, type RagSource } from '@/assistant/ragApi'
 import { useKnowledgeHistory } from '@/assistant/useKnowledgeHistory'
@@ -121,8 +122,8 @@ function AssistantReply({ message, onUseText }: { message: AssistantMessage; onU
         if (reference) jumpToReference(reference, link)
       }} dangerouslySetInnerHTML={{ __html: renderMarkdownWithEvidence(message.content, message.citations, message.id) }} />
         : <span className="hy-muted">{message.streaming ? '正在准备答复…' : failed ? '本轮未获得完整答复，请重新发送。' : '暂无答复内容'}</span>}
-      {message.status === 'stopped' && <p className="hy-muted">已停止接收，此答复可能不完整。</p>}
-      {message.status === 'error' && <p className="hy-error">本轮未完成，请查看下方错误提示后重试。</p>}
+      {message.status === 'stopped' && <p className="hy-muted">本轮运行已停止，此答复可能不完整。</p>}
+      {message.status === 'error' && <p className="hy-error">{message.failure_message || '本轮未完成，可在本会话查看记录。'}</p>}
       {evidenceWarnings.length > 0 && <Alert type="warning" showIcon
         message="本轮依据存在限制"
         description={evidenceWarnings.map((step) => <p key={step.key}>{step.detail || step.label}</p>)}
@@ -573,13 +574,13 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
             setShowJumpToLatest(false)
           }}>回到最新</Button>}
 
-          {assistant.activeRun && !assistant.sending && <Alert type="info" showIcon message="会话中的 AI 正在工作，执行状态会自动同步。" action={activeSession?.can_manage || assistant.activeRun.user_id === userId ? <Button size="small" loading={stoppingRun === assistant.activeRun.id} onClick={async () => {
+          {assistant.activeRun && <AssistantRunBudget run={assistant.activeRun} action={!assistant.sending && (activeSession?.can_manage || assistant.activeRun.user_id === userId) ? <Button size="small" loading={stoppingRun === assistant.activeRun.id} onClick={async () => {
             const run = assistant.activeRun!
             const sessionId = assistant.activeId!
             if (stoppingRun === run.id) return
             setStopError(null)
             setStoppingRun(run.id)
-            try { await collaborationApi.cancel(sessionId, run.id); if (currentSessionId.current === sessionId) await assistant.refreshSession() }
+            try { if (assistant.sending) await assistant.stop(); else { await collaborationApi.cancel(sessionId, run.id); if (currentSessionId.current === sessionId) await assistant.refreshSession() } }
             catch (cause) { if (currentSessionId.current === sessionId) setStopError({ sessionId, message: cause instanceof Error ? cause.message : '停止请求未完成，请重试。' }) }
             finally { setStoppingRun(current => current === run.id ? null : current) }
           }}>{stoppingRun === assistant.activeRun.id ? '正在停止…' : '停止运行'}</Button> : undefined} />}

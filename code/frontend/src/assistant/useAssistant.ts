@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import { randomId } from '@/utils'
 import { AssistantApiError, assistantApi } from './api'
-import { CollaborationApiError, collaborationApi, restoreActiveReply, STOP_ASSISTANT_RUN, toolStep } from './collaboration'
+import { CollaborationApiError, collaborationApi, restoreActiveReply, restoreTerminalReplies, ASSISTANT_RUN_STOPPED, toolStep } from './collaboration'
 import type { Run } from './collaboration'
 import type { MembershipEvent, AssistantCapabilities, AssistantMessage, AssistantSession, AssistantSkill, AssistantStep, AssistantTaskOption, AssistantTurnOptions } from './types'
 
@@ -42,6 +42,8 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
   const [activeRun, setActiveRun] = useState<Run | null>(null)
   const stream = useRef<AbortController | null>(null)
   const discussionLock = useRef(false)
+  const stopRequested = useRef(false)
+  const cancelling = useRef(false)
   const generation = useRef(0)
   const currentActiveId = useRef(activeId)
   currentActiveId.current = activeId
@@ -64,7 +66,7 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
         setSessions(items=>items.map(item=>item.id===detail.id?detail:item))
         return
       }
-      let restored = detail.messages.map(restoredMessage)
+      let restored = restoreTerminalReplies(detail.messages.map(restoredMessage), detail.runs)
       if (detail.active_run) {
         const cache = replay.current?.runId === detail.active_run.id ? replay.current : { runId: detail.active_run.id, cursor: 0, events: [] }
         // Full active-run reconstruction is bounded by the server run timeout.
@@ -212,7 +214,7 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
       setSessions((items) => items.some((item) => item.id === id)
         ? items.map((item) => item.id === id ? session : item) : [session, ...items])
       setActiveId(id)
-      setMessages(session.messages.map(restoredMessage))
+      setMessages(restoreTerminalReplies(session.messages.map(restoredMessage), session.runs))
       setMembershipEvents(session.membership_events || [])
       setActiveRun(session.active_run || null)
       setTaskCode(session.task_code || '')
@@ -267,6 +269,7 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
       setError('当前会话的 AI 正在工作，请等待完成或先停止运行。')
       return
     }
+    stopRequested.current = false
     const controller = new AbortController()
     stream.current = controller
     setSending(true)
@@ -300,6 +303,15 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
         if (!acceptedDraft) { accepted?.(); acceptedDraft = true }
         if (event.event === 'run_started' && event.run) {
           if (request === generation.current) setActiveRun(event.run)
+          update(message => ({ ...message, run_id: event.run!.id }))
+          if (stopRequested.current) {
+            const cancelled = await collaborationApi.cancel(id, event.run.id)
+            if (cancelled.status === 'cancelled') {
+              controller.abort(ASSISTANT_RUN_STOPPED)
+              if (request === generation.current) { setActiveRun(null); setNotice('') }
+              break
+            }
+          }
         } else if (event.event === 'step' && event.step) {
           update((message) => ({ ...message, steps: upsertStep(message.steps, event.step!) }))
         } else if (event.event === 'tool' && event.tool) {
@@ -314,16 +326,21 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
           if (request === generation.current) setActiveRun(null)
           update(() => restoredMessage(event.message!))
           break
+        } else if (event.event === 'run_end') {
+          ended = true
+          if (request === generation.current) setActiveRun(null)
+          update(message => ({ ...message, streaming: false, status: event.status === 'cancelled' ? 'stopped' : 'error' }))
+          break
         } else if (event.event === 'error') {
           throw new Error(event.error_message || '助手请求失败')
         }
         // Reasoning and unknown events are never appended to the final answer.
       }
-      if (!ended && !controller.signal.aborted) throw new Error('连接提前中断，未收到完整答复，请重新发送问题。')
+      if (!ended && !controller.signal.aborted) throw new Error('连接暂时中断，正在尝试恢复本轮状态；请勿重复发送。')
     } catch (cause) {
       if (!controller.signal.aborted) {
         setError(errorText(cause))
-        update((message) => ({ ...message, status: 'error', streaming: false,
+        update((message) => ({ ...message, status: 'error', failure_message: errorText(cause), streaming: false,
           steps: message.steps.map((step) => step.status === 'running' ? { ...step, status: 'error', detail: '本轮执行中断' } : step),
         }))
       }
@@ -340,6 +357,7 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
           if (request === generation.current) setSessions(items)
         }).catch(() => undefined)
       }
+      if (stopRequested.current) { stopRequested.current = false; if (request === generation.current) setNotice('') }
       if (stream.current === controller) stream.current = null
     }
   }, [activeId, loading, switching, taskCode, skillId, activeRun])
@@ -362,6 +380,20 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
     loading, capabilitiesLoading, switching, sending, error, notice, setSkillId, setError,
     refreshCapabilities, refreshSkills, newConversation, selectSession, deleteSession, send,
     shared, activeRun, refreshSession, discuss, prepareCollaboration, prepareWorkspace,
-    stop: () => stream.current?.abort(STOP_ASSISTANT_RUN),
+    stop: async () => {
+      if (cancelling.current) return
+      if (!activeRun || activeId === null) {
+        if (stream.current) { stopRequested.current = true; setNotice('正在停止本轮运行…') }
+        return
+      }
+      cancelling.current = true
+      try {
+        const cancelled = await collaborationApi.cancel(activeId, activeRun.id)
+        if (cancelled.status !== 'cancelled') { await refreshSession(); return }
+        stream.current?.abort(ASSISTANT_RUN_STOPPED)
+        setActiveRun(null)
+      } catch (cause) { setError(`停止请求未完成：${errorText(cause)}`) }
+      finally { cancelling.current = false }
+    },
   }
 }

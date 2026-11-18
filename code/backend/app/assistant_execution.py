@@ -110,6 +110,11 @@ _RUNTIME_FAILURE_REASONS = {
 _RUNTIME_FAILURE_FALLBACK = "OpenCode 助手运行未完成，请稍后重试。"
 
 
+def runtime_failure_message(message: str) -> str:
+    """Only known runtime codes may become user-visible failure reasons."""
+    return _RUNTIME_FAILURE_REASONS.get(message, _RUNTIME_FAILURE_FALLBACK)
+
+
 async def execute_events(
     message: str,
     context: dict[str, Any],
@@ -208,8 +213,7 @@ async def execute_events(
                         yield {"event": "step", "step": event["step"]}
                     elif event.get("event") == "warning":
                         yield {"event": "warning",
-                               "message": _RUNTIME_FAILURE_REASONS.get(str(event.get("message") or ""),
-                                                                      _RUNTIME_FAILURE_FALLBACK)}
+                               "message": runtime_failure_message(str(event.get("message") or ""))}
                 if not result_seen:
                     yield {"event": "assistant_result", "answer": None, "citations": []}
     except httpx.TimeoutException:

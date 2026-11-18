@@ -32,7 +32,7 @@ from ..config import settings
 from ..database import get_db
 from ..security import get_current_user, require_role
 from ..assistant_collaboration import (admit_run, author_out, expire_runs, is_shared, public_event,
-    session_for_user, visible_sessions, run_out, commit_run_event,
+    session_for_user, visible_sessions, run_out, run_remaining_seconds, commit_run_event,
     _load_run, _save_run_event, _finish_run)
 from ..assistant_models import AssistantAudit, AssistantEvent, AssistantMember, AssistantMessageAuthor, AssistantRun
 from ..assistant_contract import (ASSISTANT_RUN_TIMEOUT_SECONDS, CONTRACT_VERSION,
@@ -188,6 +188,13 @@ def get_session(
     # replayed and deduplicated by message id, never silently skipped.
     cursor = db.query(func.max(AssistantEvent.id)).filter_by(session_id=session_id).scalar() or 0
     active = db.query(AssistantRun).filter_by(active_session_id=session_id).first()
+    # Terminal errors are already durable public copy; never expose raw exceptions.
+    errors = db.query(AssistantEvent).filter(
+        AssistantEvent.session_id == session_id, AssistantEvent.id <= cursor,
+        AssistantEvent.payload["event"].as_string() == "error",
+    ).order_by(AssistantEvent.id).all()
+    failure_messages = {row.run_id: row.payload.get("message") for row in errors}
+    runs = db.query(AssistantRun).filter_by(session_id=session_id).order_by(AssistantRun.created_at).all()
     membership_events = db.query(AssistantEvent).filter(
         AssistantEvent.session_id == session_id,
         AssistantEvent.id <= cursor,
@@ -196,6 +203,7 @@ def get_session(
     return AssistantSessionDetail(
         **_session_out(session, db, user).model_dump(),
         messages=[_message_out(item, db) for item in session.messages],
+        runs=[{**run_out(run), "failure_message": failure_messages.get(run.id)} for run in runs],
         event_cursor=cursor, active_run=run_out(active) if active else None,
         membership_events=[{"id": row.id, "run_id": row.run_id, **row.payload}
                            for row in membership_events if row.payload.get("action") in {"joined", "removed"}],
@@ -263,7 +271,7 @@ async def stream_message(
                 if loaded is None:
                     return
                 active, actor, room = loaded
-                async with asyncio.timeout(ASSISTANT_RUN_TIMEOUT_SECONDS):
+                async with asyncio.timeout(run_remaining_seconds(active)):
                     async for item in stream_assistant(
                         stream_db, actor, room, payload.content, task_code, payload.skill_id, run_id=run_id,
                         source_policy=payload.source_policy, knowledge_scope=payload.knowledge_scope
@@ -277,6 +285,10 @@ async def stream_message(
                             terminal = {"event": "run_end", "run_id": run_id, "status": "completed"}
                             yield f"event: run_end\ndata: {json.dumps(terminal, ensure_ascii=False)}\n\n"
                             break
+            except TimeoutError:
+                failed = "本轮已达到1小时时限，运行已结束。可查看本轮记录或重新提问。"
+                error = {"event": "error", "message": failed}
+                yield f"event: error\ndata: {json.dumps(error, ensure_ascii=False)}\n\n"
             except Exception:
                 failed = True
                 logger.exception("Assistant stream failed")

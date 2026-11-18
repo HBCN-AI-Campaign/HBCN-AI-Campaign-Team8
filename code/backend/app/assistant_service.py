@@ -19,7 +19,8 @@ from starlette.concurrency import run_in_threadpool
 from . import models
 from .assistant_models import AssistantExpertProfile, AssistantMessageAuthor, AssistantRun
 from .assistant_evidence import cited_sources, prepare_evidence
-from .assistant_execution import run_transport_timeout
+from .assistant_execution import run_transport_timeout, runtime_failure_message, RUN_TRANSPORT_MARGIN_SECONDS
+from .assistant_contract import ASSISTANT_RUN_TIMEOUT_SECONDS
 from .assistant_readiness import ASSISTANT_PROTOCOL, runtime_readiness, runtime_problem
 from .assistant_skills import get_skill_for_user, skill_content_hash
 from .assistant_schemas import AssistantMessageOut
@@ -353,7 +354,7 @@ async def run_agent_events(
         yield {"event": "assistant_result", "answer": None, "citations": []}
         return
     try:
-        timeout = httpx.Timeout(settings.AI_REQUEST_TIMEOUT, connect=5.0)
+        timeout = httpx.Timeout(ASSISTANT_RUN_TIMEOUT_SECONDS + RUN_TRANSPORT_MARGIN_SECONDS, connect=5.0)
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             readiness = await runtime_readiness(client, settings.ASSISTANT_RUNTIME_URL, settings.ASSISTANT_RUNTIME_TOKEN)
             if not readiness['ready']:
@@ -484,9 +485,12 @@ async def run_agent_events(
                     elif event.get("event") == "step" and isinstance(event.get("step"), dict):
                         yield {"event": "step", "step": event["step"]}
                     elif event.get("event") == "warning":
-                        yield {"event": "warning", "message": "OpenCode 助手运行未完成，请稍后重试。"}
+                        yield {"event": "warning", "message": runtime_failure_message(str(event.get("message") or ""))}
                 if not result_seen:
                     yield {"event": "assistant_result", "answer": None, "citations": []}
+    except httpx.TimeoutException:
+        yield {"event": "warning", "message": "助手内部服务响应超时，本次未生成答复；请稍后重试。"}
+        yield {"event": "assistant_result", "answer": None, "citations": []}
     except Exception:
         logger.exception("OpenCode assistant runtime request failed")
         yield {"event": "warning", "message": "OpenCode 助手运行未完成，请稍后重试。"}

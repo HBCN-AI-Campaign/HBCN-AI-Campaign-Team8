@@ -9,7 +9,7 @@ export interface Expert {
   joined: boolean; is_self: boolean; profile_source: string
 }
 export interface Member { user_id: number; name: string; role: 'owner' | 'contributor'; active: boolean; is_self: boolean }
-export interface Run { id: string; status: string; user_id: number; session_id: number; client_message_id: string }
+export interface Run { id: string; status: string; user_id: number; session_id: number; client_message_id: string; created_at?: string; deadline_at?: string; run_timeout_seconds?: number; failure_message?: string | null }
 export interface RoomEvent extends AssistantStreamEvent { id: number; run_id?: string; user_message?: AssistantMessage; status?: string }
 export interface EventPage { events: RoomEvent[]; cursor: number; has_more: boolean; active_run: Run | null }
 export interface LibrarySkill extends AssistantSkill { source: string; installed: boolean; update_available: boolean }
@@ -35,6 +35,7 @@ export class CollaborationApiError extends Error {
 
 // Aborting a reader (navigation/unmount) must not cancel a durable model run.
 export const STOP_ASSISTANT_RUN = 'stop-assistant-run'
+export const ASSISTANT_RUN_STOPPED = 'assistant-run-stop-confirmed'
 
 export function toolStep(tool:AssistantToolActivity):AssistantStep {
   const labels:Record<string,string>={file_workspace:'处理会话文件',rag_search:'检索知识库',knowledge_base:'检索知识库',retrieve_knowledge:'检索知识库',pkulaw:'检索北大法宝',task_evidence:'读取任务材料'}
@@ -91,7 +92,7 @@ export const collaborationApi = {
   profile: (profile: ExpertProfile) => request('/experts/me', 'PUT', profile),
   discuss: (id: number, content: string) => request<AssistantMessage>(`/sessions/${id}/messages`, 'POST', { content }),
   events: (id: number, cursor: number, runId?: string, signal?: AbortSignal) => request<EventPage>(`/sessions/${id}/events?after_id=${cursor}${runId ? `&run_id=${encodeURIComponent(runId)}` : ''}`, 'GET', undefined, signal),
-  cancel: (id: number, runId: string) => request(`/sessions/${id}/runs/${runId}/cancel`, 'POST'),
+  cancel: (id: number, runId: string) => request<Run>(`/sessions/${id}/runs/${runId}/cancel`, 'POST'),
   async *streamMessage(id: number, content: string, taskCode?: string, skillId?: string, signal?: AbortSignal, options?: AssistantTurnOptions): AsyncGenerator<AssistantStreamEvent> {
     if (signal?.aborted) return
     // Snapshot cursor precedes admission: a fast model cannot finish in the gap.
@@ -115,14 +116,14 @@ export const collaborationApi = {
           if (event.event === 'message_end') { ended = true; return }
           if (event.event === 'run_end') {
             ended = true
-            throw new Error(event.status === 'cancelled' ? '本轮运行已停止' : '本轮未获得完整答复，请重试')
+            return
           }
         }
         if (!page.has_more) await pause(700, signal)
       }
     } finally {
       if (signal?.aborted && signal.reason === STOP_ASSISTANT_RUN && !ended) {
-        await collaborationApi.cancel(id, run.id).catch(() => undefined)
+        await collaborationApi.cancel(id, run.id)
       }
     }
   },
@@ -146,9 +147,25 @@ export function restoreActiveReply(messages: AssistantMessage[], events: RoomEve
     else if (event.event === 'message_end' && event.message) return [...messages, { ...event.message, streaming: false }]
     else if (event.event === 'error' || event.event === 'run_end') {
       reply.streaming = false
+      if (event.event === 'error') reply.failure_message = typeof event.message === 'string' ? event.message : event.error_message
       reply.status = event.status === 'cancelled' ? 'stopped' : 'error'
       reply.steps = reply.steps.map((step) => step.status === 'running' ? { ...step, status: 'error' } : step)
     }
   }
   return [...messages, reply]
+}
+
+/** Terminal runs carry a public failure summary, never raw upstream errors. */
+export function restoreTerminalReplies(messages: AssistantMessage[], runs: Run[] = []): AssistantMessage[] {
+  const restored = [...messages]
+  for (const run of runs) {
+    if (!['error', 'cancelled'].includes(run.status) || restored.some(message => message.role === 'assistant' && message.run_id === run.id)) continue
+    const reply: AssistantMessage = { id: `run:${run.id}`, run_id: run.id, role: 'assistant', content: '',
+      created_at: run.created_at, status: run.status === 'cancelled' ? 'stopped' : 'error',
+      failure_message: run.failure_message || undefined, streaming: false, steps: [], citations: [] }
+    const userIndex = restored.findIndex(message => message.role === 'user' && message.run_id === run.id)
+    if (userIndex >= 0) restored.splice(userIndex + 1, 0, reply)
+    else restored.push(reply)
+  }
+  return restored
 }
