@@ -24,6 +24,8 @@ from .regional import crop_page,remap_blocks,upscale_page
 from .visual_correction import correction_crop,validate_transcription
 from .structured import extract_structures
 from .terms import extract_terms
+from .source_geometry import (block_source, locate_quote, page_sources,
+                              transform_geometry, without_character_geometry)
 
 
 def _chunks(items,size,overlap=0):
@@ -415,6 +417,11 @@ def validate_candidate(candidate,spec,pages,method):
         page=by_id[ids[0]][0].number
         boxes=[by_id[i][1].bbox for i in ids if by_id[i][0].number==page]
         result["source"]=dict(page=page,bbox=[min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)])
+        location=locate_quote([block_source(by_id[i][1],page) for i in ids],
+                              result.get('raw_value'),page)
+        if location:result['source']=location
+        elif any(by_id[i][1].source_geometry for i in ids):
+            result['source']=dict(page=page,bbox=None)
     if method=="vision" and (not grounded or not ids):
         # A visual reading can supplement missing or incorrect OCR. Record the
         # submitted image, not a fabricated OCR block/box or a verified quote.
@@ -852,6 +859,7 @@ def _source_evidence_boxes(document):
         visit(field.get('row_results') or [])
         if field.get('method')=='code_mapping':
             visit(field.get('source'))
+    visit(page_sources(document.get('ocr_text_pages')))
     return boxes
 
 
@@ -894,6 +902,10 @@ def _citation_source_spans(document):
     for field in document.get('fields') or []:
         visit(field.get('candidates') or [])
         visit(field.get('row_results') or [])
+    for source in page_sources(document.get('ocr_text_pages'),document):
+        add(source)
+        for cell in (source.get('source_geometry') or {}).get('cells') or []:
+            add({**source,'text':cell.get('text')})
     for page in document.get('source_text_pages') or []:
         if isinstance(page,dict):add(page,native=True)
     return spans
@@ -930,13 +942,36 @@ def _bind_evidence_locations(document, evidence_refs, *, reuse=False):
         # A real rectangle elsewhere on the same page is not this quote's box.
         box_supported=(supported and _valid_bbox(box) and (page,tuple(box)) in source_boxes and
                        any(source_box==box for _,_,source_box in matching))
-        item['bbox']=deepcopy(box) if box_supported else None
+        sources=page_sources(document.get('ocr_text_pages'),document)
+        selector=(deepcopy(item['reported_geometry_selector'])
+                  if rebound and 'reported_geometry_selector' in item else {**nested,**item})
+        item['reported_geometry_selector']={key:deepcopy(selector[key]) for key in
+            ('block_id','element_id','cell_id','text_range','source_sha256','doc_code','doc_id','pdf_file') if key in selector}
+        same_original=all(selector.get(key,document.get(key))==document.get(key)
+                          for key in ('source_sha256','doc_code','doc_id','pdf_file'))
+        has_sha=isinstance(document.get('source_sha256'),str) and bool(re.fullmatch(r'[0-9a-fA-F]{64}',document['source_sha256']))
+        location=(locate_quote(sources,text,page,selector) if supported and same_original and has_sha else None)
+        box_supported=box_supported and same_original
+        # Locator claims cannot survive as authoritative provenance by themselves.
+        location_keys=('block_id','element_id','cell_id','text_range','precision','source_sha256')
+        for key in location_keys:
+            item.pop(key,None);nested.pop(key,None)
+        if location:
+            location['source_sha256']=document.get('source_sha256')
+            item.update(deepcopy(location))
+        else:
+            # A new receipt with fine geometry must not fall back to its giant
+            # outer table when the quote is repeated or the claimed cell is wrong.
+            fine=any(s.get('page')==page and s.get('source_geometry') for s in sources)
+            box_supported=box_supported and not fine
+            item['bbox']=deepcopy(box) if box_supported else None
         if supported:item['page']=page
         else:item.pop('page',None)
-        if nested:
+        if isinstance(item.get('source'),dict):
             nested.pop('page',None);nested.pop('bbox',None)
             if supported and 'page' in reported_source:nested['page']=page
-            if box_supported and reported_source.get('bbox')==box:nested['bbox']=deepcopy(box)
+            if location:nested.update(deepcopy(location))
+            elif box_supported and reported_source.get('bbox')==box:nested['bbox']=deepcopy(box)
         bound.append(item)
     return bound
 
@@ -948,8 +983,10 @@ def _set_field_evidence_locations(field, refs, document):
     located=next((ref for ref in refs if _valid_bbox(ref.get('bbox')) and
                   type(ref.get('page')) is int and ref['page']>=1 and
                   (not document.get('page_count') or ref['page']<=document['page_count'])),None)
-    source={k:deepcopy(v) for k,v in (field.get('source') or {}).items() if k not in {'page','bbox'}}
-    if located:source.update({k:deepcopy(located[k]) for k in ('page','bbox')})
+    source={k:deepcopy(v) for k,v in (field.get('source') or {}).items() if k not in
+        {'page','bbox','element_id','cell_id','text_range','precision'}}
+    if located:source.update({k:deepcopy(located[k]) for k in
+        ('page','bbox','block_id','element_id','cell_id','text_range','precision','source_sha256') if k in located})
     field['source']=source or None
     field['location_status']='available' if located else 'unavailable'
     field['scope']={'pages':sorted({ref['page'] for ref in refs
@@ -1333,6 +1370,7 @@ def _resolve_parse_fields_serial(result, runner=None):
             errors.append({'doc_code':document['doc_code'],'code':'FIELD_SOURCE_CONTEXT_UNAVAILABLE',
                            'exception_type':type(exc).__name__})
         request_document=deepcopy(document)
+        request_document=without_character_geometry(request_document)
         # Non-field visual facts belong to later document review, not a changed
         # fixed-field SDK request or its retained decision basis.
         request_document.pop('visual_observations',None)
@@ -1694,7 +1732,9 @@ class ParsingPipeline:
                 crop.blocks=[Block(b.id,b.text,
                     [(b.bbox[0]*page.width-x0)/(x1-x0),(b.bbox[1]*page.height-y0)/(y1-y0),
                      (b.bbox[2]*page.width-x0)/(x1-x0),(b.bbox[3]*page.height-y0)/(y1-y0)],
-                    b.score,b.method,b.bbox_issue) for b in page.blocks
+                    b.score,b.method,b.bbox_issue,
+                    transform_geometry(b.source_geometry,lambda x,y:
+                        ((x*page.width-x0)/(x1-x0),(y*page.height-y0)/(y1-y0)))) for b in page.blocks
                     if _valid_bbox(b.bbox) and x0<=b.bbox[0]*page.width and y0<=b.bbox[1]*page.height
                     and b.bbox[2]*page.width<=x1 and b.bbox[3]*page.height<=y1]
                 if box==(0,0,page.width,page.height):crop.inline_objects=deepcopy(page.inline_objects)
@@ -1799,6 +1839,7 @@ class ParsingPipeline:
         # Retain the original text before regional/model work. Later task chat
         # must also be able to read clauses that no extracted field referenced.
         ocr_text_pages=[dict(page=page.number,text='\n'.join(block.text for block in page.blocks),
+            blocks=[block_source(block,page.number) for block in page.blocks],
             method='stored_ocr' if page.needs_ocr else 'native_text',
             issues=list(page.errors)) for page in pages]
         if tcode not in FIELDS and not type_code:
@@ -1990,6 +2031,11 @@ class ParsingPipeline:
         # Keep non-fatal capability diagnostics in the receipt for the UI; field
         # scoping above prevents them from erasing unrelated candidates.
         report_errors=errors
+        # Regional OCR adds genuine source blocks later. Keep its geometry too,
+        # without replacing the original whole-page text with repeated crops.
+        for original_page in ocr_text_pages:
+            page=next(p for p in pages if p.number==original_page['page'])
+            original_page['blocks']=[block_source(block,page.number) for block in page.blocks]
         return dict(doc_code="",type_code=tcode,type_label=TYPE_LABELS[tcode],source_filename=filename,
             pdf_file=pdf_url,fields=fields,status="needs_review" if unresolved or pending or report_errors else "ready",
             issues=report_errors,unresolved_required=unresolved,page_count=len(pages),

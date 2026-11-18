@@ -3,6 +3,7 @@ from io import BytesIO
 import math
 from PIL import Image
 from .contracts import Block,Page
+from .source_geometry import transform_geometry
 
 
 def crop_page(page,bbox,max_pixels,scale=2):
@@ -29,7 +30,9 @@ def remap_blocks(blocks,page,box,attempt):
         bbox=([(x0+b.bbox[0]*(x1-x0))/page.width,(y0+b.bbox[1]*(y1-y0))/page.height,
                (x0+b.bbox[2]*(x1-x0))/page.width,(y0+b.bbox[3]*(y1-y0))/page.height] if valid else None)
         mapped.append(Block(f'p{page.number}r{attempt}b{i}',b.text,bbox,b.score,b.method+'_region',
-            b.bbox_issue or (None if valid else 'EVIDENCE_BBOX_MISSING')))
+            b.bbox_issue or (None if valid else 'EVIDENCE_BBOX_MISSING'),
+            transform_geometry(b.source_geometry,lambda x,y:
+                ((x0+x*(x1-x0))/page.width,(y0+y*(y1-y0))/page.height))))
     return mapped
 
 

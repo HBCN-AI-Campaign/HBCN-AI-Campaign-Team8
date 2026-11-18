@@ -77,6 +77,8 @@ class Block:
     score: float | None
     method: str
     bbox_issue: str | None = None
+    # Literal TextIn geometry; optional for native/Paddle/older cached blocks.
+    source_geometry: dict | None = None
 
 
 @dataclass

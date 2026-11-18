@@ -174,12 +174,35 @@ def _is_visual_observation_ref(ref):
             or ref.get('method') == 'vision_image')
 
 
+def _original_quote_location(document, quote, page, ref):
+    from ..parsing.source_geometry import locate_quote, page_sources
+    sha = document.get('source_sha256')
+    context = document.get('source_context') or {}
+    nested = ref.get('source') if isinstance(ref.get('source'), dict) else {}
+    selector = {**nested, **ref}
+    if (not isinstance(sha, str) or re.fullmatch(r'[0-9a-fA-F]{64}', sha) is None
+            or context.get('source_sha256') != sha or not document.get('pdf_file')
+            or context.get('source_issue') == 'ORIGINAL_SOURCE_MISMATCH'
+            or any(selector.get(key, document.get(key)) != document.get(key)
+                   for key in ('source_sha256', 'doc_id', 'doc_code', 'pdf_file'))):
+        return None
+    sources = page_sources(context.get('pages'), document)
+    location = locate_quote(sources, quote, page, selector)
+    return {**location, 'source_sha256': sha} if location else None
+
+
 def _original_quote_bbox(document, quote, page):
     """Recover geometry only from original blocks in this detached run input."""
     from ..parsing.original_text_context import SOURCE_METHODS
 
     sha = document.get('source_sha256')
     context = document.get('source_context') or {}
+    from ..parsing.source_geometry import page_sources
+    # Fine receipts own occurrence selection; never replace an ambiguous cell
+    # match with the enclosing table rectangle. Legacy caches keep their path.
+    if any(row.get('page') == page and row.get('source_geometry')
+           for row in page_sources(context.get('pages'))):
+        return None
     if (not isinstance(sha, str) or re.fullmatch(r'[0-9a-fA-F]{64}', sha) is None
             or context.get('source_sha256') != sha or not document.get('pdf_file')
             or context.get('source_issue') == 'ORIGINAL_SOURCE_MISMATCH'):
@@ -254,7 +277,8 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
             # Model metadata is a report, never an original-file locator. Keep
             # it as audit text so recursive evidence readers cannot adopt it.
             locator_keys = ('source', 'pdf_file', 'doc_id', 'source_sha256', 'bbox',
-                            'source_url', 'reader_url', 'url', 'link', 'retrieval_source')
+                            'source_url', 'reader_url', 'url', 'link', 'retrieval_source',
+                            'block_id', 'element_id', 'cell_id', 'text_range', 'precision')
             reported = {key: ref[key] for key in locator_keys if key in ref}
             item.pop('reported_locator_json', None)
             if reported:
@@ -321,7 +345,13 @@ def _annotate_evidence_refs(refs, documents, external_sources=None):
                 pages = {page for page, _ in matches}
                 if len(pages) == 1:
                     item['page'] = source['page'] = next(iter(pages))
-                    bbox = _original_quote_bbox(document, quote, item['page'])
+                    location = _original_quote_location(document, quote, item['page'], ref)
+                    # Model claims are only selectors; project server receipts.
+                    for key in ('block_id', 'element_id', 'cell_id', 'text_range', 'precision'):
+                        item.pop(key, None)
+                    bbox = location.get('bbox') if location else _original_quote_bbox(document, quote, item['page'])
+                    if location:
+                        item.update(deepcopy(location)); source.update(deepcopy(location))
                     if bbox is not None:
                         item['bbox'] = source['bbox'] = bbox
                 native = all(method in {'pdf_text', 'native_text'} for _, method in matches)
@@ -515,6 +545,8 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
                 doc["doc_code"] for doc in payload.get("documents", [])])
             sdk_context["authorized_evidence"] = {"documents": authorized_documents}
         evidence_documents = authorized_documents if authorized_documents is not None else payload.get("documents", [])
+        from ..parsing.source_geometry import without_character_geometry
+        sdk_context = without_character_geometry(sdk_context)
         try:
             result = run_business_analysis("rule_review", sdk_context, model=model)
         except Exception as exc:

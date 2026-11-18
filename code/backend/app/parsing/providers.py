@@ -165,6 +165,11 @@ class TextInSdkProvider:
                 raise ParseError("TEXTIN_NOT_CONFIGURED") from None
             raise ParseError("TEXTIN_REQUEST_FAILED") from None
 
+        return self.normalize_response(response, pages, single_image=single_image)
+
+    def normalize_response(self, response, pages: list[Page], *, single_image=False):
+        """Normalize a real SDK receipt; also usable offline without another OCR call."""
+        from .source_geometry import textin_geometry
         page_by_number = {page.number: page for page in pages}
         blocks = {page.number: [] for page in pages}
         counters = {page.number: 0 for page in pages}
@@ -208,7 +213,8 @@ class TextInSdkProvider:
                 index = counters[page_number]
                 counters[page_number] += 1
                 block_id = f"p{page_number}b{index}"
-                blocks[page_number].append(Block(block_id, text, bbox, score, "textin_sdk", bbox_issue))
+                blocks[page_number].append(Block(block_id, text, bbox, score, "textin_sdk", bbox_issue,
+                    textin_geometry(element, self._value)))
 
             objects = self._value(element, "objects")
             if objects is None:
