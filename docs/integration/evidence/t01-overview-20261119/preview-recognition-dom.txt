@@ -1,0 +1,272 @@
+- banner:
+  - link "返回我的待办":
+    - /url: /dashboard
+    - generic: 贷
+    - generic: 境外贷款单据审核平台
+  - button "设置":
+    - generic: 设置
+  - generic: 初审人 maker
+  - generic: 试用经办人
+  - generic: 试
+- main:
+  - button "arrow-left 返回我的待办":
+    - img "arrow-left":
+    - generic: 返回我的待办
+  - heading "2026-0006" [level=2]
+  - generic: 智能审核
+  - generic: 001-666666 · USG有限公司
+  - generic: USG Co. Ltd.
+  - generic: 审核已结束，待处理
+  - generic: 客户号 001-666666
+  - generic: 单据 8 份
+  - button "提交终审":
+    - img "send":
+    - generic: 提交终审
+  - button "恢复慧眼助手":
+    - img "robot":
+    - generic: 慧眼助手
+  - button "重审受影响项":
+    - generic: 重审受影响项
+  - button "全部重新审核":
+    - generic: 全部重新审核
+  - generic: 有3项规则已更新，重审后应用；历史结论保持原版本。
+  - complementary "客户与材料":
+    - generic: 客户与材料
+    - heading "USG有限公司" [level=3]
+    - paragraph: USG Co. Ltd.
+    - paragraph: 客户号：001-666666
+    - strong: 8 份材料
+    - searchbox "搜索材料"
+    - button "search":
+      - img "search":
+    - button "全 案":
+      - generic: 全 案
+    - button "收起材料树":
+      - generic: 收 起
+    - tree "案件材料":
+      - treeitem "收起提款指令 提款指令 打开原件：提款指令" [expanded] [level=1]:
+        - button "收起提款指令":
+          - img "down":
+        - generic: 提款指令
+        - button "打开原件：提款指令":
+          - img "eye":
+      - treeitem "授信函/贷款合同 打开原件：授信函/贷款合同" [level=2] [selected]:
+        - generic: 授信函/贷款合同
+        - button "打开原件：授信函/贷款合同":
+          - img "eye":
+      - treeitem "收起支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd. 支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd. 打开原件：支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd." [expanded] [level=2]:
+        - button "收起支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.":
+          - img "down":
+        - generic: 支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.
+        - button "打开原件：支付指令 1 · 收款人 Global Service (Bermuda) Co. Ltd.":
+          - img "eye":
+      - treeitem "商业合同 2 · Global Service (Bermuda) Co. Ltd. 打开原件：商业合同 2 · Global Service (Bermuda) Co. Ltd." [level=3]:
+        - generic: 商业合同 2 · Global Service (Bermuda) Co. Ltd.
+        - button "打开原件：商业合同 2 · Global Service (Bermuda) Co. Ltd.":
+          - img "eye":
+      - treeitem "形式发票 2 · Global Service (Bermuda) Co. Ltd. 打开原件：形式发票 2 · Global Service (Bermuda) Co. Ltd." [level=3]:
+        - generic: 形式发票 2 · Global Service (Bermuda) Co. Ltd.
+        - button "打开原件：形式发票 2 · Global Service (Bermuda) Co. Ltd.":
+          - img "eye":
+      - treeitem "收起支付指令 2 · 收款人 HCW Co. Ltd. 支付指令 2 · 收款人 HCW Co. Ltd. 打开原件：支付指令 2 · 收款人 HCW Co. Ltd." [expanded] [level=2]:
+        - button "收起支付指令 2 · 收款人 HCW Co. Ltd.":
+          - img "down":
+        - generic: 支付指令 2 · 收款人 HCW Co. Ltd.
+        - button "打开原件：支付指令 2 · 收款人 HCW Co. Ltd.":
+          - img "eye":
+      - treeitem "商业合同 1 · HCW Int. 打开原件：商业合同 1 · HCW Int." [level=3]:
+        - generic: 商业合同 1 · HCW Int.
+        - button "打开原件：商业合同 1 · HCW Int.":
+          - img "eye":
+      - treeitem "形式发票 1 · HCW Co. Ltd. 打开原件：形式发票 1 · HCW Co. Ltd." [level=3]:
+        - generic: 形式发票 1 · HCW Co. Ltd.
+        - button "打开原件：形式发票 1 · HCW Co. Ltd.":
+          - img "eye":
+      - treeitem "未关联支付的材料" [level=1]:
+        - generic: 未关联支付的材料
+    - button "setting 管理材料与关联":
+      - img "setting":
+      - generic: 管理材料与关联
+  - separator:
+    - img "left":
+  - region "材料比对与复核":
+    - tablist:
+      - tab "file-done 智能审核":
+        - img "file-done":
+        - text: 智能审核
+      - tab "eye 识别与证据" [active] [selected]:
+        - img "eye":
+        - text: 识别与证据
+    - tabpanel "eye 识别与证据":
+      - alert:
+        - img "info-circle":
+        - generic: 原件字段识别与审核结果
+        - button "刷新状态":
+          - generic: 刷新状态
+      - generic: 当前材料：授信函/贷款合同
+      - button "显示全部材料":
+        - generic: 显示全部材料
+      - generic: 20 个字段 · 6 项待核实 · 6 项无法定位
+      - generic "核对状态说明"
+      - group "字段筛选":
+        - searchbox "搜索字段"
+        - button "search":
+          - img "search":
+        - generic "字段状态筛选":
+          - radio "全部（20）" [checked]
+          - text: 全部（20）
+          - radio "待核实（6）"
+          - text: 待核实（6）
+          - radio "无法定位（6）"
+          - text: 无法定位（6）
+        - status: 显示 20 / 20 个字段
+      - button "▾ 授信函/贷款合同 20 个字段 6 项待核查 浏览整份原件" [expanded]:
+        - generic: ▾
+        - strong: 授信函/贷款合同
+        - generic: 20 个字段
+        - generic: 6 项待核查
+        - button "浏览整份原件":
+          - generic: 浏览整份原件
+      - generic: 待核查 6 项（点开核对，改完点确认）
+      - button "借款人授信分配 展开":
+        - img "exclamation-circle":
+        - generic: 借款人授信分配
+        - generic: （空）
+        - generic: 未识别
+        - generic: 准确度 20%
+        - generic: 展开
+      - button "授信段明细 展开":
+        - img "exclamation-circle":
+        - generic: 授信段明细
+        - generic: (1) Multiple Currency Revolving Loan Facility：USD 50,000,000.00 …
+        - generic: 待核实
+        - generic: 准确度 72%
+        - generic: 展开
+      - button "最新日期 展开":
+        - img "exclamation-circle":
+        - generic: 最新日期
+        - generic: 2023-01-01
+        - generic: 待核实
+        - generic: 准确度 50%
+        - generic: 展开
+      - button "到期日 展开":
+        - img "exclamation-circle":
+        - generic: 到期日
+        - generic: 2024-01-01
+        - generic: 待核实
+        - generic: 准确度 50%
+        - generic: 展开
+      - button "允许币种 展开":
+        - img "exclamation-circle":
+        - generic: 允许币种
+        - generic: Multiple Currency / RMB
+        - generic: 待核实
+        - generic: 准确度 75%
+        - generic: 展开
+      - button "是否银行受托支付 展开":
+        - img "exclamation-circle":
+        - generic: 是否银行受托支付
+        - generic: Multiple Currency Revolving Loan Facility：银行受托支付（"Disbursement b…
+        - generic: 待核实
+        - generic: 准确度 70%
+        - generic: 展开
+      - generic: 已核对 14 项（点开可看完整值、原件位置，也能直接改）
+      - button "授信函日期 展开":
+        - img "check-circle":
+        - generic: 授信函日期
+        - generic: 2023-01-01
+        - generic: AI已核对
+        - generic: 准确度 95%
+        - generic: 展开
+      - button "授信期限 展开":
+        - img "check-circle":
+        - generic: 授信期限
+        - generic: "Multiple Currency Revolving Loan Facility: term of 1 year; each …"
+        - generic: AI已核对
+        - generic: 准确度 88%
+        - generic: 展开
+      - button "资金用途范围 展开":
+        - img "check-circle":
+        - generic: 资金用途范围
+        - generic: working capital requirement, including (1) purchase of raw mater…
+        - generic: AI已核对
+        - generic: 准确度 92%
+        - generic: 展开
+      - button "借款人 展开":
+        - img "check-circle":
+        - generic: 借款人
+        - generic: USG Co.Ltd.
+        - generic: AI已核对
+        - generic: 准确度 98%
+        - generic: 展开
+      - button "授信品种 展开":
+        - img "check-circle":
+        - generic: 授信品种
+        - generic: Multiple Currency Revolving Loan Facility; RMB Overdraft Facilit…
+        - generic: AI已核对
+        - generic: 准确度 90%
+        - generic: 展开
+      - button "法定借款人清单 展开":
+        - img "check-circle":
+        - generic: 法定借款人清单
+        - generic: (1) USG Co.Ltd.
+        - generic: AI已核对
+        - generic: 准确度 90%
+        - generic: 展开
+      - button "承诺内容 展开":
+        - img "check-circle":
+        - generic: 承诺内容
+        - generic: 授信为uncommitted（贷款人可取消或暂停未提用额度、每年至少审查一次，并可按30日通知要求偿还）；以下为借款人义务。一、…
+        - generic: AI已核对
+        - generic: 准确度 85%
+        - generic: 展开
+      - button "利率 展开":
+        - img "check-circle":
+        - generic: 利率
+        - generic: "Multiple Currency Revolving Loan Facility: SOFR; RMB Overdraft F…"
+        - generic: AI已核对
+        - generic: 准确度 90%
+        - generic: 展开
+      - button "贷款人分行 展开":
+        - img "check-circle":
+        - generic: 贷款人分行
+        - generic: AAA Bank (China) Company Limited, acting through any one or more…
+        - generic: AI已核对
+        - generic: 准确度 93%
+        - generic: 展开
+      - button "逐授信附表条款 展开":
+        - img "check-circle":
+        - generic: 逐授信附表条款
+        - generic: 1. 【Multiple Currency Revolving Loan Facility】 Purpose · This Fa…
+        - generic: AI已核对
+        - generic: 准确度 85%
+        - generic: 展开
+      - button "授信额度 展开":
+        - img "check-circle":
+        - generic: 授信额度
+        - generic: "50000000.00"
+        - generic: AI已核对
+        - generic: 准确度 92%
+        - generic: 展开
+      - button "授信品种及组额度 展开":
+        - img "check-circle":
+        - generic: 授信品种及组额度
+        - generic: Combined uncommitted revolving Facilities (aggregate Facility am…
+        - generic: AI已核对
+        - generic: 准确度 88%
+        - generic: 展开
+      - button "利息期 展开":
+        - img "check-circle":
+        - generic: 利息期
+        - generic: 利息期按总则定义（Interest Period means each period determined hereunder …
+        - generic: AI已核对
+        - generic: 准确度 88%
+        - generic: 展开
+      - button "可提用币种 展开":
+        - img "check-circle":
+        - generic: 可提用币种
+        - generic: Multiple Currency (Multiple Currency Revolving Loan Facility); R…
+        - generic: AI已核对
+        - generic: 准确度 90%
+        - generic: 展开
+  - separator

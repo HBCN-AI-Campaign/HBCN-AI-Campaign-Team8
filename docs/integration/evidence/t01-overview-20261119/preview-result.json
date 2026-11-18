@@ -1,0 +1,19 @@
+{
+  "product_sha": "4121767a13745835b1d283a40821a4a233d81d47",
+  "url": "http://preview.101.201.232.81.sslip.io/tasks/2026-0006",
+  "checked_at": "2026-11-18T20:14:08.285Z",
+  "actor": "maker",
+  "mode": "read_only",
+  "checks": {
+    "old_trace_summary_absent": true,
+    "selected_original_entry": true,
+    "export_entry": true,
+    "deep_thought_entry": true,
+    "mail_region": true,
+    "recognition_tab_selected": true,
+    "recognition_fields": true
+  },
+  "business_writes": 0,
+  "triggered_review_ocr_model_calls": 0,
+  "scope": "T01 overview-only; no claim for T02 geometry, later T04 review, or whole-business acceptance"
+}
