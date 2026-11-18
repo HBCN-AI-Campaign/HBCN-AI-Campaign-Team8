@@ -747,8 +747,6 @@ def submit_for_review(
     from ..security import is_task_owner
     if not is_task_owner(user, task):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅任务创建者可提交终审")
-    if task.status == models.TaskStatus.COMPLETED:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可再提交终审")
     reviewer = db.query(models.User).filter(
         models.User.id == payload.reviewer_id,
         models.User.is_active.is_(True),
@@ -759,6 +757,8 @@ def submit_for_review(
     if reviewer.id == task.submitted_by:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="不能把任务提交给自己终审")
     task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务不可再提交终审")
     task.assigned_reviewer_id = reviewer.id
     task.status = models.TaskStatus.TO_RECHECK
     if payload.comment.strip():
@@ -949,13 +949,27 @@ def get_business_review(
                           current_input_digest=input_digest_for_display(db, task))
     from ..rule_management.service import capture_snapshot, CatalogUnavailable
     from ..business_review.scoped_review import changed_rule_ids
-    try:
-        snapshot = capture_snapshot(db)
-        changed_rules = sorted(changed_rule_ids(saved_run, snapshot)) if saved_run is not None else []
-        from ..business_review.rule_settings import annotate_current_rule_configuration
-        result['findings'] = annotate_current_rule_configuration(result['findings'], snapshot)
-    except CatalogUnavailable:
-        changed_rules = []
+    changed_rules = []
+    if task.status == models.TaskStatus.COMPLETED:
+        # Archived pages use each finding's saved revision, just like mail.
+        # A retained read overlay is not a revision and must not reopen history.
+        for finding in result['findings']:
+            finding.pop('current_rule_configuration', None)
+            revision = finding.get('rule_revision') or {}
+            if isinstance(revision.get('enabled'), bool):
+                finding['current_rule_configuration'] = {
+                    **{key: revision[key] for key in ('enabled', 'version', 'content_hash') if key in revision},
+                    'applied': True, 'pending_review': False,
+                    'notice': '' if revision['enabled'] else '已停用这项检查；本版本未执行，不代表通过。',
+                }
+    else:
+        try:
+            snapshot = capture_snapshot(db)
+            changed_rules = sorted(changed_rule_ids(saved_run, snapshot)) if saved_run is not None else []
+            from ..business_review.rule_settings import annotate_current_rule_configuration
+            result['findings'] = annotate_current_rule_configuration(result['findings'], snapshot)
+        except CatalogUnavailable:
+            pass
     documents = [dict(row) for row in db.execute(select(models.Document.id, models.Document.doc_code,
         models.Document.type_code).where(models.Document.task_id == task.id)).mappings()]
     return {**result, 'updated_rule_ids': changed_rules,
