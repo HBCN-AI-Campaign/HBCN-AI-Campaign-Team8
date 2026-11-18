@@ -1,0 +1,52 @@
+    - region "本次资料依据":
+      - strong: 本次资料依据
+      - generic: 知识库 RAG
+      - generic "安理会制裁人员名单.pdf · 本次检索到 · 第 14 页、第 154 页、第 57 页、第 1 页、第 52 页、第 177 页、第 35 页" [active]
+      - generic: 个人资料
+      - paragraph:
+        - text: 资料编号：
+        - text: 144e2b4a-fda8-4cf8-b039-1ccd892d7eae
+        - button "复制":
+          - img "copy":
+      - paragraph:
+        - text: 采用版本：
+        - generic "7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088":
+          - text: 7b35a3debb07
+          - button "复制":
+            - img "copy":
+      - strong: 第 14 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "不⾜确认⾝份 的别名 : ⽆ 国籍 : 卢旺达 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址 : ⽆ 列⼊名单⽇期 : 1 Feb. 2018 其他信息 : 根据安全理事会第 2293 号决议第 7 11/5/26, 10:42 AM consolidatedLegacyByNAME.html file:///C:/Users/34044150/Downloads/consolidatedLegacyByNAME.html 14/233"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+      - strong: 第 154 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "al-‘Anzi 不⾜确认⾝份的别名 : a) Abu Usamah al-Rahman b) Abu Shaima’ Kuwaiti c) Abu Usamah al-Kuwaiti d) Abu Usama e) Yusuf 国籍 : 科威 特 护照编号 : ⽆ 国内⾝份证编号 : 科威特 273030601222 地址 : 阿拉伯叙利亚共和国 ( ⾃ 2013 年以来被发现 ) 列⼊名单⽇期 : 23 Sep. 2014 ( 修 正⽇期 15 Feb. 2017, 1 May 2019, 8 Nov. 2022, 2 Feb. 2023 ) 审查完成于 : 21 Feb. 2019, 8 Nov. 2022 其他信息 : 2015 年 7 ⽉ 30 ⽇ , 科威特缺席判处 他 15 年监禁。向基地组织 (QDE.004) 及向在叙利亚和伊拉克被作为伊拉克基地组织 (AQI)(QDe.115) 列⼊名单的伊拉克和黎凡特伊斯兰国提供 ⽀助 国际刑警组织 - 联合国安全理事会特别通告 :https://www.interpol.int/en/How-we-work/Noti"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+      - strong: 第 57 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "⾜够确认⾝份的别名 : ⽆ 不⾜确认⾝份的别名 : LANMO SAN JOU 国籍 : 海地 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址 : ⽆ 列⼊名单⽇期 : 8 Dec. 2023 其他信息 : 性别：男 国际刑警组织 - 联合国安全理事 会特别通告 :https://www.interpol.int/en/How-we-work/Notices/View-UN-Notices-Individuals click here CDi.043 名称 : 1: 威廉 2: 阿姆⾥ 3: 亚库通巴 4: ⽆ 头衔 : ⽆ 职务 : a) 刚果⼈⺠争取主权全国联盟秘书⻓兼领导⼈ ( ⾄ 2023 年 2 ⽉ ) b) 玛伊 - 玛伊⺠兵亚库通巴派创始⼈和领导⼈ 出⽣⽇期 : a) 1970 b) 1972 出⽣地点 : Lunbondja, Fizi Territory, South Kivu, 刚果⺠主共和国 ⾜够确认⾝份的别名 : YAKUTUMBA 不⾜确认⾝份的别名 : ⽆ 国籍 : 刚果⺠主共和国 护照编号 : ⽆ 国内⾝份证编号 :"
+      - blockquote: "刚果⺠主共和国 ⾜够确认⾝份的别名 : YAKUTUMBA 不⾜确认⾝份的别名 : ⽆ 国籍 : 刚果⺠主共和国 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址 : ⽆ 列⼊名单⽇期 : 20 Feb. 2024 其他信息 : 根据第 2293(2016) 号决议第 7(c) 、 7(d) 、 7(e) 和 7(g) 段被列⼊名单，属于下列⼈员： “ 阻碍刚果⺠兵战⽃⼈员参加解除武装、复员和重返社会进程的刚果⺠兵的政治和军事领导⼈， 11/5/26, 10:42 AM consolidatedLegacyByNAME.html file:///C:/Users/34044150/Downloads/consolidatedLegacyByNAME.html 57/233"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+      - strong: 第 1 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "联合国安全理事会综合名单 ⽂件⽣成⽇期 : 4 November 2026 ⽂件⽣成⽇期是指⽤⼾查阅名单的⽇期，不是制裁名单最近实质性更新⽇期。有关名单实质性更新的信息载于委员会⽹站。 名单的构成 名单由两部分组成，具体如下 : A. 个⼈ B. 实体和其他团体 有关除名的信息⻅以下⽹站 : https://www.un.org/securitycouncil/zh/ombudsperson( 第 1267 号决议 ) https://www.un.org/securitycouncil/zh/sanctions/delisting( 其他委员会 ) A. 个⼈ SDi.007 名称 : 1: GEDO 2: HAMDAN 3: AHMED 4: ⽆ 头衔 : ⽆ 职务 : Commander for the North Darfur section of the Rapid Support Forces 出⽣⽇期 : ⽆ 出⽣地点 : ⾜够确认⾝份的别名 : ABU NASHUK 不⾜确认⾝份的别名 : ⽆ 国籍 : 苏丹 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+      - strong: 第 52 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "⽇期 : 约 1977 出⽣地点 : ⾜够确认⾝份的别名 : ⽆ 不⾜确认⾝份的别名 : a) Mzee Kajaju b) Musa c) Lumu d) Lumonde 国籍 : 乌⼲达 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址 : Kajuju camp of Medina II , ⻉尼县 , 北基伍 , 刚果⺠主共和国 ( 最后已知所在地 ) 列⼊名单⽇期 : 6 Feb. 2020 其他信息 : 巴卢库⻓期⼀直是⺠主同盟军的成员，曾经是⺠主同盟军创始⼈贾⽶勒 · 穆库卢 (CDi.015) 的副⼿，直⾄ 2014 年刚果 ( ⾦ ) 武装部队 “ 扫荡⼀号 ” 军事⾏动之后接替穆库卢。 国际刑警组织 - 联合国安全理事会特别通 告 :https://www.interpol.int/en/How-we-work/Notices/View-UN-Notices-Individuals click here QDi.368 名称 : 1: 夏⽶尔 2: 默罕默多维奇 3: 伊斯梅洛夫 4: ⽆ 名称（原语⽂字 ): Шамиль Магомедо"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+      - strong: 第 177 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "认⾝份的别名 : a) Saifuddin b) Saifuddin al-Ingushi c) Saifuddin Ingushi 国籍 : 俄罗斯联邦 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址 : 摩苏尔 , 伊 拉克 列⼊名单⽇期 : 20 Jul. 2017 ( 修正⽇期 8 Nov. 2022 ) 审查完成于 : 8 Nov. 2022 其他信息 : 2016 年 9 ⽉加⼊列名为伊拉克基地组织 (QDe.115) 的伊拉克和黎凡特伊斯兰国 ( 伊黎伊斯兰国 ) 国际刑警组织 - 联合国安全理事会特别通告 :https://www.interpol.int/en/How-we- work/Notices/View-UN-Notices-Individuals click here SSi.007 名称 : 1: ⻢利克 2: 鲁本 3: ⾥亚克 4: 伦古 头衔 : 中将 职务 : a) 主管后勤的副总参谋⻓ b) 副国防参谋⻓兼军队监察主任 出⽣⽇期 : 1 Jan. 1960 出⽣地点 : 耶伊 , 南苏丹 ⾜够确认⾝份的 别名 : Mal"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+      - strong: 第 35 页
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "an 不⾜确认⾝份的别名 : ⽆ 国籍 : a) 印度尼西亚 b) ⻢来西亚 护照编号 : ⽆ 国内⾝份证 编号 : ⽆ 地址 : ⽆ 列⼊名单⽇期 : 28 Jan. 2003 ( 修正⽇期 2 Jul. 2007, 27 Jul. 2007, 16 May 2011, 6 Dec. 2019, 8 Nov. 2022, 18 Aug. 2026 ) 审查 完成于 : 13 Apr. 2010, 4 Dec. 2019, 8 Nov. 2022, 31 Dec. 2025 其他信息 : 伊斯兰祈祷团 (QDe.092) 的⾼级领导⼈。古恩 古恩 . 鲁斯曼 . 古纳万 (QDi.218) 的兄弟。在美利坚合众国关押⾄ 2007 年 7 ⽉ 国际刑警组织 - 联合国安全理事会特别通告 :https://www.interpol.int/en/How-we- work/Notices/View-UN-Notices-Individuals click here TAi.089 名称 : 1: 努鲁拉 2: 努⾥ 3: ⽆ 4: ⽆ 名称（原语⽂字 ): ﻧﻮر"
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。

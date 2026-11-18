@@ -1,0 +1,109 @@
+{
+  "rule_id": "R12S03",
+  "rule_no": 12,
+  "sub_no": 3,
+  "title": "用途不得用于禁止领域",
+  "category": "核心授信比对",
+  "description": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+  "ai_prompt": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES\n提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+  "dependencies": [
+    {
+      "document_type": "DRAWDOWN_INSTRUCTION",
+      "field_key": "purpose"
+    }
+  ],
+  "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+  "unresolved_references": [],
+  "importance": "high",
+  "enabled": true,
+  "execution_kind": "existing_code_then_sdk",
+  "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+  "source_mapping": {
+    "status": "mapped",
+    "website_finding_id": "R12S03",
+    "business_group_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+    "mapping_kind": "numbered_workbook_detail",
+    "rule_no": 12,
+    "sub_no": 3,
+    "source_file": "database/material/checklist_rules.json",
+    "mapping_rows": [
+      {
+        "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
+        "source_sheet": "表格_20261024 (5)",
+        "source_row": 35,
+        "source_cells": {
+          "A": "核心授信比对",
+          "B": "贷款用途",
+          "C": "授信使用申请书：贷款用途；",
+          "D": 3,
+          "E": "提款指令的用途，不得用于以下用途：\n股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+          "F": 1,
+          "G": null
+        },
+        "business_group_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+        "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__3",
+        "source_seq": 3,
+        "must_do": 1,
+        "source_note": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+        "source_logic": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES",
+        "website_finding_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+        "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+      }
+    ],
+    "source_definition": {
+      "id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+      "sheet": "核心授信比对",
+      "category": "核心授信比对",
+      "compare_field": "贷款用途",
+      "field": "purpose",
+      "docs": [
+        "DRAWDOWN_INSTRUCTION",
+        "FACILITY_LETTER"
+      ],
+      "forbidden_purposes": [
+        "股东分红",
+        "金融资产投资",
+        "固定资产投资(固定资产贷款除外)",
+        "股权投资",
+        "证券市场",
+        "期货市场",
+        "房地产市场(房地产开发贷除外)",
+        "转贷",
+        "票据解付",
+        "支付奖金(含管理人员绩效工资)",
+        "缴纳罚款",
+        "虚增财政收入",
+        "新增地方政府隐性债务",
+        "国家禁止生产经营的领域和用途"
+      ],
+      "sub_rules": [
+        {
+          "seq": 3,
+          "must_do": 1,
+          "docs": [
+            "DRAWDOWN_INSTRUCTION"
+          ],
+          "logic": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES",
+          "note": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。"
+        }
+      ]
+    }
+  },
+  "implementation": {
+    "file": "app/rule_engine/rules_v2.py",
+    "class_name": "R12S03_PurposeNotForbidden",
+    "sha256": "d88bce491ee6f4ec6cd1def398318ab7e7951875d539af61fd82e836b54e848c",
+    "code": "@register\nclass R12S03_PurposeNotForbidden(Rule):\n    id = \"R12S03\"\n    rule_no = 12\n    sub_no = 3\n    name = \"用途不得用于禁止领域\"\n    dimension = \"E\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        purpose = _norm(dd.get(\"purpose\"))\n        if not purpose:\n            return _skip(self.id, self.name, self.dimension, \"提款指令未填用途，跳过。\")\n        return RuleResult(self.id, self.name, self.dimension, Status.WARN,\n                          why=\"贷款用途是否属于禁止领域，交 C1 结合适用规则与原文自主判断。\",\n                          detail=[[\"贷款用途\", purpose, \"\", docs.locate(\"DRAWDOWN_INSTRUCTION\", \"purpose\")]])\n"
+  },
+  "data_dependencies": [],
+  "version": 3,
+  "content_hash": "2799d75aeaa5c4c66b632e0898944a2c5a733cfafc27ce69242a4cb6565a0d74",
+  "audit": {
+    "actor_id": 1,
+    "actor_name": "试用经办人",
+    "action": "new_version",
+    "previous_version": 2,
+    "reason": "T04唯一单项与来源核验完成：按CAS追加恢复原可编辑定义，不覆盖他人变更",
+    "created_at": "2026-11-18T20:20:00.089417+00:00"
+  }
+}

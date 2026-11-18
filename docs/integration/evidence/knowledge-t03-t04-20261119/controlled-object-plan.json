@@ -1,0 +1,83 @@
+{
+  "release": "4121767a13745835b1d283a40821a4a233d81d47",
+  "parse_run_id": "098bbba224cc5eca3c5fdcd043138a8f",
+  "normal_get_state": "completed",
+  "read_only": true,
+  "outdated_existing_control_document_ids": [],
+  "target_task_id": 9,
+  "target_task_code": "KB-P12-20261119",
+  "latest_run_id": 30,
+  "planned_normal_supplement": [
+    {
+      "source_document_id": 42,
+      "doc_code": "PAYMENT_INSTRUCTION-02",
+      "source_sha256": "f55000887fd3ee55c08b5831bc4cb9b003e6782d75738f2b9927be02a2ce16e9",
+      "page_count": 1,
+      "verified_document_succeeded": true,
+      "receipt_fields": 15,
+      "outdated_field_definitions": [],
+      "source_context_pages": 1
+    },
+    {
+      "source_document_id": 43,
+      "doc_code": "COMMERCIAL_CONTRACT-01",
+      "source_sha256": "711a428368d51169a3defee07c2472e04f2e79fdbfba4cabcd4e43709c144283",
+      "page_count": 4,
+      "verified_document_succeeded": true,
+      "receipt_fields": 17,
+      "outdated_field_definitions": [],
+      "source_context_pages": 4
+    },
+    {
+      "source_document_id": 44,
+      "doc_code": "PROFORMA_INVOICE-01",
+      "source_sha256": "f3190cd6ddbe3e4ec37219977ba53960626af074a991f26bf61c8138209fdec8",
+      "page_count": 2,
+      "verified_document_succeeded": true,
+      "receipt_fields": 17,
+      "outdated_field_definitions": [
+        "contract_no",
+        "line_items",
+        "payee_bank_country",
+        "payment_terms"
+      ],
+      "source_context_pages": 2
+    }
+  ],
+  "existing_same_source_documents": [
+    {
+      "id": 49,
+      "doc_code": "FACILITY_LETTER-01",
+      "type_code": "DocumentType.FACILITY_LETTER",
+      "source_sha256": "b6d93b95a6e163ff24d168ea54bf59ba21948922416af3d55e2e244a31bbf2a1",
+      "parse_run_id": "098bbba224cc5eca3c5fdcd043138a8f",
+      "source_context_pages": 18,
+      "has_field_resolution": false,
+      "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/05-3dd674aea769.pdf"
+    },
+    {
+      "id": 50,
+      "doc_code": "DRAWDOWN_INSTRUCTION-01",
+      "type_code": "DocumentType.DRAWDOWN_INSTRUCTION",
+      "source_sha256": "1f25fca3c1f554fc56f7f8f79d9be71ce51fbc1e4bc1350e670e3e69e5f5e288",
+      "parse_run_id": "098bbba224cc5eca3c5fdcd043138a8f",
+      "source_context_pages": 4,
+      "has_field_resolution": false,
+      "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/08-859404f39fbd.pdf"
+    }
+  ],
+  "planned_group": {
+    "source_payment_doc_id": 42,
+    "source_material_doc_ids": [
+      43,
+      44
+    ],
+    "basis": "原0006已保存人工两组中的PI02组；补入新ID后正常关联保存，不复制AI关系结论"
+  },
+  "mutation_started": false,
+  "paid_validation_started": false,
+  "expected_field_sdk_groups": 1,
+  "expected_rule_sdk_calls": 1,
+  "possible_automatic_mail_sdk_calls": "0–1",
+  "ocr_calls": 0
+}

@@ -1,0 +1,1007 @@
+{
+  "run_id": 31,
+  "finding_id": "R12S03",
+  "evidence_query_receipts": [
+    {
+      "input": {
+        "query": "purpose vendor",
+        "doc_code": "DRAWDOWN_INSTRUCTION-01",
+        "page": 2
+      },
+      "result_sha256": "ccd97681e3d1f4da92423124c015688690cbed7be50518a18a787fef69efc8c5",
+      "match_count": 3,
+      "start": 0,
+      "next_start": null,
+      "source_refs": [
+        "SRC43",
+        "SRC44",
+        "SRC72"
+      ]
+    },
+    {
+      "input": {
+        "query": "vendor goods amount",
+        "doc_code": "PROFORMA_INVOICE-01"
+      },
+      "result_sha256": "b7ce285b7fbc8242544d8732903fd5ac94c26b8ef93797c056af3d872b9b361a",
+      "match_count": 0,
+      "start": 0,
+      "next_start": null,
+      "source_refs": []
+    },
+    {
+      "input": {
+        "query": "goods seller buyer amount",
+        "doc_code": "COMMERCIAL_CONTRACT-01"
+      },
+      "result_sha256": "3883d908660fe83020180983d6ee1967defc047ff153fbac52bf085a6827ca7d",
+      "match_count": 3,
+      "start": 0,
+      "next_start": null,
+      "source_refs": [
+        "SRC295",
+        "SRC296",
+        "SRC297"
+      ]
+    },
+    {
+      "input": {
+        "query": "goods description amount living expenses",
+        "doc_code": "COMMERCIAL_CONTRACT-02"
+      },
+      "result_sha256": "b7ce285b7fbc8242544d8732903fd5ac94c26b8ef93797c056af3d872b9b361a",
+      "match_count": 0,
+      "start": 0,
+      "next_start": null,
+      "source_refs": []
+    },
+    {
+      "input": {
+        "query": "",
+        "doc_code": "PROFORMA_INVOICE-01"
+      },
+      "result_sha256": "31b56d658169e6cbff44b90846ba43285c4cca81eed3b260921ba3788a8864b6",
+      "match_count": 39,
+      "start": 0,
+      "next_start": 6,
+      "source_refs": [
+        "SRC403",
+        "SRC404",
+        "SRC405",
+        "SRC406",
+        "SRC407",
+        "SRC408"
+      ]
+    },
+    {
+      "input": {
+        "query": "goods description amount",
+        "doc_code": "PROFORMA_INVOICE-02"
+      },
+      "result_sha256": "b7ce285b7fbc8242544d8732903fd5ac94c26b8ef93797c056af3d872b9b361a",
+      "match_count": 0,
+      "start": 0,
+      "next_start": null,
+      "source_refs": []
+    },
+    {
+      "input": {
+        "query": "beneficiary purpose amount",
+        "doc_code": "PAYMENT_INSTRUCTION-01"
+      },
+      "result_sha256": "e23057d1b1cbdeb6940c2efd83867098fdf6331124aa2df219e009f2a0a9449e",
+      "match_count": 1,
+      "start": 0,
+      "next_start": null,
+      "source_refs": [
+        "SRC354"
+      ]
+    },
+    {
+      "input": {
+        "query": "beneficiary purpose amount",
+        "doc_code": "PAYMENT_INSTRUCTION-02"
+      },
+      "result_sha256": "2ecdf26d0a0a0a636086ba0a293fe8e9cb3df00414bba6614a57fdfffa402f2d",
+      "match_count": 1,
+      "start": 0,
+      "next_start": null,
+      "source_refs": [
+        "SRC379"
+      ]
+    },
+    {
+      "input": {
+        "query": "",
+        "doc_code": "PROFORMA_INVOICE-01",
+        "page": 1
+      },
+      "result_sha256": "4b95ef9209a4ce4e90be849d00d15163e8e661bdf3b9bf86322d5e5d3165ef06",
+      "match_count": 33,
+      "start": 0,
+      "next_start": 6,
+      "source_refs": [
+        "SRC403",
+        "SRC404",
+        "SRC405",
+        "SRC406",
+        "SRC407",
+        "SRC408"
+      ]
+    },
+    {
+      "input": {
+        "query": "",
+        "doc_code": "COMMERCIAL_CONTRACT-02"
+      },
+      "result_sha256": "2efbc4dde14e092e353cb59d811b139d3ba071c41e3458f1d736ca78e98d383d",
+      "match_count": 50,
+      "start": 0,
+      "next_start": 6,
+      "source_refs": [
+        "SRC303",
+        "SRC304",
+        "SRC305",
+        "SRC306",
+        "SRC307",
+        "SRC308"
+      ]
+    },
+    {
+      "input": {
+        "query": "",
+        "doc_code": "PROFORMA_INVOICE-02"
+      },
+      "result_sha256": "de74c228c60552884d62b9fbe4c6e3e164ad87ac6c17700b0d1873a666fe8e92",
+      "match_count": 22,
+      "start": 0,
+      "next_start": 6,
+      "source_refs": [
+        "SRC442",
+        "SRC443",
+        "SRC444",
+        "SRC445",
+        "SRC446",
+        "SRC447"
+      ]
+    },
+    {
+      "input": {
+        "query": "line_items Toyota Corolla Air Conditioning Living expenses total",
+        "doc_code": "PROFORMA_INVOICE-01"
+      },
+      "result_sha256": "5fbb3706cf0dc544c3125751bd07e10c0a797cc6a607e40b73a004c33af106f7",
+      "match_count": 2,
+      "start": 0,
+      "next_start": null,
+      "source_refs": [
+        "SRC430",
+        "SRC435"
+      ]
+    },
+    {
+      "input": {
+        "query": "200,000.00",
+        "doc_code": "PROFORMA_INVOICE-01"
+      },
+      "result_sha256": "1f0a2c4da48d26eb2f0ff90fb4868a2c8c27519e0a84c8fea2a0fb8abe7919b9",
+      "match_count": 7,
+      "start": 0,
+      "next_start": 6,
+      "source_refs": [
+        "SRC415",
+        "SRC422",
+        "SRC423",
+        "SRC425",
+        "SRC430",
+        "SRC435"
+      ]
+    }
+  ],
+  "evidence_reads": [
+    {
+      "delivery": "query",
+      "match_count": 3,
+      "result_count": 3,
+      "source_refs": [
+        "SRC43",
+        "SRC44",
+        "SRC72"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 0,
+      "result_count": 0,
+      "source_refs": []
+    },
+    {
+      "delivery": "query",
+      "match_count": 3,
+      "result_count": 3,
+      "source_refs": [
+        "SRC295",
+        "SRC296",
+        "SRC297"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 0,
+      "result_count": 0,
+      "source_refs": []
+    },
+    {
+      "delivery": "query",
+      "match_count": 39,
+      "result_count": 6,
+      "source_refs": [
+        "SRC403",
+        "SRC404",
+        "SRC405",
+        "SRC406",
+        "SRC407",
+        "SRC408"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 0,
+      "result_count": 0,
+      "source_refs": []
+    },
+    {
+      "delivery": "query",
+      "match_count": 1,
+      "result_count": 1,
+      "source_refs": [
+        "SRC354"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 1,
+      "result_count": 1,
+      "source_refs": [
+        "SRC379"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 33,
+      "result_count": 6,
+      "source_refs": [
+        "SRC403",
+        "SRC404",
+        "SRC405",
+        "SRC406",
+        "SRC407",
+        "SRC408"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 50,
+      "result_count": 6,
+      "source_refs": [
+        "SRC303",
+        "SRC304",
+        "SRC305",
+        "SRC306",
+        "SRC307",
+        "SRC308"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 22,
+      "result_count": 6,
+      "source_refs": [
+        "SRC442",
+        "SRC443",
+        "SRC444",
+        "SRC445",
+        "SRC446",
+        "SRC447"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 2,
+      "result_count": 2,
+      "source_refs": [
+        "SRC430",
+        "SRC435"
+      ]
+    },
+    {
+      "delivery": "query",
+      "match_count": 7,
+      "result_count": 6,
+      "source_refs": [
+        "SRC415",
+        "SRC422",
+        "SRC423",
+        "SRC425",
+        "SRC430",
+        "SRC435"
+      ]
+    }
+  ],
+  "external_source_receipts": {
+    "runtime_event": "external_source_receipts",
+    "schema_version": 1,
+    "request_id": "b99dc303aecf4e68af72bff75c7855e4",
+    "run_id": "f42329668cf84633b91a5f7d8973ae61",
+    "task_id": 8,
+    "task_version": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+    "sources": [
+      {
+        "document": "FOL 贷款用途（流贷+固贷）.docx",
+        "document_id": "2a591ced-cd24-4dcd-918b-58b9c9bc51db",
+        "page": null,
+        "score": null,
+        "excerpt": "流动资金贷款 FOL 贷款用途常见的条款：\n 中文：\n本授信仅可用于满足借款人的流动资金需求，包括(1)货物、原材料及生产资料购买，(2)报酬、工资、费用和其他支出，(3)贷款人认可的其他流动资金需求。\n本授信仅可用于满足借款人的流动资金需求，包括(1)货物、原材料及生产资料购买，(2)报酬、工资、费用和其他支出，(3)贷款人认可的其他流动资金需求，以及(4)在贷款人同意的情况下，偿还现有的流动资金贷款。\n本授信仅可用于符合借款人经营范围的资金需求。\n本授信仅可用于符合借款人经营范围的资金需求，以及在贷款人同意的情况下，偿还非由贷款人提供的任何现有的贷款。\n \n英文：",
+        "library": "shared",
+        "owner_id": null,
+        "content_sha256": "cc405c0750f415856a459a0c8987db044484e26c62b4ea50be0d9131069e82ef",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "chunk_id": "200e5e5c-1409-4fc5-8af7-6f47adfbc995",
+        "source_url": "/api/assistant/v1/rag/library/documents/2a591ced-cd24-4dcd-918b-58b9c9bc51db/source",
+        "reader_url": "/api/assistant/v1/rag/library/documents/2a591ced-cd24-4dcd-918b-58b9c9bc51db/content?chunk_id=200e5e5c-1409-4fc5-8af7-6f47adfbc995",
+        "excerpt_start": 0,
+        "excerpt_end": 287,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-1",
+        "tool_name": "rag_search",
+        "tool_call_id": "call_30cd4c5da31e4f2a91b953e4",
+        "scope": "business_rules",
+        "status": "completed",
+        "text_sha256": "47e4ae986976e66a3786d93585c0b8f875a7ace054c174cf9934d856d69847d7"
+      },
+      {
+        "document": "贷款文件比对要求.xlsx",
+        "document_id": "fabeafdb-6318-4b1e-bb39-ecd928c88814",
+        "page": null,
+        "score": null,
+        "excerpt": "提款指令的用途应当在FOL用途范围内，且不得用于以下用途：\n股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。\n | \n授信使用申请书 vs 授信函/贷款合同 | 贷款支付账号 | (j)\t放款指示 | (j)\tPayment Instructions | NA | NA | 必填项",
+        "library": "shared",
+        "owner_id": null,
+        "content_sha256": "53b8e61b2d6f8aa9038a3d6cfd6ae7476b7b926f05ff9d4c0a42d7c21d0bd490",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "chunk_id": "f6d13481-0dd7-41a5-806e-c52a6b64c572",
+        "source_url": "/api/assistant/v1/rag/library/documents/fabeafdb-6318-4b1e-bb39-ecd928c88814/source",
+        "reader_url": "/api/assistant/v1/rag/library/documents/fabeafdb-6318-4b1e-bb39-ecd928c88814/content?chunk_id=f6d13481-0dd7-41a5-806e-c52a6b64c572",
+        "excerpt_start": 0,
+        "excerpt_end": 277,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-2",
+        "tool_name": "rag_search",
+        "tool_call_id": "call_30cd4c5da31e4f2a91b953e4",
+        "scope": "business_rules",
+        "status": "completed",
+        "text_sha256": "66e18d9d35e0394407ee56f0d168514d0ed42c92b5ada03d2adec808f5736247"
+      },
+      {
+        "document": "贷款文件比对要求- V2 20261013.xlsx",
+        "document_id": "e1433f17-d1e2-4089-bfc1-9ffe9c050e8f",
+        "page": null,
+        "score": null,
+        "excerpt": "提款指令的用途应当在FOL用途范围内，且不得用于以下用途：\n股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。\n | \n授信使用申请书 vs 授信函/贷款合同 | 贷款支付账号 | (j)\t放款指示 | (j)\tPayment Instructions | NA | NA | 必填项",
+        "library": "shared",
+        "owner_id": null,
+        "content_sha256": "69787e4511feeaad3ae5c3ca879f85f02369e8a777da58ff946068c0457ed8bb",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "chunk_id": "7412d20b-f216-4655-9b64-a846462d8a98",
+        "source_url": "/api/assistant/v1/rag/library/documents/e1433f17-d1e2-4089-bfc1-9ffe9c050e8f/source",
+        "reader_url": "/api/assistant/v1/rag/library/documents/e1433f17-d1e2-4089-bfc1-9ffe9c050e8f/content?chunk_id=7412d20b-f216-4655-9b64-a846462d8a98",
+        "excerpt_start": 0,
+        "excerpt_end": 277,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-3",
+        "tool_name": "rag_search",
+        "tool_call_id": "call_30cd4c5da31e4f2a91b953e4",
+        "scope": "business_rules",
+        "status": "completed",
+        "text_sha256": "66e18d9d35e0394407ee56f0d168514d0ed42c92b5ada03d2adec808f5736247"
+      },
+      {
+        "document": "贷款文件比对要求- V2 20261013.xlsx",
+        "document_id": "e1433f17-d1e2-4089-bfc1-9ffe9c050e8f",
+        "page": null,
+        "score": null,
+        "excerpt": "- 若支付指令的汇款附言、交易附言写了合同订单等编号或者货物名称，应当和其他文件内容相符\n- 提款指令填写的贷款用途相对概括,应该是包含关系\n- 检查采购/服务标的是否涉及禁止领域\n- 检查采购/服务标的是否有监管法规要求，是否满足行内手册要求，是否需要相关审批\n- 检查采购/服务标的是否符合FOL贷款用途,以及是否可以使用贷款支付\n- 检查采购/服务标的是否在借款人经营范围内\n- 对文件关键信息翻译中文，解释专业术语，编号包括：采购/服务标的，支付条款，生效条款 | \n商业合同 vs 商业订单 vs 运单 vs 报关单 vs形式发票 vs 支付指令 vs 提款指令 | 日期&账期 | - 商业合同日期应当早于等于其他文件\n- 根据商业合同/订单中的支付条款判断订单日期、运单里的运输日期、报关单日期以及发票日期的合理性，如合同约定“具体货物以签发订单为准，款到发货，收货后开具发票”，则订单日期应早于等于运单运输日期日期早于发票日期\n（订单、运单、报关单是非必要文件）",
+        "library": "shared",
+        "owner_id": null,
+        "content_sha256": "69787e4511feeaad3ae5c3ca879f85f02369e8a777da58ff946068c0457ed8bb",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "chunk_id": "540a373c-82ec-464b-97bf-079899298a82",
+        "source_url": "/api/assistant/v1/rag/library/documents/e1433f17-d1e2-4089-bfc1-9ffe9c050e8f/source",
+        "reader_url": "/api/assistant/v1/rag/library/documents/e1433f17-d1e2-4089-bfc1-9ffe9c050e8f/content?chunk_id=540a373c-82ec-464b-97bf-079899298a82",
+        "excerpt_start": 0,
+        "excerpt_end": 439,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-4",
+        "tool_name": "rag_search",
+        "tool_call_id": "call_30cd4c5da31e4f2a91b953e4",
+        "scope": "business_rules",
+        "status": "completed",
+        "text_sha256": "bfd4c75d70cf1eeef6e15408e12c2df0006adeb2caffe92287a7cf7932bd9c10"
+      },
+      {
+        "document": "贷款用途常见描述.xlsx",
+        "document_id": "27d0c611-2b18-49de-8835-64247411353b",
+        "page": null,
+        "score": null,
+        "excerpt": "供应商付款公积金及社保支付\n供应商支付\n供应商货付款\n供应货款\n保理公司支付保理款\n保费、货款、工资、 服务费\n保险,蒸汽费\n债务平移\n偿还他行借款本金\n偿还他行流贷本金\n偿还他行贷款本金\n偿还债券、债券利息\n偿还债卷、债卷利息\n偿还关联方借款\n偿还国内外汇贷款\n偿还渣打银行流动资金贷款本金\n偿还花旗银行流动资金贷款本金\n偿还贷款\n光伏发电项目建设工程款\n光伏发电项目的建设\n公共事业费\n公共事业费,社保\n公共事业费,运输费\n公用事业费\n公积金\n公积金、社保、供应商支付\n关联方货款\n其他无形资产\n农民工工资\n利息\n到期归还他行流动资金贷款本金\n加工费\n加工费、蒸汽费\n劳务费\n南沙工厂项目的建设\n印花税\n厂房&叉车租金，包装材料等\n厂房屋顶光伏项目\n原料\n原料,备件费,服务费等\n原料/服务费/备件等\n原料/服务费等\n原料款、运费及工资款\n原料采购用于产线更新\n原材料货款及日常费用支出\n原材料货款采购\n原材料采购\n原材料采购、费用支出等\n及仓储费\n及仓储费等\n员工工资及社保、差旅费等\n咨询费、货款\n售后回租\n固定资产贷款利息\n固定资产采购、设计、测绘费等\n固定资产-采购餐馆厨房用具\n固贷",
+        "library": "shared",
+        "owner_id": null,
+        "content_sha256": "f7bf2e4f87d4d6c5ad30982fa502fe8008c1be86d64289cc048d273ffa4ae6fc",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "chunk_id": "725a4814-faf6-405d-85aa-87430b0d8266",
+        "source_url": "/api/assistant/v1/rag/library/documents/27d0c611-2b18-49de-8835-64247411353b/source",
+        "reader_url": "/api/assistant/v1/rag/library/documents/27d0c611-2b18-49de-8835-64247411353b/content?chunk_id=725a4814-faf6-405d-85aa-87430b0d8266",
+        "excerpt_start": 0,
+        "excerpt_end": 498,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-5",
+        "tool_name": "rag_search",
+        "tool_call_id": "call_30cd4c5da31e4f2a91b953e4",
+        "scope": "business_rules",
+        "status": "completed",
+        "text_sha256": "68419e3141bc30cda9d010c609e106a09e91bb3a1458d76ea2f96f4be5b9a406"
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-6",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:7a11bd069f5cd43ebdfb",
+        "document": "流动资金贷款管理办法",
+        "page": null,
+        "excerpt": "第九条　贷款人应与借款人约定明确、合法的贷款用途。\n流动资金贷款不得用于借款人股东分红，以及金融资产、固定资产、股权等投资；不得用于国家禁止生产、经营的领域和用途。\n对向地方金融组织发放流动资金贷款另有规定的，从其规定。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 110,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "48828d0bf4e06ca30a9a50959c7c143f0fe843d936c54b2310acfbcad681fdb3",
+        "source_url": "https://www.pkulaw.com/chl/7a11bd069f5cd43ebdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/7a11bd069f5cd43ebdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "7a11bd069f5cd43ebdfb",
+          "title": "流动资金贷款管理办法",
+          "doc_no": "国家金融监督管理总局令2024年第2号",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规章",
+          "issue_department": "国家金融监督管理总局",
+          "issue_date": "2024-01-30",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "9.0",
+          "article_label": "第九条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-7",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:d07b310932218ea7bdfb",
+        "document": "中国人民建设银行流动资金贷款办法(试行)",
+        "page": null,
+        "excerpt": "第九条　流动资金贷款不得用于：\n（一）固定资产投资；\n（二）股本权益性投资；\n（三）炒买炒卖有价证券、期货和房地产；\n（四）相互借贷牟取非法收入；\n（五）其他不符合流动资金贷款用途的活动。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 94,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "091b1942a4fe1e866a607202020fbc35dde9f99d5bfbb504cd8a9fa325866943",
+        "source_url": "https://www.pkulaw.com/chl/d07b310932218ea7bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/d07b310932218ea7bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "d07b310932218ea7bdfb",
+          "title": "中国人民建设银行流动资金贷款办法(试行)",
+          "doc_no": "建总发字[1995]第132号",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国(人民)建设银行",
+          "issue_date": "1995-10-06",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "9.0",
+          "article_label": "第九条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-8",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:3e52a6f8768bca08bdfb",
+        "document": "中国银监会关于印发商业银行委托贷款管理办法的通知",
+        "page": null,
+        "excerpt": "第十一条　商业银行受托发放的贷款应有明确用途，资金用途应符合法律法规、国家宏观调控和产业政策。资金用途不得为以下方面：\n（一）生产、经营或投资国家禁止的领域和用途。\n（二）从事债券、期货、金融衍生品、资产管理产品等投资。\n（三）作为注册资本金、注册验资。\n（四）用于股本权益性投资或增资扩股（监管部门另有规定的除外）。\n（五）其他违反监管规定的用途。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 175,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "4a8d194693a82f9603392582c69c25e0eb344de2fd46f5d159859215ee1a128c",
+        "source_url": "https://www.pkulaw.com/chl/3e52a6f8768bca08bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/3e52a6f8768bca08bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "3e52a6f8768bca08bdfb",
+          "title": "中国银监会关于印发商业银行委托贷款管理办法的通知",
+          "doc_no": "银监发〔2018〕2号",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规范性文件",
+          "issue_department": "中国银行业监督管理委员会(已撤销)",
+          "issue_date": "2018-01-05",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "11.0",
+          "article_label": "第十一条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-9",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:23183bd5a1c15c13bdfb",
+        "document": "中国人民银行关于严格控制固定资产贷款的通知",
+        "page": null,
+        "excerpt": "五、严禁用流动资金贷款搞固定资产投资。固定资产项目的建设资金必须按工程用款进度及时拨付，银行和非银行金融机构不得用贷款予以垫支。商业网点建设贷款必须严格按照规定用于装修改造和设备购置，不得用于土建工程。科技开发贷款只能用于科技成果开发、转化的资金需要，不能用于土建工程和科技开发区前期工程的投入。各银行和非银行金融机构要对发放的流动资金贷款进行跟踪检查，防止企业将流动资金贷款用于固定资产投资。一旦发现企业挪用流动资金贷款搞固定资产投资的，立即责令企业将挪用的资金及时收回。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 237,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "060f509d8a08d54c41fe4eecd343345c642b689249c0ea1dd8179c6080d9a66d",
+        "source_url": "https://www.pkulaw.com/chl/23183bd5a1c15c13bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/23183bd5a1c15c13bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "23183bd5a1c15c13bdfb",
+          "title": "中国人民银行关于严格控制固定资产贷款的通知",
+          "doc_no": "[94]银机电15号",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规范性文件",
+          "issue_department": "中国人民银行",
+          "issue_date": "1994-02-08",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "5.0",
+          "article_label": "第五条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-10",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:d06b26c5b2d59608bdfb",
+        "document": "中国工商银行关于下发《中国工商银行国营工交企业流动资金贷款暂行办法》的通知",
+        "page": null,
+        "excerpt": "第十五条  企业流动资金和银行贷款只能用于生产周转和经营活动，不得用于基本建设和其他财政性开支；不得垫交未实现的税金和利润；不得垫付消费基金和职工借支。对违反上述规定的企业，要限期清理，收回贷款，并给予信贷制裁。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 106,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "49c221dc7ac9596f18e8382175020317283cf1698d53df5bc773d98b4124eaf2",
+        "source_url": "https://www.pkulaw.com/chl/d06b26c5b2d59608bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/d06b26c5b2d59608bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "d06b26c5b2d59608bdfb",
+          "title": "中国工商银行关于下发《中国工商银行国营工交企业流动资金贷款暂行办法》的通知",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国工商银行",
+          "issue_date": "1986-08-25",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "15.0",
+          "article_label": "第十五条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-11",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:738faf26f58c9442bdfb",
+        "document": "中国工商银行关于国营工商企业流动资金管理暂行办法",
+        "page": null,
+        "excerpt": "第八条　各部门、各企业单位管理和使用流动资金，必须遵守以下各项规定：\n不准挪用流动资金搞基本建设和其它财政性开支；\n不准用流动资金支付摊派费用或以任何理由抽调、转移流动资金；\n不准擅自用流动资金向外单位搞固定资产投资和参加集资；\n不准用流动资金购买国库券；\n不准用流动资金上缴未实现的税利；\n不准用流动资金弥补亏损；\n不准把应进成本或应走损益的开支挂帐挤占流动资金；\n不准擅自冲销流动资金；\n不准企业之间相互借贷，收取利息；\n不准违反结算纪律，任意拖欠货款。\n违反上述规定的，要限期清理，逾期不清理的，银行要实行信贷制裁。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 261,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "1f3c3a5e7aebadfd5646eec7ec53bd644856397003f6aa5c5c3b96d91691f0d0",
+        "source_url": "https://www.pkulaw.com/chl/738faf26f58c9442bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/738faf26f58c9442bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "738faf26f58c9442bdfb",
+          "title": "中国工商银行关于国营工商企业流动资金管理暂行办法",
+          "doc_no": "（84）银工调字第42号",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规章",
+          "issue_department": "中国工商银行",
+          "issue_date": "1984-03-21",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "8.0",
+          "article_label": "第八条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-12",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:ff479e14127a4235bdfb",
+        "document": "中国农业发展银行农业小企业贷款管理办法",
+        "page": null,
+        "excerpt": "第六条　贷款种类。农业小企业贷款按照贷款用途分为流动资金贷款和固定资产贷款。\n（一）流动资金贷款。主要用于解决借款人生产经营过程中的流动资金需要。\n（二）固定资产贷款。主要用于解决借款人新建、扩建、改造、开发、购置等固定资产投资项目和生产基地建设项目的资金需要。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 131,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "704facadb55fb487b76fb0278658ff3fd1258a5ba63913884f5aee8becc69567",
+        "source_url": "https://www.pkulaw.com/chl/ff479e14127a4235bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/ff479e14127a4235bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "ff479e14127a4235bdfb",
+          "title": "中国农业发展银行农业小企业贷款管理办法",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国农业发展银行",
+          "issue_date": "2009-12-01",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "6.0",
+          "article_label": "第六条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-13",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:7a11bd069f5cd43ebdfb",
+        "document": "流动资金贷款管理办法",
+        "page": null,
+        "excerpt": "第九条　贷款人应与借款人约定明确、合法的贷款用途。\n流动资金贷款不得用于借款人股东分红，以及金融资产、固定资产、股权等投资；不得用于国家禁止生产、经营的领域和用途。\n对向地方金融组织发放流动资金贷款另有规定的，从其规定。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 110,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "48828d0bf4e06ca30a9a50959c7c143f0fe843d936c54b2310acfbcad681fdb3",
+        "source_url": "https://www.pkulaw.com/chl/7a11bd069f5cd43ebdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/7a11bd069f5cd43ebdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "7a11bd069f5cd43ebdfb",
+          "title": "流动资金贷款管理办法",
+          "doc_no": "国家金融监督管理总局令2024年第2号",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规章",
+          "issue_department": "国家金融监督管理总局",
+          "issue_date": "2024-01-30",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "9.0",
+          "article_label": "第九条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-14",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:d07b310932218ea7bdfb",
+        "document": "中国人民建设银行流动资金贷款办法(试行)",
+        "page": null,
+        "excerpt": "第九条　流动资金贷款不得用于：\n（一）固定资产投资；\n（二）股本权益性投资；\n（三）炒买炒卖有价证券、期货和房地产；\n（四）相互借贷牟取非法收入；\n（五）其他不符合流动资金贷款用途的活动。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 94,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "091b1942a4fe1e866a607202020fbc35dde9f99d5bfbb504cd8a9fa325866943",
+        "source_url": "https://www.pkulaw.com/chl/d07b310932218ea7bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/d07b310932218ea7bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "d07b310932218ea7bdfb",
+          "title": "中国人民建设银行流动资金贷款办法(试行)",
+          "doc_no": "建总发字[1995]第132号",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国(人民)建设银行",
+          "issue_date": "1995-10-06",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "9.0",
+          "article_label": "第九条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-15",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:d06b26c5b2d59608bdfb",
+        "document": "中国工商银行关于下发《中国工商银行国营工交企业流动资金贷款暂行办法》的通知",
+        "page": null,
+        "excerpt": "第十五条  企业流动资金和银行贷款只能用于生产周转和经营活动，不得用于基本建设和其他财政性开支；不得垫交未实现的税金和利润；不得垫付消费基金和职工借支。对违反上述规定的企业，要限期清理，收回贷款，并给予信贷制裁。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 106,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "49c221dc7ac9596f18e8382175020317283cf1698d53df5bc773d98b4124eaf2",
+        "source_url": "https://www.pkulaw.com/chl/d06b26c5b2d59608bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/d06b26c5b2d59608bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "d06b26c5b2d59608bdfb",
+          "title": "中国工商银行关于下发《中国工商银行国营工交企业流动资金贷款暂行办法》的通知",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国工商银行",
+          "issue_date": "1986-08-25",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "15.0",
+          "article_label": "第十五条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-16",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:367fc202f781939ebdfb",
+        "document": "中国人民银行关于进一步加强固定资产贷款管理的通知",
+        "page": null,
+        "excerpt": "六、各级银行不得搞投资、入股，不能持有企业债券，严禁挪用流动资金和同业拆借资金搞固定资产贷款，不得用银行贷款垫补自筹资金缺口，不得用信贷资金从事房地产经营和股票的炒买炒卖活动。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 88,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "f5823170d00fb11a2b1c17023f9f3d757c69a1bb856d348b24e6cebaad285574",
+        "source_url": "https://www.pkulaw.com/chl/367fc202f781939ebdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/367fc202f781939ebdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "367fc202f781939ebdfb",
+          "title": "中国人民银行关于进一步加强固定资产贷款管理的通知",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规范性文件",
+          "issue_department": "中国人民银行",
+          "issue_date": "1993-02-11",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "6.0",
+          "article_label": "第六条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-17",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:94286172e1843f09bdfb",
+        "document": "中国农业银行工业流动资金贷款管理暂行办法",
+        "page": null,
+        "excerpt": "第二十七条　借款企业要按照规定的用途、期限使用贷款，不得从事违法经营转移贷款用途，并按合同规定及时归还到期贷款。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 56,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "f17d5abcac7f3118dd1cc791dbf34f2817cdae3b17aeb2fffb126c626539ace9",
+        "source_url": "https://www.pkulaw.com/chl/94286172e1843f09bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/94286172e1843f09bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "94286172e1843f09bdfb",
+          "title": "中国农业银行工业流动资金贷款管理暂行办法",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国农业银行",
+          "issue_date": "1991-03-30",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "27.0",
+          "article_label": "第二十七条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-18",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:738faf26f58c9442bdfb",
+        "document": "中国工商银行关于国营工商企业流动资金管理暂行办法",
+        "page": null,
+        "excerpt": "第八条　各部门、各企业单位管理和使用流动资金，必须遵守以下各项规定：\n不准挪用流动资金搞基本建设和其它财政性开支；\n不准用流动资金支付摊派费用或以任何理由抽调、转移流动资金；\n不准擅自用流动资金向外单位搞固定资产投资和参加集资；\n不准用流动资金购买国库券；\n不准用流动资金上缴未实现的税利；\n不准用流动资金弥补亏损；\n不准把应进成本或应走损益的开支挂帐挤占流动资金；\n不准擅自冲销流动资金；\n不准企业之间相互借贷，收取利息；\n不准违反结算纪律，任意拖欠货款。\n违反上述规定的，要限期清理，逾期不清理的，银行要实行信贷制裁。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 261,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "1f3c3a5e7aebadfd5646eec7ec53bd644856397003f6aa5c5c3b96d91691f0d0",
+        "source_url": "https://www.pkulaw.com/chl/738faf26f58c9442bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/738faf26f58c9442bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "738faf26f58c9442bdfb",
+          "title": "中国工商银行关于国营工商企业流动资金管理暂行办法",
+          "doc_no": "（84）银工调字第42号",
+          "timeliness": "现行有效",
+          "effectiveness": "部门规章",
+          "issue_department": "中国工商银行",
+          "issue_date": "1984-03-21",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "8.0",
+          "article_label": "第八条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-19",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:ff479e14127a4235bdfb",
+        "document": "中国农业发展银行农业小企业贷款管理办法",
+        "page": null,
+        "excerpt": "第六条　贷款种类。农业小企业贷款按照贷款用途分为流动资金贷款和固定资产贷款。\n（一）流动资金贷款。主要用于解决借款人生产经营过程中的流动资金需要。\n（二）固定资产贷款。主要用于解决借款人新建、扩建、改造、开发、购置等固定资产投资项目和生产基地建设项目的资金需要。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 131,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "704facadb55fb487b76fb0278658ff3fd1258a5ba63913884f5aee8becc69567",
+        "source_url": "https://www.pkulaw.com/chl/ff479e14127a4235bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/ff479e14127a4235bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "ff479e14127a4235bdfb",
+          "title": "中国农业发展银行农业小企业贷款管理办法",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国农业发展银行",
+          "issue_date": "2009-12-01",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "6.0",
+          "article_label": "第六条"
+        }
+      },
+      {
+        "source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-20",
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "scope": "law",
+        "source_type": "pkulaw",
+        "document_id": "pkulaw:eaae45f8150e6f42bdfb",
+        "document": "中国农业发展银行农业小企业贷款办法(试行)",
+        "page": null,
+        "excerpt": "第五条　贷款种类。农业小企业贷款按照贷款用途分为流动资金贷款和固定资产贷款两种。\n（一）流动资金贷款。主要用于解决借款人生产经营过程中的流动资金需要。\n（二）固定资产贷款。主要用于解决借款人新建、改造、开发、购置等固定资产投资项目和生产基地建设项目的资金需要。",
+        "content_scope": "excerpt",
+        "is_full_text": false,
+        "excerpt_start": 0,
+        "excerpt_end": 131,
+        "range_unit": "unicode_codepoints",
+        "truncated": false,
+        "text_sha256": "a31074b472c413ee5d831bfc055b639923853ef404882c3e9f1433f5ea1628b4",
+        "source_url": "https://www.pkulaw.com/chl/eaae45f8150e6f42bdfb.html?way=mcp",
+        "reader_url": "https://www.pkulaw.com/chl/eaae45f8150e6f42bdfb.html?way=mcp",
+        "provider_metadata": {
+          "gid": "eaae45f8150e6f42bdfb",
+          "title": "中国农业发展银行农业小企业贷款办法(试行)",
+          "doc_no": "",
+          "timeliness": "现行有效",
+          "effectiveness": "行业规定",
+          "issue_department": "中国农业发展银行",
+          "issue_date": "2007-01-01",
+          "implementation_date": "",
+          "lib": "chl",
+          "article_number": "5.0",
+          "article_label": "第五条"
+        }
+      }
+    ],
+    "lookups": [
+      {
+        "tool_name": "rag_search",
+        "tool_call_id": "call_30cd4c5da31e4f2a91b953e4",
+        "status": "completed",
+        "passage_count": 5,
+        "registered_count": 5
+      },
+      {
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_96093f112db240ffab01db49",
+        "status": "completed",
+        "record_count": 7,
+        "registered_count": 7
+      },
+      {
+        "tool_name": "pkulaw-law-search_search_law_articles",
+        "tool_call_id": "call_50f76a7627064cefb611aa00",
+        "status": "completed",
+        "record_count": 8,
+        "registered_count": 8
+      }
+    ]
+  },
+  "tools_available": {
+    "read_authorized_evidence": "已实际调用；支持原件query/doc_code/page/source_ref及分页，完整获授权任务材料可回读。",
+    "rag_search": "支持directory/read/search，personal/shared、document_id、start/limit/query/top_k；实际只观察到一次返回5条共享资料的检索。"
+  },
+  "limits": [
+    "原HTTP依赖检索query未留审计，另存的是确定性重建。",
+    "没有观察到目标姓名定向查询或个人名单p4读取；不因loaded8认定完成名单筛查。"
+  ]
+}

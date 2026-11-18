@@ -1,0 +1,12 @@
+{
+  "business_execution_mode": "isolated_test",
+  "command": ".venv/Scripts/python.exe -m unittest tests.test_review_rule_settings_integration tests.test_rule_dependency_query_inputs tests.test_rule_data_dependencies -q",
+  "working_directory": "code/backend",
+  "tests_run": 36,
+  "seconds": 209.470,
+  "result": "OK",
+  "git_diff_check": "passed",
+  "paid_model_calls_after_fix": 0,
+  "live_effect_after_fix": "not yet verified; pending independent review and unified controlled window",
+  "initial_launch_notes": ["pytest unavailable; no tests ran through that command", "unittest initially rejected default SQLite execution mode; rerun with isolated_test succeeded"]
+}

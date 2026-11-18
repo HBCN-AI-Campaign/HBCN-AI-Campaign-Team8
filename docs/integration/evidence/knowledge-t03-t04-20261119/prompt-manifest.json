@@ -1,0 +1,17 @@
+{
+  "kind": "minimal_prompt_handoff_pending_affected_live_validation",
+  "product_files": [
+    {
+      "path": "code/backend/app/business_review/c1_rule_review.py",
+      "bytes": 56792,
+      "sha256": "8870131bb4b1c62c5a4dcc15a3349f825dbf20472c55cb255282d08e78ff3323",
+      "base_git_blob": "3821ff6a003b5420e87fe91ebf77b8726cdd0302"
+    }
+  ],
+  "patch": {
+    "path": "docs/integration/evidence/knowledge-t03-t04-20261119/t04-prompt.patch",
+    "sha256": "cdc06cdf79874323418443a3b57563d98fe0a13328c8303545a13b6ef3ab4a71"
+  },
+  "scope": "Only existing bound-dependency question text, no runtime/framework/regex/entity answer changes.",
+  "live_validation": "Not started after fix; existing Preview0006 untouched, awaiting independent review and unified controlled window."
+}

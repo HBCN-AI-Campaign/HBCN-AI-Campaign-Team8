@@ -1,0 +1,19 @@
+diff --git a/code/backend/app/business_review/c1_rule_review.py b/code/backend/app/business_review/c1_rule_review.py
+index 3821ff6a..6a3c45f9 100644
+--- a/code/backend/app/business_review/c1_rule_review.py
++++ b/code/backend/app/business_review/c1_rule_review.py
+@@ -372,7 +372,13 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
+                 question_definition += (
+                     '\n本规则绑定了本次经办人有权使用的指定库区、编号及版本资料。以下资料仅用于本规则；'
+                     '不得改用其他库区、他人私库或其他版本，也不得把知识库资料当作客户原件事实。'
+-                    '按资料用途、适用范围和原文片段分析。引用时在 evidence_refs 使用片段的 external_source_ref、'
++                    '按资料用途、适用范围分析。若本规则配置的资料用途需要查名单或比对具体对象，'
++                    '从本轮实际读到的授权原件及当前字段自主识别与该用途有关的对象，以其原文名称、编号等事实生成query；'
++                    '即使对象出现在明细叙述中，也须调用rag_search(action=search, library=绑定库区, document_id=绑定编号)定向检索，'
++                    '必要时用同文件read继续读原文，核对返回content_sha256与绑定版本一致。'
++                    '自动预载片段只是候选，不代替上述对象查询；只按本规则配置用途核查，不扩大为全案人员或国别筛查。'
++                    '名称匹配仅是线索，不等于同一主体；还须按实际身份信息及本案适用时点判断，当前快照不证明历史有效。'
++                    '引用时在 evidence_refs 使用片段的 external_source_ref、'
+                     '原有页码（无页码时填 null）和逐字 text，不填客户材料 doc_code；'
+                     '若资料为制裁名单或其他完整目录，返回的检索片段不是完整名单；未命中或片段未出现某主体，不等于已确认其不在名单。'
+                     '只有完整且可核验的名单范围足以支持时，才作确定排除结论；否则保留具体未决点并说明实际覆盖范围。资料回执：' +

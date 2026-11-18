@@ -1,0 +1,123 @@
+{
+  "kind": "deterministic_query_reconstruction_no_retrieval_or_model",
+  "release": "4121767a13745835b1d283a40821a4a233d81d47",
+  "input_hash": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+  "bound_rule_version": 2,
+  "dependency": {
+    "document_id": "144e2b4a-fda8-4cf8-b039-1ccd892d7eae",
+    "library": "personal",
+    "owner_id": 1,
+    "content_sha256": "7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088",
+    "purpose": "贷款用途审核的补充主体身份线索及来源；不替代禁止用途的适用法律、合同及真实资金流向依据",
+    "applicability": "联合国综合名单含个人及实体，不是制裁国家清单；姓名、国籍、住址、主体角色须区分。同名不是同一人，需核生日、证件等；检索未命中不等于排除，生成日期不是实质更新日期，单份快照不能证明其他历史时点或实时覆盖。按原禁止用途规则判断，缺乏身份、法律或适用时点依据时如实保留缺口，不因附件可读而判定违规或通过。"
+  },
+  "query_count": 1,
+  "effective_fact_count": 24,
+  "uses_short_context": false,
+  "queries": [
+    "贷款用途审核的补充主体身份线索及来源；不替代禁止用途的适用法律、合同及真实资金流向依据\n联合国综合名单含个人及实体，不是制裁国家清单；姓名、国籍、住址、主体角色须区分。同名不是同一人，需核生日、证件等；检索未命中不等于排除，生成日期不是实质更新日期，单份快照不能证明其他历史时点或实时覆盖。按原禁止用途规则判断，缺乏身份、法律或适用时点依据时如实保留缺口，不因附件可读而判定违规或通过。\ncase.customer_name_zh: USG有限公司\ncase.customer_name_en: USG Co. Ltd.\ncase.drawdown_currency: USD\nPAYMENT_INSTRUCTION-01.application_date: 2023-10-24\nPAYMENT_INSTRUCTION-01.payee: Global Service (Bermuda) Co. Ltd.\nPAYMENT_INSTRUCTION-01.payee_bank_country: Hamilton, Bermuda\nPAYMENT_INSTRUCTION-01.payee_bank_name: Bermuda Commercial Bank Limited\nPAYMENT_INSTRUCTION-02.payee: HCW Co. Ltd.\nPAYMENT_INSTRUCTION-02.payee_bank_country: Commerce City, Country\nPAYMENT_INSTRUCTION-02.payee_bank_name: Global Bank\nCOMMERCIAL_CONTRACT-02.buyer: USG Co. Ltd\nCOMMERCIAL_CONTRACT-02.payee_bank_country: Bankname: [auszufüllen]\nPROFORMA_INVOICE-02.payee_bank_country: Bestimmungshafen: [Bestimmungshafen einfügen]\nDRAWDOWN_INSTRUCTION-01.lender_branch: Global\nDRAWDOWN_INSTRUCTION-01.maturity_date: 2024-01-24\nCOMMERCIAL_CONTRACT-01.seller: HCW Int.\nPROFORMA_INVOICE-01.buyer: USG Co.Ltd.\nPROFORMA_INVOICE-01.payee_bank_country: Port of Destination: [Destination port to be confirmed]\nFACILITY_LETTER-01.allowed_currencies[0]: Multiple Currency\nFACILITY_LETTER-01.allowed_currencies[1]: RMB\nFACILITY_LETTER-01.date: 2023-01-01\nFACILITY_LETTER-01.lender_branch: AAA Bank (China) Company Limited, acting through any one or more of its branches or sub-branches\nFACILITY_LETTER-01.maturity_date: 2024-01-01\nFACILITY_LETTER-01.utilization_currency: Multiple Currency (Multiple Currency Revolving Loan Facility); RMB (RMB Overdraft Facility)"
+  ],
+  "query_sha256": [
+    "279e9402635ddc1bb9dba45b5addcec7e6191cafc651eedded24cbeaa7a89f74"
+  ],
+  "contains_ASEEL_or_MUTHANA": false,
+  "structured_facts": [
+    [
+      "case.customer_name_zh",
+      "USG有限公司"
+    ],
+    [
+      "case.customer_name_en",
+      "USG Co. Ltd."
+    ],
+    [
+      "case.drawdown_currency",
+      "USD"
+    ],
+    [
+      "PAYMENT_INSTRUCTION-01.application_date",
+      "2023-10-24"
+    ],
+    [
+      "PAYMENT_INSTRUCTION-01.payee",
+      "Global Service (Bermuda) Co. Ltd."
+    ],
+    [
+      "PAYMENT_INSTRUCTION-01.payee_bank_country",
+      "Hamilton, Bermuda"
+    ],
+    [
+      "PAYMENT_INSTRUCTION-01.payee_bank_name",
+      "Bermuda Commercial Bank Limited"
+    ],
+    [
+      "PAYMENT_INSTRUCTION-02.payee",
+      "HCW Co. Ltd."
+    ],
+    [
+      "PAYMENT_INSTRUCTION-02.payee_bank_country",
+      "Commerce City, Country"
+    ],
+    [
+      "PAYMENT_INSTRUCTION-02.payee_bank_name",
+      "Global Bank"
+    ],
+    [
+      "COMMERCIAL_CONTRACT-02.buyer",
+      "USG Co. Ltd"
+    ],
+    [
+      "COMMERCIAL_CONTRACT-02.payee_bank_country",
+      "Bankname: [auszufüllen]"
+    ],
+    [
+      "PROFORMA_INVOICE-02.payee_bank_country",
+      "Bestimmungshafen: [Bestimmungshafen einfügen]"
+    ],
+    [
+      "DRAWDOWN_INSTRUCTION-01.lender_branch",
+      "Global"
+    ],
+    [
+      "DRAWDOWN_INSTRUCTION-01.maturity_date",
+      "2024-01-24"
+    ],
+    [
+      "COMMERCIAL_CONTRACT-01.seller",
+      "HCW Int."
+    ],
+    [
+      "PROFORMA_INVOICE-01.buyer",
+      "USG Co.Ltd."
+    ],
+    [
+      "PROFORMA_INVOICE-01.payee_bank_country",
+      "Port of Destination: [Destination port to be confirmed]"
+    ],
+    [
+      "FACILITY_LETTER-01.allowed_currencies[0]",
+      "Multiple Currency"
+    ],
+    [
+      "FACILITY_LETTER-01.allowed_currencies[1]",
+      "RMB"
+    ],
+    [
+      "FACILITY_LETTER-01.date",
+      "2023-01-01"
+    ],
+    [
+      "FACILITY_LETTER-01.lender_branch",
+      "AAA Bank (China) Company Limited, acting through any one or more of its branches or sub-branches"
+    ],
+    [
+      "FACILITY_LETTER-01.maturity_date",
+      "2024-01-01"
+    ],
+    [
+      "FACILITY_LETTER-01.utilization_currency",
+      "Multiple Currency (Multiple Currency Revolving Loan Facility); RMB (RMB Overdraft Facility)"
+    ]
+  ],
+  "limit": "原HTTP检索请求正文未落审计；本文件是同release/同input_hash/同依赖定义纯函数重建，不冒充原始HTTP抓包。"
+}

@@ -1,0 +1,428 @@
+{
+  "environment": "preview",
+  "release": "4121767a13745835b1d283a40821a4a233d81d47",
+  "task_id": 8,
+  "task_code": "2026-0006",
+  "input_hash_before": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+  "baseline_run_id": 27,
+  "sources": {
+    "release": "4121767a13745835b1d283a40821a4a233d81d47",
+    "read_at": "2026-11-18T20:08:12.341913+00:00",
+    "calendar": {
+      "document_id": "ab7f3074-27e0-43c5-9293-183b2443ad8c",
+      "library": "shared",
+      "owner_id": null,
+      "sha256": "acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888",
+      "bytes": 27935,
+      "state": "ready",
+      "content_keys": [
+        "document",
+        "pages",
+        "focus"
+      ]
+    },
+    "list": {
+      "document_id": "144e2b4a-fda8-4cf8-b039-1ccd892d7eae",
+      "library": "personal",
+      "owner_id": 1,
+      "sha256": "7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088",
+      "bytes": 11351173,
+      "state": "ready",
+      "content_keys": [
+        "document",
+        "pages",
+        "focus"
+      ]
+    }
+  },
+  "actual_role_facts": [
+    {
+      "role": "beneficiary_bank_country_address",
+      "fact": "Hamilton, Bermuda；Bermuda Commercial Bank Limited；34 Bermudiana Road,Hamilton,Bermuda",
+      "evidence": {
+        "document_id": 41,
+        "doc_code": "PAYMENT_INSTRUCTION-01",
+        "source_sha256": "5b4dd4ac593ba6dc0af3be24e10e86302ef86c79c30bfc309fde5e0f653ba932",
+        "page": 1,
+        "page_text_sha256": "f74b8a126eee00ab6f814b47d047abdf6e8e49b26557dc340db518106810e891",
+        "character_range": [
+          2251,
+          2667
+        ],
+        "text": "Country/Territory Hamilton,Bermuda</td>\n</tr><tr>\n<td colspan=\"2\">Be</td>\n<td>neficia &</td>\n<td>ry' A</td>\n<td>s Ban ddress</td>\n<td>k Na</td>\n<td>me</td>\n<td></td>\n<td colspan=\"3\">银行名称 Bank Name</td>\n<td colspan=\"7\">Bermuda Commercial Bank<br>Limited</td>\n<td colspan=\"2\">地址 Full Address</td>\n<td colspan=\"4\">34 Bermudiana Road,Hamilton,Bermuda</td>\n</tr><tr>\n<td>59a</td>\n<td colspan=\"7\">收款人名称及地址</td>\n<td colspan"
+      },
+      "limit": "收款银行所在地址有原件证据；不是由公司括号推定，不证明美元清算中心。"
+    },
+    {
+      "role": "beneficiary_company_address",
+      "fact": "Global Service (Bermuda) Co. Ltd.；888 Happy Ave,Dubai,UAE；Resident Country Dubai,UAE AE",
+      "evidence": {
+        "document_id": 41,
+        "doc_code": "PAYMENT_INSTRUCTION-01",
+        "source_sha256": "5b4dd4ac593ba6dc0af3be24e10e86302ef86c79c30bfc309fde5e0f653ba932",
+        "page": 1,
+        "page_text_sha256": "f74b8a126eee00ab6f814b47d047abdf6e8e49b26557dc340db518106810e891",
+        "character_range": [
+          2897,
+          2980
+        ],
+        "text": "Address</td>\n<td colspan=\"14\">888 Happy Ave,Dubai, UAE</td>\n</tr><tr>\n<td>70 </td>\n"
+      },
+      "limit": "收款公司、居民国与银行角色分开；公司名括号不代替登记证明。"
+    },
+    {
+      "role": "second_beneficiary_bank_country",
+      "fact": "Global Bank；Commerce City, Country为占位",
+      "evidence": {
+        "document_id": 42,
+        "doc_code": "PAYMENT_INSTRUCTION-02",
+        "source_sha256": "f55000887fd3ee55c08b5831bc4cb9b003e6782d75738f2b9927be02a2ce16e9",
+        "page": 1,
+        "page_text_sha256": "9a4cd379395c1c3ded3d8db7a07e6461c4d9391a69eea745e50fdcef275fad87",
+        "character_range": [
+          2177,
+          2320
+        ],
+        "text": ">\n<td colspan=\"2\">国家地区Country/Territory Commerce City,Coun</td>\n</tr><tr>\n<td colspan=\"2\">Be</td>\n<td>nefici &</td>\n<td>ary' A</td>\n<td>s Ban d"
+      },
+      "limit": "不能从虚构/占位地址确定地区。"
+    },
+    {
+      "role": "drawdown_date",
+      "fact": "2023-10-24",
+      "evidence": {
+        "document_id": 48,
+        "doc_code": "DRAWDOWN_INSTRUCTION-01",
+        "source_sha256": "1f25fca3c1f554fc56f7f8f79d9be71ce51fbc1e4bc1350e670e3e69e5f5e288",
+        "page": 1,
+        "page_text_sha256": "2a870606ba9993987d1595606abb9a2d6ede9d85a063052c6ef0e4e6ba926e83",
+        "character_range": [
+          654,
+          739
+        ],
+        "text": "Proposed Utilization Date: October 24,2023\n(b) Tranche to be uitilized (If applicable"
+      }
+    },
+    {
+      "role": "maturity_date",
+      "fact": "2024-01-24",
+      "evidence": {
+        "document_id": 48,
+        "doc_code": "DRAWDOWN_INSTRUCTION-01",
+        "source_sha256": "1f25fca3c1f554fc56f7f8f79d9be71ce51fbc1e4bc1350e670e3e69e5f5e288",
+        "page": 2,
+        "page_text_sha256": "32289f33fb012550480becf82fba030c9c9b1629d14c793d8ac3553d0140f6c1",
+        "character_range": [
+          989,
+          1072
+        ],
+        "text": "Maturity Date : January 24,2024\n(i) Purpose (Please specify within the loan purpose"
+      }
+    },
+    {
+      "role": "FOL_Business_Day",
+      "fact": "银行在PRC开展一般业务的日期",
+      "evidence": {
+        "document_id": 45,
+        "doc_code": "FACILITY_LETTER-01",
+        "source_sha256": "b6d93b95a6e163ff24d168ea54bf59ba21948922416af3d55e2e244a31bbf2a1",
+        "page": 9,
+        "page_text_sha256": "ab1db227d0ceb7a70947a2589e2a4422470503fb5cd67fbde8fa6f325de44538",
+        "character_range": [
+          58,
+          282
+        ],
+        "text": "Business** Day\" means a day on which the Bank is open for general business in the PRC.\n**\"E-Channel\"** means **Bank** Group's electronic banking system.\n**\"EURIBOR\"** means, in relation to any Utilization or (if applicable) "
+      }
+    },
+    {
+      "role": "FOL_London_Business_Day",
+      "fact": "另有London Business Day定义，须按实际引用该定义的条款适用",
+      "evidence": {
+        "document_id": 45,
+        "doc_code": "FACILITY_LETTER-01",
+        "source_sha256": "b6d93b95a6e163ff24d168ea54bf59ba21948922416af3d55e2e244a31bbf2a1",
+        "page": 10,
+        "page_text_sha256": "9b4cec47e25a1b3fa199c95f8b1cf164e189f63c57ed6d8306cd56d2295d06a9",
+        "character_range": [
+          2199,
+          2488
+        ],
+        "text": "London** **Business** Day\" means a day (other than a Saturday or Sunday) on which commercial banks are open for general business (including dealings in interbank deposits) in London.\n**\"LPR\",** unless otherwise provided in the Schedule of Facilities, means:\n(a)in respect of a Utilization "
+      }
+    },
+    {
+      "role": "German_language_documents",
+      "fact": "德文合同/发票语言不是国家；法律/目的港/银行等保留占位",
+      "evidence": {
+        "document_id": 46,
+        "doc_code": "COMMERCIAL_CONTRACT-02",
+        "source_sha256": "9643c8202f6046fc7cdc7110f64b3ee13747f376c0a4801223da514d5780e59b",
+        "page": 3,
+        "page_text_sha256": "06d71b445d04ad8ed84a3c431064ee37467b466b89f81ba3311f81e41e87f02c",
+        "character_range": [
+          647,
+          850
+        ],
+        "text": "wendbares Recht**: Dieser Vertrag unterliegt dem Recht von [Rechtsordnung einfügen]und ist entsprechend auszulegen.\n**11.2Streitbeilegung**: Etwaige Streitigkeiten aus oder im Zusammenhang mit diesem Ver"
+      },
+      "limit": "未取得德国或州别适用事实，不为填表导入德国年度日历。"
+    }
+  ],
+  "calendar_coverage": [
+    {
+      "region": "中国大陆",
+      "needed_years": [
+        2023,
+        2024
+      ],
+      "available_years": [
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "decision": "复用既有公共资料，未新增入库",
+      "limit": "官方行政节假日/调休，不证明个别银行营业及全部清算系统。"
+    },
+    {
+      "region": "英国/伦敦",
+      "needed_years_if_applicable": [
+        2023,
+        2024
+      ],
+      "available_years": [
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "decision": "London定义若适用则复用英格兰及威尔士；不新增重复年度。"
+    },
+    {
+      "region": "香港",
+      "available_years": [
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "decision": "本轮未发现明确需新增内容的香港日期条件。"
+    },
+    {
+      "region": "美元对应清算地",
+      "needed_years": [
+        2023,
+        2024
+      ],
+      "decision": "真实地区未明确；不凭USD认美国/纽约或百慕大。",
+      "limit": "美国既有仅2026，不能声称2023/2024已覆盖，也不据此认定美国就是必要补件地区。"
+    },
+    {
+      "region": "百慕大",
+      "decision": "银行地址已证，尚未证其为R04/R11所需币种结算中心，不盲加银行所在地假日。"
+    },
+    {
+      "region": "德国/州别",
+      "decision": "无明确适用国家/州别事实，不因德文语言补日历。"
+    }
+  ],
+  "calendar_current_rule_receipts": [
+    {
+      "rule_id": "R04S02",
+      "status": "needs_review",
+      "risk_level": "medium",
+      "why": "保留待核：2023-10-24为周二，不在中国2023年中秋国庆放假区间，中国侧非节假日；但USD对应结算中心2023年假日表未覆盖，币种侧无法判定。",
+      "rule_revision": null,
+      "data_dependency_receipts": [
+        {
+          "document_id": "ab7f3074-27e0-43c5-9293-183b2443ad8c",
+          "content_sha256": "acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888",
+          "title": "official-holidays-2023-2026-development-import.md",
+          "status": "loaded",
+          "passages": [
+            {
+              "page": null,
+              "chunk_id": "2b93798d-3ad6-4e91-8e50-3f265f1faf85",
+              "text": "国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个地区2019–2028十年，本包正文仅收2023–2026。美国官方入口当前含2026–2030，仅收2026。入口存在不等于历史覆盖。未列国家/地区、年份仅可通过官方查询入口后续取证，当前不得声称已经联网核实。\r\n\r\n## 使用边界\r\n\r\n先查绑定资料，按实际国家/地区、年度、合同营业日/结算口径比较，引用实际官方URL及年度。不得从USD单独推定纽约结算。单个检索片段未列日期，不能据此认定工作日；须确认取得该地区年度完整假日与补班范围，再结合周末、合同条款；完整范围未取得时明确缺哪部分。历史日期规则、其他业务风险继续适用。当前审核AI通用网页兜底尚未接通；资料中的URL为来源记录，不表示AI能打开网页。\r\n\r\n相邻每份年度明细保留机构、标题、发布日期（无法取得则明确标示）、抓取日期、官方URL、适用范围。中国区间含首尾；2024-06-08至10含通知“6月10日放假，与周末连休”的周末；2024-02-09原通知为鼓励安排",
+              "text_sha256": "f1e5a6530b591f5bb5f1c99d628f497e842a016656dd32c43b545ad2039b36cc",
+              "external_source_ref": "KB-7613de7721a81456eb3d3e55",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=2b93798d-3ad6-4e91-8e50-3f265f1faf85"
+            },
+            {
+              "page": null,
+              "chunk_id": "a7213d50-2ef7-4f04-90f9-5f77928466fc",
+              "text": "# 官方年度日历资料包（开发初始化版）\r\n\r\n版本：2026-11-18-v1。抓取日期：2026-11-18。登记方式：用户授权开发初始化导入；没有用户申请或Checker审批。\r\n\r\n## 实际正文覆盖目录\r\n\r\n| 国家/地区 | 收录完整年度数 | 已收录年度 | 口径 |\r\n|---|---|---|---|\r\n| 中国大陆 | 4 | 2023、2024、2025、2026 | 国务院办公厅年度部分节假日、调休补班；非银行结算系统营业表 |\r\n| 香港 | 4 | 2023、2024、2025、2026 | 香港政府公众假期（包括每周日）；非所有银行结算系统营业表 |\r\n| 英格兰及威尔士 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 苏格兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 北爱尔兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 美国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个",
+              "text_sha256": "0cd43b0e55458612d5175e875147670c49daf115d6059a1db3d6095592286a6e",
+              "external_source_ref": "KB-d2ad94a57ceade3e6a7e60a3",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=a7213d50-2ef7-4f04-90f9-5f77928466fc"
+            },
+            {
+              "page": null,
+              "chunk_id": "ff98c4a1-c217-42e8-8656-5dd8764c49df",
+              "text": "ay |\r\n| 2026-12-26 | The first weekday after Christmas Day | Saturday |\r\n\r\n\r\n\r\n# 英国官方银行假日（2023–2026）\r\n\r\nGOV.UK / Cabinet Office，UK bank holidays JSON。动态数据无单一发布日期；抓取2026-11-18。官方URL：https://www.gov.uk/bank-holidays.json 。官方API目录：https://www.api.gov.uk/gds/bank-holidays/ 。当前JSON各地区实际返回2019–2028十年；本包仅收录2023–2026完整年度。无调休补班安排。需结合周末和合同营业日口径；币种不决定结算中心。\r\n\r\n## 英国 英格兰及威尔士 2023 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用英格兰及威尔士 2023年度，其他日是否工作日须结合周末/合同定义",
+              "text_sha256": "2bcdc6d49564a63149b3026c544b63892630f6fe45ece10fdcf4dac5e9748fd6",
+              "external_source_ref": "KB-4f4184e44bf2c22070fdb134",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=ff98c4a1-c217-42e8-8656-5dd8764c49df"
+            },
+            {
+              "page": null,
+              "chunk_id": "c4682b73-da58-43c5-ba6e-8422f63122ae",
+              "text": "mer bank holiday | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 英格兰及威尔士 2024 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；8条。仅适用英格兰及威尔士 2024年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2024-01-01 | New Year’s Day | 无 |\r\n| 2024-03-29 | Good Friday | 无 |\r\n| 2024-04-01 | Easter Monday | 无 |\r\n| 2024-05-06 | Early May bank holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n| 2024-08-26 | Summer",
+              "text_sha256": "602727e76a353cbe39f6dd8355ededec62832bc7baa7873bbbab785722686f60",
+              "external_source_ref": "KB-03b5ffd582409f09f72f0ea6",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=c4682b73-da58-43c5-ba6e-8422f63122ae"
+            },
+            {
+              "page": null,
+              "chunk_id": "79d92e46-0ca5-449d-b8c1-76642245294f",
+              "text": "k holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n| 2024-08-26 | Summer bank holiday | 无 |\r\n| 2024-12-25 | Christmas Day | 无 |\r\n| 2024-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 英格兰及威尔士 2025 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；8条。仅适用英格兰及威尔士 2025年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2025-01-01 | New Year’s Day | 无 |\r\n| 2025-04-18 | Good Friday | 无 |\r\n| 2025-04-21 | Easter Monday | 无 |\r\n| 2025-05-05 | Early May bank h",
+              "text_sha256": "97d0a2f6ddc4ae4566eee64d572102aa55b03cf024e656c468d587f6c713912a",
+              "external_source_ref": "KB-3cf4f0c7afff16ac1f9f456d",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=79d92e46-0ca5-449d-b8c1-76642245294f"
+            },
+            {
+              "page": null,
+              "chunk_id": "70a930b1-f8e5-4c23-a1f5-e0df649c7e6e",
+              "text": "following National Day | Monday |\r\n| 2023-10-23 | Chung Yeung Festival | Monday |\r\n| 2023-12-25 | Christmas Day | Monday |\r\n| 2023-12-26 | The first weekday after Christmas Day | Tuesday |\r\n\r\n\r\n\r\n## 香港 2024 公众假期\r\n\r\n来源机构：香港特别行政区政府。标题：General holidays for 2024。发布日期：网页未标示。抓取日期：2026-11-18。官方URL：https://www.gov.hk/en/about/abouthk/holiday/2024.htm 。年度公众假期表完整转录；每周日也是公众假期，周六不因此自动视为工作日；银行及结算系统另依条款。\r\n\r\n| 日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2024-01-01 | The first day o",
+              "text_sha256": "318c37be1d14c4ac8fdb8c074dd16eecf9ace8535c00c968eb03c70e544cc453",
+              "external_source_ref": "KB-abeb8df42b3896ca6a2daca0",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=70a930b1-f8e5-4c23-a1f5-e0df649c7e6e"
+            },
+            {
+              "page": null,
+              "chunk_id": "88bd00c9-e5ae-46d9-b59d-8c95217173c7",
+              "text": ".gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用英格兰及威尔士 2023年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2023-01-02 | New Year’s Day | Substitute day |\r\n| 2023-04-07 | Good Friday | 无 |\r\n| 2023-04-10 | Easter Monday | 无 |\r\n| 2023-05-01 | Early May bank holiday | 无 |\r\n| 2023-05-08 | Bank holiday for the coronation of King Charles III | 无 |\r\n| 2023-05-29 | Spring bank holiday | 无 |\r\n| 2023-08-28 | Summer bank holiday | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxin",
+              "text_sha256": "bf92c6d8e0b8c248d9149095e996376a1606a43687b986d8b97f925540be43cf",
+              "external_source_ref": "KB-22e880ef4a8c274118caa5bd",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=88bd00c9-e5ae-46d9-b59d-8c95217173c7"
+            },
+            {
+              "page": null,
+              "chunk_id": "58ee5418-f9bc-4c43-9327-aca293ed9925",
+              "text": "日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2023-01-02 | The day following the first day of January | Monday |\r\n| 2023-01-23 | The second day of Lunar New Year | Monday |\r\n| 2023-01-24 | The third day of Lunar New Year | Tuesday |\r\n| 2023-01-25 | The fourth day of Lunar New Year | Wednesday |\r\n| 2023-04-05 | Ching Ming Festival | Wednesday |\r\n| 2023-04-07 | Good Friday | Friday |\r\n| 2023-04-08 | The day following Good Friday | Saturday |\r\n| 2023-04-10 | Easter Monday",
+              "text_sha256": "7a40369f2f7f22d3585cc19b2dc31710cbc3ec932eef48a85f0c3fe33b2d082f",
+              "external_source_ref": "KB-f72107830e96bda38d0bee92",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=58ee5418-f9bc-4c43-9327-aca293ed9925"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rule_id": "R11S02",
+      "status": "needs_review",
+      "risk_level": "low",
+      "why": "CN口径通过：2024-01-24为周三，不在中国2024年公共假日区间；USD对应结算地2024年假日表未覆盖，币种口径待核实。",
+      "rule_revision": null,
+      "data_dependency_receipts": [
+        {
+          "document_id": "ab7f3074-27e0-43c5-9293-183b2443ad8c",
+          "content_sha256": "acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888",
+          "title": "official-holidays-2023-2026-development-import.md",
+          "status": "loaded",
+          "passages": [
+            {
+              "page": null,
+              "chunk_id": "2b93798d-3ad6-4e91-8e50-3f265f1faf85",
+              "text": "国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个地区2019–2028十年，本包正文仅收2023–2026。美国官方入口当前含2026–2030，仅收2026。入口存在不等于历史覆盖。未列国家/地区、年份仅可通过官方查询入口后续取证，当前不得声称已经联网核实。\r\n\r\n## 使用边界\r\n\r\n先查绑定资料，按实际国家/地区、年度、合同营业日/结算口径比较，引用实际官方URL及年度。不得从USD单独推定纽约结算。单个检索片段未列日期，不能据此认定工作日；须确认取得该地区年度完整假日与补班范围，再结合周末、合同条款；完整范围未取得时明确缺哪部分。历史日期规则、其他业务风险继续适用。当前审核AI通用网页兜底尚未接通；资料中的URL为来源记录，不表示AI能打开网页。\r\n\r\n相邻每份年度明细保留机构、标题、发布日期（无法取得则明确标示）、抓取日期、官方URL、适用范围。中国区间含首尾；2024-06-08至10含通知“6月10日放假，与周末连休”的周末；2024-02-09原通知为鼓励安排",
+              "text_sha256": "f1e5a6530b591f5bb5f1c99d628f497e842a016656dd32c43b545ad2039b36cc",
+              "external_source_ref": "KB-7613de7721a81456eb3d3e55",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=2b93798d-3ad6-4e91-8e50-3f265f1faf85"
+            },
+            {
+              "page": null,
+              "chunk_id": "a7213d50-2ef7-4f04-90f9-5f77928466fc",
+              "text": "# 官方年度日历资料包（开发初始化版）\r\n\r\n版本：2026-11-18-v1。抓取日期：2026-11-18。登记方式：用户授权开发初始化导入；没有用户申请或Checker审批。\r\n\r\n## 实际正文覆盖目录\r\n\r\n| 国家/地区 | 收录完整年度数 | 已收录年度 | 口径 |\r\n|---|---|---|---|\r\n| 中国大陆 | 4 | 2023、2024、2025、2026 | 国务院办公厅年度部分节假日、调休补班；非银行结算系统营业表 |\r\n| 香港 | 4 | 2023、2024、2025、2026 | 香港政府公众假期（包括每周日）；非所有银行结算系统营业表 |\r\n| 英格兰及威尔士 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 苏格兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 北爱尔兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 美国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个",
+              "text_sha256": "0cd43b0e55458612d5175e875147670c49daf115d6059a1db3d6095592286a6e",
+              "external_source_ref": "KB-d2ad94a57ceade3e6a7e60a3",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=a7213d50-2ef7-4f04-90f9-5f77928466fc"
+            },
+            {
+              "page": null,
+              "chunk_id": "ff98c4a1-c217-42e8-8656-5dd8764c49df",
+              "text": "ay |\r\n| 2026-12-26 | The first weekday after Christmas Day | Saturday |\r\n\r\n\r\n\r\n# 英国官方银行假日（2023–2026）\r\n\r\nGOV.UK / Cabinet Office，UK bank holidays JSON。动态数据无单一发布日期；抓取2026-11-18。官方URL：https://www.gov.uk/bank-holidays.json 。官方API目录：https://www.api.gov.uk/gds/bank-holidays/ 。当前JSON各地区实际返回2019–2028十年；本包仅收录2023–2026完整年度。无调休补班安排。需结合周末和合同营业日口径；币种不决定结算中心。\r\n\r\n## 英国 英格兰及威尔士 2023 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用英格兰及威尔士 2023年度，其他日是否工作日须结合周末/合同定义",
+              "text_sha256": "2bcdc6d49564a63149b3026c544b63892630f6fe45ece10fdcf4dac5e9748fd6",
+              "external_source_ref": "KB-4f4184e44bf2c22070fdb134",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=ff98c4a1-c217-42e8-8656-5dd8764c49df"
+            },
+            {
+              "page": null,
+              "chunk_id": "c4682b73-da58-43c5-ba6e-8422f63122ae",
+              "text": "mer bank holiday | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 英格兰及威尔士 2024 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；8条。仅适用英格兰及威尔士 2024年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2024-01-01 | New Year’s Day | 无 |\r\n| 2024-03-29 | Good Friday | 无 |\r\n| 2024-04-01 | Easter Monday | 无 |\r\n| 2024-05-06 | Early May bank holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n| 2024-08-26 | Summer",
+              "text_sha256": "602727e76a353cbe39f6dd8355ededec62832bc7baa7873bbbab785722686f60",
+              "external_source_ref": "KB-03b5ffd582409f09f72f0ea6",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=c4682b73-da58-43c5-ba6e-8422f63122ae"
+            },
+            {
+              "page": null,
+              "chunk_id": "79d92e46-0ca5-449d-b8c1-76642245294f",
+              "text": "k holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n| 2024-08-26 | Summer bank holiday | 无 |\r\n| 2024-12-25 | Christmas Day | 无 |\r\n| 2024-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 英格兰及威尔士 2025 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；8条。仅适用英格兰及威尔士 2025年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2025-01-01 | New Year’s Day | 无 |\r\n| 2025-04-18 | Good Friday | 无 |\r\n| 2025-04-21 | Easter Monday | 无 |\r\n| 2025-05-05 | Early May bank h",
+              "text_sha256": "97d0a2f6ddc4ae4566eee64d572102aa55b03cf024e656c468d587f6c713912a",
+              "external_source_ref": "KB-3cf4f0c7afff16ac1f9f456d",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=79d92e46-0ca5-449d-b8c1-76642245294f"
+            },
+            {
+              "page": null,
+              "chunk_id": "88bd00c9-e5ae-46d9-b59d-8c95217173c7",
+              "text": ".gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用英格兰及威尔士 2023年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2023-01-02 | New Year’s Day | Substitute day |\r\n| 2023-04-07 | Good Friday | 无 |\r\n| 2023-04-10 | Easter Monday | 无 |\r\n| 2023-05-01 | Early May bank holiday | 无 |\r\n| 2023-05-08 | Bank holiday for the coronation of King Charles III | 无 |\r\n| 2023-05-29 | Spring bank holiday | 无 |\r\n| 2023-08-28 | Summer bank holiday | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxin",
+              "text_sha256": "bf92c6d8e0b8c248d9149095e996376a1606a43687b986d8b97f925540be43cf",
+              "external_source_ref": "KB-22e880ef4a8c274118caa5bd",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=88bd00c9-e5ae-46d9-b59d-8c95217173c7"
+            },
+            {
+              "page": null,
+              "chunk_id": "70a930b1-f8e5-4c23-a1f5-e0df649c7e6e",
+              "text": "following National Day | Monday |\r\n| 2023-10-23 | Chung Yeung Festival | Monday |\r\n| 2023-12-25 | Christmas Day | Monday |\r\n| 2023-12-26 | The first weekday after Christmas Day | Tuesday |\r\n\r\n\r\n\r\n## 香港 2024 公众假期\r\n\r\n来源机构：香港特别行政区政府。标题：General holidays for 2024。发布日期：网页未标示。抓取日期：2026-11-18。官方URL：https://www.gov.hk/en/about/abouthk/holiday/2024.htm 。年度公众假期表完整转录；每周日也是公众假期，周六不因此自动视为工作日；银行及结算系统另依条款。\r\n\r\n| 日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2024-01-01 | The first day o",
+              "text_sha256": "318c37be1d14c4ac8fdb8c074dd16eecf9ace8535c00c968eb03c70e544cc453",
+              "external_source_ref": "KB-abeb8df42b3896ca6a2daca0",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=70a930b1-f8e5-4c23-a1f5-e0df649c7e6e"
+            },
+            {
+              "page": null,
+              "chunk_id": "4b9bd002-ed99-4b47-8084-8d6f7e6e6d23",
+              "text": "holiday | 无 |\r\n| 2023-11-30 | St Andrew’s Day | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 苏格兰 2024 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用苏格兰 2024年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2024-01-01 | New Year’s Day | 无 |\r\n| 2024-01-02 | 2nd January | 无 |\r\n| 2024-03-29 | Good Friday | 无 |\r\n| 2024-05-06 | Early May bank holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n|",
+              "text_sha256": "1f25d454d283b7274ad9ae266aef3e8976f9884ca8050fd121ed209ab0f46c63",
+              "external_source_ref": "KB-f7b86edf7f259d83ed729d01",
+              "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+              "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+              "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=4b9bd002-ed99-4b47-8084-8d6f7e6e6d23"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "additional_calendar_ingestions": 0,
+  "t03_result": "已核定可证必要年度由现有公共包覆盖并正常读回；仍缺币种侧真实清算地区及银行/清算口径，不虚构地区补表、不改日期规则结论。"
+}

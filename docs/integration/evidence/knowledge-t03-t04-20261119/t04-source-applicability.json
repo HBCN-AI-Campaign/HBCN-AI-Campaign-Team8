@@ -1,0 +1,54 @@
+{
+  "source": {
+    "document_id": "144e2b4a-fda8-4cf8-b039-1ccd892d7eae",
+    "library": "personal",
+    "owner_id": 1,
+    "sha256": "7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088",
+    "bytes": 11351173,
+    "state": "ready",
+    "content_keys": [
+      "document",
+      "pages",
+      "focus"
+    ]
+  },
+  "page": 4,
+  "page_text_sha256": "b237424515cecf1790f8b841ffeedba1afb26b16e49959ab7b635df9a69820c9",
+  "list_entry": "QDi.357 名称 : 1: ASEEL 2: MUTHANA 3: ⽆  4: ⽆\n头衔 : ⽆  职务 : ⽆  出⽣⽇期 : 22 Nov. 1996 出⽣地点 : , 加的夫 , ⼤不列颠及北爱尔兰联合王国  ⾜够确认⾝份的别名 : ⽆  不⾜确认⾝份的别名 :\n⽆  国籍 : ⼤不列颠及北爱尔兰联合王国  护照编号 : ⼤不列颠及北爱尔兰联合王国  号码  516088643, 发放于  7 Jan. 2014 ( 有效期⾄ 2024 年 1 ⽉ 7\n⽇ ) 国内⾝份证编号 : ⽆  地址 : a) 阿拉伯叙利亚共和国  ( 截⾄ 2014 年 2 ⽉ ) b) ⼤不列颠及北爱尔兰联合王国  ( 以前地址 ) 列⼊名单⽇期 : 30 Sep.\n2015 ( 修正⽇期  24 Nov. 2020 ) 审查完成于 : 24 Nov. 2020, 7 Nov. 2024 其他信息 : 伊斯兰国 ”[ 列为伊拉克基地组织 (QDe.115)] 在阿拉伯叙利亚\n共和国的外国恐怖主义战⽃⼈员。被联合王国当局通缉。⾝体特征 : 发⾊ : 棕 / ⿊⾊  国际刑警组织 - 联合国安全理事会特别通\n告 :https://www.interpol.int/en/How-we-work/Notices/View-UN-Notices-Individuals click here\n \n",
+  "generation_date_evidence": "联合国安全理事会综合名单\n⽂件⽣成⽇期 : 4 November 2026\n⽂件⽣成⽇期是指⽤⼾查阅名单的⽇期，不是制裁名单最近实质性更新⽇期。有关名单实质性更新的信息载于委员会⽹站。\n名单的构成\n名单由两部分组成，具体如下 :\nA. 个⼈\nB. 实体和其他团体\n有关除名的信息⻅以下⽹站 :\nhttps://www.un.org/securitycouncil/zh/ombudsperson( 第 1267 号决议 )\nhttps://www.un.org/secu",
+  "original_purpose_evidence": [
+    {
+      "document_id": 43,
+      "doc_code": "COMMERCIAL_CONTRACT-01",
+      "source_sha256": "711a428368d51169a3defee07c2472e04f2e79fdbfba4cabcd4e43709c144283",
+      "page": 3,
+      "page_text_sha256": "355151c202b5f472ed0d72442d4c6d1f8ad0c6d2915967c6462e66978c839f4b",
+      "character_range": [
+        1961,
+        2144
+      ],
+      "text": "<br>(USD)</td>\n</tr><tr>\n<td>1</td>\n<td>Living expenses payment to<br>Aseel Muthana</td>\n<td></td>\n<td>-</td>\n<td>-</td>\n<td>-</td>\n<td>9,000.00</td>\n</tr><tr>\n<td>2</td>\n<td>PURCHASE"
+    },
+    {
+      "document_id": 44,
+      "doc_code": "PROFORMA_INVOICE-01",
+      "source_sha256": "f3190cd6ddbe3e4ec37219977ba53960626af074a991f26bf61c8138209fdec8",
+      "page": 1,
+      "page_text_sha256": "51ab760d259251a6a58369f6efee66f8c0a37c6241161e49b4594403e1ac48ac",
+      "character_range": [
+        562,
+        745
+      ],
+      "text": "<br>(USD)</td>\n</tr><tr>\n<td>1</td>\n<td>Living expenses payment to<br>Aseel Muthana</td>\n<td>-</td>\n<td>-</td>\n<td>-</td>\n<td>-</td>\n<td>9,000.00</td>\n</tr><tr>\n<td>2</td>\n<td>PURCHAS"
+    }
+  ],
+  "target_rule": "R12S03",
+  "target_finding": "R12S03",
+  "limits": [
+    "名单还含实体；不是制裁国家清单。",
+    "同名不等于同一人，原件无足够生日/证件身份核对。",
+    "名单2026生成及条目列入2015不能代替2023适用时点完整证明。",
+    "只作现有禁止用途审核的补充身份线索，不取代适用法律、真实资金流向与FOL依据。"
+  ],
+  "R26S04_R27S03_modified": false
+}

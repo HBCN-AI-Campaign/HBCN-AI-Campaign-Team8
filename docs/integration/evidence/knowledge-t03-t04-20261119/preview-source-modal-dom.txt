@@ -1,0 +1,24 @@
+- dialog "安理会制裁人员名单.pdf":
+  - button "Close":
+    - generic "关闭":
+      - img "close":
+  - generic: 安理会制裁人员名单.pdf
+  - text: 资料编号：
+  - text: 144e2b4a-fda8-4cf8-b039-1ccd892d7eae
+  - button "复制资料编号 144e2b4a-fda8-4cf8-b039-1ccd892d7eae":
+    - img "copy":
+  - paragraph: 版本 SHA-256：7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088
+  - alert:
+    - generic: 部分内容尚未与原件核对
+    - generic: 原件图像与解析文字可能存在差异，请结合原文使用。
+  - region "原件读取结果":
+    - link "下载原件":
+      - /url: blob:http://preview.101.201.232.81.sslip.io/767f0fa5-6a3b-4f64-bf29-313f20649b8b
+    - generic "PDF 原件预览":
+      - button "上一页" [disabled]:
+        - generic: 上一页
+      - generic: 正在打开 PDF
+      - button "下一页" [disabled]:
+        - generic: 下一页
+      - status: 正在渲染原件页面…
+  - blockquote: "不⾜确认⾝份 的别名 : ⽆ 国籍 : 卢旺达 护照编号 : ⽆ 国内⾝份证编号 : ⽆ 地址 : ⽆ 列⼊名单⽇期 : 1 Feb. 2018 其他信息 : 根据安全理事会第 2293 号决议第 7 11/5/26, 10:42 AM consolidatedLegacyByNAME.html file:///C:/Users/34044150/Downloads/consolidatedLegacyByNAME.html 14/233"

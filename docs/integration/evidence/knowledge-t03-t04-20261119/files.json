@@ -1,0 +1,94 @@
+{
+  "kind": "T03_T04_exact_handoff_files",
+  "file_count": 17,
+  "files": [
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/acceptance-summary.json",
+      "bytes": 3471,
+      "sha256": "3cc261f21ebee0041f888b2cca92d1dc4dbe68d29e60adc0564381268ecefd73"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/actual-sdk-read-receipts.json",
+      "bytes": 48613,
+      "sha256": "f5aeb25681de81efa978aef62e4a7794c1bc86ba3ca1483579d98a24971fb6c4"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/bound-rule.json",
+      "bytes": 8274,
+      "sha256": "ad6a17568446d7fec42d15386beda7acbd3a7f1f8a56f462d585d1e27c39aca0"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/controlled-object-plan.json",
+      "bytes": 2892,
+      "sha256": "abb65165908b83efb42231b36549c29d87c558054450403e183a33ffcc607e84"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/dependency-query-diagnostics.json",
+      "bytes": 5786,
+      "sha256": "99654ecae48ed258151fb2017bb1b769e9b572588264ea8ad840b3df4a52d5a6"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/offline-validation.json",
+      "bytes": 673,
+      "sha256": "a2a6e6fee17134c67a26f41649b57393f141c8bdbc3a12bb8263d22665006552"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/preview-list-receipt-dom.txt",
+      "bytes": 9635,
+      "sha256": "bc7566b76356af4e49a18fea2695a506eeab39d29c690ebc6e0682509d03c06e"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/preview-source-modal-dom.txt",
+      "bytes": 1309,
+      "sha256": "263aac2a47b0573a9bf84594b70af0313e670a634757d768677c5b35b78dade7"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/prompt-manifest.json",
+      "bytes": 799,
+      "sha256": "458a901c42227eca386677e9a2900ab22ffb92d5c3f9c87da1a6f4bf49dd5ba7"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/restored-rule.json",
+      "bytes": 7373,
+      "sha256": "5c1154f2d0626669a2a405e7edaf356512acef7701b07b87fa7f56025d5e88bc"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/rule-restoration.json",
+      "bytes": 939,
+      "sha256": "cb07fb4548153e0bd40c83db84979d50a7009a4059d621a641998a8f8ac3e728"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/t03-applicability.json",
+      "bytes": 38692,
+      "sha256": "3a6225183ff51bd3623bd3bec1599d38f31c72e5465bc0039b5ddb8a7c752d88"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/t04-prompt.patch",
+      "bytes": 2315,
+      "sha256": "cdc06cdf79874323418443a3b57563d98fe0a13328c8303545a13b6ef3ab4a71"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/t04-source-applicability.json",
+      "bytes": 3675,
+      "sha256": "1a74ab690cb665f7a10dfd36ecb8809c5c160afed3124eb2740715431b917268"
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-t03-t04-20261119/target-result.json",
+      "bytes": 29732,
+      "sha256": "27df2018015b813f39cbbeaf048c5b70d48a2c6c5487e8cb3323a718bbed089d"
+    },
+    {
+      "path": "docs/integration/T04-受控对象与统一验证窗口-20261119.md",
+      "bytes": 5544,
+      "sha256": "50176758de3a0769edf5f313032367097d39d88a3271583cf17ab50d11aabff8"
+    },
+    {
+      "path": "docs/integration/日历适用事实与名单规则实测-T03-T04回执-20261119.md",
+      "bytes": 9453,
+      "sha256": "26f1a7bf0bcd90eecced60a8ca5567859fdc452d1289db75def5eaa766c56817"
+    }
+  ],
+  "product_manifest": "docs/integration/evidence/knowledge-t03-t04-20261119/prompt-manifest.json",
+  "excluded": "No temporary transport, credentials, complete client OCR, PDF or whole-case results included.",
+  "state": "First real run completed; prompt fix offline-passed; controlled-object plan checked read-only; no post-fix paid validation or material mutation yet."
+}

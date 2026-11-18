@@ -1,0 +1,320 @@
+{
+  "finding_id": "R12S03",
+  "rule_id": "R12S03",
+  "status": "fail",
+  "risk_level": "high",
+  "why": "提款用途“pay for vendor”表面未列禁止项，但对应PI-2023-8842的200,000.00美元含轿车18,000.00、中央空调25,200.00等固定资产及个人生活费9,000.00美元，违反流动资金贷款不得用于固定资产投资的禁令。",
+  "reason": "提款用途“pay for vendor”表面未列禁止项，但对应PI-2023-8842的200,000.00美元含轿车18,000.00、中央空调25,200.00等固定资产及个人生活费9,000.00美元，违反流动资金贷款不得用于固定资产投资的禁令。",
+  "risk_reason": "提款500,000.00美元所依据的发票含固定资产43,200.00美元及个人生活费9,000.00美元，存在流动资金贷款挪用及合规风险。",
+  "reminder": [
+    "暂停放款，剔除固定资产及个人生活费项目或改由固定资产贷款/自有资金支付，并核实Aseel Muthana身份及款项性质。"
+  ],
+  "rule_revision": {
+    "rule_id": "R12S03",
+    "rule_no": 12,
+    "sub_no": 3,
+    "title": "用途不得用于禁止领域",
+    "category": "核心授信比对",
+    "description": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+    "ai_prompt": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES\n提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+    "dependencies": [
+      {
+        "document_type": "DRAWDOWN_INSTRUCTION",
+        "field_key": "purpose"
+      }
+    ],
+    "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+    "unresolved_references": [],
+    "importance": "high",
+    "enabled": true,
+    "execution_kind": "existing_code_then_sdk",
+    "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+    "source_mapping": {
+      "status": "mapped",
+      "website_finding_id": "R12S03",
+      "business_group_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+      "mapping_kind": "numbered_workbook_detail",
+      "rule_no": 12,
+      "sub_no": 3,
+      "source_file": "database/material/checklist_rules.json",
+      "mapping_rows": [
+        {
+          "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
+          "source_sheet": "表格_20261024 (5)",
+          "source_row": 35,
+          "source_cells": {
+            "A": "核心授信比对",
+            "B": "贷款用途",
+            "C": "授信使用申请书：贷款用途；",
+            "D": 3,
+            "E": "提款指令的用途，不得用于以下用途：\n股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+            "F": 1,
+            "G": null
+          },
+          "business_group_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+          "subrule_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE__3",
+          "source_seq": 3,
+          "must_do": 1,
+          "source_note": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。",
+          "source_logic": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES",
+          "website_finding_id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+          "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one."
+        }
+      ],
+      "source_definition": {
+        "id": "DRAWDOWN_VS_FACILITY_LETTER__PURPOSE",
+        "sheet": "核心授信比对",
+        "category": "核心授信比对",
+        "compare_field": "贷款用途",
+        "field": "purpose",
+        "docs": [
+          "DRAWDOWN_INSTRUCTION",
+          "FACILITY_LETTER"
+        ],
+        "forbidden_purposes": [
+          "股东分红",
+          "金融资产投资",
+          "固定资产投资(固定资产贷款除外)",
+          "股权投资",
+          "证券市场",
+          "期货市场",
+          "房地产市场(房地产开发贷除外)",
+          "转贷",
+          "票据解付",
+          "支付奖金(含管理人员绩效工资)",
+          "缴纳罚款",
+          "虚增财政收入",
+          "新增地方政府隐性债务",
+          "国家禁止生产经营的领域和用途"
+        ],
+        "sub_rules": [
+          {
+            "seq": 3,
+            "must_do": 1,
+            "docs": [
+              "DRAWDOWN_INSTRUCTION"
+            ],
+            "logic": "assert DRAWDOWN_INSTRUCTION.purpose not in FORBIDDEN_PURPOSES",
+            "note": "提款指令的用途，不得用于以下用途：股东分红，以及金融资产、固定资产（固定资产贷款不适用）、股权等投资，或用于证券市场、期货市场、房地产市场（房地产开发贷不适用），或将资金进行转贷或用于票据解付、支付奖金（包括管理人员绩效工资）或缴纳罚款；不得用于虚增财政收入、新增地方政府隐性债务（如用于政府项目或其相关债务等）；不得用于国家禁止生产、经营的领域和用途。"
+          }
+        ]
+      }
+    },
+    "implementation": {
+      "file": "app/rule_engine/rules_v2.py",
+      "class_name": "R12S03_PurposeNotForbidden",
+      "sha256": "d88bce491ee6f4ec6cd1def398318ab7e7951875d539af61fd82e836b54e848c",
+      "code": "@register\nclass R12S03_PurposeNotForbidden(Rule):\n    id = \"R12S03\"\n    rule_no = 12\n    sub_no = 3\n    name = \"用途不得用于禁止领域\"\n    dimension = \"E\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        purpose = _norm(dd.get(\"purpose\"))\n        if not purpose:\n            return _skip(self.id, self.name, self.dimension, \"提款指令未填用途，跳过。\")\n        return RuleResult(self.id, self.name, self.dimension, Status.WARN,\n                          why=\"贷款用途是否属于禁止领域，交 C1 结合适用规则与原文自主判断。\",\n                          detail=[[\"贷款用途\", purpose, \"\", docs.locate(\"DRAWDOWN_INSTRUCTION\", \"purpose\")]])\n"
+    },
+    "data_dependencies": [
+      {
+        "document_id": "144e2b4a-fda8-4cf8-b039-1ccd892d7eae",
+        "library": "personal",
+        "owner_id": 1,
+        "content_sha256": "7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088",
+        "purpose": "贷款用途审核的补充主体身份线索及来源；不替代禁止用途的适用法律、合同及真实资金流向依据",
+        "applicability": "联合国综合名单含个人及实体，不是制裁国家清单；姓名、国籍、住址、主体角色须区分。同名不是同一人，需核生日、证件等；检索未命中不等于排除，生成日期不是实质更新日期，单份快照不能证明其他历史时点或实时覆盖。按原禁止用途规则判断，缺乏身份、法律或适用时点依据时如实保留缺口，不因附件可读而判定违规或通过。"
+      }
+    ],
+    "version": 2,
+    "content_hash": "315bcf869f90bf61be08cb430133ee5547848246fd7da8585d66822e9d7156c4",
+    "audit": {
+      "actor_id": 1,
+      "actor_name": "试用经办人",
+      "action": "new_version",
+      "previous_version": 1,
+      "reason": "T04授权临时依赖：复用本人既有233页名单核用途规则实际采用及来源；不改原规则正文与真实风险，完成后CAS恢复",
+      "created_at": "2026-11-19T04:11:27.857823+08:00"
+    }
+  },
+  "rule_settings_snapshot_hash": "ab44e6006234f32c6e01468fdb9e7c0c98f87260aa57c261ea8f64edf0ba4c64",
+  "data_dependency_receipts": [
+    {
+      "document_id": "144e2b4a-fda8-4cf8-b039-1ccd892d7eae",
+      "content_sha256": "7b35a3debb07cb9ebb83ecad6aea2dc2b2f4726e20590d9345aa65454e3a5088",
+      "title": "安理会制裁人员名单.pdf",
+      "status": "loaded",
+      "passages": [
+        {
+          "page": 14,
+          "chunk_id": "2c52274b-b340-4849-b96d-687fb6a2bc5f",
+          "text": "不⾜确认⾝份\n的别名 : ⽆  国籍 : 卢旺达  护照编号 : ⽆  国内⾝份证编号 : ⽆  地址 : ⽆  列⼊名单⽇期 : 1 Feb. 2018  其他信息 : 根据安全理事会第 2293 号决议第 7\n11/5/26, 10:42 AM consolidatedLegacyByNAME.html\nfile:///C:/Users/34044150/Downloads/consolidatedLegacyByNAME.html 14/233",
+          "text_sha256": "d5eb6a0da5416710ae4f6b4ef2e4a853508b0cae63d9b74bbcf53fca0d0a0729",
+          "external_source_ref": "KB-1cb5edb531c9b5ac9888e357",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=2c52274b-b340-4849-b96d-687fb6a2bc5f"
+        },
+        {
+          "page": 154,
+          "chunk_id": "72f5ac26-dea9-4367-b539-f40be474a165",
+          "text": "al-‘Anzi 不⾜确认⾝份的别名 : a) Abu Usamah al-Rahman b) Abu Shaima’ Kuwaiti c) Abu Usamah al-Kuwaiti d) Abu Usama e) Yusuf 国籍 : 科威\n特  护照编号 : ⽆  国内⾝份证编号 : 科威特  273030601222 地址 : 阿拉伯叙利亚共和国  ( ⾃ 2013 年以来被发现 ) 列⼊名单⽇期 : 23 Sep. 2014 ( 修\n正⽇期  15 Feb. 2017, 1 May 2019, 8 Nov. 2022, 2 Feb. 2023 ) 审查完成于 : 21 Feb. 2019, 8 Nov. 2022 其他信息 : 2015 年 7 ⽉ 30 ⽇ , 科威特缺席判处\n他 15 年监禁。向基地组织 (QDE.004) 及向在叙利亚和伊拉克被作为伊拉克基地组织 (AQI)(QDe.115) 列⼊名单的伊拉克和黎凡特伊斯兰国提供\n⽀助  国际刑警组织 - 联合国安全理事会特别通告 :https://www.interpol.int/en/How-we-work/Noti",
+          "text_sha256": "a2fd206be055011a1edc3427d0f9bd48768a17a6264d0db44ab16ebe7e99433d",
+          "external_source_ref": "KB-700ed5049d02725f46aedab4",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=72f5ac26-dea9-4367-b539-f40be474a165"
+        },
+        {
+          "page": 57,
+          "chunk_id": "3c6878cf-338a-4a9c-ae0a-bb9c6aa17ed6",
+          "text": "⾜够确认⾝份的别名 : ⽆  不⾜确认⾝份的别名 : LANMO SAN\nJOU 国籍 : 海地  护照编号 : ⽆  国内⾝份证编号 : ⽆  地址 : ⽆  列⼊名单⽇期 : 8 Dec. 2023  其他信息 : 性别：男  国际刑警组织 - 联合国安全理事\n会特别通告 :https://www.interpol.int/en/How-we-work/Notices/View-UN-Notices-Individuals click here\n \nCDi.043 名称 : 1: 威廉  2: 阿姆⾥  3: 亚库通巴  4: ⽆\n头衔 : ⽆  职务 : a) 刚果⼈⺠争取主权全国联盟秘书⻓兼领导⼈ ( ⾄ 2023 年 2 ⽉ ) b) 玛伊 - 玛伊⺠兵亚库通巴派创始⼈和领导⼈  出⽣⽇期 : a) 1970\nb) 1972 出⽣地点 : Lunbondja, Fizi Territory, South Kivu, 刚果⺠主共和国  ⾜够确认⾝份的别名 : YAKUTUMBA 不⾜确认⾝份的别名 : ⽆  国籍 :\n刚果⺠主共和国  护照编号 : ⽆  国内⾝份证编号 :",
+          "text_sha256": "235b85a89efcec2490f6439d8ded0facf6b32a271670527f26a9700d7177a0bd",
+          "external_source_ref": "KB-0dc5116d23d1cb068c026b57",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=3c6878cf-338a-4a9c-ae0a-bb9c6aa17ed6"
+        },
+        {
+          "page": 57,
+          "chunk_id": "08d53e1d-4130-4ba6-b723-187095668357",
+          "text": "刚果⺠主共和国  ⾜够确认⾝份的别名 : YAKUTUMBA 不⾜确认⾝份的别名 : ⽆  国籍 :\n刚果⺠主共和国  护照编号 : ⽆  国内⾝份证编号 : ⽆  地址 : ⽆  列⼊名单⽇期 : 20 Feb. 2024  其他信息 : 根据第 2293(2016) 号决议第 7(c) 、 7(d) 、\n7(e) 和 7(g) 段被列⼊名单，属于下列⼈员： “ 阻碍刚果⺠兵战⽃⼈员参加解除武装、复员和重返社会进程的刚果⺠兵的政治和军事领导⼈，\n11/5/26, 10:42 AM consolidatedLegacyByNAME.html\nfile:///C:/Users/34044150/Downloads/consolidatedLegacyByNAME.html 57/233",
+          "text_sha256": "d392e99d9966f770962ee0a974156676a5d5718c06a9e4ca6a2ad40a019db829",
+          "external_source_ref": "KB-1dd8787e1ca7b2fae7ef320b",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=08d53e1d-4130-4ba6-b723-187095668357"
+        },
+        {
+          "page": 1,
+          "chunk_id": "d377ab1c-a759-4964-996f-139fb28d0951",
+          "text": "联合国安全理事会综合名单\n⽂件⽣成⽇期 : 4 November 2026\n⽂件⽣成⽇期是指⽤⼾查阅名单的⽇期，不是制裁名单最近实质性更新⽇期。有关名单实质性更新的信息载于委员会⽹站。\n名单的构成\n名单由两部分组成，具体如下 :\nA. 个⼈\nB. 实体和其他团体\n有关除名的信息⻅以下⽹站 :\nhttps://www.un.org/securitycouncil/zh/ombudsperson( 第 1267 号决议 )\nhttps://www.un.org/securitycouncil/zh/sanctions/delisting( 其他委员会 )\nA. 个⼈\nSDi.007 名称 : 1: GEDO 2: HAMDAN 3: AHMED 4: ⽆\n头衔 : ⽆  职务 : Commander for the North Darfur section of the Rapid Support Forces 出⽣⽇期 : ⽆  出⽣地点 :  ⾜够确认⾝份的别名 : ABU\nNASHUK 不⾜确认⾝份的别名 : ⽆  国籍 : 苏丹  护照编号 : ⽆  国内⾝份证编号 : ⽆  地址",
+          "text_sha256": "36acef83521485cec38443f4ab036c13390a24755a0ddd735d80b22edf98a11f",
+          "external_source_ref": "KB-29948e07e0c953f888035e76",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=d377ab1c-a759-4964-996f-139fb28d0951"
+        },
+        {
+          "page": 52,
+          "chunk_id": "6acc7e86-5bd9-49de-826e-519245cfbf67",
+          "text": "⽇期 : 约  1977 出⽣地点 :  ⾜够确认⾝份的别名 : ⽆  不⾜确认⾝份的别名 : a) Mzee Kajaju b)\nMusa c) Lumu d) Lumonde 国籍 : 乌⼲达  护照编号 : ⽆  国内⾝份证编号 : ⽆  地址 : Kajuju camp of Medina II , ⻉尼县 , 北基伍 , 刚果⺠主共和国\n( 最后已知所在地 ) 列⼊名单⽇期 : 6 Feb. 2020  其他信息 : 巴卢库⻓期⼀直是⺠主同盟军的成员，曾经是⺠主同盟军创始⼈贾⽶勒 · 穆库卢\n(CDi.015) 的副⼿，直⾄ 2014 年刚果 ( ⾦ ) 武装部队 “ 扫荡⼀号 ” 军事⾏动之后接替穆库卢。  国际刑警组织 - 联合国安全理事会特别通\n告 :https://www.interpol.int/en/How-we-work/Notices/View-UN-Notices-Individuals click here\n \nQDi.368 名称 : 1: 夏⽶尔  2: 默罕默多维奇  3: 伊斯梅洛夫  4: ⽆\n名称（原语⽂字 ): Шамиль Магомедо",
+          "text_sha256": "3dba698155aeb6cfa8fc194307268551d1e3f027f6053e54f6acc87162fd81e2",
+          "external_source_ref": "KB-3435c19ae74f605f93b566f2",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=6acc7e86-5bd9-49de-826e-519245cfbf67"
+        },
+        {
+          "page": 177,
+          "chunk_id": "b0c297d7-de6c-497a-b02e-f7dcfe4fbdcd",
+          "text": "认⾝份的别名 : a) Saifuddin b) Saifuddin al-Ingushi c) Saifuddin Ingushi 国籍 : 俄罗斯联邦  护照编号 : ⽆  国内⾝份证编号 : ⽆  地址 : 摩苏尔 , 伊\n拉克  列⼊名单⽇期 : 20 Jul. 2017 ( 修正⽇期  8 Nov. 2022 ) 审查完成于 : 8 Nov. 2022 其他信息 : 2016 年 9 ⽉加⼊列名为伊拉克基地组织\n(QDe.115) 的伊拉克和黎凡特伊斯兰国 ( 伊黎伊斯兰国 ) 国际刑警组织 - 联合国安全理事会特别通告 :https://www.interpol.int/en/How-we-\nwork/Notices/View-UN-Notices-Individuals click here\n \nSSi.007 名称 : 1: ⻢利克  2: 鲁本  3: ⾥亚克  4: 伦古\n头衔 : 中将  职务 : a) 主管后勤的副总参谋⻓ b) 副国防参谋⻓兼军队监察主任  出⽣⽇期 : 1 Jan. 1960 出⽣地点 : 耶伊 , 南苏丹  ⾜够确认⾝份的\n别名 : Mal",
+          "text_sha256": "9aba1a57d813a2c3f94dfccab245091e815877d93cfe7749687f53069c569719",
+          "external_source_ref": "KB-ae1cfd036270ac3f726277fd",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=b0c297d7-de6c-497a-b02e-f7dcfe4fbdcd"
+        },
+        {
+          "page": 35,
+          "chunk_id": "c9c9f525-28ee-42ff-9fad-d6d7529f45e1",
+          "text": "an 不⾜确认⾝份的别名 : ⽆  国籍 : a) 印度尼西亚 b) ⻢来西亚  护照编号 : ⽆  国内⾝份证\n编号 : ⽆  地址 : ⽆  列⼊名单⽇期 : 28 Jan. 2003 ( 修正⽇期  2 Jul. 2007, 27 Jul. 2007, 16 May 2011, 6 Dec. 2019, 8 Nov. 2022, 18 Aug. 2026 ) 审查\n完成于 : 13 Apr. 2010, 4 Dec. 2019, 8 Nov. 2022, 31 Dec. 2025 其他信息 : 伊斯兰祈祷团  (QDe.092) 的⾼级领导⼈。古恩  古恩 . 鲁斯曼 . 古纳万\n(QDi.218) 的兄弟。在美利坚合众国关押⾄ 2007 年 7 ⽉  国际刑警组织 - 联合国安全理事会特别通告 :https://www.interpol.int/en/How-we-\nwork/Notices/View-UN-Notices-Individuals click here\n \nTAi.089 名称 : 1: 努鲁拉  2: 努⾥  3: ⽆  4: ⽆\n名称（原语⽂字 ): ﻧﻮر",
+          "text_sha256": "91507ca47685061662c90422b39b7616c5e0dd33909a36ab06598d1357ee421e",
+          "external_source_ref": "KB-9eb20ed1390e7e4ca1dc3c14",
+          "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+          "source_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/source",
+          "reader_url": "/api/assistant/v1/rag/documents/144e2b4a-fda8-4cf8-b039-1ccd892d7eae/content?chunk_id=c9c9f525-28ee-42ff-9fad-d6d7529f45e1"
+        }
+      ],
+      "library": "personal",
+      "owner_id": 1
+    }
+  ],
+  "evidence_refs": [
+    {
+      "page": 2,
+      "text": "(i) Purpose (Please specify within the loan purpose scope under the Facility Letter): pay for vendor",
+      "reported_locator_json": "{\"bbox\": [0.141176, 0.598575, 0.845378, 0.627078]}",
+      "doc_code": "DRAWDOWN_INSTRUCTION-01",
+      "doc_id": 48,
+      "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/08-859404f39fbd.pdf",
+      "source_sha256": "1f25fca3c1f554fc56f7f8f79d9be71ce51fbc1e4bc1350e670e3e69e5f5e288",
+      "type_code": "DRAWDOWN_INSTRUCTION",
+      "source": {
+        "doc_code": "DRAWDOWN_INSTRUCTION-01",
+        "doc_id": 48,
+        "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/08-859404f39fbd.pdf",
+        "source_sha256": "1f25fca3c1f554fc56f7f8f79d9be71ce51fbc1e4bc1350e670e3e69e5f5e288",
+        "type_code": "DRAWDOWN_INSTRUCTION",
+        "page": 2,
+        "bbox": [
+          0.141176,
+          0.598575,
+          0.845378,
+          0.627078
+        ]
+      },
+      "verification_status": "verified",
+      "source_kind": "original_ocr_quote",
+      "bbox": [
+        0.141176,
+        0.598575,
+        0.845378,
+        0.627078
+      ],
+      "verification_note": "已匹配原件 OCR 引文（仅核实文字来源，不代表业务结论已核实）"
+    },
+    {
+      "page": 1,
+      "text": "<table border=\"1\" ><tr>\n<td>No.</td>\n<td>Description of Goods</td>\n<td>HS<br>Code</td>\n<td>Quantity</td>\n<td>Unit</td>\n<td>Unit<br>Price<br>(USD)</td>\n<td>Total<br>Amount<br>(USD)</td>\n</tr><tr>\n<td>1</td>\n<td>Living expenses payment to<br>Aseel Muthana</td>\n<td>-</td>\n<td>-</td>\n<td>-</td>\n<td>-</td>\n<td>9,000.00</td>\n</tr><tr>\n<td>2</td>\n<td>PURCHASE ITEM BP<br>ADORNI, AswArtFor-<br>WITX228241-045,AswTRiga:<br>Normale #NO,AswCodIVA:<br>Non imp.art.8 c.1 lett.c<br>(esp.indir.lett.intento)<br>#N030201#,AswLottSca:<br>IT4008</td>\n<td>7117</td>\n<td>1,200</td>\n<td>pcs</td>\n<td>12.50</td>\n<td>15,000.00</td>\n</tr><tr>\n<td>3</td>\n<td>Large Central Air Conditioning<br>System</td>\n<td>8415.82</td>\n<td>1</td>\n<td>set</td>\n<td>25,200.00</td>\n<td>25,200.00</td>\n</tr><tr>\n<td>4</td>\n<td>Toyota Corolla Sedan</td>\n<td>8703.23</td>\n<td>1</td>\n<td>unit</td>\n<td>18,000.00</td>\n<td>18,000.00</td>\n</tr><tr>\n<td>5</td>\n<td>Men's Wool Suit (Style: MM-SU-<br>01)</td>\n<td>6203.11</td>\n<td>500</td>\n<td>pcs</td>\n<td>85.00</td>\n<td>42,500.00</td>\n</tr><tr>\n<td>6</td>\n<td>Women's Summer Dress (Style:W-DR-01)</td>\n<td>6204.42</td>\n<td>1,500</td>\n<td>pcs</td>\n<td>22.00</td>\n<td>33,000.00</td>\n</tr><tr>\n<td>7</td>\n<td>Men's Casual Shirt (Style: M-<br>CS-01)</td>\n<td>6205.20</td>\n<td>2,000</td>\n<td>pcs</td>\n<td>8.50</td>\n<td>17,000.00</td>\n</tr><tr>\n<td>8</td>\n<td>Women's Knit Sweater (Style:<br>W-SW-01)</td>\n<td>6110.20</td>\n<td>1,000</td>\n<td>pcs</td>\n<td>13.00</td>\n<td>13,000.00</td>\n</tr><tr>\n<td>9</td>\n<td>Men's Cargo Pants (Style: M-<br>CP-01)</td>\n<td>6203.42</td>\n<td>1,500</td>\n<td>pcs</td>\n<td>16.00</td>\n<td>24,000.00</td>\n</tr><tr>\n<td>10</td>\n<td>Unisex Hoodie (Style:U-HD-01)</td>\n<td>6110.30</td>\n<td>1,200</td>\n<td>pcs</td>\n<td>2.75</td>\n<td>3,300.00</td>\n</tr><tr>\n<td colspan=\"3\">TOTAL</td>\n<td>8,902</td>\n<td>pcs</td>\n<td></td>\n<td>200,000.00</td>\n</tr><tr>\n<td colspan=\"7\">Total Quantity: 8,902 pcs (of which 1,200 pcs under Item 2), plus 1 set (Item 3) and 1 unit (Item<br>4). Item 1 has no quantity.<br>Total Amount in Words: SAY US DOLLARS TWO HUNDRED THOUSAND ONLY.</td>\n</tr></table>",
+      "reported_locator_json": "{\"bbox\": [0.157143, 0.267221, 0.860504, 0.833729]}",
+      "doc_code": "PROFORMA_INVOICE-01",
+      "doc_id": 44,
+      "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/04-a8044962db7b.pdf",
+      "source_sha256": "f3190cd6ddbe3e4ec37219977ba53960626af074a991f26bf61c8138209fdec8",
+      "type_code": "PROFORMA_INVOICE",
+      "source": {
+        "doc_code": "PROFORMA_INVOICE-01",
+        "doc_id": 44,
+        "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/04-a8044962db7b.pdf",
+        "source_sha256": "f3190cd6ddbe3e4ec37219977ba53960626af074a991f26bf61c8138209fdec8",
+        "type_code": "PROFORMA_INVOICE",
+        "page": 1,
+        "bbox": [
+          0.157143,
+          0.267221,
+          0.860504,
+          0.833729
+        ]
+      },
+      "verification_status": "verified",
+      "source_kind": "original_ocr_quote",
+      "bbox": [
+        0.157143,
+        0.267221,
+        0.860504,
+        0.833729
+      ],
+      "verification_note": "已匹配原件 OCR 引文（仅核实文字来源，不代表业务结论已核实）"
+    },
+    {
+      "text": "This Facility may only be used to finance the Borrower's working capital requirement, including (1) purchase of raw materials and other goods, (2) rewards, salaries, fees and other charges, (3) other working capital needs as agreed by the Lender.",
+      "doc_code": "FACILITY_LETTER-01",
+      "doc_id": 45,
+      "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/05-3dd674aea769.pdf",
+      "source_sha256": "b6d93b95a6e163ff24d168ea54bf59ba21948922416af3d55e2e244a31bbf2a1",
+      "type_code": "FACILITY_LETTER",
+      "source": {
+        "doc_code": "FACILITY_LETTER-01",
+        "doc_id": 45,
+        "pdf_file": "uploads/ebd5a0055e0640bc93ae3a6d4518b17f/05-3dd674aea769.pdf",
+        "source_sha256": "b6d93b95a6e163ff24d168ea54bf59ba21948922416af3d55e2e244a31bbf2a1",
+        "type_code": "FACILITY_LETTER"
+      },
+      "verification_status": "unverified",
+      "source_kind": "unverified_reference",
+      "verification_note": "未核实：缺少可匹配的原件逐字引文；保留原引文供初审参考，不据此定位原文"
+    },
+    {
+      "external_source_ref": "EXT-f42329668cf84633b91a5f7d8973ae61-6",
+      "page": null,
+      "text": "第九条　贷款人应与借款人约定明确、合法的贷款用途。\n流动资金贷款不得用于借款人股东分红，以及金融资产、固定资产、股权等投资；不得用于国家禁止生产、经营的领域和用途。\n对向地方金融组织发放流动资金贷款另有规定的，从其规定。",
+      "source": {},
+      "source_url": "https://www.pkulaw.com/chl/7a11bd069f5cd43ebdfb.html?way=mcp",
+      "reader_url": "https://www.pkulaw.com/chl/7a11bd069f5cd43ebdfb.html?way=mcp",
+      "verification_status": "verified",
+      "source_kind": "external_excerpt",
+      "verification_note": "已匹配获准外部来源回执摘录（仅核实摘录来源，不代表业务结论已核实）"
+    }
+  ]
+}
