@@ -42,18 +42,33 @@ class PublicRagApprovalTests(unittest.TestCase):
     def tearDown(self):
         self.client.close(); self.db.close(); self.engine.dispose()
 
-    def test_only_maker_can_submit_and_only_checker_can_list_queue(self):
+    def test_only_checker_can_list_queue(self):
         self.actor = self.maker
         with patch("app.routers.assistant_rag._request") as request:
             response = self.client.get("/api/assistant/v1/rag/public-submissions")
         self.assertEqual(response.status_code, 403)
         request.assert_not_called()
 
+    def test_checker_can_submit_own_document_and_mine_stays_owner_scoped(self):
         self.actor = self.checker
-        with patch("app.routers.assistant_rag._request") as request:
-            response = self.client.post(f"/api/assistant/v1/rag/documents/{PERSONAL_ID}/public-submission")
-        self.assertEqual(response.status_code, 403)
-        request.assert_not_called()
+        async def upstream(method, path, *, user_id=None, **kwargs):
+            self.assertEqual(user_id,self.checker.id)
+            return httpx.Response(200,json={'document':{'id':PERSONAL_ID,'state':'ready','retrievable':True,
+                'chunk_count':1,'sha256':SHA,'name':'本人名单.pdf','scope':'law'}})
+        with patch('app.routers.assistant_rag._request',upstream):
+            response=self.client.post(f'/api/assistant/v1/rag/documents/{PERSONAL_ID}/public-submission')
+        self.assertEqual(response.status_code,201,response.text)
+        item=response.json()
+        self.assertEqual(item['applicant_id'],self.checker.id)
+        mine=self.client.get('/api/assistant/v1/rag/public-submissions/mine')
+        self.assertEqual(mine.status_code,200,mine.text)
+        self.assertEqual([row['submission_id'] for row in mine.json()['submissions']],[item['submission_id']])
+        with patch('app.routers.assistant_rag._request') as request:
+            self.assertEqual(self.client.post(f"/api/assistant/v1/rag/public-submissions/{item['submission_id']}/approve").status_code,403)
+            self.assertEqual(self.client.post(f"/api/assistant/v1/rag/public-submissions/{item['submission_id']}/reject",json={'reason':'本人退回'}).status_code,403)
+            request.assert_not_called()
+        self.actor=self.maker
+        self.assertEqual(self.client.get('/api/assistant/v1/rag/public-submissions/mine').json()['submissions'],[])
 
     def test_unready_or_nonretrievable_personal_document_cannot_be_submitted(self):
         self.actor = self.maker

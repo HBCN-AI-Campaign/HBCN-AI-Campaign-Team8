@@ -52,6 +52,43 @@ def selection(context,**extra):
 
 
 class FacilityTests(unittest.TestCase):
+    def test_case_customer_matches_complete_fol_without_drawdown_name(self):
+        docs=documents();at(docs,'DD-01','borrower').update(value=None,status='missing')
+        original=deepcopy(docs)
+        request=dict(borrower='legacy display',customer_name_zh='甲公司',customer_name_en='Alpha Ltd.',
+                     drawdown_currency='USD',drawdown_amount='1000.00')
+        context=analyze_facility(docs,task_request=request)
+        self.assertEqual(context['status'],'ready')
+        self.assertIsNone(context['request']['borrower']['value'])
+        self.assertEqual(context['case_borrower_input']['source'],'operator_case_input')
+        self.assertEqual(context['case_borrower_input']['values']['customer_name_zh'],'甲公司')
+        self.assertEqual(context['association_method'],'case_customer_registered_name')
+        self.assertEqual(docs,original)
+
+    def test_case_customer_missing_mismatch_and_ambiguous_names_stay_unresolved(self):
+        request=dict(borrower='',drawdown_currency='USD',drawdown_amount='1000.00')
+        for name,code in [('', 'TASK_BORROWER_MISSING'),('Unlisted company','TASK_BORROWER_MISMATCH')]:
+            with self.subTest(name=name):
+                context=analyze_facility(documents(),task_request={**request,'borrower':name})
+                self.assertIn(code,{i['code'] for i in context['issues']})
+                self.assertIsNone(context['selected_borrower_id'])
+        docs=documents()
+        at(docs,'FOL-01','borrowers')['row_results'].append(row({'name':'Beta Ltd.','name_local':'乙公司'},6))
+        context=analyze_facility(docs,task_request={**request,'customer_name_zh':'甲公司','customer_name_en':'Beta Ltd.'})
+        self.assertIn('CASE_CUSTOMER_AMBIGUOUS',{i['code'] for i in context['issues']})
+        self.assertIsNone(context['selected_borrower_id'])
+
+    def test_case_customer_selects_own_allocation_from_multiple_borrowers(self):
+        docs=documents();at(docs,'DD-01','borrower').update(value=None,status='missing')
+        at(docs,'FOL-01','borrowers')['row_results'].insert(0,row({'name':'Beta Ltd.','name_local':'乙公司'},6))
+        at(docs,'FOL-01','borrower_allocations')['row_results'].insert(0,row(
+            {'borrower_name':'Beta Ltd.','facility_name':'Revolving Loan','amount':'500','currency':'USD'},9))
+        context=analyze_facility(docs,task_request=dict(borrower='甲公司',drawdown_currency='USD',drawdown_amount='1000.00'))
+        self.assertEqual(context['status'],'ready')
+        self.assertEqual(context['nominal_limit']['amount'],'1000.01')
+        selected=next(r for r in context['borrowers'] if r['id']==context['selected_borrower_id'])
+        self.assertEqual(selected['value']['name'],'Alpha Ltd.')
+
     def test_registered_local_name_and_same_currency_limit(self):
         context=analyze_facility(documents())
         self.assertEqual(context['status'],'ready')

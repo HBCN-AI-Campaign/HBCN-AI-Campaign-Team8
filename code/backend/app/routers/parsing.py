@@ -157,8 +157,11 @@ def get_run(run_id:str,user:User=Depends(require_role(Role.OPERATOR)),db:Session
     try: run=jobs.read_run(run_id,user.id,db=db)
     except (FileNotFoundError,ValueError,KeyError): raise HTTPException(404,"解析任务不存在") from None
     if run.get('result') is not None:
-        from ..parsing.facility import analyze_facility
-        run['result']['facility_context']=analyze_facility(run['result'].get('documents', []))
+        from ..parsing.facility import analyze_facility, task_facility_request
+        from ..models import ParsingTaskSubmission
+        mapping = db.get(ParsingTaskSubmission, run_id)
+        task_request = task_facility_request(mapping.task) if mapping else None
+        run['result']['facility_context']=analyze_facility(run['result'].get('documents', []), task_request=task_request)
         if any(d['type_code']=='FACILITY_LETTER' for d in run['result'].get('documents', [])) and run['result']['facility_context']['status']!='ready':
             run['result']['status']='needs_review'
     return {k:v for k,v in run.items() if k not in {"owner_id","process","task_process"}}
@@ -175,6 +178,6 @@ def check_facility_context(payload:FacilityContextIn,user:User=Depends(require_r
             documents.append(SimpleNamespace(doc_code=doc.doc_code,type_code=doc.type_code,fields=fields))
         return analyze_facility(verified_dtos(documents),
             payload.facility_selection.model_dump() if payload.facility_selection else None,
-            payload.model_dump(mode='json', include={'borrower','drawdown_currency','drawdown_amount'}) if payload.borrower is not None else None)
+            payload.model_dump(mode='json', include={'borrower','customer_name_zh','customer_name_en','drawdown_currency','drawdown_amount'}))
     except FileNotFoundError:raise HTTPException(404,'解析凭据不存在') from None
     except ValueError as exc:raise HTTPException(400,str(exc)) from None

@@ -18,6 +18,7 @@ function privateContext(context?: BusinessToolDiagnosticContext) {
 
 const fields = new Set(['items', 'id', 'status', 'reason', 'reminder', 'confidence',
   'evidence_refs', 'review_issue', 'risk_level', 'risk_reason', 'related_fields',
+  'summary_issue_key', 'summary_issue_reason',
   'doc_id', 'field_key', 'subrule_results', 'seq', 'root'])
 const errorTypes = new Set(['tool.execution', 'tool.input-json', 'tool.input-incomplete'])
 

@@ -482,6 +482,12 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
             # not a verified verdict. A citation/coverage doubt must not erase
             # them or replace them with the rule's preset risk.
             row.update(risk_level=risk_level, risk_reason=risk_reason, related_fields=related)
+            # Optional display grouping never changes a rule verdict. Retain it
+            # only for a single AI-identified missing-evidence cause.
+            missing_cause = status == 'needs_review' and item.get('review_issue') == 'missing_evidence'
+            for name in ('summary_issue_key', 'summary_issue_reason'):
+                value = item.get(name)
+                row[name] = value.strip() if missing_cause and isinstance(value, str) and value.strip() else None
             # Keep the actual per-subrule analysis even when its overall verdict
             # needs review; evidence doubts must not erase the returned detail.
             if isinstance(item.get("subrule_results"), list):
@@ -510,6 +516,7 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
                 # technical handling and remain needs_review.
                 preserved_status = issue in {'unsupported_evidence', 'unsupported_subrule_evidence'}
                 row.update(confidence=confidence, reason=reason, reminder=reminder,
+                           review_issue=item.get("review_issue"),
                            evidence_refs=annotated_refs, subrule_results=annotated_subrules,
                            analysis_diagnostics=[{"code": issue, "message": gap}])
                 if preserved_status:

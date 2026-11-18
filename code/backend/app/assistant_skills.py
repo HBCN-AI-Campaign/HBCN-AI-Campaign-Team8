@@ -12,6 +12,7 @@ import yaml
 from sqlalchemy.orm import Session
 
 from .assistant_models import AssistantCustomSkill
+from .assistant_skill_publications import get_public_skill, list_public_skills
 
 logger = logging.getLogger(__name__)
 SKILLS_DIR = Path(__file__).resolve().parents[2] / "assistant-runtime" / ".opencode" / "skills"
@@ -128,7 +129,7 @@ def list_user_skills(db: Session, user_id: int) -> list[dict[str, Any]]:
 
 def list_available_skills(db: Session, user_id: int) -> list[dict[str, Any]]:
     shipped = [dict(skill, is_custom=False, editable=False) for skill in list_skills()]
-    return shipped + list_user_skills(db, user_id)
+    return shipped + list_public_skills(db) + list_user_skills(db, user_id)
 
 
 def get_user_skill(db: Session, user_id: int, skill_id: str) -> dict[str, Any] | None:
@@ -149,6 +150,9 @@ def get_skill_for_user(db: Session, user_id: int, skill_id: str | None) -> dict[
     shipped = get_skill(skill_id)
     if shipped:
         return dict(shipped, is_custom=False, editable=False)
+    public = get_public_skill(db, skill_id)
+    if public:
+        return public
     return get_user_skill(db, user_id, skill_id)
 
 

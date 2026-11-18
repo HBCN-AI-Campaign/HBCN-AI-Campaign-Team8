@@ -4,11 +4,11 @@ import {beforeEach,expect,it,vi} from 'vitest'
 import {SkillPanel} from '@/assistant/SkillPanel'
 import {collaborationApi,type LibrarySkill,type SkillDetail} from '@/assistant/collaboration'
 
-vi.mock('@/assistant/collaboration',()=>({collaborationApi:{library:vi.fn(),skill:vi.fn(),exportSkill:vi.fn()}}))
+vi.mock('@/assistant/collaboration',()=>({collaborationApi:{skillPublications:vi.fn(),library:vi.fn(),skill:vi.fn(),exportSkill:vi.fn()}}))
 
 const skill:SkillDetail={id:'personal-amount',name:'金额核对',desc:'核对金额字段',instructions:'先读金额，再核对币种及单位。',version:'1',owner:'本人',license:'Internal',permissions:[],editable:true,revision:1}
 const row:LibrarySkill={...skill,source:'本人维护',installed:true,update_available:false}
-beforeEach(()=>vi.resetAllMocks())
+beforeEach(()=>{vi.resetAllMocks();vi.mocked(collaborationApi.skillPublications).mockResolvedValue({items:[],pending_count:0,can_review:false})})
 function mount(){
   return render(<ConfigProvider theme={{token:{motion:false}}}><App><SkillPanel inline open disabled={false} onClose={()=>{}} onSelect={()=>{}} onChanged={async()=>{}}/></App></ConfigProvider>)
 }

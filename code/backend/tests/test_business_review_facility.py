@@ -41,6 +41,17 @@ def prepare(task,receipt):
 
 
 class BusinessFacilityTests(unittest.TestCase):
+    def test_live_assessment_uses_case_names_even_when_drawdown_has_no_name(self):
+        task,receipt=fixture()
+        task.customer_name_zh='甲公司';task.customer_name_en='ALPHA COMPANY'
+        task.borrower='display only'
+        task.documents[1].fields['borrower']=None
+        receipt[1]['fields'][0].update(value=None,status='missing')
+        context=prepare(task,receipt).facility_assessment
+        self.assertEqual(context.status,'ready')
+        self.assertEqual(context.borrower,'ALPHA COMPANY')
+        self.assertFalse(any('提款指令借款人尚未核实' in text for text in context.issues))
+
     def test_registered_alias_and_allocation_use_exact_decimal_and_cite_each_page(self):
         task,receipt=fixture();snapshot=prepare(task,receipt)
         context=snapshot.facility_assessment

@@ -103,6 +103,8 @@ class FacilityContextIn(BaseModel):
     documents: list[DocumentIn]
     facility_selection: FacilitySelection | None = None
     borrower: str | None = None
+    customer_name_zh: str | None = None
+    customer_name_en: str | None = None
     drawdown_currency: str | None = None
     drawdown_amount: TaskMoney | None = None
 

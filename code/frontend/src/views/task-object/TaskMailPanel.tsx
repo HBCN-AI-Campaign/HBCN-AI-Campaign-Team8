@@ -60,6 +60,7 @@ export default function TaskMailPanel({ code, review, onReviewRecorded, headless
     } finally { if (request === historyRequest.current) setHistoryLoading(false) }
   }
   const displayed = history ?? draft
+  const displayedVersion = history ?? snapshot?.current
   const readOnly = !snapshot?.can_edit || Boolean(history) || busy || historyLoading
   const localConflict = Boolean(dirty && snapshot && base?.expected_version_id !== (snapshot.current?.id ?? null))
   const showEditor = Boolean(snapshot?.current || history || writing)
@@ -100,8 +101,8 @@ export default function TaskMailPanel({ code, review, onReviewRecorded, headless
           value={history?.id} onChange={id => void selectHistory(id)}
           options={snapshot.versions.map(version => ({ value: version.id, label: `v${version.id} · ${version.origin === 'maker' ? '经办人编辑' : '流程AI同步'} · ${version.created_at}` }))} />
         </Space>
-        {snapshot.current && <p>当前邮件 v{snapshot.current.id} · 审核 #{snapshot.current.review_run_id ?? '未绑定'}</p>}
-        {snapshot.current?.changes_summary && <p className="task-mail-changes">{snapshot.current.changes_summary}</p>}
+        {displayedVersion && <p>{history ? '所选历史邮件' : '当前邮件'} v{displayedVersion.id} · 审核 #{displayedVersion.review_run_id ?? '未绑定'}</p>}
+        {displayedVersion?.changes_summary && <p className="task-mail-changes">{displayedVersion.changes_summary}</p>}
         {snapshot.review_record && !history && <Typography.Paragraph type="secondary">复核记录：邮件 v{snapshot.review_record.version_id} · 审核 #{snapshot.review_record.review_run_id} · 复核人ID {snapshot.review_record.actor_id} · {snapshot.review_record.created_at}</Typography.Paragraph>}
         </details>}
         {historyError && <Alert type="error" message={historyError} />}

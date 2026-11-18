@@ -184,7 +184,12 @@ def field_decisions(doc):
             confidence = None
         origin = 'human' if human else machine.get('value_origin') or (
             'ai' if machine.get('method') in {'vision', 'ocr_semantic', 'llm', 'sdk'} else 'code' if value is not None else 'unknown')
-        source = (getattr(doc, 'field_sources', None) or {}).get(key) or machine.get('source')
+        source = (getattr(doc, 'field_sources', None) or {}).get(key)
+        # A source for the machine's old value is not a source for a correction.
+        # Confirming the same selected value can still retain its original box.
+        machine_evidence_applies = not human or (selected_working and current == chosen)
+        if not source and machine_evidence_applies:
+            source = machine.get('source')
         # An explicit empty SDK reminder is not an older parser diagnostic.
         reminder = machine.get('reminder')
         if reminder is None:
@@ -196,7 +201,8 @@ def field_decisions(doc):
                 or machine.get('verification_status') or audit.get('status') or 'needs_review',
             confidence=None if human else confidence, confidence_source=None if human else machine.get('confidence_source'), source=source,
             reason=machine.get('reason') or '', reminder=reminder,
-            evidence_refs=machine.get('evidence_refs') or [], issues=machine.get('issues') or [],
+            evidence_refs=(machine.get('evidence_refs') or []) if machine_evidence_applies else [],
+            issues=machine.get('issues') or [],
             scope=machine.get('scope'), revision=machine.get('revision', 1),
             selected_candidate_id=machine.get('selected_candidate_id'),
             auto_adopted=not human and value not in (None, '', [], {}),

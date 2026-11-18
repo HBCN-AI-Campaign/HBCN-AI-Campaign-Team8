@@ -1,5 +1,5 @@
 import { AssistantLibrarySurface as Drawer } from './AssistantLibrarySurface'
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {Alert,Badge,Button,Empty,Input,List,Modal,Select,Space,Tabs,Tag,Timeline,Upload} from 'antd'
 import {ArrowLeftOutlined,FileTextOutlined,PlusOutlined,ReloadOutlined,UploadOutlined} from '@ant-design/icons'
 import {useAuthStore} from '@/stores/auth'
@@ -66,6 +66,7 @@ export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>v
 export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQueryShared}:{open:boolean;inline?:boolean;onClose:()=>void;sharedAvailable?:boolean;onQueryShared?:()=>void}){
  const [library,setLibrary]=useState('personal')
  const role=useAuthStore(state=>state.role)
+ const userId=useAuthStore(state=>state.userId)
  const {docs,loaded,loading,loadError,lastSynced,actionError,selected,setSelected,receiptDocument,uploadNotice,uploading,busy,pending,refresh,upload,mutate}=useKnowledgeDocuments(open&&library==='personal')
  const [query,setQuery]=useState(''),[scope,setScope]=useState<RagScope|'all'>('all'),[status,setStatus]=useState('all')
  const [uploadOpen,setUploadOpen]=useState(false),[uploadScope,setUploadScope]=useState<RagScope>('business_rules')
@@ -74,17 +75,21 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const [publicDocs,setPublicDocs]=useState<PublicRagDocument[]>([]),[workflowLoading,setWorkflowLoading]=useState(false),[workflowError,setWorkflowError]=useState('')
  const [workflowBusy,setWorkflowBusy]=useState(''),[rejecting,setRejecting]=useState<PublicRagSubmission|null>(null),[rejectReason,setRejectReason]=useState('')
  const [submitNotice,setSubmitNotice]=useState('')
+ const workflowRequest=useRef(0)
  async function refreshWorkflow(){
    if(!open)return
+   const request=++workflowRequest.current
    setWorkflowLoading(true);setWorkflowError('')
    try{
-     if(library==='approvals'&&role==='reviewer')setSubmissions(await ragApi.publicSubmissions())
-     else if(library==='personal'&&role==='operator')setMySubmissions(await ragApi.myPublicSubmissions())
-     else if(library==='shared')setPublicDocs(await ragApi.publicDocuments())
-   }catch(cause){setWorkflowError(failure(cause))}
-   finally{setWorkflowLoading(false)}
+     const reads:Promise<void>[]=[]
+     if(role==='reviewer')reads.push(ragApi.publicSubmissions().then(rows=>{if(request===workflowRequest.current)setSubmissions(rows)}))
+     if(library==='personal'&&(role==='operator'||role==='reviewer'))reads.push(ragApi.myPublicSubmissions().then(rows=>{if(request===workflowRequest.current)setMySubmissions(rows)}))
+     if(library==='shared')reads.push(ragApi.publicDocuments().then(rows=>{if(request===workflowRequest.current)setPublicDocs(rows)}))
+     await Promise.all(reads)
+   }catch(cause){if(request===workflowRequest.current)setWorkflowError(failure(cause))}
+   finally{if(request===workflowRequest.current)setWorkflowLoading(false)}
  }
- useEffect(()=>{void refreshWorkflow()},[open,library,role])
+ useEffect(()=>{void refreshWorkflow();return()=>{workflowRequest.current++}},[open,library,role,userId])
  useEffect(()=>{
    if(!open){setSource(null);setUploadOpen(false)}
  },[open])
@@ -117,21 +122,21 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
      {submitNotice&&<Alert type="success" showIcon closable message={submitNotice} onClose={()=>setSubmitNotice('')}/>}
      {library==='approvals'?<section className="kl-public-approvals">
        <div className="kl-search"><strong>公共资料申请</strong><Button aria-label="刷新待审批" icon={<ReloadOutlined/>} loading={workflowLoading} onClick={()=>void refreshWorkflow()}>刷新</Button></div>
-       <p className="hy-muted">批准后，原件复制到公共知识库；共享入库完成前不会发布。</p>
+       <p className="hy-muted">批准后，原件复制到公共知识库；公共入库完成前不会发布。</p>
        <List loading={workflowLoading} dataSource={submissions} locale={{emptyText:<Empty description="当前没有待审批申请"/>}} renderItem={item=><List.Item actions={[
          <Button key="source" onClick={()=>setSource({document_id:item.personal_document_id,document_name:item.title,reader_url:item.reader_url,source_url:item.source_url})}>查看原件</Button>,
          <Button key="reject" disabled={workflowBusy===item.submission_id} onClick={()=>{setRejecting(item);setRejectReason('')}}>退回</Button>,
-         <Button key="approve" type="primary" loading={workflowBusy===item.submission_id} onClick={async()=>{setWorkflowBusy(item.submission_id);setWorkflowError('');try{const done=await ragApi.approvePublic(item.submission_id);if(done.status!=='published'||!done.shared_document_id||done.content_sha256!==item.content_sha256)throw new Error('共享资料尚未完成入库或版本摘要不匹配，未发布');setSubmissions(rows=>rows.filter(row=>row.submission_id!==item.submission_id));await refreshWorkflow()}catch(cause){await refreshWorkflow();setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}}}>批准并发布</Button>,
+         <Button key="approve" type="primary" loading={workflowBusy===item.submission_id} onClick={async()=>{setWorkflowBusy(item.submission_id);setWorkflowError('');try{const done=await ragApi.approvePublic(item.submission_id);if(done.status!=='published'||!done.shared_document_id||done.content_sha256!==item.content_sha256)throw new Error('公共资料尚未完成入库或版本摘要不匹配，未发布');setSubmissions(rows=>rows.filter(row=>row.submission_id!==item.submission_id));await refreshWorkflow()}catch(cause){await refreshWorkflow();setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}}}>批准并发布</Button>,
        ]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={item.title} description={<><span>{ragScopeOptions.find(option=>option.value===item.scope)?.label||item.scope}</span><Tag color="gold">待审批</Tag><div>SHA-256：{item.content_sha256}</div><div>申请人编号：{item.applicant_id}</div></>}/></List.Item>}/>
      </section>:library==='shared'?<section className="kl-shared-library">
-       <h3>团队共享资料</h3>
+       <h3>团队公共资料</h3>
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
-       <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'共享知识库已连接':sharedAvailable===false?'共享知识库暂不可用':'共享知识库连接状态待确认'}/>
-       <p className="hy-muted">任务及协作会话查询共享资料；个人会话查询个人资料。实际范围会在输入区显示。</p>
+       <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'公共知识库已连接':sharedAvailable===false?'公共知识库暂不可用':'公共知识库连接状态待确认'}/>
+       <p className="hy-muted">任务及协作会话查询公共资料；个人会话查询个人资料。实际范围会在输入区显示。</p>
        <div className="kl-search"><span>已批准的公共资料</span><Button aria-label="刷新公共资料" icon={<ReloadOutlined/>} loading={workflowLoading} onClick={()=>void refreshWorkflow()}>刷新</Button></div>
        <List loading={workflowLoading} dataSource={publicDocs} locale={{emptyText:<Empty description="暂无已批准的公共资料"/>}} renderItem={item=><List.Item actions={[<Button key="source" disabled={item.status!=='published'} onClick={()=>setSource({document_id:item.document_id,document_name:item.title,reader_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/content`,source_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/source`})}>查看原文</Button>]}><List.Item.Meta title={item.title} description={<><Tag color={item.status==='published'?'green':'orange'}>{item.status==='published'?'已发布':'暂不可用'}</Tag><div>资料编号：{item.document_id}</div><div>版本 SHA-256：{item.content_sha256}</div></>}/></List.Item>}/>
-       {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询共享资料</Button>
-         : <p className="hy-muted">共享资料请在关联任务或协作会话中查询。</p>}
+       {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询公共资料</Button>
+         : <p className="hy-muted">公共资料请在关联任务或协作会话中查询。</p>}
      </section>:<>
      {!selected&&<p className="kl-library-description">管理你上传的个人资料。查询范围及会话成员可见性请查看助手输入区。</p>}
      {loadError&&<Alert type="error" message={loadError} action={<Button size="small" loading={loading} onClick={()=>void refresh()}>重新加载</Button>}/>}
@@ -149,7 +154,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        {detail.error&&<Alert type="error" message={detail.error}/>}
        {detail.state==='failed'&&!detail.error&&<Alert type="error" message="服务返回入库失败，但未提供具体原因。"/>}
        {needsQualityCheck(detail)&&<Alert type="warning" message={qualityReminder} description="检索内容可供参考，涉及原件图像或文字识别差异时请核对原文。"/>}
-       {role==='operator'&&<div className="kl-public-submit">
+       {(role==='operator'||role==='reviewer')&&<div className="kl-public-submit">
          {currentSubmission?.status==='pending'&&<Alert type="info" message="已提交公共库审批，等待 Checker 处理。"/>}
          {currentSubmission?.status==='publishing'&&<Alert type="info" message="Checker 正在发布，公共资料入库完成后才会开放检索。"/>}
          {currentSubmission?.status==='published'&&<Alert type="success" message="已发布到公共知识库。"/>}

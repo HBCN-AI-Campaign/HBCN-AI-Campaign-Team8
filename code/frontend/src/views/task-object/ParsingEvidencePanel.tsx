@@ -6,6 +6,7 @@ import type { DocumentOut, FieldSource, ParsedCandidate, ParsedField } from '@/t
 import { FieldRowsEditor, hasRowEditor, rowLabels } from '@/parsing/FieldRowsEditor'
 import { fieldValueText } from '@/parsing/fieldRowsText'
 import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
+import { goodsFieldSummary } from '@/parsing/goodsFieldSummary'
 import { reviewEvidenceRows, validReviewLocation } from './reviewEvidence'
 import './ParsingEvidencePanel.css'
 
@@ -174,6 +175,7 @@ function candidateEvidence(candidate: CandidateWithEvidence, row: FieldRow, docu
  *
  *  文案控制在 4 个字以内，好让这一列宽度固定、右对齐后成一竖条。 */
 function StatusTag({ row }: { row: FieldRow }) {
+  const goods = goodsFieldSummary(row.document, row.key, row.value, row.status)
   const autoAdopted = row.status === 'accepted' && row.machine.adoption_basis === 'auto_basic_field'
   const hint = autoAdopted
     ? '规则自动采信：原文可核、格式可过、无互相矛盾，所以直接落表，未经人工确认。可以直接修改，改动会留痕；真出错由后续规则和跨单据比对发现。'
@@ -184,8 +186,8 @@ function StatusTag({ row }: { row: FieldRow }) {
         : undefined
   return (
     <Tooltip title={hint}>
-      <Tag color={PASSED_STATUSES.includes(row.status) ? 'success' : 'warning'}>
-        {autoAdopted ? '自动采信'
+      <Tag color={goods ? 'processing' : PASSED_STATUSES.includes(row.status) ? 'success' : 'warning'}>
+        {goods ? goods.partial ? '部分识别' : '明细有值' : autoAdopted ? '自动采信'
           : row.status === 'verified' && row.sourceLabel === 'AI' ? 'AI已核对' : statusLabels[row.status] ?? row.status}
       </Tag>
     </Tooltip>
@@ -311,8 +313,9 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
   const [open, setOpen] = useState(false)
   const pending = needsReview(row)
   const empty = value == null || value === ''
+  const goods = goodsFieldSummary(row.document, row.key, value, row.status)
   const flat = fieldValueText(row.key, value).replace(/\s*\n+\s*/g, ' · ')
-  const summary = empty ? '（空）' : flat.length > 64 ? `${flat.slice(0, 64)}…` : flat
+  const summary = goods?.text ?? (empty ? '（空）' : flat.length > 64 ? `${flat.slice(0, 64)}…` : flat)
   // 展开后只放两样：落表的值框、下面一段判定说明。
   // 判定说明 = 判定原因 + 提醒（模型给的两段解释拼成一段），都没有时才回落到未核实原因码，
   // 免得这一块空着让人以为"没问题"。不去堆标签，业务员看一段话就够。
@@ -345,7 +348,7 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
           ? <ExclamationCircleFilled style={{ color: 'var(--amber)' }} />
           : <CheckCircleFilled style={{ color: 'var(--green)' }} />}
         <span className="field-row-label">{row.label}</span>
-        <span className={`field-row-value${empty ? ' field-row-value-empty' : ''}`}>{summary}</span>
+        <span className={`field-row-value${empty && !goods ? ' field-row-value-empty' : ''}`}>{summary}</span>
         {dirty && <Tag color="processing" className="field-row-dirty">待保存</Tag>}
         <span className="field-row-status"><StatusTag row={row} /></span>
         <span className="field-row-source"><SourceNote row={row} /></span>
@@ -357,9 +360,10 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
               两块并排，值再长也不会把定位按钮挤到看不见的地方。 */}
           <div className="field-row-main">
             <div className="field-row-value-box">
+              {goods && <Typography.Text type="secondary">{goods.text}；概要未填单值，请按货物明细逐项核对。</Typography.Text>}
               {/* 空值也是合法结果（例如"汇款附言为空"），所以空着也要能填，不能显示成只读文字。 */}
               {canSave ? <FieldValueEditor row={row} value={value} onChange={onDraft} />
-                : <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value) || '（空）'}</div>}
+                : !goods && <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value) || '（空）'}</div>}
             </div>
             <div className="field-row-locate">
               {row.document.pdf_file && <Button size="small" block

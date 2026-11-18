@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, status
 
 from .. import models
-from .transaction_groups import SUPPORT, _supported_document_ids
+from .transaction_groups import SUPPORT, _supported_document_ids, maker_material_basis
 from .verifications import field_decisions
 
 
@@ -158,6 +158,7 @@ def update_receipt(task, selections, actor_id, *, confirm, latest_run=None):
         groups[payment_id]['association_status'] = 'supported'
         groups[payment_id]['reason'] = 'Maker已调整本次材料关联；关系仍以原件证据为准。'
         groups[payment_id]['association_source'] = 'maker'
+        groups[payment_id]['maker_material_basis'] = maker_material_basis(task, groups[payment_id])
     receipt['groups'] = list(groups.values())
     receipt['unassigned_document_ids'] = sorted(
         doc.id for doc in task.documents

@@ -39,7 +39,7 @@ describe('识别字段写入能力', () => {
       expect(screen.queryByRole('button', { name: /^确\s*认$/ })).toBeNull()
       expect(screen.queryByText('待保存')).toBeNull()
       expect(screen.queryByText(/改完点确认/)).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: '查看原件' }))
+      fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
       fireEvent.click(screen.getByRole('button', { name: '查看相关核对' }))
       expect(locate).toHaveBeenCalledOnce(); expect(related).toHaveBeenCalledOnce()
     },

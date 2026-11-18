@@ -154,11 +154,11 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
                 pdf_file=d.pdf_file, field_sources=sources,
             )
         )
-    from ..parsing.facility import attach_facility_context
+    from ..parsing.facility import attach_facility_context, task_facility_request
     try:
         attach_facility_context(task.documents,
             payload.facility_selection.model_dump() if payload.facility_selection else None,user.id,
-            payload.model_dump(mode='json', include={'borrower','drawdown_currency','drawdown_amount'}))
+            task_facility_request(task))
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from None
     db.add(task)

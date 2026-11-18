@@ -72,7 +72,8 @@ describe('shared formal mail', () => {
   })
 
   it('shows the historical body and its old review without changing the maker draft', async () => {
-    vi.mocked(api.version).mockResolvedValue({ ...version, body: 'Old immutable mail', reviews: [{
+    vi.mocked(api.version).mockResolvedValue({ ...version, body: 'Old immutable mail',
+      changes_summary: '此历史版本补充了发票说明', reviews: [{
       id: 2, version_id: 7, review_run_id: 9, actor_id: 3, created_at: '2026-11-04', input_hash: 'inputs', findings_hash: 'findings',
     }] })
     render(<TaskMailPanel code="ISOLATED" />)
@@ -82,6 +83,8 @@ describe('shared formal mail', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '查看邮件旧版本' }))
     fireEvent.click(await screen.findByText(/v7 · 经办人编辑/, { selector: '.ant-select-item-option-content' }))
     await waitFor(() => expect(body().value).toBe('Old immutable mail'))
+    expect(screen.getByText('此历史版本补充了发票说明')).toBeTruthy()
+    expect(screen.queryByText(version.changes_summary)).toBeNull()
     expect(body().readOnly).toBe(true)
     expect(screen.getByText(/复核人ID 3/)).toBeTruthy()
     expect(api.save).not.toHaveBeenCalled()

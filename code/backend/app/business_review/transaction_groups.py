@@ -141,6 +141,46 @@ def _unassigned_document_ids(documents, groups):
                   if d['type_code'] in SUPPORT and d['doc_id'] not in assigned)
 
 
+def maker_material_basis(task, group):
+    """Bind a choice to originals, not mutable OCR working values or sources."""
+    selected = _supported_document_ids(group)
+    rows = []
+    for doc in task.documents:
+        if doc.id in selected:
+            rows.append({'doc_id': doc.id, 'type_code': getattr(doc.type_code, 'value', doc.type_code),
+                         'pdf_file': getattr(doc, 'pdf_file', None)})
+    if {row['doc_id'] for row in rows} != selected:
+        return None
+    return sorted(rows, key=lambda row: row['doc_id'])
+
+
+def _saved_maker_groups(task, saved, previous_run=None):
+    if not isinstance(saved, dict) or saved.get('status') not in {
+            'awaiting_confirmation', 'confirmed', 'saved', 'reviewing'}:
+        return {}
+    groups = {}
+    prior = ((getattr(previous_run, 'decision_model', None) or {}).get('transaction_groups') or {})
+    previous_groups = {g.get('payment_doc_id'): g for g in prior.get('groups') or []
+                       if g.get('association_source') == 'maker'}
+    for group in (saved.get('receipt') or {}).get('groups') or []:
+        if group.get('association_source') != 'maker':
+            continue
+        current = maker_material_basis(task, group)
+        original = group.get('maker_material_basis')
+        previous = previous_groups.get(group.get('payment_doc_id'))
+        if (original is None and previous is not None
+                and _supported_document_ids(previous) == _supported_document_ids(group)):
+            original = previous.get('maker_material_basis')
+        # Old pending doc_codes also include field refreshes, so they cannot
+        # establish that an original changed. Existing IDs remain the legacy
+        # selection; bind their current originals for subsequent reuse.
+        if current is not None and (original is None or original == current):
+            selected = deepcopy(group)
+            selected['maker_material_basis'] = current
+            groups[group['payment_doc_id']] = selected
+    return groups
+
+
 def _relation_document_ids(raw_relation, documents):
     """Resolve exact authorized document codes without inferring a relationship."""
     if not isinstance(raw_relation, dict):
@@ -214,7 +254,16 @@ def resolve_groups(task, *, run_models, previous_run=None):
                'execution_status': 'not_run',
                'unassigned_document_ids': _unassigned_document_ids(payload['documents'], [])}
     saved = getattr(task, 'association_data', None)
-    if (isinstance(saved, dict) and saved.get('input_basis') == basis
+    maker_groups = _saved_maker_groups(task, saved, previous_run)
+    payment_ids = {d['doc_id'] for d in payload['documents'] if d['type_code'] == 'PAYMENT_INSTRUCTION'}
+    if maker_groups and set(maker_groups) == payment_ids:
+        receipt.update(groups=list(maker_groups.values()), execution_status='completed',
+                       unassigned_document_ids=_unassigned_document_ids(payload['documents'], maker_groups.values()))
+        return receipt
+    saved_groups = ((saved or {}).get('receipt') or {}).get('groups') or []
+    invalid_maker = any(g.get('association_source') == 'maker' and g.get('payment_doc_id') not in maker_groups
+                        for g in saved_groups)
+    if (not invalid_maker and isinstance(saved, dict) and saved.get('input_basis') == basis
             and isinstance(saved.get('receipt'), dict)
             and saved.get('status') in {'awaiting_confirmation', 'confirmed', 'saved', 'reviewing'}):
         return restore_legacy_relation_ids(saved['receipt'], payload['documents'])
@@ -227,7 +276,7 @@ def resolve_groups(task, *, run_models, previous_run=None):
                 'reminder': [], 'evidence_refs': [], 'source_verification': 'not_independently_verified'}]
         return receipt
     old = ((getattr(previous_run, 'decision_model', None) or {}).get('transaction_groups') or {})
-    if old.get('version') == VERSION and old.get('input_basis') == basis and old.get('execution_status') == 'completed':
+    if not maker_groups and not invalid_maker and old.get('version') == VERSION and old.get('input_basis') == basis and old.get('execution_status') == 'completed':
         return {**restore_legacy_relation_ids(old, payload['documents']), 'reused_from_run_id': previous_run.id}
     if not run_models:
         receipt['groups'] = [{'scope_id': 'payment:' + d['doc_code'],
@@ -236,6 +285,8 @@ def resolve_groups(task, *, run_models, previous_run=None):
             'reason': '本轮未执行材料关联，无可复用的同版本关系',
             'reminder': [], 'evidence_refs': [], 'source_verification': 'not_independently_verified'}
             for d in payload['documents'] if d['type_code'] == 'PAYMENT_INSTRUCTION']
+        receipt['groups'] = [maker_groups.get(g['payment_doc_id'], g) for g in receipt['groups']]
+        receipt['unassigned_document_ids'] = _unassigned_document_ids(payload['documents'], receipt['groups'])
         return receipt
     try:
         result = run_business_analysis('field_resolution', payload)
@@ -310,6 +361,10 @@ def resolve_groups(task, *, run_models, previous_run=None):
     # Failed inference still produces an explicit unresolved group, not a stop.
     receipt['unassigned_document_ids'] = _unassigned_document_ids(
         payload['documents'], receipt['groups'])
+    if maker_groups:
+        receipt['groups'] = [maker_groups.get(group.get('payment_doc_id'), group)
+                             for group in receipt['groups']]
+        receipt['unassigned_document_ids'] = _unassigned_document_ids(payload['documents'], receipt['groups'])
     return receipt
 
 
@@ -341,10 +396,11 @@ def scope_findings(task, findings, receipt):
             # Shared facility facts remain context, never an invented payment link.
             shared = {i for i, d in docs.items() if getattr(d.type_code, 'value', d.type_code) == 'FACILITY_LETTER'}
             relevant_candidates = {i for i in candidates if getattr(docs[i].type_code, 'value', docs[i].type_code) in types}
-            ambiguous = bool(relevant_candidates or group.get('unmatched_references') or group.get('invalid_relations') or
+            maker_selected = group.get('association_source') == 'maker'
+            ambiguous = not maker_selected and bool(relevant_candidates or group.get('unmatched_references') or group.get('invalid_relations') or
                 group.get('technical_error') or not selected.intersection(
                 {i for i, d in docs.items() if getattr(d.type_code, 'value', d.type_code) in SUPPORT}))
-            visible = selected | candidates | shared
+            visible = selected | shared if maker_selected else selected | candidates | shared
             if ambiguous:
                 # All alternatives stay available; no first-contract fallback.
                 visible |= {i for i, d in docs.items() if getattr(d.type_code, 'value', d.type_code) in SUPPORT}
@@ -357,6 +413,10 @@ def scope_findings(task, findings, receipt):
                          '未匹配/矛盾引用不能消失，须逐题说明这些引用是否影响当前比较及原因。'
                          '关联疑虑影响本题时保留needs_review及missing_evidence；'
                          '能独立判断的项目继续。其他组材料只可用于核对归属，不自动并入本组。'}
+            if maker_selected:
+                scope['instruction'] = ('这是经办人选定的材料比较范围；仅比较本组材料及共享授信/提款上下文。'
+                    '人工选择不证明主体、金额、编号或条款一致，仍逐项审核本组真实矛盾。'
+                    '其他组材料只能用于核对归属，不得用于本组金额、收款人或条款的实质比较。')
             instance = deepcopy(finding)
             rule = registry.get(finding['rule_id'])
             if rule:

@@ -53,16 +53,30 @@ def summary_section(findings):
         reason = finding.get('reason') or finding.get('why') or '尚无具体判断说明'
         # review_issue is a category, not a shared business cause identity.
         explicit_key = finding.get('summary_issue_key') or review.get('summary_issue_key')
-        key = ('issue', explicit_key) if isinstance(explicit_key, str) and explicit_key else (
-            'statement', status, reason, tuple(actions))
-        risk = finding.get('risk_level') if finding.get('risk_level') in RISK_RANK else None
+        issue_reason = finding.get('summary_issue_reason') or review.get('summary_issue_reason')
+        missing_cause = status == 'needs_review' and (
+            finding.get('review_issue') or review.get('review_issue')) == 'missing_evidence'
+        scope = (finding.get('transaction_scope') or {}).get('payment_doc_id')
         fid = finding.get('finding_id') or finding.get('rule_id')
+        subrules = finding.get('subrule_results') or review.get('subrule_results') or []
+        independent_risk = (status == 'fail' or finding.get('hard_rule_difference') or finding.get('automation_blocked')
+            or any(isinstance(subrule, dict) and subrule.get('status') == 'fail' for subrule in subrules))
+        key = ('finding', fid) if independent_risk else (
+            ('issue', scope, explicit_key.strip()) if missing_cause and isinstance(explicit_key, str) and explicit_key.strip()
+            and isinstance(issue_reason, str) and issue_reason.strip()
+            else ('statement', scope, status, reason, tuple(actions)))
+        risk = finding.get('risk_level') if finding.get('risk_level') in RISK_RANK else None
         if key not in items:
             items[key] = {'key': fid, 'title': finding.get('rule_name') or finding.get('rule_id') or '检查项',
-                'reason': reason, 'actions': actions, 'finding_ids': [], 'status': status, 'risk_level': risk}
+                'reason': reason, 'actions': actions, 'finding_ids': [], 'affected_checks': [],
+                'status': status, 'risk_level': risk}
+            if key[0] == 'issue' and isinstance(issue_reason, str) and issue_reason.strip():
+                items[key]['reason'] = issue_reason.strip()
         item = items[key]
         if fid not in item['finding_ids']:
             item['finding_ids'].append(fid)
+            item['affected_checks'].append({'finding_id': fid,
+                'name': finding.get('rule_name') or finding.get('rule_id') or '检查项'})
         if RISK_RANK.get(risk, 0) > RISK_RANK.get(item['risk_level'], 0):
             item['risk_level'] = risk
         if status == 'fail':

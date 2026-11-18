@@ -4,9 +4,10 @@ import {expect,it,vi} from 'vitest'
 import {SkillPanel} from '@/assistant/SkillPanel'
 import {collaborationApi,type LibrarySkill,type SkillDetail} from '@/assistant/collaboration'
 
-vi.mock('@/assistant/collaboration',()=>({collaborationApi:{library:vi.fn(),skill:vi.fn(),exportSkill:vi.fn()}}))
+vi.mock('@/assistant/collaboration',()=>({collaborationApi:{skillPublications:vi.fn(),library:vi.fn(),skill:vi.fn(),exportSkill:vi.fn()}}))
 
 it('keeps a late skill export attached to the skill it belongs to',async()=>{
+  vi.mocked(collaborationApi.skillPublications).mockResolvedValue({items:[],pending_count:0,can_review:false})
   const first:SkillDetail={id:'mine-a',name:'金额核对',desc:'金额技能',instructions:'金额核对指引',version:'1',owner:'本人',license:'Internal',permissions:[],editable:true,revision:1}
   const second:SkillDetail={...first,id:'mine-b',name:'币种核对',desc:'币种技能',instructions:'币种核对指引'}
   const catalog:LibrarySkill[]=[first,second].map(item=>({...item,source:'本人维护',installed:true,update_available:false}))

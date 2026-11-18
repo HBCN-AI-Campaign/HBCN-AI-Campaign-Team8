@@ -23,9 +23,9 @@ function material(value: string | null = '200', edited = true): DocumentOut {
 }
 
 function expand() { fireEvent.click(screen.getByRole('button', { name: '测试额度 展开' })) }
-function target(source: FieldSource = {}) {
+function target(source: FieldSource = {}, value: string | null = '200') {
   return { doc_code: 'SOURCE-ISOLATION', type_code: 'FACILITY_LETTER', field_key: 'amount',
-    pdf_file: 'synthetic.pdf', page: source.page, bbox: source.bbox }
+    pdf_file: 'synthetic.pdf', page: source.page, bbox: source.bbox, quote: value == null ? source.quote : value }
 }
 
 describe('更正后当前值来源与历史机器证据分离', () => {
@@ -33,9 +33,9 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     const locate = vi.fn()
     render(<ParsingEvidencePanel documents={[material(value)]} onLocate={locate} />)
     expand()
-    expect(screen.queryByRole('button', { name: '定位原文' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '查看原件' }))
-    expect(locate).toHaveBeenCalledExactlyOnceWith(target())
+    expect(screen.getAllByRole('button', { name: '查看原文' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
+    expect(locate).toHaveBeenCalledExactlyOnceWith(target({}, value))
     expect(screen.getByText('1 个字段 · 1 项待核实 · 1 项无法定位')).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: '无法定位（1）' }))
     expect(screen.getByRole('button', { name: '测试额度 收起' })).toBeTruthy()
@@ -48,7 +48,7 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     doc.field_sources = { amount: newSource }
     render(<ParsingEvidencePanel documents={[doc]} onLocate={locate} />)
     expand()
-    fireEvent.click(screen.getByRole('button', { name: '定位原文' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
     expect(locate).toHaveBeenCalledExactlyOnceWith(target(newSource))
     expect(screen.getByText('1 个字段 · 1 项待核实 · 0 项无法定位')).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: '无法定位（0）' }))
@@ -62,8 +62,8 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     else doc.field_sources = { amount: newSource } // Keep the existing unedited decision priority.
     render(<ParsingEvidencePanel documents={[doc]} onLocate={locate} />)
     expand()
-    fireEvent.click(screen.getByRole('button', { name: '定位原文' }))
-    expect(locate).toHaveBeenCalledExactlyOnceWith(target(oldSource))
+    fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
+    expect(locate).toHaveBeenCalledExactlyOnceWith(target(oldSource, '100'))
     expect(screen.getByText('1 个字段 · 1 项待核实 · 0 项无法定位')).toBeTruthy()
   })
 
@@ -74,12 +74,12 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     render(<ParsingEvidencePanel documents={[doc]} onLocate={locate} />)
     expand()
     const main = document.querySelector('.field-row-main') as HTMLElement
-    expect(within(main).queryByRole('button', { name: '定位原文' })).toBeNull()
-    expect(within(main).getByRole('button', { name: '查看原件' })).toBeTruthy()
+    expect(within(main).getAllByRole('button', { name: '查看原文' })).toHaveLength(1)
+    expect(within(main).getByRole('button', { name: '查看原文' })).toBeTruthy()
     fireEvent.click(screen.getByText('候选原文与来源（1）'))
     const evidence = document.querySelector('.field-row-candidate-evidence') as HTMLElement
     expect(within(evidence).getByText('原件旧值100')).toBeTruthy()
-    fireEvent.click(within(evidence).getByRole('button', { name: '定位原文' }))
+    fireEvent.click(within(evidence).getByRole('button', { name: '查看原文' }))
     expect(locate).toHaveBeenCalledExactlyOnceWith({ doc_code: doc.doc_code, type_code: doc.type_code,
       pdf_file: doc.pdf_file, page: oldSource.page, bbox: oldSource.bbox })
   })

@@ -2,6 +2,7 @@ import type { BusinessReviewRun, CheckResult, DocumentOut, FieldSource, TaskDeta
 import { typeLabel } from '@/utils'
 import { fieldValueText, moneyText } from '@/parsing/fieldRowsText'
 import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
+import { currentDocumentField, goodsFieldSummary } from '@/parsing/goodsFieldSummary'
 import { findingsForScopeWithChecks, highestRisk, riskLabels } from './reviewRisk'
 import { highestRuleBaseRisk, ruleIdsForScope } from './ruleBaseRisk'
 import PaymentReviewSummary from './PaymentReviewSummary'
@@ -57,11 +58,7 @@ function auditFor(doc: DocumentOut, key: string) {
   return (doc.fields?._parsing_current ?? doc.fields?._parsing)?.fields?.[key]
 }
 function valueFor(doc: DocumentOut, key: string): unknown {
-  const decision = doc.field_decisions?.[key]
-  if (decision && Object.prototype.hasOwnProperty.call(decision, 'value')) return decision.value
-  if (Object.prototype.hasOwnProperty.call(doc.fields ?? {}, key)) return doc.fields[key]
-  const audit = auditFor(doc, key)
-  return audit?.final_value ?? decision?.effective_value ?? audit?.effective_value ?? audit?.machine?.effective_value ?? audit?.machine?.value
+  return currentDocumentField(doc, key)
 }
 function labelFor(doc: DocumentOut, key: string) {
   const label = doc.type_code === 'PROFORMA_INVOICE' && key === 'payee_bank_country'
@@ -73,6 +70,8 @@ function labelFor(doc: DocumentOut, key: string) {
 }
 function textFor(doc: DocumentOut, key: string) {
   const value = valueFor(doc, key)
+  const goods = goodsFieldSummary(doc, key, value)
+  if (goods) return goods.text
   if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '未识别'
   return /^(amount|facility_amount|unit_price)$/.test(key) ? moneyText(value) : fieldValueText(key, value) || '未识别'
 }

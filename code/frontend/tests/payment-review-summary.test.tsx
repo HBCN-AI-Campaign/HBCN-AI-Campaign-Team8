@@ -4,6 +4,37 @@ import type { BusinessReviewFinding, BusinessReviewRun, DocumentOut } from '@/ty
 import PaymentReviewSummary, { partitionReview } from '@/views/task-object/PaymentReviewSummary'
 
 afterEach(cleanup)
+
+it('shows one common gap with affected checks and keeps both grouped and individual detail entries', () => {
+  const rows = [finding('effective', { rule_name: '合同生效条件', risk_level: 'medium' }),
+    finding('expiry', { rule_name: '合同有效期', risk_level: 'high' })]
+  const review = { is_current: true, findings: rows, review_summary: { sections: [{ key: 'general', items: [{
+    key: 'effective', reason: '缺少合同通用条款，相关检查暂无法完成。', finding_ids: ['effective', 'expiry'],
+    affected_checks: [{ finding_id: 'effective', name: '合同生效条件' }, { finding_id: 'expiry', name: '合同有效期' }],
+  }] }] } } as unknown as BusinessReviewRun
+  const onSelectFindings = vi.fn()
+  render(<PaymentReviewSummary documents={[]} review={review} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
+  expect(document.querySelectorAll('.prs-summary-point')).toHaveLength(1)
+  expect(screen.getByText(/影响 2 项检查/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /高风险 缺少合同通用条款/ }))
+  expect(onSelectFindings).toHaveBeenLastCalledWith(['effective', 'expiry'])
+  fireEvent.click(screen.getByRole('button', { name: '合同有效期' }))
+  expect(onSelectFindings).toHaveBeenLastCalledWith(['expiry'])
+  fireEvent.click(screen.getByRole('button', { name: '合同生效条件' }))
+  expect(onSelectFindings).toHaveBeenLastCalledWith(['effective'])
+  fireEvent.click(screen.getByRole('button', { name: '深度思考' }))
+  expect(onSelectFindings).toHaveBeenLastCalledWith([])
+})
+
+it('does not hide independent findings just because their displayed wording is identical', () => {
+  const rows = [finding('amount', { reason: '有实质差异', risk_level: 'high', transaction_scope: { payment_doc_id: 1 } }),
+    finding('entity', { reason: '有实质差异', risk_level: 'medium', transaction_scope: { payment_doc_id: 1 } })]
+  const onSelectFindings = vi.fn()
+  render(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
+  expect(screen.getAllByText('有实质差异')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: /中风险 有实质差异/ }))
+  expect(onSelectFindings).toHaveBeenLastCalledWith(['entity'])
+})
 const documents = [{ id: 1, doc_code: 'P1', type_code: 'PAYMENT_INSTRUCTION' },
   { id: 2, doc_code: 'P2', type_code: 'PAYMENT_INSTRUCTION' }] as DocumentOut[]
 function finding(id: string, extra: Record<string, unknown> = {}) {
@@ -58,10 +89,10 @@ it('identifies each payment with its own facts without repeating a field list', 
     { key: 'compliance', technical_count: 0, items: [{ key: 'c', title: 'c', reason: '需核实 c', finding_ids: ['b'], status: 'needs_review' }] },
   ] } } as unknown as BusinessReviewRun
   render(<PaymentReviewSummary documents={localDocuments} review={review} selectedDocumentId={null} />)
-  expect(screen.getByText('第1笔支付：付款方 A → 收款方 B，USD 1200。')).toBeTruthy()
+  expect(screen.getByText('第1笔支付：付款方 A → 收款方 B，USD 1200，用途未提供。')).toBeTruthy()
   expect(screen.queryByText(/当前材料信息/)).toBeNull()
-  expect(screen.getByText('第2笔支付：付款人未识别 → 收款人未识别，币种未识别 金额未识别。')).toBeTruthy()
-  expect(screen.getByText(/核对全案合规与制裁相关规则/)).toBeTruthy()
+  expect(screen.getByText('第2笔支付：付款人未识别 → 收款人未识别，币种未识别 金额未识别，用途未提供。')).toBeTruthy()
+  expect(screen.getByText(/^提款金额、币种及用途未提供。第1笔支付：/)).toBeTruthy()
   expect(screen.getAllByText('需核实 a')).toHaveLength(1)
 })
 it('uses current field decisions and cached parsing facts without inventing missing values', () => {
@@ -72,7 +103,7 @@ it('uses current field decisions and cached parsing facts without inventing miss
   ] as DocumentOut[]
   const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }), finding('b', { transaction_scope: { payment_doc_id: 2 } })]
   render(<PaymentReviewSummary documents={docs} review={summaryReview(rows)} selectedDocumentId={null} />)
-  expect(screen.getByText('第1笔支付：付款人未识别 → 当前收款人，CNY 850。')).toBeTruthy()
+  expect(screen.getByText('第1笔支付：付款人未识别 → 当前收款人，CNY 850，用途未提供。')).toBeTruthy()
   expect(screen.getByText('第2笔支付：另一付款人 → 另一收款人，EUR 600，用于设备货款。')).toBeTruthy()
   expect(screen.queryByText(/旧付款人|旧收款人/)).toBeNull()
 })
@@ -100,6 +131,58 @@ it('places the section explanation after its heading and before the detailed poi
   expect(heading!.compareDocumentPosition(description!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(description!.compareDocumentPosition(detailShortcut!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
+it('uses only explicitly linked current goods facts and retains their source instead of guessing a payment purpose', () => {
+  const docs = [...documents, { id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '钢卷' } },
+    { id: 4, doc_code: 'I1', type_code: 'PROFORMA_INVOICE', fields: { goods_or_service: '钢卷' } },
+    { id: 5, doc_code: 'C2', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '设备' } },
+    { id: 6, type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '不应泄入的旧货物' },
+      field_decisions: { goods_or_service: { value: null } } },
+    { id: 7, type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '未关联的货物' } },
+  ] as DocumentOut[]
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }), finding('b', { transaction_scope: { payment_doc_id: 2 } })]
+  render(<PaymentReviewSummary documents={docs} review={summaryReview(rows)} selectedDocumentId={null}
+    paymentMaterialIds={new Map([[1, [3, 4, 6, 999]], [2, [5]]])} />)
+  const first = screen.getByRole('button', { name: /第1笔支付/ })
+  const second = screen.getByRole('button', { name: /第2笔支付/ })
+  expect(first.textContent).toContain('商业合同、形式发票记载标的：钢卷')
+  expect(first.textContent).not.toMatch(/C1|I1/)
+  expect(first.textContent?.match(/钢卷/g)).toHaveLength(1)
+  expect(first.textContent).not.toContain('设备')
+  expect(second.textContent).toContain('商业合同记载标的：设备')
+  expect(second.textContent).not.toContain('钢卷')
+  expect(screen.queryByText(/不应泄入的旧货物|未关联的货物/)).toBeNull()
+})
+it('retains the payment purpose and different linked descriptions without deciding that they agree', () => {
+  const docs = [{ ...documents[0], fields: { purpose: '货款' } },
+    { id: 3, doc_code: 'C1', type_code: 'COMMERCIAL_CONTRACT', fields: { goods_or_service: '钢卷' } },
+    { id: 4, doc_code: 'I1', type_code: 'PROFORMA_INVOICE', fields: { goods_or_service: '设备' } },
+  ] as DocumentOut[]
+  render(<PaymentReviewSummary documents={docs} review={summaryReview([finding('a', { transaction_scope: { payment_doc_id: 1 } })])}
+    selectedDocumentId={null} paymentMaterialIds={new Map([[1, [3, 4]]])} />)
+  const text = screen.getByRole('button', { name: /第1笔支付/ }).textContent
+  expect(text).toContain('用于货款')
+  expect(text).toContain('商业合同记载标的：钢卷；形式发票记载标的：设备')
+  expect(text).not.toMatch(/一致|确认购买/)
+})
+it('puts actual drawdown and each payment ahead of compliance issues without combining their amounts', () => {
+  const docs = [{ id: 3, type_code: 'DRAWDOWN_INSTRUCTION', fields: { borrower: '借款方 A', currency: 'CNY', amount: '12000000', purpose: '营运资金' } },
+    { ...documents[0], fields: { remitter_name: '付款方 A', payee: '收款方 B', currency: 'CNY', amount: '400000', purpose: '货款' } },
+    { ...documents[1], fields: { remitter_name: '付款方 A', payee: '收款方 C', currency: 'USD', amount: '5000' } },
+  ] as DocumentOut[]
+  const onSelectFindings = vi.fn()
+  const review = { is_current: true, findings: [finding('risk', { dimension: 'E', risk_level: 'medium' })], review_summary: { sections: [
+    { key: 'compliance', items: [{ key: 'risk', reason: '真实合规缺证', finding_ids: ['risk'] }] },
+  ] } } as unknown as BusinessReviewRun
+  render(<PaymentReviewSummary documents={docs} review={review} selectedDocumentId={null} onSelectFindings={onSelectFindings} />)
+  const heading = screen.getByRole('button', { name: /全案合规/ })
+  expect(heading.textContent).toContain('本次提款：借款方 A，CNY 12000000，用于营运资金')
+  expect(heading.textContent).toContain('第1笔支付：付款方 A → 收款方 B，CNY 400000，用于货款')
+  expect(heading.textContent).toContain('第2笔支付：付款方 A → 收款方 C，USD 5000，用途未提供')
+  expect(heading.textContent).not.toMatch(/合计|合规通过|流动资金贷款/)
+  expect(screen.getByRole('button', { name: /中风险 真实合规缺证/ })).toBeTruthy()
+  fireEvent.click(heading)
+  expect(onSelectFindings).toHaveBeenCalledWith(['risk'])
+})
 it('uses actual server associations when selecting a supporting material', () => {
   const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } }),
     finding('b', { transaction_scope: { payment_doc_id: 2 } })]
@@ -116,6 +199,17 @@ it('does not assign a current risk to an old result or an AI execution failure',
   rerender(<PaymentReviewSummary documents={documents} review={summaryReview(rows, false)} selectedDocumentId={null} />)
   expect(document.querySelector('.prs-risk')).toBeNull()
   expect(screen.getByRole('status').textContent).toContain('上次审核结果')
+})
+it('distinguishes a pending read from an empty review without hiding existing results', () => {
+  const { rerender } = render(<PaymentReviewSummary documents={documents} review={null} selectedDocumentId={null} refreshing />)
+  expect(screen.getByText('正在读取审核结果…')).toBeTruthy()
+  expect(screen.queryByText('尚无审核结果。')).toBeNull()
+  rerender(<PaymentReviewSummary documents={documents} review={null} selectedDocumentId={null} />)
+  expect(screen.getByText('尚无审核结果。')).toBeTruthy()
+  const rows = [finding('a', { transaction_scope: { payment_doc_id: 1 } })]
+  rerender(<PaymentReviewSummary documents={documents} review={summaryReview(rows)} selectedDocumentId={null} refreshing />)
+  expect(screen.getByText('需核实 a')).toBeTruthy()
+  expect(screen.queryByText('正在读取审核结果…')).toBeNull()
 })
 it('retains incomplete execution without declaring the review clean', () => {
   const review = { is_current: true, findings: [finding('a')], review_summary: {

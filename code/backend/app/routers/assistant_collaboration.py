@@ -31,6 +31,7 @@ assistant_user = Depends(require_role(models.Role.REVIEWER, models.Role.OPERATOR
 
 @router.get("/skill-library", response_model=list[AssistantLibrarySkillOut], dependencies=[assistant_user])
 def skill_library(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    from ..assistant_skill_publications import list_public_skills
     installed = {row.skill_id: row for row in db.query(AssistantUserSkill).filter_by(user_id=user.id)}
     result = []
     for skill in list_skills():
@@ -46,6 +47,12 @@ def skill_library(db: Session = Depends(get_db), user: models.User = Depends(get
             "source": "个人技能 · 仅自己可见", "installed": saved is not None,
             "update_available": bool(saved and (saved.version != skill['version'] or saved.content_hash != skill_content_hash(skill))),
             "is_custom": True, "editable": True,
+        })
+    for skill in list_public_skills(db):
+        saved = installed.get(skill['id'])
+        result.append({key: value for key, value in skill.items() if key != 'instructions'} | {
+            'source': '经Checker审批 · 公共技能', 'installed': saved is not None,
+            'update_available': False,
         })
     return result
 

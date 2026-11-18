@@ -359,7 +359,8 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                     '\n本规则绑定了指定版本的已发布公共资料。以下资料仅用于本规则；'
                     '不得改用全库搜索结果或其他版本，也不得把公共资料当作客户原件事实。'
                     '按资料用途、适用范围和原文片段分析；引用时说明资料名称、页码及相关内容；'
-                    '若片段不足以支持结论，保留具体未决点。资料回执：' +
+                    '若资料为制裁名单或其他完整目录，返回的检索片段不是完整名单；未命中或片段未出现某主体，不等于已确认其不在名单。'
+                    '只有完整且可核验的名单范围足以支持时，才作确定排除结论；否则保留具体未决点并说明实际覆盖范围。资料回执：' +
                     json.dumps(binding['_resolved_data_dependencies'], ensure_ascii=False))
             baseline = {**(baseline or {}), 'level': binding['importance']}
         if note := _RULE_INTERPRETATION_NOTES.get(finding['rule_id']):
@@ -478,9 +479,10 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
     base = {'task_id': getattr(task, 'id', None), 'task_version': input_fingerprint(task),
             'case_customer_identity': case_customer_identity(task),
             'case_customer_context': 'case_customer_identity是经办人建单填写的本次客户号与中英文名称，独立于OCR及FOL原件。'
-                '在适用的主体/名称比对项中，将已填写的客户名称与FOL借款人原文独立核对，保留中英文同一主体的语义判断；'
-                '不得用FOL识别值反填建单输入后自己与自己比对，也不能把经办人填写当作原件引文。'
-                '未填写的历史case不虚构该输入，其余原有主体比对照常执行。',
+                '本次主体以case_customer_identity建单中英文为准；仅历史显式建单borrower带source=operator_case_input时按兼容值使用。'
+                '提款函未载客户姓名本身不要求补姓名；旧facility_context里仅因此产生的DRAWDOWN_BORROWER_UNRESOLVED不作为本次补件依据。'
+                '若原件确有与建单客户不一致姓名，保留真实矛盾；汇款人、买方等独立主体检查不变。'
+                '不得用FOL识别值反填建单输入后自己与自己比对，也不能把经办人填写当作原件引文。未填写的历史case不虚构该输入。',
             'document_index': [{'doc_code': doc['doc_code'], 'doc_id': doc['doc_id'],
                                 'type_code': doc['type_code']} for doc in documents],
             'shared_facility_context': [{'doc_code': doc['doc_code'], 'context': doc['facility_context']}

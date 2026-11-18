@@ -164,7 +164,6 @@ async def public_library_documents(db: Session = Depends(get_db)):
              dependencies=[assistant_user])
 async def submit_public_document(document_id: str, user: User = Depends(get_current_user),
                                 db: Session = Depends(get_db)):
-    _require_role(user, Role.OPERATOR)
     document_id = _id(document_id)
     personal = _rag_doc((await _request("GET", f"/api/v1/documents/{document_id}",
                                         user_id=user.id)).json())
@@ -196,9 +195,8 @@ async def submit_public_document(document_id: str, user: User = Depends(get_curr
     return serialize(row)
 
 
-@router.get("/public-submissions/mine", dependencies=[Depends(require_role(Role.OPERATOR))])
+@router.get("/public-submissions/mine", dependencies=[assistant_user])
 def my_public_submissions(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_role(user, Role.OPERATOR)
     return {"submissions": [serialize(row) for row in list_owned(db, user.id)]}
 
 

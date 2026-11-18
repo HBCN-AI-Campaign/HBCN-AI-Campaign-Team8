@@ -19,7 +19,7 @@ from decimal import Decimal
 from datetime import date, datetime
 from concurrent.futures import ThreadPoolExecutor
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 import httpx
 
@@ -44,10 +44,18 @@ class _FieldItem(_ResultItem):
 class _RuleItem(_ResultItem):
     status: Literal["pass", "fail", "needs_review", "not_applicable"]
     review_issue: Literal["missing_evidence", "complex_reasoning"] | None = None
+    summary_issue_key: str | None = None
+    summary_issue_reason: str | None = None
     risk_level: Literal["high", "medium", "low"] | None = None
     risk_reason: str | None = None
     related_fields: list[dict[str, Any]] = Field(default_factory=list)
     subrule_results: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator('summary_issue_key', 'summary_issue_reason', mode='before')
+    @classmethod
+    def optional_summary_text(cls, value):
+        # Display metadata must not invalidate an otherwise usable verdict.
+        return value.strip() or None if isinstance(value, str) else None
 
 
 OPERATIONS = {"field_resolution", "rule_review"}
@@ -151,6 +159,16 @@ def _business_instructions(operation: str) -> str:
         "Use review_issue='complex_reasoning' only when the necessary facts are available but a specific "
         "difficult semantic or multi-clause reasoning issue remains unresolved; explain that issue in reason. "
         "Otherwise review_issue=null. Technical or output-format failures are not complex reasoning. "
+        "For needs_review with missing_evidence caused solely by one missing source or fact, optionally return "
+        "summary_issue_key and summary_issue_reason. Use the same key only for the exact same missing source/fact "
+        "and applicable scope across checks; include the real document identity (or missing document type), "
+        "missing field/basis and transaction scope in the key. Keys must be stable across separate rule requests: "
+        "never include the current rule ID or a generic key such as missing_data. Return both fields together. "
+        "Write summary_issue_reason as one concise Chinese sentence stating what is missing and that the affected "
+        "checks cannot yet be completed, without a rule-specific explanation or changing any per-rule judgment. A missing sanctions list "
+        "is different from a missing bank-country field; two missing fields are different causes. "
+        "Do not provide these fields for fail, independent amount/entity contradictions, multiple independent gaps, "
+        "or uncertain common causes; use null instead. Never merge across payments or hide another risk. "
         "Write user-facing reason in concise Chinese: start with a clear conclusion, then the key difference or gap; one or two short sentences stating the key fact "
         "and conclusion, normally within 80 Chinese characters. "
         "Write reminder as one short actionable next step, normally within 50 Chinese characters, or empty when none is needed. "

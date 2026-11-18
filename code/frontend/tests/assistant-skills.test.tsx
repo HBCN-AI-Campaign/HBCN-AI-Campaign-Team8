@@ -7,7 +7,7 @@ import type { LibrarySkill, SkillDetail } from '@/assistant/collaboration'
 
 vi.mock('@/assistant/collaboration', async (original) => {
   const module = await original<typeof import('@/assistant/collaboration')>()
-  return { ...module, collaborationApi: { library: vi.fn(), skill: vi.fn(), createSkill: vi.fn(), updateSkill: vi.fn(), deleteSkill: vi.fn(), exportSkill: vi.fn(), installSkill: vi.fn(), uninstallSkill: vi.fn(), draftSkill: vi.fn() } }
+  return { ...module, collaborationApi: { skillPublications: vi.fn(), submitSkillPublication: vi.fn(), library: vi.fn(), skill: vi.fn(), createSkill: vi.fn(), updateSkill: vi.fn(), deleteSkill: vi.fn(), exportSkill: vi.fn(), installSkill: vi.fn(), uninstallSkill: vi.fn(), draftSkill: vi.fn() } }
 })
 const personal: SkillDetail = { id: 'personal-example', name: '我的币种核对', desc: '交叉检查币种差异', instructions: '读取材料、列出差异、交由有权人员确认。', version: '1.0.0', owner: '审核员', license: 'Internal', permissions: [], editable: true, revision: 1 }
 const builtin: LibrarySkill = { id: 'bill-check', name: '提单核对', desc: '梳理提单字段', version: '1.0.0', owner: '团队', license: 'Internal', permissions: [], source: '项目目录', installed: false, update_available: false, editable: false }
@@ -15,6 +15,7 @@ const mine: LibrarySkill = { ...personal, source: '本人维护', installed: tru
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(collaborationApi.skillPublications).mockResolvedValue({items:[],pending_count:0,can_review:false})
   let catalog:LibrarySkill[]=[builtin,mine]
   vi.mocked(collaborationApi.library).mockImplementation(async()=>catalog)
   let savedDetail=personal

@@ -25,6 +25,13 @@ export const businessResultSchema = {
             type: ['string', 'null'], enum: ['missing_evidence', 'complex_reasoning', null],
             description: '仅 needs_review 时标明原因：缺材料/依据用 missing_evidence；已有必要事实但复杂语义推理未解决用 complex_reasoning；其余留空。',
           },
+          summary_issue_key: {
+            type: ['string', 'null'],
+            description: '可选：仅单一缺证根因的needs_review使用；同一缺件/字段/基准及同一文档和支付范围才共享键。独立矛盾或多根因留空。',
+          },
+          summary_issue_reason: {
+            type: ['string', 'null'], description: '可选：一句中文说明该共同缺口，逐规则结论与风险仍分别保留。',
+          },
           risk_level: { type: ['string', 'null'], enum: ['high', 'medium', 'low', null] },
           risk_reason: { type: ['string', 'null'] },
           related_fields: { type: 'array', items: { type: 'object', properties: {

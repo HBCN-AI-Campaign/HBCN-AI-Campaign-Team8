@@ -2,31 +2,113 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from uuid import UUID
 
 import httpx
 
 from ..config import settings
+from ..assistant_contract import ASSISTANT_RAG_QUERY_MAX_CHARS
+from .verifications import field_decisions
 
 
 class DependencyUnavailable(ValueError):
     pass
 
 
-def _task_text(task) -> str:
-    values = []
-    for document in getattr(task, "documents", []) or []:
-        fields = getattr(document, "fields", None) or {}
-        for key, value in fields.items():
-            if key.startswith("_"):
-                continue
-            if isinstance(value, str):
-                values.append(f"{key}: {value}")
-            elif isinstance(value, (int, float)):
-                values.append(f"{key}: {value}")
-            elif isinstance(value, list):
-                values.extend(f"{key}: {item}" for item in value if isinstance(item, (str, int, float)))
-    return " ".join(values)
+_MAX_QUERIES = 4
+_PARTY_FIELDS = {
+    'borrower', 'remitter', 'payee', 'beneficiary', 'buyer', 'seller', 'shipper',
+    'consignee', 'applicant', 'supplier', 'payer', 'receiver', 'sender',
+    'notify_party', 'lender', 'name', 'name_local', 'short_name',
+    'bank', 'remitter_bank', 'payee_bank', 'beneficiary_bank', 'lender_branch',
+}
+_ROW_CONTAINERS = {'value', 'rows', 'items', 'borrowers', 'borrower_allocations', 'tranches'}
+_RETRIEVAL_NOTICE = (
+    '以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；'
+    '输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。'
+    '没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。'
+)
+
+
+def _fact_kind(key: str) -> str | None:
+    """Known lookup dimensions, never contract prose or all raw task fields."""
+    key = key.lower()
+    if key in _PARTY_FIELDS or (key.endswith('_name') and key.split('_')[0] in _PARTY_FIELDS):
+        return 'party'
+    if (key in {'country', 'region', 'jurisdiction', 'nationality', 'destination'}
+            or key.startswith('country_of_') or key.endswith(('_country', '_region', '_jurisdiction'))):
+        return 'jurisdiction'
+    if key == 'date' or key.endswith('_date'):
+        return 'date'
+    if key in {'currency', 'allowed_currencies'} or key.endswith('_currency'):
+        return 'currency'
+    if key in {'swift', 'bic', 'bank_code', 'swift_code', 'bic_code'} or key.endswith(('_bank_code', '_swift', '_bic')):
+        return 'bank_code'
+    return None
+
+
+def _lookup_facts(task) -> list[tuple[str, str]]:
+    from .service import case_customer_identity
+
+    facts, seen = [], set()
+
+    def add(path, kind, value):
+        if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+            return
+        text = re.sub(r'\s+', ' ', str(value)).strip()
+        identity = (kind, text)
+        if text and identity not in seen:
+            seen.add(identity)
+            facts.append((path, text))
+
+    def collect(path, key, value):
+        kind = _fact_kind(key)
+        if kind is None and key not in _ROW_CONTAINERS:
+            return
+        if kind and isinstance(value, (str, int, float)):
+            add(path, kind, value)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                collect(f'{path}[{index}]', key, item)
+        elif isinstance(value, dict):
+            # Typed rows may wrap values; source/candidate/audit text is not a
+            # current fact and must never reintroduce an edited-away old value.
+            for child_key, child in value.items():
+                if child_key in _ROW_CONTAINERS or _fact_kind(child_key):
+                    collect(f'{path}.{child_key}', key if child_key == 'value' else child_key, child)
+
+    for key, value in case_customer_identity(task).items():
+        if key != 'case_customer_no':
+            add(f'case.{key}', 'party', value)
+    for key in ('drawdown_date', 'drawdown_currency'):
+        collect(f'case.{key}', key, getattr(task, key, None))
+    for index, document in enumerate(getattr(task, 'documents', []) or []):
+        source = str(getattr(document, 'doc_code', None) or f'document[{index}]')
+        for key, decision in sorted(field_decisions(document).items()):
+            collect(f'{source}.{key}', key, decision['working_value'])
+    return facts
+
+
+def _dependency_queries(dependency: dict, task) -> tuple[list[str], int]:
+    """Pack whole current facts, not the first 4,000 chars of a whole case."""
+    base = '\n'.join(str(dependency.get(key) or '').strip() for key in ('purpose', 'applicability')).strip()
+    if not base or len(base) > ASSISTANT_RAG_QUERY_MAX_CHARS:
+        raise DependencyUnavailable('规则资料检索用途或适用条件为空或超出检索上限，未截断发送')
+    facts = _lookup_facts(task)
+    queries, current = [], base
+    for path, value in facts:
+        line = f'{path}: {value}'
+        if len(base) + 1 + len(line) > ASSISTANT_RAG_QUERY_MAX_CHARS:
+            raise DependencyUnavailable('单个当前待查主体或事实超出检索上限，未截断；本规则资料覆盖不足')
+        if len(current) + 1 + len(line) > ASSISTANT_RAG_QUERY_MAX_CHARS:
+            queries.append(current)
+            current = base
+        current += '\n' + line
+    queries.append(current)
+    if len(queries) > _MAX_QUERIES:
+        raise DependencyUnavailable('当前待查事实超过四次有限检索预算，未省略后续主体；本规则资料覆盖不足')
+    return queries, len(facts)
 
 
 def load_rule_data_dependency(dependency: dict, task) -> dict:
@@ -45,41 +127,59 @@ def load_rule_data_dependency(dependency: dict, task) -> dict:
     base = (settings.RAG_BASE_URL or "").rstrip("/")
     if not base or not settings.RAG_SERVICE_TOKEN:
         raise DependencyUnavailable("公共知识库服务未配置，绑定资料暂不可用")
-    query = " ".join(str(dependency.get(key) or "") for key in ("purpose", "applicability"))
-    query = f"{query} {_task_text(task)}".strip()
-    response = httpx.post(
-        f"{base}/api/v1/retrievals",
-        headers={"Authorization": f"Bearer {settings.RAG_SERVICE_TOKEN}", "Accept": "application/json"},
-        json={"query": query, "scope": "all", "top_k": 8, "document_ids": [document_id]},
-        timeout=settings.ASSISTANT_RAG_REQUEST_TIMEOUT,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    sources = payload.get("sources") if isinstance(payload, dict) else None
-    passages = []
-    used = 0
-    for source in sources if isinstance(sources, list) else []:
-        if not isinstance(source, dict):
-            continue
-        if str(source.get("document_id") or "") != document_id:
-            raise DependencyUnavailable("检索返回了未绑定的公共资料，未使用该结果")
-        if source.get("content_sha256") != expected_sha:
-            raise DependencyUnavailable("检索返回的公共资料版本与绑定版本不匹配")
-        text = str(source.get("content") or "").strip()
-        if not text:
-            continue
-        remaining = 12000 - used
-        if remaining <= 0:
-            break
-        text = text[:remaining]
-        page = source.get("page")
-        chunk_id = source.get("chunk_id")
-        passages.append({"page": page if type(page) is int and page > 0 else None,
-            "chunk_id": str(chunk_id) if chunk_id else None, "text": text,
-            "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()})
-        used += len(text)
+    queries, fact_count = _dependency_queries(dependency, task)
+    passages, seen, empty_queries, warnings = [], set(), [], []
+    used, output_limited = 0, False
+    for query_index, query in enumerate(queries, start=1):
+        response = httpx.post(
+            f"{base}/api/v1/retrievals",
+            headers={"Authorization": f"Bearer {settings.RAG_SERVICE_TOKEN}", "Accept": "application/json"},
+            json={"query": query, "scope": "all", "top_k": 8, "document_ids": [document_id]},
+            timeout=settings.ASSISTANT_RAG_REQUEST_TIMEOUT,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        sources = payload.get('sources') if isinstance(payload, dict) else None
+        if not isinstance(sources, list):
+            raise DependencyUnavailable('公共资料检索未返回有效片段列表')
+        if not any(isinstance(source, dict) and str(source.get('content') or '').strip() for source in sources):
+            empty_queries.append(query_index)
+        service_warnings = payload.get('warnings')
+        if isinstance(service_warnings, list):
+            warnings.extend(item for item in service_warnings if isinstance(item, str))
+        for source in sources:
+            if not isinstance(source, dict):
+                continue
+            if str(source.get('document_id') or '') != document_id:
+                raise DependencyUnavailable('检索返回了未绑定的公共资料，未使用该结果')
+            if source.get('content_sha256') != expected_sha:
+                raise DependencyUnavailable('检索返回的公共资料版本与绑定版本不匹配')
+            text = str(source.get('content') or '').strip()
+            if not text:
+                continue
+            raw_page, chunk_id = source.get('page'), source.get('chunk_id')
+            page = raw_page if type(raw_page) is int and raw_page > 0 else None
+            identity = (page, str(chunk_id or ''), text)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            remaining = 12000 - used
+            if len(text) > remaining:
+                output_limited = True
+                continue  # Do not turn a cut quotation into apparently full evidence.
+            passages.append({'page': page,
+                'chunk_id': str(chunk_id) if chunk_id else None, 'text': text,
+                'text_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest()})
+            used += len(text)
     if not passages:
-        raise DependencyUnavailable("绑定的公共资料中没有检索到可用片段")
+        raise DependencyUnavailable('绑定的公共资料中没有取得可用片段；未命中不能作为名单排除或规则通过依据')
+    notice = _RETRIEVAL_NOTICE
+    if empty_queries:
+        notice += '部分当前事实查询未取得片段，覆盖仍有缺口。'
+    if output_limited:
+        notice += '返回片段超过本轮证据预算，未截断引用，覆盖不完整。'
+    if warnings:
+        notice += '检索服务说明：' + '；'.join(dict.fromkeys(warnings))
     reader = f"/api/assistant/v1/rag/library/documents/{document_id}/content"
     return {
         "document_id": document_id,
@@ -88,7 +188,11 @@ def load_rule_data_dependency(dependency: dict, task) -> dict:
         "purpose": dependency["purpose"],
         "applicability": dependency["applicability"],
         "status": "loaded",
-        "passages": [{**passage, "source_url": f"{reader}?chunk_id={passage['chunk_id']}" if passage["chunk_id"] else reader,
+        "retrieval_coverage": {"query_count": len(queries), "effective_fact_count": fact_count,
+            "empty_query_indexes": empty_queries, "output_limited": output_limited,
+            "exhaustive": False},
+        "passages": [{**passage, "retrieval_notice": notice,
+                      "source_url": f"{reader}?chunk_id={passage['chunk_id']}" if passage["chunk_id"] else reader,
                       "reader_url": f"{reader}?chunk_id={passage['chunk_id']}" if passage["chunk_id"] else reader}
                      for passage in passages],
     }

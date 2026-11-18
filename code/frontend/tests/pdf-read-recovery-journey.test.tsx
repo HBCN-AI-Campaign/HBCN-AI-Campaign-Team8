@@ -140,7 +140,7 @@ describe('original read failure recovery through the real locator and Viewer', (
     expect(document.querySelector('canvas')).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: '下载原件' }))
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(fileA)
-    fireEvent.click(within(dialog).getByRole('button', { name: '下一份' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '下一份材料' }))
     await waitFor(() => expect(screen.getByTestId('selected-original').textContent).toBe(fileB))
     await screen.findByText(/加载 PDF 失败：PV09原件读取被拒绝 403/)
     expect(mocks.getDocument).toHaveBeenLastCalledWith(expect.objectContaining({ url: documentUrl(fileB) }))

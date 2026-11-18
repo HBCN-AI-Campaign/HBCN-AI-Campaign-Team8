@@ -412,6 +412,49 @@ class RetrievalDiagnosticsTests(unittest.TestCase):
         self.assertIn("retrieve_with_diagnostics", source)
         self.assertIn("[0]", source)
 
+    def test_enhanced_retrieval_passes_optional_document_filter(self):
+        document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
+        chunks = [{"document_id": document_id, "document_keyword": "名单",
+                   "content_sha256": "d" * 64, "content": "合成命中", "chunk_id": "c1"},
+                  {"document_id": "5f27ef56-1b3c-4a6f-9e20-b00a2619b2cc",
+                   "content_sha256": "e" * 64, "content": "其他资料不得返回", "chunk_id": "c2"}]
+        with patch.object(settings, "SERVICE_TOKEN", "test-only"), \
+             patch("app.main._retrieve_evidence", return_value=chunks) as retrieve:
+            response = TestClient(app).post("/api/v1/retrievals",
+                headers={"Authorization": "Bearer test-only"},
+                json={"query": "合成制裁名单查询", "document_ids": [document_id]})
+        self.assertEqual(response.status_code, 200, response.text)
+        retrieve.assert_called_once()
+        self.assertEqual(retrieve.call_args.kwargs["document_ids"], [document_id])
+        self.assertEqual(response.json()["sources"][0]["content_sha256"], "d" * 64)
+        self.assertEqual([source["document_id"] for source in response.json()["sources"]], [document_id])
+
+    def test_enhanced_retrieval_rejects_malformed_document_filter(self):
+        with patch.object(settings, "SERVICE_TOKEN", "test-only"):
+            response = TestClient(app).post("/api/v1/retrievals",
+                headers={"Authorization": "Bearer test-only"},
+                json={"query": "合成查询", "document_ids": ["not-a-uuid"]})
+        self.assertEqual(response.status_code, 422)
+
+    def test_postgres_document_filter_reaches_vector_and_lexical_channels(self):
+        from app.postgres_engine import PostgresEngine
+        document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
+        engine = object.__new__(PostgresEngine)
+        engine.vectors = Mock()
+        engine.vectors.similarity_search_with_score.return_value = []
+        engine._require_lexical_ready = Mock()
+        engine._lexical_retrieve = Mock(return_value=[])
+        engine.current_evidence_with_counts = Mock(return_value=([], {
+            "hidden_by_quality_gate": 0, "unverifiable_candidates": 0}))
+        with patch.object(settings, "RAG_SEARCH_MODE", "hybrid"), \
+             patch.object(settings, "EMBEDDING_MODEL", "test-embedding"):
+            engine.retrieve_with_diagnostics(query="名单核查", scope="all", top_k=8,
+                                             document_ids=[document_id])
+        vector_filter = engine.vectors.similarity_search_with_score.call_args.kwargs["filter"]
+        self.assertIn({"document_id": document_id}, vector_filter["$and"][1]["$or"])
+        engine._lexical_retrieve.assert_called_once_with(query="名单核查", scope="all", top_k=8,
+                                                        document_ids=[document_id])
+
     def test_authenticated_query_endpoint_reports_hidden_candidates_distinctly(self):
         with patch.object(settings, "SERVICE_TOKEN", "test-only"), \
                 patch("app.main.engine_kind", return_value="postgres"), \

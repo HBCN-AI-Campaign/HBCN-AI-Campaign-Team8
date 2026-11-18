@@ -38,6 +38,7 @@ from ..assistant_models import AssistantAudit, AssistantEvent, AssistantMember, 
 from ..assistant_contract import (ASSISTANT_RUN_TIMEOUT_SECONDS, CONTRACT_VERSION,
     AssistantContractOut, AssistantHTTPError, contract_info)
 from .assistant_collaboration import router as collaboration_router
+from .assistant_skill_publications import router as skill_publication_router
 
 router = APIRouter(
     tags=["assistant"],
@@ -46,6 +47,7 @@ router = APIRouter(
 )
 logger = logging.getLogger(__name__)
 router.include_router(collaboration_router)
+router.include_router(skill_publication_router)
 
 
 @router.get("/contract", response_model=AssistantContractOut)

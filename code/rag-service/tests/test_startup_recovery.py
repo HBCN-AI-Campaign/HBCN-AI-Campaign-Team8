@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, MetaData, String, Table, Text, create_engine, delete, insert, select, update
 
 from app.config import settings
-from app.embedding import EmbeddingError
+from app.embedding import EmbeddingError, EmbeddingRateLimitError
 from app.main import app, lifespan
 from app.postgres_engine import PostgresEngine
 
@@ -141,6 +141,41 @@ class StartupRecoveryTests(unittest.TestCase):
 
 
 class IngestionFailureTests(unittest.TestCase):
+    def test_rate_limit_failure_is_actionable_and_retry_reuses_saved_parse(self):
+        content = ("合成政策要求核对金额并保留原文依据。" * 12).encode()
+        document_id = str(uuid.uuid4())
+        report = {"status": "mechanically_checked", "policy_version": "document-quality-v3",
+            "parsed_sha256": "a" * 64, "report_sha256": "b" * 64, "unit_count": 1,
+            "blockers": [], "review_reasons": [],
+            "units": [{"index": 0, "page": 1, "retrieval_action": "include", "review_reasons": []}]}
+        pages = [{"page": 1, "text": content.decode()}]
+        with tempfile.TemporaryDirectory() as directory:
+            documents = SQLiteIngestionHarness(directory, document_id, content)
+            service = PostgresEngine.__new__(PostgresEngine)
+            service.documents = documents
+            service.chunks = documents.chunks
+            service.vectors = Mock()
+            service.vectors.add_documents.side_effect = [
+                EmbeddingRateLimitError("Embedding 返回 HTTP 429"), None,
+            ]
+
+            with patch.object(settings, "RAG_SEARCH_MODE", "vector"), \
+                    patch.object(settings, "CHUNK_SIZE", 32), patch.object(settings, "CHUNK_OVERLAP", 0), \
+                    patch("app.postgres_engine.extract_pages", return_value=pages) as extract, \
+                    patch("app.postgres_engine.assess_pages", return_value=report):
+                service.process(document_id)
+                failed = documents.get(document_id)
+                self.assertEqual(failed["state"], "failed")
+                self.assertIn("HTTP 429", failed["error"])
+                self.assertIn("原文件与已解析内容已保留", failed["error"])
+                self.assertEqual(len(failed["pages"]), 1)
+
+                service.process(document_id)
+
+            self.assertEqual(documents.get(document_id)["state"], "ready")
+            extract.assert_called_once()
+            self.assertEqual(service.vectors.add_documents.call_count, 2)
+
     def test_partial_vector_write_is_hidden_and_next_attempt_replaces_stale_generation(self):
         content = ("合成政策要求核对金额并保留原文依据。" * 12).encode()
         document_id = str(uuid.uuid4())

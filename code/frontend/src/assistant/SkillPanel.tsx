@@ -6,6 +6,7 @@ import { collaborationApi } from './collaboration'
 import type { LibrarySkill, SkillDetail, SkillInput } from './collaboration'
 import type {AssistantSkill} from './types'
 import './SkillPanel.css'
+import { SkillPublicationPanel } from './SkillPublicationPanel'
 
 interface Props {
   open: boolean; inline?: boolean; onClose: () => void; selectedId?: string; taskCode?: string
@@ -15,7 +16,7 @@ const skillIcons:Record<string,ReactNode>={'term-explain':<ReadOutlined/>, 'busi
 const failure = (cause: unknown) => cause instanceof Error ? cause.message : '技能操作失败，请重试'
 
 export function SkillPanel({ open, inline = false, onClose, selectedId, disabled, onSelect, onChanged }: Props) {
-  const { modal } = App.useApp()
+  const { modal, message } = App.useApp()
   const [items, setItems] = useState<LibrarySkill[]>([])
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<string[]>([])
@@ -131,6 +132,7 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
   return <>
     <Drawer inline={inline} title="技能库" width="min(520px, 100vw)" open={open} onClose={onClose} className="hy-skill-panel">
       <div className="hy-skill-controls"><Input.Search aria-label="搜索技能" placeholder="搜索用途、技能名称或维护人" value={query} onChange={(event) => setQuery(event.target.value)} allowClear /><Button aria-label="新建技能" type="primary" icon={<PlusOutlined />} disabled={busy} onClick={() => edit('new')}>新建技能</Button></div>
+      <SkillPublicationPanel revision={revision} onChanged={async () => { await onChanged(); setRevision(value => value + 1) }} />
       <Segmented aria-label="技能库范围" options={['我的技能', '公共技能库']} value={library} onChange={(value)=>{setLibrary(value);setCategory('全部');setExpanded([]);setDetail(null);detailRequest.current++;setFailedDetailId(null);setError('');if(mutationScope.current!==scope.current)setBusy(false)}} />
       <Segmented aria-label="技能分类" options={library==='我的技能'?['全部', '我的收藏', '我创建的']:['全部', '办公常用', '业务审核']} value={category} onChange={setCategory} />
       <p className="hy-skill-count">{catalogLoaded ? filtered.length : '—'} 个技能 · {library==='我的技能'?'个人版本和收藏的公共技能':'修改后保存为个人版本'}</p>
@@ -149,6 +151,7 @@ export function SkillPanel({ open, inline = false, onClose, selectedId, disabled
                   <Button size="small" type="text" aria-label={item.installed?'取消收藏':'收藏'} icon={item.installed?<StarFilled/>:<StarOutlined/>} disabled={busy} onClick={()=>void operate(()=>item.installed?collaborationApi.uninstallSkill(item.id):collaborationApi.installSkill(item.id))}>{item.installed?'取消收藏':'收藏'}</Button>
                   <Button size="small" type="text" icon={<EditOutlined/>} disabled={busy} onClick={()=>edit(detail)}>{detail.editable?'编辑':'修改为个人版'}</Button>
                   {detail.editable&&<Button size="small" type="text" danger disabled={busy} onClick={()=>remove(detail)}>删除</Button>}
+                  {detail.editable && <Button size="small" disabled={busy || !detail.revision} onClick={() => void operate(() => collaborationApi.submitSkillPublication(detail.id, detail.revision!), result => { void message.success(result.status === 'approved' ? '本版本已获批准，可在公共技能库中选用。' : '本版本已提交审批；后续个人修改不会改变申请内容。') })}>申请发布到公共技能库</Button>}
                   <Button size="small" type="text" disabled={busy} onClick={()=>void operate(()=>collaborationApi.exportSkill(item.id),(result)=>setExported({skillId:item.id,content:result.content}))}>导出 SKILL.md</Button>
                 </Space>
                 {exported?.skillId===item.id&&<><Button size="small" onClick={()=>{const url=URL.createObjectURL(new Blob([exported.content],{type:'text/markdown;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='SKILL.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>下载 SKILL.md</Button><Typography.Paragraph copyable={{text:exported.content}}><pre className="hy-skill-instructions">{exported.content}</pre></Typography.Paragraph></>}

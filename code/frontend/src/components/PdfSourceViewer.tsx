@@ -23,7 +23,7 @@ interface Props {
   visible: boolean
   source: FieldSource | null
   title?: string
-  /** locate：命中页单页定位（默认，行为与旧版一致）；browse：连续滚动浏览整份 */
+  /** 兼容调用方的定位/浏览意图；两种模式均使用单页翻页。 */
   mode?: 'locate' | 'browse'
   /** 整套材料。提供后弹窗内可直接切换文档，不必关窗再点下一行 */
   documents?: ViewerDocument[]
@@ -33,13 +33,10 @@ interface Props {
   onDownload?: () => void
 }
 
-type PageSize = { w: number; h: number }
-
 export default function PdfSourceViewer({
   visible,
   source,
   title,
-  mode = 'locate',
   documents,
   onSelectDocument,
   onClose,
@@ -60,7 +57,6 @@ export default function PdfSourceViewer({
   // 切换文档/关闭时递增，作废所有在飞的渲染，避免写进错误的画布
   const docSeqRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const pageRefs = useRef<(HTMLDivElement | null)[]>([])
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -68,7 +64,6 @@ export default function PdfSourceViewer({
   const [curPage, setCurPage] = useState(1)
   const [cssW, setCssW] = useState(0)
   const [cssH, setCssH] = useState(0)
-  const [pageSizes, setPageSizes] = useState<PageSize[]>([])
   const [textBox, setTextBox] = useState<{ file: string; page: number; quote: string; bbox: number[] } | null>(null)
 
   const pdfFile = source?.pdf_file ?? null
@@ -161,10 +156,15 @@ export default function PdfSourceViewer({
   // 加载 PDF（按需切换文档）+ 渲染命中页
   const loadPdf = useCallback(async () => {
     const seq = ++docSeqRef.current
+    renderSeqRef.current += 1
+    pageRequestRef.current += 1
+    renderTaskRef.current?.cancel()
+    renderTaskRef.current = null
+    pendingPageRef.current = null
+    scrollRef.current?.scrollTo?.({ top: 0, left: 0 })
     if (!pdfFile) {
       destroyDocument()
       pendingPageRef.current = null
-      setPageSizes([])
       setNumPages(1)
       setCssW(0); setCssH(0)
       setError('该字段无原件 PDF，无法定位。')
@@ -177,7 +177,6 @@ export default function PdfSourceViewer({
       const url = documentUrl(pdfFile)
       if (url !== loadedUrlRef.current) {
         destroyDocument()
-        setPageSizes([])
         setCssW(0); setCssH(0)
         const token = useAuthStore.getState().token
         const port = new PdfWorker()
@@ -196,23 +195,8 @@ export default function PdfSourceViewer({
         loadedUrlRef.current = url
         setNumPages(doc.numPages)
       }
-      if (mode === 'browse' && pdfDocRef.current) {
-        const doc = pdfDocRef.current
-        // Cached PDFs also need page sizes when switching from locate to browse.
-        const sizes = await Promise.all(
-          Array.from({ length: doc.numPages }, async (_, index) => {
-            const page = await doc.getPage(index + 1)
-            const base = page.getViewport({ scale: 1 })
-            const scale = RENDER_WIDTH / base.width
-            const viewport = page.getViewport({ scale })
-            return { w: Math.round(viewport.width), h: Math.round(viewport.height) }
-          }),
-        )
-        if (seq !== docSeqRef.current) return
-        setPageSizes(sizes)
-      }
       if (seq !== docSeqRef.current) return
-      const target = Math.min(source?.page || 1, pdfDocRef.current?.numPages || 1)
+      const target = Math.max(1, Math.min(source?.page || 1, pdfDocRef.current?.numPages || 1))
       setCurPage(target)
       await renderPage(target)
     } catch (e) {
@@ -223,13 +207,13 @@ export default function PdfSourceViewer({
     } finally {
       if (seq === docSeqRef.current) setLoading(false)
     }
-  }, [pdfFile, source?.page, mode, renderPage, destroyDocument])
+  }, [pdfFile, source?.page, renderPage, destroyDocument])
 
   // source 变化且 Modal 已打开时重新加载（命中页/文件切换）
   useEffect(() => {
     if (visible) loadPdf()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, pdfFile, source?.page, mode])
+  }, [visible, pdfFile, source?.page])
 
   // Content reading and geometry are separate. Reuse the actual PDF text layer
   // only when a source box is absent/coarse; ambiguous matches never invent a box.
@@ -276,7 +260,6 @@ export default function PdfSourceViewer({
     }
     destroyDocument()
     pendingPageRef.current = null
-    setPageSizes([])
   }, [visible, destroyDocument])
 
   const goto = async (p: number) => {
@@ -284,6 +267,7 @@ export default function PdfSourceViewer({
     const docSeq = docSeqRef.current
     const request = ++pageRequestRef.current
     setCurPage(p)
+    scrollRef.current?.scrollTo?.({ top: 0, left: 0 })
     setError('')
     setLoading(true)
     try {
@@ -296,39 +280,6 @@ export default function PdfSourceViewer({
       if (docSeq === docSeqRef.current && request === pageRequestRef.current) setLoading(false)
     }
   }
-
-  // browse 模式：滚动到哪一页就把哪一页渲染进唯一的画布
-  const setPageRef = useCallback((index: number) => (el: HTMLDivElement | null) => {
-    pageRefs.current[index] = el
-  }, [])
-
-  useEffect(() => {
-    if (mode !== 'browse' || !visible || loading || !pageSizes.length) return
-    const root = scrollRef.current
-    if (!root || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visiblePages = entries
-          .filter((entry) => entry.isIntersecting)
-          .map((entry) => Number((entry.target as HTMLElement).dataset.page))
-        if (visiblePages.length) setCurPage(Math.min(...visiblePages))
-      },
-      // 只把越过视口中线的页当作当前页，滚动时页码不会来回跳
-      { root, rootMargin: '-45% 0px -45% 0px', threshold: 0 },
-    )
-    pageRefs.current.forEach((el) => el && observer.observe(el))
-    return () => observer.disconnect()
-  }, [mode, visible, loading, pageSizes])
-
-  useEffect(() => {
-    if (mode !== 'browse' || !visible || loading || !pageSizes.length) return
-    if (!canvasRef.current) return
-    const docSeq = docSeqRef.current
-    void renderPage(curPage).catch((e) => {
-      if (docSeq === docSeqRef.current) setError('读取页面失败：' + ((e as Error)?.message || e))
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curPage, mode, visible, loading, pageSizes.length])
 
   const currentIndex = useMemo(() => {
     if (!documents?.length || !pdfFile) return -1
@@ -361,78 +312,17 @@ export default function PdfSourceViewer({
       : null
 
   const hitPage = source?.page ?? 1
-  const browsing = mode === 'browse'
   const focusHit = useCallback(() => {
     const scroller = scrollRef.current
-    if (!scroller || !validLocator || !bbox || browsing || curPage !== hitPage) return
-    scroller.scrollTo({
+    if (!scroller || !validLocator || !bbox || curPage !== hitPage) return
+    scroller.scrollTo?.({
       top: Math.max(0, 16 + bbox[1] * cssH - scroller.clientHeight / 3),
       left: Math.max(0, 16 + bbox[0] * cssW - scroller.clientWidth / 3),
     })
-  }, [validLocator, bbox, browsing, curPage, hitPage, cssH, cssW])
+  }, [validLocator, bbox, curPage, hitPage, cssH, cssW])
   useEffect(() => {
     if (visible && !loading) focusHit()
   }, [visible, loading, focusHit])
-
-  const pageStack = (
-    <div
-      ref={scrollRef}
-      style={{
-        maxHeight: SCROLL_MAX_HEIGHT,
-        overflow: 'auto',
-        background: '#f1f5f9',
-        borderRadius: 8,
-        padding: 16,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 12,
-      }}
-    >
-      {pageSizes.map((size, index) => {
-        const pageNumber = index + 1
-        const active = pageNumber === curPage
-        return (
-          <div
-            key={pageNumber}
-            ref={setPageRef(index)}
-            data-page={pageNumber}
-            style={{
-              position: 'relative',
-              width: size.w,
-              height: size.h,
-              boxShadow: '0 2px 12px rgba(0, 0, 0, 0.12)',
-              background: '#fff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            {active ? (
-              <canvas ref={setCanvas} />
-            ) : (
-              <span style={{ color: '#94a3b8', fontSize: 13 }}>第 {pageNumber} 页</span>
-            )}
-            {active && highlightStyle && pageNumber === hitPage && (
-              <div
-                aria-label="原文位置"
-                style={{
-                  position: 'absolute',
-                  border: '2px solid #ef4444',
-                  background: 'rgba(239, 68, 68, 0.16)',
-                  borderRadius: 3,
-                  boxShadow: '0 0 0 2px rgba(239, 68, 68, 0.25)',
-                  animation: 'pv-pulse 1.1s ease-in-out infinite',
-                  pointerEvents: 'none',
-                  ...highlightStyle,
-                }}
-              />
-            )}
-          </div>
-        )
-      })}
-    </div>
-  )
 
   return (
     <Modal
@@ -444,7 +334,7 @@ export default function PdfSourceViewer({
       onCancel={onClose}
       destroyOnHidden
     >
-      {!validLocator && !browsing && <div style={{ marginBottom: 10, color: '#64748b' }}>
+      {!validLocator && <div style={{ marginBottom: 10, color: '#64748b' }}>
         {Number.isInteger(source?.page) && (source?.page ?? 0) > 0
           ? `已打开原文第 ${hitPage} 页，当前引用暂无精确框选位置。`
           : '已打开原件，当前引用未记录具体页码。'}
@@ -470,43 +360,39 @@ export default function PdfSourceViewer({
         {documents && documents.length > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Button size="small" disabled={previousIndex < 0} onClick={() => switchDocument(previousIndex)}>
-              上一份
+              上一份材料
             </Button>
             <span style={{ fontSize: 13, color: '#64748b' }}>
-              {currentIndex + 1} / {documents.length}
+              材料 {currentIndex + 1} / {documents.length}
             </span>
             <Button size="small" disabled={nextIndex < 0}
               onClick={() => switchDocument(nextIndex)}>
-              下一份
+              下一份材料
             </Button>
           </div>
         )}
-        {!browsing && (
-          <>
-            <span style={{ fontWeight: 600, color: '#334155' }}>第 {hitPage} 页</span>
-            {numPages > 1 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Button size="small" disabled={loading || !pdfDocRef.current || curPage <= 1} onClick={() => goto(curPage - 1)}>
-                  上一页
-                </Button>
-                <span style={{ fontSize: 13, color: '#64748b' }}>
-                  {curPage} / {numPages}
-                </span>
-                <Button size="small" disabled={loading || !pdfDocRef.current || curPage >= numPages} onClick={() => goto(curPage + 1)}>
-                  下一页
-                </Button>
-              </div>
-            )}
-            <Button size="small" type="link" disabled={loading || !pdfDocRef.current} onClick={() => { void goto(hitPage); focusHit() }}>
-              回到命中页
-            </Button>
-          </>
-        )}
-        {browsing && numPages > 1 && (
-          <span style={{ fontSize: 13, color: '#64748b' }}>
-            滚动浏览 · 第 {curPage} / {numPages} 页
-          </span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Button disabled={loading || !pdfDocRef.current || curPage <= 1} onClick={() => { void goto(curPage - 1) }}>
+            上一页
+          </Button>
+          <Select
+            aria-label="跳转页码"
+            value={curPage}
+            disabled={loading || !pdfDocRef.current}
+            style={{ width: 110 }}
+            showSearch
+            optionFilterProp="label"
+            onChange={(page: number) => { void goto(page) }}
+            options={Array.from({ length: numPages }, (_, index) => ({ value: index + 1, label: `第 ${index + 1} 页` }))}
+          />
+          <span style={{ fontSize: 13, color: '#64748b' }}>共 {numPages} 页</span>
+          <Button disabled={loading || !pdfDocRef.current || curPage >= numPages} onClick={() => { void goto(curPage + 1) }}>
+            下一页
+          </Button>
+          <Button size="small" type="link" disabled={loading || !pdfDocRef.current} onClick={() => { void goto(hitPage) }}>
+            回到命中页
+          </Button>
+        </div>
       </div>
 
       <div className={sidePanel ? 'pdf-evidence-comparison' : undefined}>
@@ -517,22 +403,23 @@ export default function PdfSourceViewer({
             {pdfFile && <Button style={{ marginTop: 12 }} loading={loading} disabled={loading}
               onClick={() => { void loadPdf() }}>重试读取原件</Button>}
           </div>
-        ) : browsing ? (
-          pageStack
         ) : (
           <div
             ref={scrollRef}
             style={{
               maxHeight: SCROLL_MAX_HEIGHT,
+              minHeight: 200,
               overflow: 'auto',
               background: '#f1f5f9',
               borderRadius: 8,
               padding: 16,
               display: 'flex',
-              justifyContent: 'center',
+              // Preserve readable page width when the comparison panel is narrow.
+              justifyContent: 'safe center',
             }}
           >
             <div
+              data-page={curPage}
               style={{
                 position: 'relative',
                 width: cssW,

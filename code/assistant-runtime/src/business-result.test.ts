@@ -11,6 +11,16 @@ const rule = { id: 'R42S07', status: 'needs_review', reason: 'Synthetic evidence
 const subrule = { seq: 7, status: 'needs_review', reason: 'Synthetic missing evidence', evidence_refs: [] }
 const receipt = (subrules: unknown[]) => ({ items: [{ ...rule, subrule_results: subrules }] })
 
+test('keeps optional common missing-source metadata while accepting legacy rule arguments', () => {
+  const value = { items: [{ ...rule, review_issue: 'missing_evidence',
+    summary_issue_key: 'CONTRACT-1:reverse-terms', summary_issue_reason: '缺少合同通用条款，相关检查暂无法完成。' }] }
+  expect(decode(value)).toEqual(value)
+  expect(decode({ items: [rule] })).toEqual({ items: [rule] })
+  expect(decode({ items: [{ ...rule, summary_issue_key: null, summary_issue_reason: null }] })).toEqual({
+    items: [{ ...rule, summary_issue_key: null, summary_issue_reason: null }],
+  })
+})
+
 test('preserves nonconsecutive source sequences, each status and full evidence objects', () => {
   const refs = [{ doc_code: 'SYNTHETIC-DOC', page: 2, text: 'Full synthetic source quote', bbox: null },
     'source-reference', { external_source_ref: 'EXT-synthetic-1', page: 3, text: 'Retrieved excerpt' }]

@@ -180,7 +180,7 @@ class ParsingAPITests(unittest.TestCase):
             source=upload/f'facility-{index}.pdf';source.write_bytes(b'synthetic facility original '+str(index).encode())
             doc.update(pdf_file='uploads/'+source.name,source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),schema_version='loan-fields/1.2')
         result=jobs.save_completed({'documents':docs},self.owner_id)
-        return dict(documents=[dict(doc_code=d['doc_code'],type_code=d['type_code'],pdf_file=d['pdf_file'],
+        return dict(borrower='甲公司',drawdown_currency='USD',drawdown_amount='1000.00',documents=[dict(doc_code=d['doc_code'],type_code=d['type_code'],pdf_file=d['pdf_file'],
             parse_run_id=result['parse_run_id'],fields={f['key']:f['value'] for f in d['fields']}) for d in docs])
 
     def test_facility_context_uses_receipts_and_operator_owner_authorization(self):
@@ -200,8 +200,8 @@ class ParsingAPITests(unittest.TestCase):
             corrected=self.client.post(url,json=payload,headers=self.headers['owner'])
             self.assertEqual(corrected.status_code,200,corrected.text)
             self.assertIsNone(corrected.json()['request']['borrower']['value'])
-            self.assertEqual(corrected.json()['status'],'needs_review')
-            self.assertIn('DRAWDOWN_BORROWER_UNRESOLVED',[i['code'] for i in corrected.json()['issues']])
+            self.assertEqual(corrected.json()['status'],'ready')
+            self.assertNotIn('DRAWDOWN_BORROWER_UNRESOLVED',[i['code'] for i in corrected.json()['issues']])
             from app.schemas import DocumentIn
             working,_=jobs.verified_document(DocumentIn.model_validate(payload['documents'][1]),self.owner_id)
             self.assertEqual(working['borrower'],'其他主体')
@@ -217,7 +217,7 @@ class ParsingAPITests(unittest.TestCase):
         with patch('app.config.UPLOAD_DIR',self.root/'uploads'):
             context=self.client.post('/api/parsing/facility-context',json=payload,headers=self.headers['owner']).json()
             chosen=dict(borrower_id=context['borrowers'][0]['id'],allocation_id=context['allocations'][0]['id'],reason='对照原件核实授信对应关系')
-            task=dict(**payload,facility_selection=chosen,borrower='甲公司',drawdown_currency='USD',drawdown_amount=1000)
+            task={**payload,'facility_selection':chosen,'borrower':'甲公司','drawdown_currency':'USD','drawdown_amount':1000}
             response=self.client.post('/api/tasks',json=task,headers=self.headers['owner'])
             self.assertEqual(response.status_code,201,response.text)
             with self.sessions() as db:

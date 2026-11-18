@@ -28,7 +28,7 @@ class SupplementMigrationTests(unittest.TestCase):
 
     def old_database(self):
         with self.engine.begin() as connection:
-            connection.execute(text('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)'))
+            connection.execute(text('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT)'))
             connection.execute(text('CREATE TABLE review_tasks (id INTEGER PRIMARY KEY, task_code TEXT, drawdown_amount NUMERIC(18,2))'))
             connection.execute(text('CREATE TABLE documents (id INTEGER PRIMARY KEY, task_id INTEGER, pdf_file TEXT, fields JSON, field_sources JSON)'))
             # The complete migration chain also upgrades the pre-numbering
@@ -38,7 +38,7 @@ class SupplementMigrationTests(unittest.TestCase):
             for table in ('assistant_sessions', 'business_review_runs', 'field_verifications'):
                 connection.execute(text(f'CREATE TABLE {table} (id INTEGER PRIMARY KEY, detail JSON)'))
                 connection.execute(text(f"INSERT INTO {table} VALUES (1, :detail)"), {'detail': '{"synthetic":true,"unchanged":"audit"}'})
-            connection.execute(text("INSERT INTO users VALUES (1, 'synthetic-operator')"))
+            connection.execute(text("INSERT INTO users VALUES (1, 'synthetic-operator', 'Synthetic Operator')"))
             connection.execute(text("INSERT INTO review_tasks VALUES (7, 'SYNTHETIC-7', 125.50)"))
             connection.execute(text('INSERT INTO documents VALUES (11,7,:pdf,:fields,:sources)'), {
                 'pdf': 'uploads/synthetic/original.pdf',
@@ -48,7 +48,7 @@ class SupplementMigrationTests(unittest.TestCase):
     def snapshot(self):
         with self.engine.connect() as connection:
             return {table: list(connection.execute(text('SELECT '+columns+' FROM '+table))) for table, columns in (
-                ('users', '*'), ('review_tasks', '*'),
+                ('users', 'id,username'), ('review_tasks', 'id,task_code,drawdown_amount'),
                 ('documents', 'id,task_id,pdf_file,fields,field_sources'),
                 ('check_results', 'id,task_id,rule_id,status'),
                 ('assistant_sessions', '*'), ('business_review_runs', '*'), ('field_verifications', '*'))}
@@ -63,6 +63,12 @@ class SupplementMigrationTests(unittest.TestCase):
         self.assertTrue(column['nullable'])
         self.assertTrue(any(fk['referred_table'] == 't_supplement' for fk in schema.get_foreign_keys('documents')))
         self.assertIn('ix_documents_supplement_id', {i['name'] for i in schema.get_indexes('documents')})
+        self.assertIn('assistant_rag_public_submissions', schema.get_table_names())
+        self.assertIn('ix_rag_public_submission_status', {
+            i['name'] for i in schema.get_indexes('assistant_rag_public_submissions')})
+        self.assertIn('assistant_skill_publications', schema.get_table_names())
+        self.assertIn('ix_skill_publication_status', {
+            i['name'] for i in schema.get_indexes('assistant_skill_publications')})
         with self.engine.connect() as connection:
             self.assertEqual(connection.execute(text('SELECT rule_no,sub_no FROM check_results WHERE id=21')).one(), (0, 0))
         with self.engine.begin() as connection:
@@ -75,6 +81,7 @@ class SupplementMigrationTests(unittest.TestCase):
         self.upgrade()
         config = Config(str(Path(__file__).resolve().parents[1] / 'business-alembic.ini'))
         expected_head = ScriptDirectory.from_config(config).get_current_head()
+        self.assertEqual(expected_head, '009_public_skill_publications')
         with self.engine.connect() as connection:
             self.assertEqual(connection.execute(text('SELECT version_num FROM business_alembic_version')).scalar(), expected_head)
         self.assertNotIn('assistant_alembic_version', inspect(self.engine).get_table_names())

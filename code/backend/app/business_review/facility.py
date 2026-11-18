@@ -37,7 +37,7 @@ def assess_facility(task,receipt_documents,snapshot):
         if any(d.type_code=="FACILITY_LETTER" and ROW_COLLECTIONS.intersection(d.fields or {}) for d in task.documents):
             return FacilityAssessment(issues=["当前FOL授信明细缺少匹配原件摘要和提交人的有效解析回执，不能使用旧额度。"])
         return None
-    from ..parsing.facility import analyze_facility
+    from ..parsing.facility import analyze_facility, task_facility_request
     from ..parsing.records import normalize_record,PROVENANCE
 
     current={d.doc_code:d for d in snapshot.documents}
@@ -83,8 +83,7 @@ def assess_facility(task,receipt_documents,snapshot):
                     if isinstance(row,dict):row["status"]="needs_review"
                 field["row_results"]=[r for r in field.get("row_results") or [] if isinstance(r,dict)]
         trusted.append(dto)
-    context=analyze_facility(trusted,selection=None,task_request={"borrower":task.borrower,
-        "drawdown_currency":task.drawdown_currency,"drawdown_amount":task.drawdown_amount})
+    context=analyze_facility(trusted,selection=None,task_request=task_facility_request(task))
     proposals=[]
     for document in task.documents:
         from ..parsing.current import current_parsing

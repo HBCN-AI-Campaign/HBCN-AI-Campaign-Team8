@@ -8,6 +8,7 @@ import { fieldReview } from './fieldReview'
 import { fieldValueText } from './fieldRowsText'
 
 const fieldLabelFallbacks: Record<string, string> = {
+  effective_terms: '生效条款', amount: '金额',
   latest_date: '最新日期', maturity_date: '到期日', interest_period: '利息期',
   commitment: '承诺内容', interest_rate: '贷款利率', disbursement_method: '放款方式',
 }

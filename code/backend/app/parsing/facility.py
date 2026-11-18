@@ -1,7 +1,8 @@
 """Receipt-bound borrower/facility associations, separate from extracted facts.
 
 An allocation is a nominal limit, never an available balance. No translation,
-currency conversion, fuzzy company matching or borrowing from task metadata.
+currency conversion or fuzzy company matching. Case identity stays separate
+from documentary fields; it is never written back as extracted text.
 """
 from copy import deepcopy
 from decimal import Decimal
@@ -79,6 +80,15 @@ def _aliases(row):
     return {_identity(value.get(k)) for k in ('name', 'name_local', 'short_name')} - {''}
 
 
+def task_facility_request(task):
+    """Current case input, including both names of the same customer."""
+    result = {key: getattr(task, key, None) for key in
+            ('borrower', 'customer_name_zh', 'customer_name_en', 'drawdown_currency', 'drawdown_amount')}
+    if result['drawdown_amount'] is not None:
+        result['drawdown_amount'] = str(result['drawdown_amount'])
+    return result
+
+
 def analyze_facility(documents, selection=None, task_request=None):
     """Analyze parsed DTOs, or verified DTOs produced by verified_dtos()."""
     fols = [d for d in documents if d['type_code'] == 'FACILITY_LETTER']
@@ -102,12 +112,26 @@ def analyze_facility(documents, selection=None, task_request=None):
         request=request, borrowers=borrowers, allocations=allocations, selected_borrower_id=None,
         selected_allocation_id=None, association_method=None, selection=None, nominal_limit=None,
         comparison=None, available_balance=None,term_application=None)
+    # Standalone parser previews have no case input yet. Their documentary
+    # association is only a suggestion; actual task calls always supply the case.
+    case_names = {key: task_request.get(key) for key in ('customer_name_zh', 'customer_name_en')
+                  if isinstance(task_request.get(key), str) and task_request[key].strip()} if task_request is not None else {}
+    if task_request is not None and not case_names:
+        case_names = {'borrower': task_request.get('borrower')}
+    names = {_identity(value) for value in case_names.values()} - {''}
+    if task_request is not None:
+        result['case_borrower_input'] = dict(values=deepcopy(case_names), source='operator_case_input')
+    else:
+        names = {_identity(_value(dd, 'borrower'))} - {''} if dd else set()
+    matched = [r for r in valid_borrowers if names & _aliases(r)]
+    if task_request is not None and len(matched) > 1:
+        issue('CASE_CUSTOMER_AMBIGUOUS', '建单客户中英文名称对应多个FOL主体，须核实是否为同一客户；不能自动选择或合并主体。')
     if any(r.get('value_origin') == 'ai' and r.get('verification_status') != 'verified'
            for r in borrowers + allocations + limits):
         issue('FACILITY_WORKING_VALUES_UNVERIFIED', '授信关联采用当前AI工作值；来源、候选及待核提醒保留，不代表已人工确认或完成核实。')
     if not fols:issue('FOL_MISSING', '缺少授信函，无法确定授信依据。')
     elif len(fols)!=1:issue('MULTIPLE_FACILITY_LETTERS', '存在多份授信函，须明确修订、优先顺序及适用文件，不能默认采用第一份。')
-    if not dds:issue('DRAWDOWN_MISSING', '缺少提款指令，无法确定本次借款主体和授信。')
+    if not dds:issue('DRAWDOWN_MISSING', '缺少提款指令，无法确定本次提款品种、金额及币种。')
     elif len(dds) != 1:issue('MULTIPLE_DRAWDOWNS', '存在多份提款指令，须拆分或明确逐笔关系，不能默认取第一份。')
     if selection:
         selected = FacilitySelection.model_validate(selection).model_dump()
@@ -121,29 +145,28 @@ def analyze_facility(documents, selection=None, task_request=None):
             raise ValueError('授信分配与法定借款人不唯一对应，请核实简称和主体')
         result.update(selection=selected, association_method='human_confirmed')
     else:
-        name = _identity(_value(dd, 'borrower')) if dd else ''
-        matched = [r for r in valid_borrowers if name and name in _aliases(r)]
         borrower = matched[0] if len(matched) == 1 else None
         requested = _identity(_value(dd, 'facility')) if dd else ''
         candidates = [r for r in allocations if borrower and r['borrower_ids'] == [borrower['id']]
             and r['status'] in {'accepted', 'confirmed'} and r['value']
             and _identity(r['value'].get('facility_name')) == requested]
         allocation = candidates[0] if len(candidates) == 1 else None
-        if borrower and allocation:result['association_method'] = 'exact_registered_name'
+        if borrower and allocation:result['association_method'] = ('case_customer_registered_name' if task_request is not None else 'exact_registered_name')
     if not dd or not fols:return result
-    if task_request:
-        names=_aliases(borrower) if borrower else {_identity(_value(dd,'borrower'))}
-        if _identity(task_request.get('borrower')) not in names or not _value(dd,'borrower'):
-            issue('TASK_BORROWER_MISMATCH','任务借款主体与已核实的提款主体未对应，选定客户或修改任务名称不能替代核实。')
+    if task_request is not None:
+        if not names:
+            issue('TASK_BORROWER_MISSING','本次建单客户名称未填写，无法与FOL完整借款人名单比较。')
+        elif not borrower or not names & _aliases(borrower):
+            issue('TASK_BORROWER_MISMATCH','本次建单客户名称未与FOL完整借款人名单唯一对应，须核对主体及名单。')
         if task_request.get('drawdown_currency')!=_value(dd,'currency'):
             issue('TASK_CURRENCY_MISMATCH','任务币种与提款指令已核实币种不一致。')
         try:amount_matches=Decimal(str(task_request.get('drawdown_amount')))==Decimal(str(_value(dd,'amount')))
         except Exception:amount_matches=False
         if not amount_matches:issue('TASK_AMOUNT_MISMATCH','任务金额与提款指令已核实金额不一致。')
-    if not _value(dd, 'borrower'):
-        issue('DRAWDOWN_BORROWER_UNRESOLVED', '提款指令借款人尚未核实；任务名称或选定客户不能替代原件中的借款主体。')
-    elif not borrower:
-        issue('BORROWER_NOT_UNIQUE', '提款指令借款人未与FOL法定名称、已登记中文名或简称唯一匹配；不做模糊名称补全。')
+    if task_request is None and not _value(dd, 'borrower'):
+        issue('DRAWDOWN_BORROWER_UNRESOLVED', '解析预览尚无本次建单客户输入，主体待按建单客户与完整FOL名单核对；不要求提款函补充姓名。')
+    elif not borrower and names:
+        issue('BORROWER_NOT_UNIQUE', '本次客户名称未与FOL法定名称、已登记中文名或简称唯一匹配；须核对完整名单和主体。')
     if borrower:
         result['selected_borrower_id'] = borrower['id']
         if _value(dd, 'borrower') and _identity(_value(dd, 'borrower')) not in _aliases(borrower):

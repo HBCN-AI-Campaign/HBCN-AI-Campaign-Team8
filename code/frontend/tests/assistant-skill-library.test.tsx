@@ -7,7 +7,7 @@ import type {LibrarySkill} from '@/assistant/collaboration'
 
 vi.mock('@/assistant/collaboration',async original=>{
  const actual=await original<typeof import('@/assistant/collaboration')>()
- return {...actual,collaborationApi:{...actual.collaborationApi,library:vi.fn(),skill:vi.fn(),installSkill:vi.fn(),createSkill:vi.fn()}}
+ return {...actual,collaborationApi:{...actual.collaborationApi,skillPublications:vi.fn(),library:vi.fn(),skill:vi.fn(),installSkill:vi.fn(),createSkill:vi.fn()}}
 })
 const office:LibrarySkill={id:'term-explain',name:'术语解释',desc:'结合上下文解释缩写',version:'1.0',owner:'项目',license:'Internal',permissions:[],source:'project',category:'office',order:10,installed:false,update_available:false,editable:false}
 const review:LibrarySkill={...office,id:'review',name:'授信材料核对',desc:'对照授信条件',category:'review',order:1000}
@@ -15,6 +15,7 @@ const own={...office,id:'personal',name:'个人指引',desc:'我的方法',edita
 
 beforeEach(()=>{
  vi.resetAllMocks()
+ vi.mocked(collaborationApi.skillPublications).mockResolvedValue({items:[],pending_count:0,can_review:false})
  vi.mocked(collaborationApi.library).mockResolvedValue([review,office,own])
  vi.mocked(collaborationApi.skill).mockResolvedValue(own)
 })

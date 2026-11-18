@@ -63,13 +63,18 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.sdk_calls = []
 
     def edit(self, *, rule_id='R17S01', keys=('amount', 'currency', 'payment_account'),
-             enabled=True, prompt='CURRENT_PROMPT'):
+             enabled=True, prompt='CURRENT_PROMPT', data_dependencies=()):
         with self.sessions() as db:
             current = get_revision(db, rule_id)
             value = RuleEdit(expected_version=current['version'], description='CURRENT_DESCRIPTION',
                 ai_prompt=prompt, dependencies=[{'document_type': 'PAYMENT_INSTRUCTION', 'field_key': key}
-                                              for key in keys], importance='low', enabled=enabled)
-            saved = save_revision(db, rule_id, value, db.get(models.User, 102))
+                                              for key in keys], data_dependencies=list(data_dependencies),
+                importance='low', enabled=enabled)
+            if data_dependencies:
+                with patch('app.assistant_rag_submissions.validate_published_document', return_value=object()):
+                    saved = save_revision(db, rule_id, value, db.get(models.User, 102))
+            else:
+                saved = save_revision(db, rule_id, value, db.get(models.User, 102))
             db.commit()
             return saved
 
@@ -128,6 +133,52 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.assertIn(note, self.sdk_calls[0]['items'][0]['definition'])
         saved = next(f for f in self.latest().findings if f['rule_id'] == 'R17S01')
         self.assertEqual(saved['supplemental_info'], note)
+
+    def test_rule_data_dependency_is_injected_with_exact_source_receipt(self):
+        dependency = {'document_id': '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
+            'content_sha256': 'd' * 64, 'purpose': '核对名单命中', 'applicability': '按审核日期'}
+        self.edit(data_dependencies=[dependency])
+        request_id = self.accept()
+        passage = {'page': 7, 'chunk_id': 'chunk-7', 'text': 'Synthetic listed party',
+            'text_sha256': 'e' * 64, 'reader_url': '/api/assistant/v1/rag/library/documents/source'}
+        source = {'document_id': dependency['document_id'], 'content_sha256': dependency['content_sha256'],
+            'title': 'Synthetic sanctions list', 'purpose': dependency['purpose'],
+            'applicability': dependency['applicability'], 'status': 'loaded', 'passages': [passage]}
+        with patch('app.business_review.rule_data_dependencies.load_rule_data_dependency', return_value=source):
+            self.execute(request_id)
+        rule = next(rule for payload in self.sdk_calls for rule in payload['rules']
+                    if rule.get('rule_id') == 'R17S01')
+        self.assertEqual(rule['rule_settings']['data_dependencies'], [dependency])
+        self.assertEqual(rule['data_dependency_sources'][0]['passages'][0]['chunk_id'], 'chunk-7')
+        request = next(payload for payload in self.sdk_calls if any(
+            item.get('id') == 'R17S01' for item in payload.get('items', [])))
+        definition = next(item['definition'] for item in request['items'] if item['id'] == 'R17S01')
+        self.assertIn('返回的检索片段不是完整名单', definition)
+        self.assertIn('只有完整且可核验的名单范围足以支持时', definition)
+        self.assertIn('本次主体以case_customer_identity建单中英文为准', request['case_customer_context'])
+        self.assertIn('DRAWDOWN_BORROWER_UNRESOLVED不作为本次补件依据', request['case_customer_context'])
+        self.assertIn('汇款人、买方等独立主体检查不变', request['case_customer_context'])
+        finding = next(row for row in self.latest().findings if row['rule_id'] == 'R17S01')
+        self.assertEqual(finding['data_dependency_receipts'][0]['document_id'], dependency['document_id'])
+        self.assertEqual(finding['c1_review']['data_dependency_receipts'][0]['content_sha256'], 'd' * 64)
+
+    def test_unavailable_rule_data_dependency_stays_explicit_and_other_rule_runs(self):
+        from app.business_review.rule_data_dependencies import DependencyUnavailable
+        dependency = {'document_id': '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
+            'content_sha256': 'd' * 64, 'purpose': '核对名单命中', 'applicability': '按审核日期'}
+        self.edit(data_dependencies=[dependency])
+        request_id = self.accept()
+        other = RuleResult('R18S01', 'Synthetic independent rule', 'Synthetic', Status.WARN,
+                           why='Independent source check', rule_no=18, sub_no=1)
+        with patch('app.business_review.rule_data_dependencies.load_rule_data_dependency',
+                   side_effect=DependencyUnavailable('版本已撤回')):
+            self.execute(request_id, results=[*self.results, other])
+        called_ids = {item['id'] for payload in self.sdk_calls for item in payload['items']}
+        self.assertNotIn('R17S01', called_ids)
+        self.assertIn('R18S01', called_ids)
+        finding = next(row for row in self.latest().findings if row['rule_id'] == 'R17S01')
+        self.assertEqual(finding['c1_review']['route'], 'rule_data_dependency_unavailable')
+        self.assertEqual(finding['c1_review']['data_dependency_receipts'][0]['status'], 'unavailable')
 
     def test_queue_identity_contains_snapshot_and_same_settings_are_idempotent(self):
         self.edit()

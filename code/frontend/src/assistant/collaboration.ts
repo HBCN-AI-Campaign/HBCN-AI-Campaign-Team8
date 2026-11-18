@@ -17,6 +17,13 @@ export interface CustomSkillInput { name: string; desc: string; instructions: st
 export interface CustomSkillDetail extends AssistantSkill { instructions: string; revision: number }
 export type SkillInput = CustomSkillInput
 export interface SkillDetail extends AssistantSkill { instructions: string }
+export interface SkillPublication {
+  id: string; skill_id: string; revision: number; content_sha256: string
+  name: string; desc: string; instructions: string; status: 'pending' | 'approved' | 'rejected'
+  submitter_name: string; reviewer_name: string | null; review_reason: string
+  public_skill_id: string | null; created_at: string; decided_at: string | null; can_review: boolean
+}
+export interface SkillPublicationList { items: SkillPublication[]; pending_count: number; can_review: boolean }
 export interface ExpertProfile { specialty: string; bio: string; tags: string[] }
 
 export class CollaborationApiError extends Error {
@@ -58,6 +65,9 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) 
 })
 
 export const collaborationApi = {
+  skillPublications: () => request<SkillPublicationList>('/skill-publications'),
+  submitSkillPublication: (id: string, revision: number) => request<SkillPublication>(`/skill-library/custom/${encodeURIComponent(id)}/publication`, 'POST', { expected_revision: revision }),
+  reviewSkillPublication: (id: string, decision: 'approved' | 'rejected', reason = '') => request<SkillPublication>(`/skill-publications/${encodeURIComponent(id)}/review`, 'POST', { decision, reason }),
   draftSkill: (requirement: string, current: Partial<SkillInput>) => request<SkillInput>('/workspace/skill-draft', 'POST', {requirement, current}),
   skill: (id: string) => request<SkillDetail>(`/skill-library/${encodeURIComponent(id)}`),
   createSkill: (input: SkillInput) => request<AssistantSkill>('/skill-library/custom', 'POST', input),
