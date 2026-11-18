@@ -53,6 +53,13 @@ class ExternalCitationTests(unittest.TestCase):
         self.assertEqual(result['status'], finding['status'])
         self.assertEqual(result['reason'], finding['reason'])
         self.assertNotIn('trace', result['c1_review'])
+        from app.business_review.service import run_response
+        from app import models
+        run = SimpleNamespace(id=1, input_hash='unchanged', findings=[result],
+            decision_model={}, advisories={}, created_at=None, reference_sources_projected=True)
+        task = SimpleNamespace(task_code='synthetic', status=models.TaskStatus.AI_REVIEWING)
+        response = run_response(run, task, current_input_digest='unchanged')
+        self.assertIn('retrieval_source', response['findings'][0]['evidence_refs'][0])
         for item in (result, result['c1_review'], result['c1_review']['subrule_results'][0]):
             source = item['evidence_refs'][0]['retrieval_source']
             self.assertEqual(source['tool_name'], 'rag_search')

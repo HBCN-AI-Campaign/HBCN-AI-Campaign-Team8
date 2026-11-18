@@ -601,7 +601,8 @@ def run_response(
         "review_version": review_version_binding(run, task.task_code),
         "created_at": run.created_at,
         "findings": [
-            {**display_reference_provenance(item),
+            {**(deepcopy(item) if getattr(run, 'reference_sources_projected', False)
+                else display_reference_provenance(item)),
              'rule_version_status': 'recorded' if item.get('rule_revision') else 'not_recorded',
              "completion_blocked_reason": blocking_reason(item),
              "resolution_blocked_reason": resolution_blocking_reason(item)}

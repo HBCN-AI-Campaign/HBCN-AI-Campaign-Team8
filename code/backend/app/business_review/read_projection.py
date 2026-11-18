@@ -365,4 +365,5 @@ def review_for_display(db, task_id, *, include_audit=False):
     if row is None:
         return None
     findings, model = display_review(row['findings'], row['decision_model'])
-    return SimpleNamespace(**{**row, 'findings': findings, 'decision_model': model})
+    return SimpleNamespace(**{**row, 'findings': findings, 'decision_model': model},
+                           reference_sources_projected=True)
