@@ -78,9 +78,11 @@ def list_owned(db, owner_id: int) -> list[PublicRagSubmission]:
         PublicRagSubmission.id)))
 
 
-def validate_published_document(db, document_id: str, content_sha256: str) -> PublicRagSubmission | None:
-    """Require both the shared RAG UUID and the exact approved content version."""
-    return db.scalar(select(PublicRagSubmission).where(
+def validate_published_document(db, document_id: str, content_sha256: str | None) -> PublicRagSubmission | None:
+    """Look up a public UUID. If supplied, require an exact approved version."""
+    query = select(PublicRagSubmission).where(
         PublicRagSubmission.shared_document_id == document_id,
-        PublicRagSubmission.content_sha256 == content_sha256,
-        PublicRagSubmission.status == "published"))
+        PublicRagSubmission.status == "published")
+    if content_sha256 is not None:
+        query = query.where(PublicRagSubmission.content_sha256 == content_sha256)
+    return db.scalar(query.order_by(PublicRagSubmission.id.desc()).limit(1))

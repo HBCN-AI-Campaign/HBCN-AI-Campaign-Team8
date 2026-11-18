@@ -17,9 +17,9 @@ class Dependency(BaseModel):
 class DataDependency(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     document_id: UUID
-    content_sha256: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{64}$")]
-    purpose: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=1000)]
-    applicability: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=1000)]
+    content_sha256: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{64}$")] | None = None
+    purpose: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=1000)] = ""
+    applicability: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=1000)] = ""
 
 
 class RuleEdit(BaseModel):

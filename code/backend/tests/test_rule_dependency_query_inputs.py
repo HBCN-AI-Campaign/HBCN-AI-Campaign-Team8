@@ -138,9 +138,23 @@ class DependencyQueryInputTests(unittest.TestCase):
         empty = Mock()
         empty.json.return_value = {'sources': [], 'evidence_status': 'insufficient'}
         with retrieval([empty]) as (post, _):
-            with self.assertRaisesRegex(DependencyUnavailable, '未命中不能作为名单排除'):
+            with self.assertRaisesRegex(DependencyUnavailable, '未命中不能作为名单排除') as failure:
                 load_rule_data_dependency(DEPENDENCY, SimpleNamespace(documents=[]))
+        self.assertEqual(failure.exception.status, 'no_match')
+        self.assertEqual(failure.exception.title, 'Approved source')
         post.assert_called_once()
+
+    def test_document_only_lookup_uses_rule_description_and_whole_facts_with_long_prompt(self):
+        dependency = {key: DEPENDENCY[key] for key in ('document_id', 'content_sha256')}
+        rule = {'description': 'Test listed party', 'ai_prompt': 'LONG PROMPT ' * 400}
+        task = SimpleNamespace(documents=[], customer_name_en='Sample Name')
+        with retrieval() as (post, _):
+            result = load_rule_data_dependency(dependency, task, rule=rule)
+        self.assertIn('Test listed party', post.call_args.kwargs['json']['query'])
+        self.assertIn('Sample Name', post.call_args.kwargs['json']['query'])
+        self.assertNotIn('LONG PROMPT', post.call_args.kwargs['json']['query'])
+        self.assertIn('完整审核提示词', result['passages'][0]['retrieval_notice'])
+        self.assertRegex(result['passages'][0]['external_source_ref'], r'^KB-[0-9a-f]{24}$')
 
     def test_an_empty_batch_and_service_warning_survive_into_the_model_visible_passage_metadata(self):
         names = ['A' * 2200, 'B' * 2200]

@@ -22,6 +22,7 @@ import { reviewEvidenceRows, validReviewLocation, type EvidenceDocument } from '
 import { aiExecutionError, findingNotApplicable, findingRisk, isParsingDiagnostic } from './reviewRisk'
 import GlossaryText from './glossary/GlossaryText'
 import type { GlossaryIndex } from './glossary/glossaryData'
+import RuleDataSources from './RuleDataSources'
 
 const riskLabel: Record<NonNullable<BusinessReviewFinding['risk_level']>, string> = {
   high: '高风险', medium: '中风险', low: '低风险',
@@ -248,6 +249,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
         {!hasComparisonTable && evidenceRows.length > 0 && renderEvidence(evidenceRows)}
         {!hasComparisonTable && !evidenceRows.length
           && <Typography.Text type="secondary">本项未提供可定位的字段依据。</Typography.Text>}
+        <RuleDataSources key={`${review.run_id}:${finding.finding_id}`} finding={finding} />
         {finding.completion_blocked_reason && <div className="review-blocking-note">{finding.completion_blocked_reason}</div>}
         {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason
           && <div className="review-blocking-note">{finding.resolution_blocked_reason}</div>}

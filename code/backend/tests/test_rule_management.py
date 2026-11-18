@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import FastAPI
@@ -217,6 +218,29 @@ class RuleManagementTests(unittest.TestCase):
             bound = sdk_binding(snapshot, self.rule_id, "PAY-01:R17S01", [])
             self.assertEqual(bound["data_dependencies"], [dependency])
             self.assertEqual(saved["data_dependencies"], [dependency])
+
+    def test_document_only_binding_freezes_sha_and_keeps_prior_metadata(self):
+        document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
+        with Session(self.engine) as db, patch(
+            "app.assistant_rag_submissions.validate_published_document",
+            return_value=SimpleNamespace(content_sha256="d" * 64),
+        ) as validate:
+            current = get_revision(db, self.rule_id)
+            saved = save_revision(db, self.rule_id,
+                self.edit(current, data_dependencies=[{"document_id": document_id}]), self.reviewer)
+            self.assertEqual(saved["data_dependencies"], [{
+                "document_id": document_id, "content_sha256": "d" * 64, "purpose": "", "applicability": "",
+            }])
+            validate.assert_called_once_with(db, document_id, None)
+            db.commit()
+            previous = {**saved["data_dependencies"][0], "purpose": "历史用途", "applicability": "历史范围"}
+            edited = save_revision(db, self.rule_id,
+                self.edit(saved, data_dependencies=[previous]), self.reviewer)
+            db.commit()
+            kept = save_revision(db, self.rule_id,
+                self.edit(edited, data_dependencies=[{"document_id": document_id}]), self.reviewer)
+            self.assertEqual(kept["data_dependencies"], [previous])
+            validate.assert_called_with(db, document_id, "d" * 64)
 
     def test_revisions_reject_orm_and_direct_sql_mutation(self):
         with Session(self.engine) as db:

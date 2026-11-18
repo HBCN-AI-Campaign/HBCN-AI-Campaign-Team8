@@ -140,12 +140,22 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.edit(data_dependencies=[dependency])
         request_id = self.accept()
         passage = {'page': 7, 'chunk_id': 'chunk-7', 'text': 'Synthetic listed party',
-            'text_sha256': 'e' * 64, 'reader_url': '/api/assistant/v1/rag/library/documents/source'}
+            'text_sha256': 'e' * 64, 'external_source_ref': 'KB-test',
+            'reader_url': '/api/assistant/v1/rag/library/documents/source'}
         source = {'document_id': dependency['document_id'], 'content_sha256': dependency['content_sha256'],
             'title': 'Synthetic sanctions list', 'purpose': dependency['purpose'],
             'applicability': dependency['applicability'], 'status': 'loaded', 'passages': [passage]}
+        def respond(operation, payload, *, model):
+            response = self.respond(operation, payload, model=model)
+            for item in response['items']:
+                if item['id'] == 'R17S01':
+                    item['evidence_refs'] = [
+                        {'external_source_ref': 'KB-test', 'text': passage['text'], 'page': 7},
+                    ]
+            return response
+
         with patch('app.business_review.rule_data_dependencies.load_rule_data_dependency', return_value=source):
-            self.execute(request_id)
+            self.execute(request_id, respond=respond)
         rule = next(rule for payload in self.sdk_calls for rule in payload['rules']
                     if rule.get('rule_id') == 'R17S01')
         self.assertEqual(rule['rule_settings']['data_dependencies'], [dependency])
@@ -161,6 +171,7 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         finding = next(row for row in self.latest().findings if row['rule_id'] == 'R17S01')
         self.assertEqual(finding['data_dependency_receipts'][0]['document_id'], dependency['document_id'])
         self.assertEqual(finding['c1_review']['data_dependency_receipts'][0]['content_sha256'], 'd' * 64)
+        self.assertEqual(finding['c1_review']['evidence_refs'][0]['verification_status'], 'verified')
 
     def test_unavailable_rule_data_dependency_stays_explicit_and_other_rule_runs(self):
         from app.business_review.rule_data_dependencies import DependencyUnavailable
@@ -179,6 +190,8 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         finding = next(row for row in self.latest().findings if row['rule_id'] == 'R17S01')
         self.assertEqual(finding['c1_review']['route'], 'rule_data_dependency_unavailable')
         self.assertEqual(finding['c1_review']['data_dependency_receipts'][0]['status'], 'unavailable')
+        self.assertEqual(finding['data_dependency_receipts'][0]['passages'], [])
+        self.assertEqual(finding['data_dependency_receipts'][0]['reason'], '版本已撤回')
 
     def test_queue_identity_contains_snapshot_and_same_settings_are_idempotent(self):
         self.edit()

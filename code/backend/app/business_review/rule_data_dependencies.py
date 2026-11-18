@@ -13,7 +13,10 @@ from .verifications import field_decisions
 
 
 class DependencyUnavailable(ValueError):
-    pass
+    def __init__(self, message, *, status="unavailable"):
+        super().__init__(message)
+        self.status = status
+        self.title = None
 
 
 _MAX_QUERIES = 4
@@ -90,15 +93,24 @@ def _lookup_facts(task) -> list[tuple[str, str]]:
     return facts
 
 
-def _dependency_queries(dependency: dict, task) -> tuple[list[str], int]:
+def _dependency_queries(dependency: dict, task, rule: dict, title: str) -> tuple[list[str], int, bool]:
     """Pack whole current facts, not the first 4,000 chars of a whole case."""
     base = '\n'.join(str(dependency.get(key) or '').strip() for key in ('purpose', 'applicability')).strip()
-    if not base or len(base) > ASSISTANT_RAG_QUERY_MAX_CHARS:
-        raise DependencyUnavailable('规则资料检索用途或适用条件为空或超出检索上限，未截断发送')
     facts = _lookup_facts(task)
+    fact_lines = [f'{path}: {value}' for path, value in facts]
+    uses_short_context = False
+    if not base:
+        rule_context = list(dict.fromkeys(str(rule.get(key) or '').strip()
+                            for key in ('description', 'ai_prompt') if rule.get(key)))
+        full_context = '\n'.join(rule_context)
+        available = ASSISTANT_RAG_QUERY_MAX_CHARS - max((len(line) + 1 for line in fact_lines), default=0)
+        base = next((value for value in (full_context, *rule_context, title)
+                     if value and len(value) <= available), '')
+        uses_short_context = bool(full_context and base != full_context)
+    if not base or len(base) > ASSISTANT_RAG_QUERY_MAX_CHARS:
+        raise DependencyUnavailable('规则语境与待查事实超出检索上限，未截断发送')
     queries, current = [], base
-    for path, value in facts:
-        line = f'{path}: {value}'
+    for line in fact_lines:
         if len(base) + 1 + len(line) > ASSISTANT_RAG_QUERY_MAX_CHARS:
             raise DependencyUnavailable('单个当前待查主体或事实超出检索上限，未截断；本规则资料覆盖不足')
         if len(current) + 1 + len(line) > ASSISTANT_RAG_QUERY_MAX_CHARS:
@@ -108,13 +120,15 @@ def _dependency_queries(dependency: dict, task) -> tuple[list[str], int]:
     queries.append(current)
     if len(queries) > _MAX_QUERIES:
         raise DependencyUnavailable('当前待查事实超过四次有限检索预算，未省略后续主体；本规则资料覆盖不足')
-    return queries, len(facts)
+    return queries, len(facts), uses_short_context
 
 
-def load_rule_data_dependency(dependency: dict, task) -> dict:
+def load_rule_data_dependency(dependency: dict, task, *, rule: dict | None = None) -> dict:
     """Retrieve relevant passages from the exact published UUID+SHA only."""
     document_id = str(UUID(str(dependency["document_id"])))
     expected_sha = dependency["content_sha256"]
+    if not isinstance(expected_sha, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_sha):
+        raise DependencyUnavailable("规则缺少已冻结的公共资料版本")
     from ..assistant_rag_submissions import validate_published_document
     from ..database import SessionLocal
 
@@ -124,10 +138,22 @@ def load_rule_data_dependency(dependency: dict, task) -> dict:
             raise DependencyUnavailable("绑定的公共资料未发布，或其资料编号/版本已变化")
         title = submission.title
 
+    try:
+        return _retrieve_bound_document(dependency, task, rule or {}, document_id, expected_sha, title)
+    except DependencyUnavailable as exc:
+        exc.title = title
+        raise
+    except (httpx.HTTPError, ValueError):
+        exc = DependencyUnavailable("公共资料读取失败，请稍后重试")
+        exc.title = title
+        raise exc from None
+
+
+def _retrieve_bound_document(dependency, task, rule, document_id, expected_sha, title):
     base = (settings.RAG_BASE_URL or "").rstrip("/")
     if not base or not settings.RAG_SERVICE_TOKEN:
         raise DependencyUnavailable("公共知识库服务未配置，绑定资料暂不可用")
-    queries, fact_count = _dependency_queries(dependency, task)
+    queries, fact_count, uses_short_context = _dependency_queries(dependency, task, rule, title)
     passages, seen, empty_queries, warnings = [], set(), [], []
     used, output_limited = 0, False
     for query_index, query in enumerate(queries, start=1):
@@ -172,27 +198,36 @@ def load_rule_data_dependency(dependency: dict, task) -> dict:
                 'text_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest()})
             used += len(text)
     if not passages:
-        raise DependencyUnavailable('绑定的公共资料中没有取得可用片段；未命中不能作为名单排除或规则通过依据')
+        raise DependencyUnavailable(
+            '绑定的公共资料中没有取得可用片段；未命中不能作为名单排除或规则通过依据',
+            status='unavailable' if output_limited else 'no_match',
+        )
     notice = _RETRIEVAL_NOTICE
+    if uses_short_context:
+        notice += '检索使用可完整发送的规则说明或资料标题，完整审核提示词仍用于判断。'
     if empty_queries:
         notice += '部分当前事实查询未取得片段，覆盖仍有缺口。'
     if output_limited:
         notice += '返回片段超过本轮证据预算，未截断引用，覆盖不完整。'
     if warnings:
         notice += '检索服务说明：' + '；'.join(dict.fromkeys(warnings))
-    reader = f"/api/assistant/v1/rag/library/documents/{document_id}/content"
+    source = f"/api/assistant/v1/rag/library/documents/{document_id}"
+    reader = f"{source}/content"
+    for passage in passages:
+        identity = f"{document_id}:{expected_sha}:{passage['page']}:{passage['chunk_id']}:{passage['text_sha256']}"
+        passage["external_source_ref"] = "KB-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
     return {
         "document_id": document_id,
         "content_sha256": expected_sha,
         "title": title,
-        "purpose": dependency["purpose"],
-        "applicability": dependency["applicability"],
+        "purpose": dependency.get("purpose") or "",
+        "applicability": dependency.get("applicability") or "",
         "status": "loaded",
         "retrieval_coverage": {"query_count": len(queries), "effective_fact_count": fact_count,
             "empty_query_indexes": empty_queries, "output_limited": output_limited,
             "exhaustive": False},
         "passages": [{**passage, "retrieval_notice": notice,
-                      "source_url": f"{reader}?chunk_id={passage['chunk_id']}" if passage["chunk_id"] else reader,
+                      "source_url": f"{source}/source",
                       "reader_url": f"{reader}?chunk_id={passage['chunk_id']}" if passage["chunk_id"] else reader}
                      for passage in passages],
     }

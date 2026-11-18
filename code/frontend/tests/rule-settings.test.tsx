@@ -77,20 +77,35 @@ describe('settings rule maintenance', () => {
     expect(screen.queryByLabelText(/移除字段.*payment_account/)).toBeNull()
   })
 
-  it('binds a published document id and version with a purpose and scope', async () => {
+  it('searches by UUID and binds the automatic version without asking for purpose, SHA or dates', async () => {
     mount()
     await openEditor()
     fireEvent.click(screen.getByText('添加公共资料'))
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '公共资料（编号和版本）' }))
-    fireEvent.click(await screen.findByText(/制裁名单 · 7e27ef56/))
-    fireEvent.change(screen.getByLabelText('用于检查什么'), { target: { value: '核对交易参与方是否命中名单' } })
-    fireEvent.change(screen.getByLabelText('适用范围或日期'), { target: { value: '按本次审核日期使用已发布版本' } })
+    const select = screen.getByRole('combobox', { name: '公共资料' })
+    fireEvent.mouseDown(select)
+    fireEvent.change(select, { target: { value: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc' } })
+    fireEvent.click(await screen.findByText('制裁名单'))
+    expect(screen.queryByLabelText('用于检查什么')).toBeNull()
+    expect(screen.queryByLabelText('适用范围或日期')).toBeNull()
+    expect(screen.queryByLabelText('资料版本 SHA256')).toBeNull()
+    expect(screen.getByText(/已绑定版本：dddddddddddd/)).toBeTruthy()
     fireEvent.click(screen.getByText('保存为新版本'))
     await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith('R17S01', expect.objectContaining({
       data_dependencies: [{ document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',
-        content_sha256: 'd'.repeat(64), purpose: '核对交易参与方是否命中名单',
-        applicability: '按本次审核日期使用已发布版本' }],
+        content_sha256: 'd'.repeat(64) }],
     })))
+  })
+
+  it('keeps a historical binding and its context unchanged when saving unrelated rule edits', async () => {
+    const bound = { document_id: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc', content_sha256: 'e'.repeat(64),
+      purpose: '既有规则用途', applicability: '既有适用范围，不自动推断新日期' }
+    vi.mocked(ruleSettingsApi.get).mockResolvedValue({ ...row, data_dependencies: [bound] })
+    vi.mocked(ruleSettingsApi.history).mockResolvedValue([{ ...row, data_dependencies: [bound] }])
+    mount()
+    await openEditor()
+    expect(screen.getByText(/已绑定版本：eeeeeeeeeeee/)).toBeTruthy()
+    fireEvent.click(screen.getByText('保存为新版本'))
+    await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith('R17S01', expect.objectContaining({ data_dependencies: [bound] })))
   })
 
   it('retains edits on a conflict and offers explicit reload without reporting success', async () => {

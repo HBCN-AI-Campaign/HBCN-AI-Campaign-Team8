@@ -5,8 +5,8 @@ export interface RuleDependency { document_type: string; field_key: string }
 export interface RuleDataDependency {
   document_id: string
   content_sha256: string
-  purpose: string
-  applicability: string
+  purpose?: string
+  applicability?: string
 }
 export interface SharedDataDocument {
   document_id: string

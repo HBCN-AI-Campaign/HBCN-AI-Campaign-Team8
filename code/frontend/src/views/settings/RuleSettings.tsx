@@ -220,7 +220,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
             </Form.Item>
             <Typography.Title level={5}>资料依赖</Typography.Title>
             <Typography.Paragraph type="secondary" className="rule-settings-note">
-              只使用已发布的公共资料。审核会按资料编号和版本读取；资料撤回或版本不匹配时，本规则会提示缺少依据。
+              搜索文件名或粘贴资料编号后选择，版本自动带入；用途沿用本条规则要求。资料不可用时，审核会提示缺少依据。
             </Typography.Paragraph>
             {sharedDocumentsError && <Alert type="warning" showIcon message="公共资料目录暂不可用"
               description={sharedDocumentsError} />}
@@ -229,41 +229,43 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                 {items.map(item => {
                   const current = form.getFieldValue(['data_dependencies', item.name, 'document_id'])
                   const historical = (selected?.data_dependencies || []).find(dep => dep.document_id === current)
-                  const options = sharedDocuments.map(document => ({
+                  const options = sharedDocuments.filter(document => document.status === 'published').map(document => ({
                     value: document.document_id,
-                    label: `${document.title} · ${document.document_id} · ${document.content_sha256.slice(0, 12)}`,
+                    label: document.title,
+                    searchText: `${document.title} ${document.document_id}`,
                   }))
-                  if (historical && !sharedDocuments.some(document => document.document_id === historical.document_id
-                    && document.content_sha256 === historical.content_sha256)) {
+                  if (historical && !options.some(document => document.value === historical.document_id)) {
                     options.unshift({ value: historical.document_id,
-                      label: `当前绑定版本不可用 · ${historical.document_id} · ${historical.content_sha256.slice(0, 12)}` })
+                      label: '已绑定资料（目录中暂不可用）', searchText: historical.document_id })
                   }
                   return <div className="rule-settings-data-dependency" key={item.key}>
-                    <Form.Item name={[item.name, 'document_id']} label="公共资料（编号和版本）"
+                    <Form.Item name={[item.name, 'document_id']} label="公共资料"
                       rules={[{ required: true, message: '请选择已发布的公共资料' }]}>
-                      <Select showSearch optionFilterProp="label" options={options}
-                        placeholder="搜索资料名称或粘贴资料编号" onChange={value => {
+                      <Select showSearch options={options}
+                        filterOption={(input, option) => (option?.searchText || '').toLocaleLowerCase().includes(input.trim().toLocaleLowerCase())}
+                        placeholder="搜索文件名或粘贴资料编号后选择" onChange={value => {
                           const document = sharedDocuments.find(row => row.document_id === value)
                           if (document) form.setFieldValue(['data_dependencies', item.name, 'content_sha256'], document.content_sha256)
+                          form.setFieldValue(['data_dependencies', item.name, 'purpose'], undefined)
+                          form.setFieldValue(['data_dependencies', item.name, 'applicability'], undefined)
                         }} />
                     </Form.Item>
-                    <Form.Item name={[item.name, 'content_sha256']} label="资料版本 SHA256"
-                      rules={[{ required: true, len: 64, message: '请重新选择一个当前已发布版本' }]}>
+                    <Form.Item name={[item.name, 'content_sha256']} hidden>
                       <Input readOnly />
                     </Form.Item>
-                    <Form.Item name={[item.name, 'purpose']} label="用于检查什么"
-                      rules={[{ required: true, whitespace: true, max: 1000 }]}>
-                      <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
-                    </Form.Item>
-                    <Form.Item name={[item.name, 'applicability']} label="适用范围或日期"
-                      rules={[{ required: true, whitespace: true, max: 1000 }]}>
-                      <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
-                    </Form.Item>
+                    <Form.Item name={[item.name, 'purpose']} hidden><Input readOnly /></Form.Item>
+                    <Form.Item name={[item.name, 'applicability']} hidden><Input readOnly /></Form.Item>
+                    <Form.Item noStyle shouldUpdate>{() => {
+                      const version = form.getFieldValue(['data_dependencies', item.name, 'content_sha256']) as string | undefined
+                      return version ? <Typography.Paragraph type="secondary">
+                        已绑定版本：{version.slice(0, 12)} · 用途沿用本条规则要求
+                      </Typography.Paragraph> : null
+                    }}</Form.Item>
                     <Button type="link" danger onClick={() => remove(item.name)}>移除这项资料依赖</Button>
                   </div>
                 })}
                 {items.length < 20 && <Button type="dashed" onClick={() => add({
-                  document_id: '', content_sha256: '', purpose: '', applicability: '',
+                  document_id: '', content_sha256: '',
                 })}>添加公共资料</Button>}
               </Space>}
             </Form.List>

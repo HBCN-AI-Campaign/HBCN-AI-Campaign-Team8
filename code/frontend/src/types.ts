@@ -177,6 +177,7 @@ export interface BusinessReviewResolution {
 }
 
 export interface BusinessReviewFinding {
+  data_dependency_receipts?: unknown
   pending_review?: boolean
   supplemental_info?: string
   rule_revision?: { rule_id: string; version: number; description: string; ai_prompt: string; [key: string]: unknown }

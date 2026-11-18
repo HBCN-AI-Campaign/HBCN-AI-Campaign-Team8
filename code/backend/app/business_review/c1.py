@@ -292,6 +292,20 @@ def _external_ref_supported(ref, sources):
     return True
 
 
+def _rule_external_sources(rule, lookup_sources):
+    """Add only the already loaded excerpts belonging to the current rule."""
+    sources = dict(lookup_sources or {})
+    for dependency in (rule or {}).get("data_dependency_sources", []):
+        for passage in dependency["passages"]:
+            if source_ref := passage.get("external_source_ref"):
+                sources[source_ref] = {
+                    "excerpt": passage["text"], "page": passage["page"],
+                    "document_id": dependency["document_id"], "document": dependency["title"],
+                    "source_url": passage.get("source_url"), "reader_url": passage.get("reader_url"),
+                }
+    return sources
+
+
 def _evidence_refs_supported(refs, documents, external_sources=None):
     if not isinstance(refs, list) or not refs:
         return False
@@ -493,23 +507,24 @@ def decide(state: str, questions: list[Question], client: C1Client) -> dict:
             if isinstance(item.get("subrule_results"), list):
                 row["subrule_results"] = item["subrule_results"]
             issue, gap = None, None
-            top_supported = _evidence_refs_supported(refs, evidence_documents, result.get("external_sources"))
-            group_issue = _group_result_issue(item, rule_result, evidence_documents, result.get("external_sources"))
+            external_sources = _rule_external_sources(rule_result, result.get("external_sources"))
+            top_supported = _evidence_refs_supported(refs, evidence_documents, external_sources)
+            group_issue = _group_result_issue(item, rule_result, evidence_documents, external_sources)
             citation_required = bool(refs) or status in {"pass", "fail", "not_applicable"}
             top_issue = 'unsupported_evidence' if citation_required and not top_supported else None
             structural_issue = group_issue in {'incomplete_group_result', 'inconsistent_group_result'}
             issue = group_issue if structural_issue else (top_issue or group_issue)
             gap = ANALYSIS_ISSUE_MESSAGES.get(issue)
-            annotated_refs = _annotate_evidence_refs(refs, evidence_documents, result.get('external_sources'))
+            annotated_refs = _annotate_evidence_refs(refs, evidence_documents, external_sources)
             annotated_subrules = deepcopy(item.get('subrule_results') or [])
             for subrule in annotated_subrules:
                 if isinstance(subrule, dict):
                     if subrule.get('evidence_refs') and not _evidence_refs_supported(
-                            subrule.get('evidence_refs'), evidence_documents, result.get('external_sources')):
+                            subrule.get('evidence_refs'), evidence_documents, external_sources):
                         issue = issue or 'unsupported_subrule_evidence'
                         gap = ANALYSIS_ISSUE_MESSAGES[issue]
                     subrule['evidence_refs'] = _annotate_evidence_refs(
-                        subrule.get('evidence_refs'), evidence_documents, result.get('external_sources'))
+                        subrule.get('evidence_refs'), evidence_documents, external_sources)
             if issue:
                 # Only citation provenance is independent from the model's
                 # four-state result. Structural group failures keep the prior
