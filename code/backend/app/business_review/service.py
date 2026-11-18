@@ -392,7 +392,7 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
     findings = [_finding(item) for item in results]
     from .transaction_groups import resolve_groups, scope_findings
     transaction_groups = resolve_groups(task, run_models=run_models, previous_run=previous_run)
-    findings = scope_findings(task, findings, transaction_groups)
+    findings = scope_findings(task, findings, transaction_groups, rule_snapshot=rule_snapshot)
     findings.extend(_parse_quality_findings(task))
     from .rule_settings import bind_rule_settings, snapshot_receipt
     bind_rule_settings(task, findings, rule_snapshot)
@@ -466,12 +466,17 @@ def create_review_run(
     actor_id: int | None = None,
     run_models: bool = True,
     evaluation: tuple | None = None,
+    rule_snapshot: dict | None = None,
 ) -> models.BusinessReviewRun:
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
+        if rule_snapshot is None:
+            from ..rule_management.service import capture_snapshot
+            rule_snapshot = capture_snapshot(db)
     persist_working_values(task, actor_id)
     findings, decision = evaluation if evaluation is not None else evaluate_review(
-        task, results if results is not None else run_all(task.documents), run_models=run_models)
+        task, results if results is not None else run_all(task.documents, rule_snapshot=rule_snapshot),
+        run_models=run_models, rule_snapshot=rule_snapshot)
     row = models.BusinessReviewRun(
         task_id=task.id,
         input_hash=input_fingerprint(task),

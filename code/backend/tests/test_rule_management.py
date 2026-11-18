@@ -161,7 +161,7 @@ class RuleManagementTests(unittest.TestCase):
         self.assertNotEqual(old_snapshot["snapshot_hash"], new_snapshot["snapshot_hash"])
         self.assertEqual(fresh["rule_version"], new["version"])
         self.assertTrue(fresh["skip_ai"])
-        self.assertEqual(fresh["deterministic_policy"], "preserve_existing_code_result")
+        self.assertEqual(fresh["deterministic_policy"], "skip_entire_check")
         self.assertNotIn("status", fresh)  # Importance/enabled never manufactures a pass/fail.
         self.assertEqual({r["doc_id"] for r in fresh["related_fields"]}, {101})
         self.assertEqual({r["doc_id"] for r in second["related_fields"]}, {102})

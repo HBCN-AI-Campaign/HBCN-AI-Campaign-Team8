@@ -246,7 +246,14 @@ def preload_verifications(task) -> None:
 # 旧降级实现 `_unverified_result`（会把判定改写成 WARN）已随 2026-10-26 共识移除。
 
 
-def run_all(documents: list) -> list[RuleResult]:
+def disabled_rule_result(rule):
+    """A disabled check has no calculation, verdict or fabricated evidence."""
+    return RuleResult(rule.id, rule.name, rule.dimension, Status.SKIP,
+        why='本版本规则已停用，本项未执行规则计算或AI审核，不代表通过。',
+        rule_no=getattr(rule, 'rule_no', 0), sub_no=getattr(rule, 'sub_no', 0))
+
+
+def run_all(documents: list, *, rule_snapshot=None) -> list[RuleResult]:
     """按注册顺序执行所有规则，返回结果列表（SKIP 的也保留以便排查）。"""
     from ..parsing.current import current_parsing
     verification = _verification_latest(documents)
@@ -318,6 +325,9 @@ def run_all(documents: list) -> list[RuleResult]:
     for rule in RULES:
         for tracker in trackers.values():
             tracker.reset()
+        if ((rule_snapshot or {}).get('rules', {}).get(rule.id) or {}).get('enabled') is False:
+            results.append(disabled_rule_result(rule))
+            continue
         try:
             result = rule.evaluate(bundle)
         except Exception as exc:

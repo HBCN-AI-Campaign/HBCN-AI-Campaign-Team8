@@ -56,6 +56,7 @@ import SubmitReviewAction from './task-object/SubmitReviewAction'
 import './task-object/TaskReviewWorkspace.css'
 import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
+import CaseBusinessIntro from './task-object/CaseBusinessIntro'
 import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
 import FieldResolutionNotice from './task-object/FieldResolutionNotice'
@@ -726,10 +727,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         inline
         supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
         glossary={glossary}
-        hasComparisonTable={Boolean(r.detail?.length)}
-        comparisonTable={r.detail?.length > 0 ? <Table<RowData> columns={detailColumns}
-          dataSource={toRows(r.detail)} size="small" bordered pagination={false} style={{ margin: '8px 0' }} /> : undefined}
-        existingSources={toRows(r.detail).map(row => row.source).filter((source): source is FieldSource => Boolean(source?.pdf_file))}
         code={code}
         review={{ ...review, findings: relatedFindings.filter(finding => finding.rule_id === r.rule_id) }}
         loading={reviewLoading}
@@ -908,6 +905,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const rulesTab = (
     <>
+      <CaseBusinessIntro detail={detail} />
       <BusinessReviewPanel glossary={glossary} compact hideExecution statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
         supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
         onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}

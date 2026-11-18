@@ -59,7 +59,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
             change_scope = {'kind': 'rules', 'rule_ids': [], 'parse_document_ids': outdated}
         if run_models and (change_scope or {}).get('kind') == 'resume_failed':
             from .resume_failed import evaluate_failed
-            results = run_all(task.documents)
+            results = run_all(task.documents, rule_snapshot=rule_snapshot)
             evaluation = evaluate_failed(task, previous, change_scope, rule_snapshot)
             evaluation[1]['change_scope'] = deepcopy(change_scope)
             if hasattr(task, 'workbench_mail'):
@@ -97,7 +97,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
                     change_scope['shared_facility_context_changed'] = True
         from .service import persist_working_values
         persist_working_values(task, actor_id)
-        results = run_all(task.documents)
+        results = run_all(task.documents, rule_snapshot=rule_snapshot)
         if run_models:
             report_progress('review_preparing', '正在关联材料并准备本轮审核项')
         evaluation = evaluate_review(task, results, run_models=run_models, previous_run=previous,

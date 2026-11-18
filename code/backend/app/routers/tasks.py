@@ -952,6 +952,8 @@ def get_business_review(
     try:
         snapshot = capture_snapshot(db)
         changed_rules = sorted(changed_rule_ids(saved_run, snapshot)) if saved_run is not None else []
+        from ..business_review.rule_settings import annotate_current_rule_configuration
+        result['findings'] = annotate_current_rule_configuration(result['findings'], snapshot)
     except CatalogUnavailable:
         changed_rules = []
     documents = [dict(row) for row in db.execute(select(models.Document.id, models.Document.doc_code,

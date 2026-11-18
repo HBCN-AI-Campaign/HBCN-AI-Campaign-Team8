@@ -64,17 +64,39 @@ describe('settings rule maintenance', () => {
     fireEvent.change(screen.getByLabelText('规则说明'), { target: { value: newer.description } })
     fireEvent.change(screen.getByLabelText('AI 检查提示'), { target: { value: newer.ai_prompt } })
     fireEvent.click(screen.getByLabelText('移除字段 提款指令 / 支付账号 (payment_account)'))
-    fireEvent.click(screen.getByLabelText('启用 AI 检查'))
+    fireEvent.click(screen.getByLabelText('启用这项检查'))
     fireEvent.click(screen.getByText('保存为新版本'))
     await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledExactlyOnceWith('R17S01', {
       expected_version: 1, description: newer.description, ai_prompt: newer.ai_prompt,
       dependencies: newer.dependencies, importance: 'high', enabled: false, reason: '',
       data_dependencies: [],
     }))
-    await screen.findByText('已保存 v2；可在案件明细中重新审核本项')
+    await screen.findAllByText('R17S01 已保存 v2（已停用）；旧结果待应用规则变更。')
     expect(ruleSettingsApi.list).toHaveBeenCalledTimes(1)
     expect(screen.getByText('规则维护模块已就绪，审核版本接线待统一联调')).toBeTruthy()
     expect(screen.queryByLabelText(/移除字段.*payment_account/)).toBeNull()
+  })
+
+  it('toggles the whole check from the list through a new version, then re-enables it', async () => {
+    const disabled = { ...row, enabled: false, version: 2 }
+    const enabled = { ...row, enabled: true, version: 3 }
+    vi.mocked(ruleSettingsApi.save).mockResolvedValueOnce(disabled).mockResolvedValueOnce(enabled)
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: '停用这项检查' }))
+    await screen.findByRole('button', { name: '启用这项检查' })
+    expect(ruleSettingsApi.save).toHaveBeenNthCalledWith(1, row.rule_id, {
+      expected_version: 1, description: row.description, ai_prompt: row.ai_prompt,
+      dependencies: row.dependencies, data_dependencies: [], importance: row.importance,
+      enabled: false, reason: '停用这项检查',
+    })
+    expect(screen.getByText(/旧结果待应用规则变更/)).toBeTruthy()
+    expect(screen.getByText(/保存未执行审核/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '启用这项检查' }))
+    await screen.findByRole('button', { name: '停用这项检查' })
+    expect(ruleSettingsApi.save).toHaveBeenNthCalledWith(2, row.rule_id, expect.objectContaining({
+      expected_version: 2, enabled: true, reason: '启用这项检查',
+    }))
+    expect(ruleSettingsApi.get).not.toHaveBeenCalled()
   })
 
   it('searches by UUID and binds the automatic version without asking for purpose, SHA or dates', async () => {
@@ -140,6 +162,8 @@ describe('settings rule maintenance', () => {
     expect((screen.getByLabelText('规则说明') as HTMLTextAreaElement).disabled).toBe(true)
     expect(screen.queryByText('保存为新版本')).toBeNull()
     expect(ruleSettingsApi.save).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '启用这项检查' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '停用这项检查' })).toBeNull()
   })
 
   it('ignores a delayed drawer response and reloads a fresh version after a read failure', async () => {

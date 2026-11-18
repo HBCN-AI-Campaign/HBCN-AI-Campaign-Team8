@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   App,
@@ -17,8 +16,8 @@ import {
 import { CheckOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from '@/api'
 import type { BusinessReviewFinding, BusinessReviewRun, FieldSource } from '@/types'
-import { reviewEvidenceRows, type EvidenceDocument } from './reviewEvidence'
-import { aiExecutionError, findingNotApplicable, findingRisk, isParsingDiagnostic } from './reviewRisk'
+import { findingEvidenceRows, findingScopeLabel, reviewEvidenceRows, type EvidenceDocument } from './reviewEvidence'
+import { aiExecutionError, currentRuleConfiguration, findingNotApplicable, findingRisk, isParsingDiagnostic } from './reviewRisk'
 import GlossaryText from './glossary/GlossaryText'
 import type { GlossaryIndex } from './glossary/glossaryData'
 import RuleDataSources from './RuleDataSources'
@@ -35,9 +34,6 @@ interface Props {
   hideExecution?: boolean
   statusHandledByParent?: boolean
   inline?: boolean
-  hasComparisonTable?: boolean
-  comparisonTable?: ReactNode
-  existingSources?: FieldSource[]
   focusRequest?: number
   focusFindingId?: string | null
   review: BusinessReviewRun | null
@@ -54,7 +50,7 @@ interface Props {
   onSupplementalNoteChange?: (findingId: string, value: string) => void
 }
 
-export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, hasComparisonTable = false, comparisonTable, focusFindingId, focusRequest, review, loading, onRefresh, canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId, supplementalNotes: controlledNotes, onSupplementalNoteChange }: Props) {
+export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, focusFindingId, focusRequest, review, loading, onRefresh, canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId, supplementalNotes: controlledNotes, onSupplementalNoteChange }: Props) {
   const { message } = App.useApp()
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
@@ -151,6 +147,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   const resolutionFinding = review?.findings.find(finding => finding.finding_id === resolving?.finding_id)
   const canSaveResolution = Boolean(resolving && resolutionRunId != null && review?.run_id === resolutionRunId
     && review.is_current && canReview && resolutionFinding?.requires_resolution
+    && currentRuleConfiguration(resolutionFinding)?.enabled !== false
     && !resolutionFinding.resolution_blocked_reason && resolutionFinding.status === resolving.status)
 
   const submit = async () => {
@@ -202,29 +199,31 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
   const retryable = review.execution?.retryable
     || (current && (review.retryable ?? (['partial', 'failed', 'error', 'interrupted', 'unknown'].includes(modelStatus) || executionFailures > 0)))
     || false
-  const items = review.findings.filter(finding => !findingIds || findingIds.includes(finding.finding_id)).map((finding, index) => {
+  const items = review.findings.filter(finding => !findingIds || findingIds.includes(finding.finding_id)).map((finding) => {
+    const configuration = current ? currentRuleConfiguration(finding) : undefined
+    const disabled = configuration?.enabled === false
     const risk = current ? findingRisk(finding) : null
     const executionError = aiExecutionError(finding)
     const invalidResult = executionError === 'invalid_sdk_item'
     const advisory = review.advisories[finding.finding_id]
-    const hasReviewRefs = Boolean(finding.evidence_refs?.length)
-    const evidence = reviewEvidenceRows(hasReviewRefs ? finding.evidence_refs : finding.evidence, current ? documents : [])
-    const candidateEvidence = reviewEvidenceRows(finding.candidate_reference?.evidence, current ? documents : [])
+    const evidence = findingEvidenceRows(finding, current && review.run_id != null ? documents : [])
+    const candidateEvidence = reviewEvidenceRows(finding.candidate_reference?.evidence, current && review.run_id != null ? documents : [])
     const evidenceRows = [...evidence, ...candidateEvidence.map(row => ({ ...row, text: `待核实：${row.text}` }))]
-    const retrievedEvidence = evidenceRows.filter(row => row.retrieval)
-    const detailEvidence = evidenceRows.filter(row => !row.retrieval)
     const sourceNotes = [...new Set(evidenceRows.map(row => row.sourceNote).filter(Boolean))]
     const conclusion = invalidResult ? '' : finding.reason?.trim() || finding.why?.trim() || ''
     const notes = [...new Set([finding.risk_reason, invalidResult ? undefined : finding.why,
       ...(Array.isArray(finding.reminder) ? finding.reminder : [finding.reminder]), finding.suggestion]
       .map(value => value?.trim()).filter((value): value is string => Boolean(value && value !== conclusion)))]
     const diagnostics = finding.c1_review?.analysis_diagnostics ?? []
-    const canResolve = canReview && current && finding.requires_resolution
+    const canResolve = canReview && current && !disabled && finding.requires_resolution
       && !finding.resolution_blocked_reason
-    const renderEvidence = (rows: ReturnType<typeof reviewEvidenceRows>) => <ReviewEvidenceTable rows={rows} onLocate={onLocate} />
+    const renderEvidence = (rows: ReturnType<typeof reviewEvidenceRows>) => <ReviewEvidenceTable key={`evidence:${review.run_id ?? "legacy"}:${finding.finding_id}`} rows={rows} onLocate={onLocate} />
     return {
       key: finding.finding_id,
       label: <Space wrap>
+        {findingScopeLabel(finding) && <Typography.Text strong>{findingScopeLabel(finding)}</Typography.Text>}
+        {disabled && <Tag>已停用</Tag>}
+        {!disabled && configuration?.pending_review && <Tag>旧版结果待更新</Tag>}
         {risk && <Tag className={`rule-risk-tag risk-${risk}`} title="本项审核风险">{riskLabel[risk]}</Tag>}
         {current && findingNotApplicable(finding) && <Tag>不适用</Tag>}
         {(!inline || review.findings.length > 1) && <>
@@ -235,22 +234,24 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
       children: <Space id={`business-finding-${finding.finding_id}`} direction="vertical" size={8} style={{ width: '100%' }}>
         {executionError && <Alert type="warning" showIcon banner className="review-compact-alert"
           message={<span>AI 执行失败，本项暂无完整结果<span className="review-compact-alert-hint"><details><summary>查看执行说明</summary>{invalidResult ? 'AI 返回的结果不完整，请重新审核本项。' : executionError}</details></span></span>} />}
-        {current && !risk && !executionError && !findingNotApplicable(finding) && !isParsingDiagnostic(finding)
+        {configuration?.notice && <Typography.Text type="warning">{configuration.notice}</Typography.Text>}
+        {current && !disabled && !risk && !executionError && !findingNotApplicable(finding) && !isParsingDiagnostic(finding)
           && <Typography.Text type="secondary">本项风险尚未评定。</Typography.Text>}
-        {conclusion && <Typography.Paragraph className="review-finding-conclusion">{explain(conclusion)}</Typography.Paragraph>}
-        {index === 0 && comparisonTable}
-        {!hasComparisonTable && evidenceRows.length > 0 && renderEvidence(evidenceRows)}
-        {hasComparisonTable && retrievedEvidence.length > 0 && renderEvidence(retrievedEvidence)}
-        {!hasComparisonTable && !evidenceRows.length
-          && <Typography.Text type="secondary">本项未提供可定位的字段依据。</Typography.Text>}
+        {disabled ? <details><summary>历史结论与依据（当前已停用）</summary>
+          {conclusion && <Typography.Paragraph>{explain(conclusion)}</Typography.Paragraph>}
+          {evidenceRows.length > 0 && renderEvidence(evidenceRows)}
+        </details> : <>
+          {conclusion && <Typography.Paragraph className="review-finding-conclusion">{explain(conclusion)}</Typography.Paragraph>}
+          {evidenceRows.length > 0 && renderEvidence(evidenceRows)}
+          {!evidenceRows.length && <Typography.Text type="secondary">本项未提供可定位的字段依据。</Typography.Text>}
+        </>}
         <RuleDataSources key={`${review.run_id}:${finding.finding_id}`} finding={finding} />
         {finding.completion_blocked_reason && <div className="review-blocking-note">{finding.completion_blocked_reason}</div>}
         {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason
           && <div className="review-blocking-note">{finding.resolution_blocked_reason}</div>}
-        {((hasComparisonTable && detailEvidence.length > 0) || sourceNotes.length > 0 || notes.length > 0 || diagnostics.length > 0 || finding.business_conflict || finding.candidate_reference || advisory) &&
+        {(sourceNotes.length > 0 || notes.length > 0 || diagnostics.length > 0 || finding.business_conflict || finding.candidate_reference || advisory) &&
           <details className="review-finding-details">
             <summary>完整分析与提醒</summary>
-            {hasComparisonTable && detailEvidence.length > 0 && renderEvidence(detailEvidence)}
             {sourceNotes.map(text => <p key={text}>{text}</p>)}
             {notes.map(text => <p key={text}>{explain(text)}</p>)}
             {finding.business_conflict && <p>规则原文存在口径冲突，需结合适用口径核实。</p>}
@@ -266,7 +267,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
             </details>}
           </details>}
         {finding.pending_review && <Typography.Text type="warning">材料已修改，本项待重新审核。</Typography.Text>}
-        {canReview && !isParsingDiagnostic(finding) && <>
+        {canReview && !disabled && !isParsingDiagnostic(finding) && <>
           <Input.TextArea aria-label="补充本项信息" rows={2} maxLength={8000}
             value={supplementalNotes[finding.finding_id] ?? ''}
             placeholder="补充本项信息（可选），将随本项重新审核交给AI判断，不修改全局规则"
@@ -354,7 +355,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
     {items.length ? inline
       ? <Space direction="vertical" size={12} style={{ width: '100%' }}>
         {items.map(item => <section className="business-review-inline-finding" key={item.key} style={{ width: '100%' }}>
-          {items.length > 1 && item.label}
+          {item.label}
           {item.children}
           {resolving?.finding_id === item.key && resolutionEditor}
         </section>)}

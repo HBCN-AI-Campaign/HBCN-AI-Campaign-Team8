@@ -368,11 +368,11 @@ def resolve_groups(task, *, run_models, previous_run=None):
     return receipt
 
 
-def scope_findings(task, findings, receipt):
+def scope_findings(task, findings, receipt, *, rule_snapshot=None):
     """Create payment instances for rules whose declared inputs use trade support."""
     from .c1_rule_review import _source_rule
     from .service import _finding
-    from ..rule_engine.runner import build_bundle
+    from ..rule_engine.runner import build_bundle, disabled_rule_result
     from ..rule_engine.base import RULES, RuleResult, Status
     registry = {r.id: r for r in RULES}
     docs = {d.id: d for d in task.documents}
@@ -419,7 +419,11 @@ def scope_findings(task, findings, receipt):
                     '其他组材料只能用于核对归属，不得用于本组金额、收款人或条款的实质比较。')
             instance = deepcopy(finding)
             rule = registry.get(finding['rule_id'])
-            if rule:
+            disabled = ((rule_snapshot or {}).get('rules', {}).get(finding['rule_id']) or {}).get('enabled') is False
+            if rule and disabled:
+                instance = _finding(disabled_rule_result(rule))
+                instance['dependency_document_types'] = sorted(types)
+            elif rule:
                 bundle = build_bundle([docs[i] for i in document_ids])
                 multiple_first = any(len(bundle.all(t)) > 1 for t in types.intersection(SUPPORT))
                 if ambiguous or multiple_first:

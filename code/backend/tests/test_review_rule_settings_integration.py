@@ -249,7 +249,7 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         run = self.latest()
         row = next(f for f in run.findings if f['rule_id'] == 'R17S01')
         self.assertEqual(row['status'], 'needs_review')
-        self.assertEqual(row['raw_status'], 'fail')
+        self.assertEqual(row['raw_status'], 'skip')
         self.assertEqual(row['rule_result_before_c1']['status'], 'fail')
         self.assertEqual(row['c1_review']['execution_status'], 'not_run')
         self.assertFalse(row['rule_settings_enabled'])
@@ -320,7 +320,7 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.assertEqual(rows['R07S01']['reused_from_run_id'], first.id)
         self.assertEqual(rows['R07S01']['resolution'], first_b['resolution'])
 
-    def test_unchanged_disabled_b_keeps_disposition_but_revision_change_reopens_it(self):
+    def test_unchanged_disabled_b_keeps_legacy_disposition_but_revision_change_reopens_it(self):
         self.edit()
         self.edit(rule_id='R18S01', enabled=False)
         other = RuleResult('R18S01', 'Synthetic disabled B', 'Synthetic', Status.WARN,
@@ -328,9 +328,15 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.execute(self.accept(), results=[*self.results, other])
         first = self.latest()
         with self.sessions() as db:
-            record_resolution(db, db.get(models.ReviewTask, self.task_id),
-                db.get(models.BusinessReviewRun, first.id), finding_id='R18S01',
-                action='acknowledge', reason='Reviewed disabled item', actor=db.get(models.User, 102))
+            # New disabled checks require no acknowledgement. Seed only a
+            # historical disposition to verify that existing audits survive.
+            saved = db.get(models.BusinessReviewRun, first.id)
+            findings = deepcopy(saved.findings)
+            disabled = next(f for f in findings if f['finding_id'] == 'R18S01')
+            self.assertFalse(disabled['requires_resolution'])
+            disabled['resolution'] = {'action': 'acknowledge', 'reason': 'Legacy disabled acknowledgement',
+                                      'actor_id': 102, 'run_id': first.id}
+            saved.findings = findings
             db.commit()
         first_b = next(f for f in self.latest().findings if f['finding_id'] == 'R18S01')
         self.edit(keys=('amount', 'currency'), prompt='A_EDITED')

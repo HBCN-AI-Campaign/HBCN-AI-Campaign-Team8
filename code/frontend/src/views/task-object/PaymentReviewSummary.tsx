@@ -1,6 +1,5 @@
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { findingReferencesDocument, highestRisk, riskLabels, riskRank, type RiskLevel } from './reviewRisk'
-import { fieldValueText } from '@/parsing/fieldRowsText'
 import './PaymentReviewSummary.css'
 
 type ScopedFinding = BusinessReviewFinding & {
@@ -29,62 +28,10 @@ interface SummaryItem { key: string; title: string; summary?: string; reason: st
 interface SummarySection { key: string; items: SummaryItem[]; technical_count: number; message: string; status_counts: Record<string, number> }
 interface SummaryProjection { schema: string; sections: SummarySection[] }
 
-function documentFieldValue(document: DocumentOut, key: string): { value: unknown; provided: boolean } {
-  const decision = document.field_decisions?.[key]
-  if (decision && Object.prototype.hasOwnProperty.call(decision, 'value')) {
-    return { value: decision.value, provided: true }
-  }
-  if (Object.prototype.hasOwnProperty.call(document.fields ?? {}, key)) {
-    return { value: document.fields[key], provided: true }
-  }
-  const parsing = document.fields?._parsing_current ?? document.fields?._parsing
-  const parsed = parsing?.fields?.[key]
-  if (parsed) {
-    const value = Object.prototype.hasOwnProperty.call(parsed, 'final_value') ? parsed.final_value
-      : Object.prototype.hasOwnProperty.call(parsed, 'effective_value') ? parsed.effective_value
-        : parsed.machine?.effective_value ?? parsed.machine?.value
-    return { value, provided: value != null && value !== '' }
-  }
-  return { value: undefined, provided: false }
-}
-
-function documentFieldText(document: DocumentOut, key: string): string {
-  const { value } = documentFieldValue(document, key)
-  const text = fieldValueText(key, value).trim()
-  return text && text !== '未识别' ? text : ''
-}
-
-function paymentDescription(document: DocumentOut | undefined, index: number): string {
-  const label = index >= 0 ? `第${index + 1}笔支付` : '该笔支付'
-  if (!document) return `${label}材料未提供。`
-  const payer = documentFieldText(document, 'remitter_name') || '付款人未识别'
-  const payee = documentFieldText(document, 'payee') || '收款人未识别'
-  const amount = documentFieldText(document, 'amount') || '金额未识别'
-  const currency = documentFieldText(document, 'currency') || '币种未识别'
-  const purpose = documentFieldText(document, 'purpose')
-  return `${label}：${payer} → ${payee}，${currency} ${amount}，${purpose ? `用于${purpose}` : '用途未提供'}。`
-}
-
-function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number, documents: DocumentOut[]): string {
-  if (sectionKey.startsWith('payment:')) return paymentDescription(payment, paymentIndex)
-  const drawdowns = documents.filter(document => document.type_code === 'DRAWDOWN_INSTRUCTION')
-  if (sectionKey === 'compliance') {
-    const drawdownText = drawdowns.map((drawdown, index) => drawdownDescription(drawdown, drawdowns.length > 1 ? `第${index + 1}份提款` : '本次提款')).join('')
-    const payments = documents.filter(document => document.type_code === 'PAYMENT_INSTRUCTION')
-    const paymentText = payments.map((item, index) => paymentDescription(item, index)).join('')
-    return `${drawdownText || '提款金额、币种及用途未提供。'}${paymentText || '支付指令未提供。'}`
-  }
-  const drawdown = drawdowns.length === 1 ? drawdowns[0] : undefined
-  if (drawdown) return `${drawdownDescription(drawdown)}结合全案材料核对提款条款及相关支付和支持性材料。`
-  return '结合提款指令与全案材料，核对金额、币种、用途、条款及相关支付和支持性材料。'
-}
-
-function drawdownDescription(drawdown: DocumentOut, label = '本次提款'): string {
-  const borrower = documentFieldText(drawdown, 'borrower_name') || documentFieldText(drawdown, 'borrower')
-  const amount = documentFieldText(drawdown, 'amount')
-  const currency = documentFieldText(drawdown, 'currency')
-  const purpose = documentFieldText(drawdown, 'purpose')
-  return `${label}：${borrower || '借款人未识别'}，${currency || '币种未识别'} ${amount || '金额未识别'}，${purpose ? `用于${purpose}` : '用途未提供'}。`
+function sectionDescription(sectionKey: string): string {
+  if (sectionKey.startsWith('payment:')) return '核对本笔支付与关联合同、发票等支持材料。'
+  if (sectionKey === 'compliance') return '结合全案材料核对合规要求，具体问题及依据见下方。'
+  return '结合提款指令与全案材料，核对提款条款及相关支持材料。'
 }
 
 /** Presentation only: explicit instance identity first; ambiguous legacy items remain case-wide. */
@@ -124,7 +71,6 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
     const paymentId = section.key.startsWith('payment:') ? Number(section.key.split(':')[1]) : null
     const paymentIndex = paymentId != null ? payments.findIndex(doc => doc.id === paymentId) : -1
     const scope = paymentId != null ? paymentIndex >= 0 ? `第${paymentIndex + 1}笔支付` : '支付' : section.key === 'compliance' ? '全案合规' : '提款与全案'
-    const payment = paymentIndex >= 0 ? payments[paymentIndex] : undefined
     const ids = [...new Set(section.items.flatMap(item => item.finding_ids))]
     const points = section.items.map(item => ({ ...item,
       text: (item.summary || item.reason || item.title).trim().replace(/[；;。\s]+$/u, ''),
@@ -136,7 +82,7 @@ export default function PaymentReviewSummary({ documents, review, selectedDocume
       .sort((left, right) => (right.risk ? riskRank[right.risk] : 0) - (left.risk ? riskRank[left.risk] : 0))
     const visiblePoints = review?.is_current ? points.filter(point => point.risk !== 'low') : points
     const foldedPoints = review?.is_current ? points.filter(point => point.risk === 'low') : []
-    return { key: section.key, scope, description: sectionDescription(section.key, payment, paymentIndex, documents), ids, points, visiblePoints, foldedPoints,
+    return { key: section.key, scope, description: sectionDescription(section.key), ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])

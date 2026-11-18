@@ -108,6 +108,13 @@ def select_findings(findings, previous, scope, snapshot, task=None):
             selected.append(finding)
         else:
             kept = deepcopy(prior)
+            # Persist a truthful current-run marker without replacing the peer's
+            # original verdict, revision, citations or disposition.
+            revision = prior.get('rule_revision') or {}
+            if revision and any(revision.get(key) != (snapshot['rules'].get(finding['rule_id']) or {}).get(key)
+                                for key in ('version', 'content_hash')):
+                from .rule_settings import annotate_current_rule_configuration
+                kept = annotate_current_rule_configuration([kept], snapshot)[0]
             if scope.get('input_changed') and finding.get('reuse_basis') != prior.get('reuse_basis'):
                 kept.update(pending_review=True, status='needs_review', requires_resolution=True,
                             reason='材料已修改，本项尚未重新审核；请重审本项或全部重新审核。',

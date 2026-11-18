@@ -4,6 +4,7 @@ import type { FieldSource } from '@/types'
 import { KnowledgeSource } from '@/assistant/KnowledgeLibrary'
 import { isRagLocator, type RagSource } from '@/assistant/ragApi'
 import { reviewEvidenceRows, validReviewLocation } from './reviewEvidence'
+import { typeLabel } from '@/utils'
 
 type Row = ReturnType<typeof reviewEvidenceRows>[number]
 const string = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined
@@ -52,7 +53,11 @@ export default function ReviewEvidenceTable({ rows, onLocate }: { rows: Row[]; o
           const receipt = row.retrieval
           const label = receipt?.tool_name === 'rag_search' ? '知识库 RAG'
             : receipt?.source_type === 'pkulaw' ? '北大法宝' : receipt ? '外部来源' : null
-          return <>{label && <div style={{ marginBottom: 4 }}>
+          const code = row.source?.doc_code
+          const material = code?.replace(/^(.*)-(\d+)$/, (_, type, number) => `${typeLabel(type)} ${number}`)
+          return <>{!receipt && material && <div><Typography.Text type="secondary">{material}
+            {typeof row.source?.page === 'number' && row.source.page > 0 ? ` · 第 ${row.source.page} 页` : ''}</Typography.Text></div>}
+          {label && <div style={{ marginBottom: 4 }}>
             <Tag color={receipt?.source_type === 'pkulaw' ? 'purple' : 'blue'}>{label}</Tag>
             <Typography.Text type="secondary">{string(receipt?.document)}
               {typeof receipt?.page === 'number' && receipt.page > 0 ? ` · 第 ${receipt.page} 页` : ''}</Typography.Text>

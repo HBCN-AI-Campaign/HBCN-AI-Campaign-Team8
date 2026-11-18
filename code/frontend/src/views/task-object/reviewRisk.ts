@@ -6,6 +6,12 @@ export type RiskFilter = 'all' | RiskLevel | 'not_applicable' | 'unrated'
 export const riskRank: Record<RiskLevel, number> = { high: 3, medium: 2, low: 1 }
 export const riskLabels: Record<RiskLevel, string> = { high: '高风险', medium: '中风险', low: '低风险' }
 
+export function currentRuleConfiguration(finding: BusinessReviewFinding) {
+  return (finding as BusinessReviewFinding & { current_rule_configuration?: {
+    enabled?: boolean; version?: number; applied?: boolean; pending_review?: boolean; notice?: string
+  } }).current_rule_configuration
+}
+
 export function isParsingDiagnostic(finding: Pick<BusinessReviewFinding, 'tier' | 'rule_id'>): boolean {
   return finding.tier === 'parse_quality' || finding.rule_id === 'PARSING_READY' || finding.rule_id?.startsWith('OCR_') === true
 }
@@ -15,16 +21,19 @@ export function validRisk(value: unknown): value is RiskLevel {
 }
 
 export function aiExecutionError(finding: BusinessReviewFinding): string | undefined {
+  if (currentRuleConfiguration(finding)?.enabled === false) return undefined
   const error = finding.c1_review?.service_error
   return typeof error === 'string' && error.length > 0 ? error : undefined
 }
 
 export function findingRisk(finding: BusinessReviewFinding): RiskLevel | null {
+  if (currentRuleConfiguration(finding)?.enabled === false) return null
   if (aiExecutionError(finding) || isParsingDiagnostic(finding) || finding.status === 'not_applicable') return null
   return validRisk(finding.risk_level) ? finding.risk_level : null
 }
 
 export function findingNotApplicable(finding: BusinessReviewFinding): boolean {
+  if (currentRuleConfiguration(finding)?.enabled === false) return false
   return !aiExecutionError(finding) && !isParsingDiagnostic(finding) && finding.status === 'not_applicable'
 }
 
@@ -101,7 +110,7 @@ export function findingsForRisk(
 ): BusinessReviewFinding[] {
   if (filter === 'all') return findings
   if (!current) return filter === 'unrated' ? findings : []
-  return findings.filter(finding => filter === 'unrated'
+  return findings.filter(finding => currentRuleConfiguration(finding)?.enabled !== false).filter(finding => filter === 'unrated'
     ? findingRisk(finding) === null && !findingNotApplicable(finding)
     : filter === 'not_applicable' ? findingNotApplicable(finding)
     : findingRisk(finding) === filter)
@@ -110,7 +119,7 @@ export function findingsForRisk(
 export function countRisks(findings: BusinessReviewFinding[]): Record<RiskLevel | 'unrated' | 'not_applicable', number> {
   const counts: Record<RiskLevel | 'unrated' | 'not_applicable', number> = { high: 0, medium: 0, low: 0, unrated: 0, not_applicable: 0 }
   for (const finding of findings) {
-    if (finding.rule_id === 'PARSING_READY') continue
+    if (finding.rule_id === 'PARSING_READY' || currentRuleConfiguration(finding)?.enabled === false) continue
     counts[findingNotApplicable(finding) ? 'not_applicable' : findingRisk(finding) ?? 'unrated'] += 1
   }
   return counts

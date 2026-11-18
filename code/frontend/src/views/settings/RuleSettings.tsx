@@ -50,6 +50,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   const [selected, setSelected] = useState<RuleRevision | null>(null)
   const [versions, setVersions] = useState<RuleRevision[]>([])
   const [saving, setSaving] = useState(false)
+  const [savedNotice, setSavedNotice] = useState('')
   const listRequest = useRef(0)
   const editorRequest = useRef(0)
   const activeId = useRef('')
@@ -131,10 +132,31 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
       setSelected(row)
       setVersions(previous => [row, ...previous])
       form.setFieldsValue(editorValues(row))
-      message.success(`已保存 v${row.version}；可在案件明细中重新审核本项`)
+      const notice = `${row.rule_id} 已保存 v${row.version}（${row.enabled ? '已启用' : '已停用'}）；旧结果待应用规则变更。`
+      setSavedNotice(notice)
+      message.success(notice)
     } catch (error) {
       if (request === editorRequest.current) setEditorError(apiErrorMessage(error, '保存尚未确认，请重新读取版本后核对'))
     } finally { if (request === editorRequest.current) setSaving(false) }
+  }
+  const toggleRule = async (current: RuleRevision) => {
+    if (!canEdit || saving) return
+    setSaving(true)
+    try {
+      const row = await ruleSettingsApi.save(current.rule_id, {
+        expected_version: current.version,
+        description: current.description, ai_prompt: current.ai_prompt,
+        dependencies: current.dependencies, data_dependencies: current.data_dependencies || [],
+        importance: current.importance, enabled: !current.enabled,
+        reason: current.enabled ? '停用这项检查' : '启用这项检查',
+      })
+      ++listRequest.current
+      setLoading(false)
+      setRows(previous => previous.map(item => item.rule_id === row.rule_id ? row : item))
+      setSavedNotice(`${row.rule_id} 已保存 v${row.version}（${row.enabled ? '已启用' : '已停用'}）；旧结果待应用规则变更。`)
+    } catch (error) {
+      message.error(apiErrorMessage(error, '保存尚未确认，请刷新目录后核对'))
+    } finally { setSaving(false) }
   }
   const visibleRows = useMemo(() => rows.filter(row =>
     (!importance || row.importance === importance)
@@ -148,13 +170,15 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   return <section className="rule-settings" aria-label="规则维护">
     <div className="rule-settings-heading">
       <div><Typography.Title level={4}>规则维护</Typography.Title>
-        <Typography.Text type="secondary">保存后，在案件审核明细中选择“重新审核本项”即可应用；历史记录保留。</Typography.Text></div>
+        <Typography.Text type="secondary">保存只更新配置。返回案件选择“重审受影响项”应用全部受影响实例；单项重审只更新所选项，历史记录保留。</Typography.Text></div>
       <Button onClick={() => void load()} loading={loading} disabled={saving}>刷新目录</Button>
     </div>
     {!reviewBindingConnected && <Alert type="warning" showIcon
       message="规则维护模块已就绪，审核版本接线待统一联调"
       description="保存会持久化规则新版本；当前页面不触发审核。执行链接入后，显式新审核才使用所捕获的版本。" />}
     {loadError && <Alert type="error" showIcon message={loadError} action={<Button onClick={() => void load()}>重试读取</Button>} />}
+    {savedNotice && <Alert type="info" showIcon message={savedNotice}
+      description="保存未执行审核。案件中的旧版本结果需显式应用；停用后，该项不进行规则计算或 AI 检查，未执行不代表通过。" />}
     <Space wrap className="rule-settings-filters">
       <Input aria-label="搜索规则" placeholder="规则编号、名称或说明" value={search} onChange={event => setSearch(event.target.value)} allowClear />
       <Select aria-label="按重要性筛选" placeholder="全部重要性" value={importance} onChange={setImportance} allowClear
@@ -171,10 +195,13 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
           <Typography.Paragraph className="rule-settings-summary" ellipsis={{ rows: 1 }}>{row.description}</Typography.Paragraph></> },
         { title: '重要性', dataIndex: 'importance', width: 90, render: (grade: RuleImportance) =>
           <span className={`rule-importance rule-importance-${grade}`}>{importanceText[grade]}</span> },
-        { title: 'AI 检查', dataIndex: 'enabled', width: 90, render: (value: boolean) => value ? '已启用' : '已停用' },
+        { title: '检查状态', dataIndex: 'enabled', width: 90, render: (value: boolean) => value ? '已启用' : '已停用' },
         { title: '版本', dataIndex: 'version', width: 70, render: (value: number) => `v${value}` },
-        { title: '', key: 'action', width: 80, render: (_, row) =>
-          <Button type="link" onClick={() => void openRule(row.rule_id)} disabled={saving}>{canEdit ? '编辑' : '查看'}</Button> },
+        { title: '操作', key: 'action', width: 210, render: (_, row) => <Space>
+          <Button type="link" onClick={() => void openRule(row.rule_id)} disabled={saving}>{canEdit ? '编辑' : '查看'}</Button>
+          {canEdit && <Button type="link" disabled={saving} onClick={() => void toggleRule(row)}>
+            {row.enabled ? '停用这项检查' : '启用这项检查'}</Button>}
+        </Space> },
       ]} />
     <Drawer rootClassName="rule-settings-drawer" open={open} title={`规则 ${activeId.current}`} width={720} onClose={close}
       closable={!saving} maskClosable={!saving} keyboard={!saving}
@@ -206,10 +233,10 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
               <Form.Item name="importance" label="重要性（规则基准）" rules={[{ required: true }]}>
                 <Select options={Object.entries(importanceText).map(([value, label]) => ({ value, label }))} />
               </Form.Item>
-              <Form.Item name="enabled" label="启用 AI 检查" valuePropName="checked"><Switch /></Form.Item>
+              <Form.Item name="enabled" label="启用这项检查" valuePropName="checked"><Switch checkedChildren="启用" unCheckedChildren="停用" /></Form.Item>
             </div>
             <Typography.Paragraph type="secondary" className="rule-settings-note">
-              重要性不代表本案通过或不通过。停用只跳过后续显式审核的本条 AI 检查，现有代码计算及原判仍保留。
+              重要性不代表本案通过或不通过。停用后，后续执行跳过本项规则计算与 AI 检查，显示已停用、未执行；历史原判和引用保留。保存不会自动重审。
             </Typography.Paragraph>
             <Form.Item name="dependencies" label="关联字段">
               <Select mode="multiple" optionFilterProp="label" options={fieldOptions} placeholder="从既有字段目录中选择"

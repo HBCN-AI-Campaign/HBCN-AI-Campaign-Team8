@@ -9,11 +9,11 @@ const { api } = vi.hoisted(() => ({ api: { runBusinessReview: vi.fn(), resolveBu
 vi.mock('@/api', () => ({ api }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-function mount(finding: BusinessReviewFinding, hasComparisonTable = false) {
+function mount(finding: BusinessReviewFinding) {
   const onLocate = vi.fn()
   const view = render(<ConfigProvider theme={{ token: { motion: false } }}><App><BusinessReviewPanel
     code="ISOLATED-DISPLAY" review={{ ...syntheticRun, findings: [finding] }} loading={false}
-    focusFindingId={finding.finding_id} onRefresh={vi.fn()} canReview hasComparisonTable={hasComparisonTable}
+    focusFindingId={finding.finding_id} onRefresh={vi.fn()} canReview
     onLocate={onLocate} onReviewChanged={vi.fn()} /></App></ConfigProvider>)
   return { ...view, onLocate }
 }

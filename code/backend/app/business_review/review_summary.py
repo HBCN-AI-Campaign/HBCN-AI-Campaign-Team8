@@ -30,12 +30,22 @@ def summary_section(findings):
     items = {}
     technical_count = 0
     diagnostic_count = 0
+    disabled_count = 0
+    active_findings = []
     for finding in findings:
         # Source identity, not text or risk level, distinguishes parser notes.
         # Preserve their full stored findings in the existing detail projection.
         if finding.get('tier') == 'parse_quality' or node_type(finding.get('rule_id') or '') == 'parse_quality':
             diagnostic_count += 1
             continue
+        current_config = finding.get('current_rule_configuration')
+        if isinstance(current_config, dict) and current_config.get('enabled') is False:
+            # A disabled rule is deliberately not a business pass/fail item.
+            # Keep its finding available in the detail view, but prevent an old
+            # risk level from surviving in the compact summary.
+            disabled_count += 1
+            continue
+        active_findings.append(finding)
         status = finding.get('status')
         review = finding.get('c1_review') or {}
         diagnostics = review.get('analysis_diagnostics') or []
@@ -89,15 +99,16 @@ def summary_section(findings):
     if ordered:
         message = '；'.join(item['title'] + '：' + '；'.join(dict.fromkeys([item['reason'], *item['actions']]))
                             for item in ordered)
-    elif technical_count:
-        message = '部分检查尚未完成，已有结果与执行说明见审核详情。'
+    elif technical_count or disabled_count:
+        message = '部分检查尚未完成（含停用未执行项），已有结果与执行说明见审核详情。'
     elif findings:
         message = '本组检查未发现需处理的问题。'
     else:
         message = '暂无对应审核结果。'
     return {'items': ordered, 'technical_count': technical_count, 'diagnostic_count': diagnostic_count,
         'finding_ids': [finding.get('finding_id') for finding in findings],
-        'status_counts': dict(Counter(finding.get('status') for finding in findings)), 'message': message}
+        'status_counts': dict(Counter(finding.get('status') for finding in active_findings)),
+        'disabled_count': disabled_count, 'message': message}
 
 
 def build_review_summary(findings, documents):

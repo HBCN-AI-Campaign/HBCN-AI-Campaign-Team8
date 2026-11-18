@@ -41,7 +41,7 @@ def sdk_binding(snapshot, rule_id, finding_id, documents, *, document_ids=None):
         dependencies=deepcopy(row["dependencies"]),
         data_dependencies=deepcopy(row.get("data_dependencies") or []),
         related_fields=refs, rule_revision=deepcopy(row),
-        deterministic_policy="preserve_existing_code_result",
+        deterministic_policy="execute" if row["enabled"] else "skip_entire_check",
         evidence_scope="whole_authorized_task")
 
 

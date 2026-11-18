@@ -56,14 +56,13 @@ function mount(onLocate?: (source?: FieldSource | null) => void, canReview = tru
   return render(<ConfigProvider><App><BusinessReviewPanel code="TASK-1" canReview={canReview} onLocate={onLocate} /></App></ConfigProvider>)
 }
 
-it('shows actual external citations beside an existing comparison without requiring full analysis to be opened', () => {
+it('shows actual external citations without requiring full analysis to be opened', () => {
   const review = { ...base, findings: [{ ...base.findings[0], risk_level: 'medium' as const,
     evidence_refs: [{ text: '本次法规实际引文', page: null, verification_status: 'verified', source_kind: 'external_excerpt',
       retrieval_source: { source_type: 'pkulaw', tool_name: 'pkulaw-law-search_get_article', document: '本次法规',
         source_url: 'https://pkulaw.com/chl/test.html' } }] }] } as BusinessReviewRun
   render(<ConfigProvider><App><ReviewPanel code="TASK-1" review={review} loading={false} canReview={false}
-    onRefresh={vi.fn()} onReviewChanged={vi.fn()} hasComparisonTable comparisonTable={<p>原有比较表</p>} /></App></ConfigProvider>)
-  expect(screen.getByText('原有比较表')).toBeTruthy()
+    onRefresh={vi.fn()} onReviewChanged={vi.fn()} /></App></ConfigProvider>)
   expect(screen.getByText('北大法宝').closest('details')).toBeNull()
   expect(screen.getAllByText('本次法规实际引文')).toHaveLength(1)
 })

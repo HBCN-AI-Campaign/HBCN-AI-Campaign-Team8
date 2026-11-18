@@ -1,6 +1,6 @@
-import type { FieldSource } from '@/types'
+import type { BusinessReviewFinding, FieldSource } from '@/types'
 
-export type EvidenceDocument = { doc_code: string; pdf_file?: string | null }
+export type EvidenceDocument = { id?: number; doc_code: string; pdf_file?: string | null }
 
 export function reviewDisplayText(value: string): string {
   const text = value.replace(/(?:<|&lt;)br\s*\/?(?:>|&gt;)/gi, '\n')
@@ -64,12 +64,13 @@ export function reviewEvidenceRows(value: unknown, documents: EvidenceDocument[]
       const quote = record?.text ?? record?.quote
       if (typeof quote === 'string') source.quote = quote
     }
-    if (source && !source.pdf_file && source.doc_code) {
-      const matches = documents.filter(doc => doc.doc_code === source!.doc_code)
+    if (source && !source.pdf_file && (source.doc_code || source.doc_id != null)) {
+      const matches = documents.filter(doc => (source.doc_id == null || doc.id === source.doc_id)
+        && (!source.doc_code || doc.doc_code === source.doc_code))
       if (matches.length === 1) source.pdf_file = matches[0].pdf_file
     }
     const content = Array.isArray(row)
-      ? row.slice(0, 3).map(cell => evidenceText(cell)).filter(cell => cell !== '').join('：')
+      ? row.slice(0, 2).map(cell => evidenceText(cell)).filter(cell => cell !== '').join('：')
       : evidenceText(row)
     const text = content || (source ? '原文引用' : '')
     const verification = record?.verification_status ?? sourceRecord?.verification_status
@@ -80,6 +81,27 @@ export function reviewEvidenceRows(value: unknown, documents: EvidenceDocument[]
     const retrieval = verification === 'verified' ? evidenceRecord(record?.retrieval_source) : null
     return { text: reviewDisplayText(text), source, sourceNote, retrieval }
   }).filter(row => row.text || row.source?.doc_code || row.source?.pdf_file)
+}
+
+// Only the selected finding's saved evidence can supply a missing original path.
+// Final model quotes take precedence over intermediate calculation values;
+// never transplant a page/bbox or parse a value from the conclusion.
+export function findingEvidenceRows(finding: BusinessReviewFinding, documents: EvidenceDocument[] = []) {
+  const saved = reviewEvidenceRows(finding.evidence)
+  const originals = saved.flatMap(row => row.source?.doc_code && row.source.pdf_file
+    ? [{ id: row.source.doc_id, doc_code: row.source.doc_code, pdf_file: row.source.pdf_file }] : [])
+  const paths = originals.filter((doc, index) => originals.findIndex(other =>
+    other.id === doc.id && other.doc_code === doc.doc_code && other.pdf_file === doc.pdf_file) === index)
+  const fallback = documents.filter(doc => !paths.some(saved => saved.doc_code === doc.doc_code || saved.id != null && saved.id === doc.id))
+  return reviewEvidenceRows(finding.evidence_refs?.length ? finding.evidence_refs : finding.evidence, [...paths, ...fallback])
+}
+
+export function findingScopeLabel(finding: BusinessReviewFinding): string {
+  const scope = (finding as BusinessReviewFinding & { transaction_scope?: { scope_id?: string } }).transaction_scope?.scope_id
+    ?? finding.finding_id.split('__')[1]
+  if (!scope) return ''
+  if (scope.startsWith('payment:')) return `支付指令 ${scope.slice('payment:'.length).replace(/^PAYMENT_INSTRUCTION-/, '')}`
+  return scope === 'case' || scope === 'drawdown' ? '本次提款' : ''
 }
 
 export function validReviewLocation(source?: FieldSource | null): boolean {

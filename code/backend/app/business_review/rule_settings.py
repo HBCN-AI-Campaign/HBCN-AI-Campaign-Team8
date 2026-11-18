@@ -28,11 +28,36 @@ def bind_rule_settings(task, findings, snapshot):
                 ('raw_status', 'status', 'why', 'automation_blocked', 'completion_cause')})
             row = dict(status='needs_review', value=None, stage='skipped', route='rule_settings_disabled',
                 execution_status='not_run', model=None, confidence=None, evidence_refs=[], trace=[],
-                reason='本版本规则已停用AI初审，本项未执行，不代表通过。', reminder=[])
-            finding.update(status='needs_review', why=row['reason'], reason=row['reason'],
-                requires_resolution=True, c1_review={**row, 'final_approval': False},
+                reason='本版本已停用这项检查，规则计算及AI均未执行，不代表通过。', reminder=[])
+            finding.update(status='needs_review', raw_status='skip', why=row['reason'], reason=row['reason'],
+                requires_resolution=False, c1_review={**row, 'final_approval': False},
+                automation_blocked=False, completion_cause=None, hard_rule_difference=False,
                 risk_level=None, risk_reason=None, route=row['route'])
     return bindings
+
+
+def annotate_current_rule_configuration(findings, snapshot):
+    """Current-case read overlay only; never replace the saved execution revision.
+
+    History readers deliberately do not call this helper. Consumers exclude a
+    currently disabled check from effective risk while keeping its saved verdict
+    available as history, and show pending_review until an explicit application.
+    """
+    rows = deepcopy(findings)
+    for item in rows:
+        current = (snapshot or {}).get('rules', {}).get(item.get('rule_id'))
+        if not current:
+            continue
+        revision = item.get('rule_revision') or {}
+        applied = all(revision.get(key) == current.get(key) for key in ('version', 'content_hash'))
+        enabled = current.get('enabled', True)
+        notice = ('当前配置已停用这项检查；旧版本结果待应用，历史结论保留。' if not enabled else
+                  '规则配置已变更；旧版本结果待应用。') if not applied else (
+                  '已停用这项检查；本版本未执行，不代表通过。' if not enabled else '')
+        item['current_rule_configuration'] = dict(enabled=enabled,
+            version=current['version'], content_hash=current['content_hash'],
+            applied=applied, pending_review=not applied, notice=notice)
+    return rows
 
 
 def snapshot_receipt(snapshot):
