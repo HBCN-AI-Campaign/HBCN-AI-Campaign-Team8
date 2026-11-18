@@ -75,4 +75,34 @@ describe('actual rule data receipts', () => {
     expect(screen.queryByRole('button', { name: '查看原文' })).toBeNull()
     expect(screen.getByText('· 原文地址未提供')).toBeTruthy()
   })
+
+  it('opens an actual personal receipt through its own authenticated locator', () => {
+    const personalRoot = `/api/assistant/v1/rag/documents/${documentId}`
+    render(<RuleDataSources finding={{ ...base, data_dependency_receipts: [{ ...receipt,
+      library: 'personal', owner_id: 1, title: '本人资料.md', passages: [{ ...passage,
+        reader_url: `${personalRoot}/content?chunk_id=chunk-12`, source_url: `${personalRoot}/source` }] }] }} />)
+    fireEvent.click(screen.getByText(/本人资料.md · 本次检索到/))
+    expect(screen.getByText('个人资料')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
+    const source = JSON.parse(within(screen.getByRole('dialog')).getByText(/"document_id"/).textContent || '{}')
+    expect(source).toMatchObject({ document_id: documentId,
+      reader_url: `${personalRoot}/content?chunk_id=chunk-12`, source_url: `${personalRoot}/source` })
+  })
+
+  it('keeps the same UUID and version separate across libraries and personal owners', () => {
+    const personal = { ...receipt, library: 'personal', owner_id: 1, title: '本人资料.md',
+      passages: [{ ...passage, text: '本人取得的片段',
+        reader_url: `/api/assistant/v1/rag/documents/${documentId}/content`,
+        source_url: `/api/assistant/v1/rag/documents/${documentId}/source` }] }
+    render(<RuleDataSources finding={{ ...base, data_dependency_receipts: [receipt, personal,
+      { ...personal, owner_id: 2, title: '历史另一持有人资料.md', passages: [] }] }} />)
+    expect(screen.getAllByText(/· 本次检索到/)).toHaveLength(2)
+    expect(screen.getByText(/历史另一持有人资料.md · 本次未取得依据/)).toBeTruthy()
+    fireEvent.click(screen.getByText(/本人资料.md · 本次检索到/))
+    const personalDetails = screen.getByText('本人取得的片段').closest('details')!
+    expect(personalDetails.textContent).not.toContain(passage.text)
+    expect(within(personalDetails).getByText('个人资料')).toBeTruthy()
+    fireEvent.click(within(personalDetails).getByRole('button', { name: '查看原文' }))
+    expect(screen.getByRole('dialog').textContent).toContain(`/rag/documents/${documentId}/source`)
+  })
 })

@@ -1,0 +1,13 @@
+{
+  "base": "3fe909804e10e20c91cc0d620f9ae5fc7e1431a7",
+  "files": [
+    {
+      "path": "code/frontend/src/views/task-object/RuleDataSources.tsx",
+      "sha256": "9fc1765c79398616926a080334eb6b78c9cc1fda5c80ce25cb17834f26a97235"
+    },
+    {
+      "path": "code/frontend/tests/rule-data-sources.test.tsx",
+      "sha256": "75e3bdcf8cee65f1b77c1ac3739f65bac61205ae153729c9826e3e33ed1a2de0"
+    }
+  ]
+}

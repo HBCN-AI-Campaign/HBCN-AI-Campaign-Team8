@@ -5,7 +5,7 @@ import { KnowledgeSource } from '@/assistant/KnowledgeLibrary'
 import { isRagLocator, type RagSource } from '@/assistant/ragApi'
 
 type Passage = { page?: number; chunk_id?: string; text: string; retrieval_notice?: string; reader_url?: string; source_url?: string }
-type Receipt = { document_id: string; content_sha256?: string; title: string; status: string; reason?: string; passages: Passage[] }
+type Receipt = { document_id: string; library: string; owner_id: number | null; content_sha256?: string; title: string; status: string; reason?: string; passages: Passage[] }
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 function receiptsOf(finding: BusinessReviewFinding): Receipt[] {
@@ -15,10 +15,12 @@ function receiptsOf(finding: BusinessReviewFinding): Receipt[] {
   const grouped = new Map<string, Receipt>()
   raw.filter(record).forEach((item, index) => {
     const id = typeof item.document_id === 'string' ? item.document_id : ''
-    const key = `${id || index}:${item.content_sha256 || ''}:${item.status || ''}`
-    const receipt = grouped.get(key) || { document_id: id,
+    const library = typeof item.library === 'string' ? item.library : 'shared'
+    const owner = library === 'personal' && typeof item.owner_id === 'number' ? item.owner_id : null
+    const key = `${library}:${owner ?? ''}:${id || index}:${item.content_sha256 || ''}:${item.status || ''}`
+    const receipt = grouped.get(key) || { document_id: id, library, owner_id: owner,
       content_sha256: typeof item.content_sha256 === 'string' ? item.content_sha256 : undefined,
-      title: typeof item.title === 'string' && item.title.trim() ? item.title : '公共资料（名称未记录）',
+      title: typeof item.title === 'string' && item.title.trim() ? item.title : '资料（名称未记录）',
       status: String(item.status || ''), reason: typeof item.reason === 'string' ? item.reason : undefined, passages: [] }
     if (receipt.status === 'loaded' && Array.isArray(item.passages)) item.passages.filter(record).forEach(value => {
       if (typeof value.text !== 'string' || !value.text.trim()) return
@@ -37,8 +39,10 @@ function receiptsOf(finding: BusinessReviewFinding): Receipt[] {
 }
 
 function sourceFor(receipt: Receipt, passage: Passage): RagSource | null {
+  if (!['personal', 'shared'].includes(receipt.library)) return null
+  const root = `/api/assistant/v1/rag/${receipt.library === 'shared' ? 'library/' : ''}documents/${encodeURIComponent(receipt.document_id)}`
   const libraryLocator = (url?: string): url is string => isRagLocator(url)
-    && url.startsWith('/api/assistant/v1/rag/library/documents/')
+    && (url === `${root}/source` || url === `${root}/content` || url.startsWith(`${root}/content?`))
   const reader = [passage.reader_url, passage.source_url].find(url => libraryLocator(url) && /\/content(?:\?|$)/.test(url))
   const original = libraryLocator(passage.source_url) && /\/source(?:\?|$)/.test(passage.source_url)
     ? passage.source_url : reader?.replace(/\/content(?:\?.*)?$/, '/source')
@@ -59,6 +63,7 @@ export default function RuleDataSources({ finding }: { finding: BusinessReviewFi
       const pageText = pages.map(page => page ? `第 ${page} 页` : '页码未提供').join('、')
       return <details key={index} className="review-finding-details">
         <summary>{receipt.title} · {loaded ? `本次检索到 · ${pageText}` : '本次未取得依据'}</summary>
+        <Tag>{receipt.library === 'personal' ? '个人资料' : receipt.library === 'shared' ? '公共资料' : '资料库未记录'}</Tag>
         {receipt.document_id && <p>资料编号：<Typography.Text copyable={{ text: receipt.document_id }}>{receipt.document_id}</Typography.Text></p>}
         {receipt.content_sha256 && <p>采用版本：<Typography.Text title={receipt.content_sha256} copyable={{ text: receipt.content_sha256 }}>{receipt.content_sha256.slice(0, 12)}</Typography.Text></p>}
         {!loaded ? <p>{receipt.reason || '本次未取得可用片段，不能据此形成结论。'}</p>
