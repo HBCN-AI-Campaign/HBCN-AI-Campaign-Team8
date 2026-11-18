@@ -270,6 +270,7 @@ export interface BusinessReviewRun {
     rule_settings_snapshot?: { status: 'recorded' | 'not_recorded'; snapshot_hash: string | null } | null
     field_resolution?: { errors?: Record<string, unknown>[]; [key: string]: unknown } | null
     skipped?: { rule_id?: string; code?: string; reason: string }[]
+    transaction_groups?: { unassigned_document_ids?: number[] }
   }
   advisories: Record<string, BusinessReviewAdvisory>
 }

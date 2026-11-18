@@ -891,6 +891,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               canManageMaterials={canSupplement && taskReady && !serverProcessing}
               onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
               association={association} associationError={associationError} associationOpenRequest={associationOpenRequest}
+              reviewScope={reviewLoaded && !reviewReadError && review.task_code === code ? review : null}
               canEditAssociation={canEdit && taskReady && detail?.status !== 'completed'}
               associationLoading={associationLoading || serverProcessing}
               onSaveAssociation={saveAssociation} onAssociationModeChange={changeAssociationMode}

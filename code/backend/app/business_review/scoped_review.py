@@ -2,6 +2,62 @@
 from copy import deepcopy
 
 
+def _retire_resolved_field_errors(task, decision, source_run_id):
+    """Retire only identified SDK item errors superseded by current field proof."""
+    resolution = decision.get('field_resolution') or {}
+    if not resolution.get('errors'):
+        return
+    from .verifications import effective_statuses
+    from ..parsing.current import current_parsing
+    from ..parsing.pipeline import field_resolution_definitions, has_field_resolution
+    retained, resolved = [], []
+    for error in resolution['errors']:
+        if not isinstance(error, dict):
+            retained.append(error)
+            continue
+        identity = error.get('id', '')
+        code, _, key = identity.rpartition(':') if isinstance(identity, str) else ('', '', '')
+        matches = [doc for doc in getattr(task, 'documents', [])
+                   if ((getattr(doc, 'fields', None) or {}).get('_parsing') or {}).get(
+                       'source_doc_code', getattr(doc, 'doc_code', None)) == code]
+        if (error.get('code') not in {'SDK_FIELD_RESOLUTION_ITEM_ERROR', 'SDK_FIELD_RESOLUTION_UNAVAILABLE',
+                'AI_FIELD_MISSING_OR_DUPLICATE_ID', 'INVALID_AI_FIELD_DTO', 'AI_FIELD_NO_APPLIED_RESULT'}
+                or not key or len(matches) != 1):
+            retained.append(error)
+            continue
+        doc = matches[0]
+        original = (doc.fields or {}).get('_parsing') or {}
+        current = current_parsing(doc.fields)
+        same_source = (original.get('source_sha256') and current.get('source_sha256') == original['source_sha256']
+            and current.get('run_id') == original.get('run_id')
+            and all(not error.get(name) or error[name] == original.get(name)
+                    for name in ('run_id', 'source_sha256'))
+            and (not error.get('doc_code') or error['doc_code'] == code))
+        human = effective_statuses(doc).get(key) if same_source else None
+        proof = 'current_human_verification' if human in {'confirmed', 'absent_in_source', 'masked_in_source'} else None
+        field = (current.get('fields') or {}).get(key, {}).get('machine') or {}
+        latest = current.get('field_resolution') or {}
+        if not proof and same_source and identity in (latest.get('applied_ids') or []):
+            definition = field_resolution_definitions(getattr(doc.type_code, 'value', doc.type_code)).get(key)
+            document = {**current, 'doc_code': code, 'type_code': getattr(doc.type_code, 'value', doc.type_code)}
+            if (definition and field.get('ai_resolution_basis') and field.get('key') == key
+                    and not any(not isinstance(item, dict) or not item.get('id') or item['id'] == identity
+                                for item in latest.get('errors') or [])
+                    and has_field_resolution(field, definition, document)):
+                proof = 'current_sdk_result'
+        if proof:
+            resolved.append(dict(source_run_id=source_run_id, error=deepcopy(error),
+                doc_id=doc.id, source_sha256=original['source_sha256'], basis=proof,
+                **({'verification_status': human} if human else {})))
+        else:
+            retained.append(error)
+    resolution['errors'] = retained
+    if resolved:
+        resolution['resolved_errors'] = [*(resolution.get('resolved_errors') or []), *resolved]
+        if not retained and resolution.get('status') == 'partial_error':
+            resolution['status'] = 'completed'
+
+
 def changed_rule_ids(previous, snapshot):
     old = ((getattr(previous, 'decision_model', None) or {}).get('rule_settings_snapshot') or {})
     versions = old.get('versions') or {}
@@ -149,6 +205,7 @@ def evaluate_selected(task, findings, previous, scope, snapshot, valid_location)
             for row in findings if row.get('c1_review')]
     decided = sum(row.get('status') in {'pass', 'fail', 'not_applicable'} for row in rows)
     decision = deepcopy(previous.decision_model or {})
+    _retire_resolved_field_errors(task, decision, previous.id)
     for key in ('resume_source_run_id', 'resumed_finding_ids', 'resume_scope'):
         decision.pop(key, None)
     decision.update(status='completed' if decided == len(rows) else 'partial',

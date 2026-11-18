@@ -6,24 +6,63 @@ import type { FieldSource } from '@/types'
 import * as pdfjsLib from 'pdfjs-dist'
 
 const destroyMock = vi.fn()
-const renderMock = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }))
-const getPageMock = vi.fn(async () => ({
-  getViewport: ({ scale = 1 }: { scale?: number } = {}) => ({ width: 612 * scale, height: 792 * scale }),
-  render: renderMock,
-}))
-
-const pdfDocument = { numPages: 3, getPage: getPageMock, destroy: destroyMock }
+const pdfDocument = { numPages: 3, getPage: vi.fn(), destroy: destroyMock }
+const attachments = vi.fn()
 
 vi.mock('pdfjs-dist', () => ({
-  GlobalWorkerOptions: {}, PDFWorker: class { static fromPort() { return new this() }; destroy() {} },
-  getDocument: vi.fn(() => ({
-    promise: Promise.resolve(pdfDocument),
-  })),
+  AnnotationMode: { DISABLE: 0 },
+  AnnotationEditorType: { DISABLE: -1 },
+  PDFWorker: class { static fromPort() { return new this() }; destroy() {} },
+  getDocument: vi.fn(() => ({ promise: Promise.resolve(pdfDocument) })),
 }))
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?worker&inline', () => ({ default: class { terminate() {} } }))
+vi.mock('pdfjs-dist/web/pdf_viewer.mjs', () => {
+  class EventBus {
+    listeners = new Map<string, (event: { pageNumber?: number }) => void>()
+    on(name: string, listener: (event: { pageNumber?: number }) => void) { this.listeners.set(name, listener) }
+    off(name: string) { this.listeners.delete(name) }
+    emit(name: string, event: { pageNumber?: number } = {}) { this.listeners.get(name)?.(event) }
+  }
 
-// antd Modal only fires afterOpenChange after a motion sequence jsdom never completes,
-// so the real component would never start loading a document here.
+  // Model the integration boundary only. Real geometry and canvas buffering
+  // are exercised separately with PDF.js in a browser.
+  class PDFViewer {
+    pdfDocument: { numPages: number } | null = null
+    pagesPromise: Promise<void> | null = null
+    private root: HTMLElement
+    constructor(private options: { container: HTMLElement; eventBus: EventBus }) {
+      this.root = options.container.firstElementChild as HTMLElement
+    }
+    setDocument(doc: { numPages: number } | null) {
+      this.pdfDocument = doc
+      this.root.replaceChildren()
+      if (!doc) return
+      attachments(doc)
+      this.pagesPromise = Promise.resolve().then(() => {
+        if (this.pdfDocument !== doc) return
+        for (let page = 1; page <= doc.numPages; page++) {
+          const pageDiv = document.createElement('div')
+          pageDiv.className = 'page'
+          pageDiv.dataset.pageNumber = String(page)
+          this.root.append(pageDiv)
+        }
+        this.options.eventBus.emit('pagesinit')
+      })
+    }
+    getPageView(index: number) {
+      const div = this.root.children[index]
+      return div ? { div } : undefined
+    }
+    scrollPageIntoView({ pageNumber }: { pageNumber: number }) {
+      if (!this.getPageView(pageNumber - 1)) throw new Error('Page views have not initialized')
+      this.options.eventBus.emit('pagechanging', { pageNumber })
+    }
+  }
+  return { EventBus, PDFViewer }
+})
+vi.mock('pdfjs-dist/web/pdf_viewer.css', () => ({}))
+
+// Reproduce the Modal opening before its scroll container is mounted.
 vi.mock('antd', async (importOriginal) => {
   const actual = await importOriginal<typeof import('antd')>()
   const React = await import('react')
@@ -32,13 +71,15 @@ vi.mock('antd', async (importOriginal) => {
     children?: React.ReactNode
     afterOpenChange?: (open: boolean) => void
   }) => {
-    const { open, children, afterOpenChange } = props
-    const onOpenChange = React.useRef(afterOpenChange)
-    onOpenChange.current = afterOpenChange
+    const { open, children } = props
+    const [mounted, setMounted] = React.useState(false)
     React.useEffect(() => {
-      if (open) onOpenChange.current?.(true)
+      setMounted(false)
+      if (!open) return
+      const timer = setTimeout(() => setMounted(true), 0)
+      return () => clearTimeout(timer)
     }, [open])
-    return open ? React.createElement('div', null, children) : null
+    return open && mounted ? React.createElement('div', null, children) : null
   }
   return { ...actual, Modal, default: { ...actual.default, ...actual, Modal } }
 })
@@ -70,13 +111,9 @@ function renderViewer(overrides: Partial<ComponentProps<typeof PdfSourceViewer>>
 describe('PdfSourceViewer', () => {
   beforeEach(() => {
     pdfDocument.numPages = 3
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-      setTransform: vi.fn(),
-    } as unknown as CanvasRenderingContext2D)
     vi.mocked(pdfjsLib.getDocument).mockClear()
     destroyMock.mockClear()
-    getPageMock.mockClear()
-    renderMock.mockClear()
+    attachments.mockClear()
   })
 
   it('shows an error for an old demo path without loading a substitute PDF', async () => {
@@ -95,22 +132,21 @@ describe('PdfSourceViewer', () => {
   it('keeps the saved page without BBox and uses a single initial PDF load', async () => {
     renderViewer({ source: { ...located, page: 2, bbox: null } })
     expect(await screen.findByText('已打开原文第 2 页，当前引用暂无精确框选位置。')).toBeTruthy()
-    await waitFor(() => expect(renderMock).toHaveBeenCalled())
-    expect(getPageMock).toHaveBeenCalledWith(2)
+    await waitFor(() => expect(document.querySelector('.pdfViewer')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('第 2 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
     expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(1)
+    expect(attachments).toHaveBeenCalledTimes(1)
     expect(document.querySelector('[aria-label="原文位置"]')).toBeNull()
   })
 
-  it('renders one readable page in browse mode and navigates 1/2/9/18 in both directions', async () => {
+  it('supports flanking pages, direct jumps and return to hit across 18 page views', async () => {
     pdfDocument.numPages = 18
     renderViewer({ mode: 'browse', source: { ...located, page: 1, bbox: null } })
     const renderedPage = async (page: number) => {
       await waitFor(() => expect((screen.getByRole('button', { name: '回到命中页' }) as HTMLButtonElement).disabled).toBe(false))
-      expect(document.querySelectorAll('[data-page]')).toHaveLength(1)
-      expect(document.querySelectorAll('canvas')).toHaveLength(1)
-      expect(document.querySelector('[data-page]')?.getAttribute('data-page')).toBe(String(page))
-      expect(document.querySelector('canvas')?.style.width).toBe('760px')
-      expect(getPageMock).toHaveBeenLastCalledWith(page)
+      expect(document.querySelectorAll('.page')).toHaveLength(18)
+      expect(document.querySelector(`.page[data-page-number="${page}"]`)).toBeTruthy()
+      expect(screen.getByText(`第 ${page} 页`, { selector: '.ant-select-selection-item' })).toBeTruthy()
     }
     const jump = async (page: number) => {
       const picker = screen.getByRole('combobox', { name: '跳转页码' })
@@ -120,7 +156,6 @@ describe('PdfSourceViewer', () => {
       await renderedPage(page)
     }
     await renderedPage(1)
-    expect(getPageMock).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: '下一页' }))
     await renderedPage(2)
     await jump(9)
@@ -136,11 +171,10 @@ describe('PdfSourceViewer', () => {
   it('keeps the real box only on its hit page, with the sidebar and download available', async () => {
     const onDownload = vi.fn()
     renderViewer({ sidePanel: <p>当前字段</p>, onDownload })
-    await waitFor(() => expect(renderMock).toHaveBeenCalled())
-    expect(screen.getByLabelText('原文位置')).toBeTruthy()
+    expect(await screen.findByLabelText('原文位置')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '下一页' }))
-    await waitFor(() => expect(getPageMock).toHaveBeenLastCalledWith(3))
-    expect(screen.queryByLabelText('原文位置')).toBeNull()
+    expect(document.querySelector('.page[data-page-number="2"] [aria-label="原文位置"]')).toBeTruthy()
+    expect(document.querySelector('.page[data-page-number="3"] [aria-label="原文位置"]')).toBeNull()
     await waitFor(() => expect((screen.getByRole('button', { name: '回到命中页' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: '回到命中页' }))
     await waitFor(() => expect(screen.getByLabelText('原文位置')).toBeTruthy())
@@ -149,35 +183,43 @@ describe('PdfSourceViewer', () => {
     expect(onDownload).toHaveBeenCalledOnce()
   })
 
-  it('ignores an old page arriving after a fast document switch and renders the current file', async () => {
-    let finishOldPage!: (page: Awaited<ReturnType<typeof getPageMock>>) => void
-    const oldRender = vi.fn()
-    getPageMock.mockImplementationOnce(() => new Promise(resolve => { finishOldPage = resolve }))
+  it('does not attach a document that finishes loading after switching files', async () => {
+    let resolveOld!: (doc: typeof pdfDocument) => void
+    const old = new Promise<typeof pdfDocument>(resolve => { resolveOld = resolve })
+    const cancel = vi.fn()
+    const newDoc = { ...pdfDocument, numPages: 2 }
+    vi.mocked(pdfjsLib.getDocument)
+      .mockReturnValueOnce({ promise: old, destroy: cancel } as unknown as ReturnType<typeof pdfjsLib.getDocument>)
+      .mockReturnValueOnce({ promise: Promise.resolve(newDoc) } as unknown as ReturnType<typeof pdfjsLib.getDocument>)
     const { rerender } = renderViewer()
-    await waitFor(() => expect(getPageMock).toHaveBeenCalledWith(2))
     const next = { ...documents[2], page: 1, bbox: null }
     rerender(<PdfSourceViewer visible source={next} onClose={() => {}} />)
-    await waitFor(() => expect(renderMock).toHaveBeenCalled())
-    await act(async () => { finishOldPage({
-      getViewport: () => ({ width: 612, height: 792 }), render: oldRender,
-    }) })
-    expect(oldRender).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-page]')?.getAttribute('data-page')).toBe('1')
+    await waitFor(() => expect(attachments).toHaveBeenCalledWith(newDoc))
+    await act(async () => { resolveOld(pdfDocument) })
+    expect(attachments).toHaveBeenCalledTimes(1)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(document.querySelectorAll('.pdfViewer .page')).toHaveLength(2)
+    expect(screen.queryByLabelText('原文位置')).toBeNull()
     expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(2)
   })
 
-  it('cancels a pending render on close and opens the saved page afresh', async () => {
-    const cancel = vi.fn()
-    renderMock.mockImplementationOnce(() => ({ promise: new Promise<void>(() => {}), cancel }))
+  it('clears the old highlight when another citation opens the same page without coordinates', async () => {
     const { rerender } = renderViewer()
-    await waitFor(() => expect(renderMock).toHaveBeenCalled())
+    expect(await screen.findByLabelText('原文位置')).toBeTruthy()
+    rerender(<PdfSourceViewer visible source={{ ...located, bbox: null }} onClose={() => {}} />)
+    expect(screen.queryByLabelText('原文位置')).toBeNull()
+    expect(attachments).toHaveBeenCalledTimes(1)
+    expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it('releases the document on close and restores the saved page after reopening', async () => {
+    const { rerender } = renderViewer()
+    await waitFor(() => expect(document.querySelector('.pdfViewer')).toBeTruthy())
     rerender(<PdfSourceViewer visible={false} source={located} onClose={() => {}} />)
-    expect(cancel).toHaveBeenCalled()
-    expect(document.querySelector('canvas')).toBeNull()
+    expect(document.querySelector('.pdfViewer')).toBeNull()
     rerender(<PdfSourceViewer visible source={located} onClose={() => {}} />)
-    await waitFor(() => expect(renderMock).toHaveBeenCalledTimes(2))
-    expect(getPageMock).toHaveBeenLastCalledWith(2)
-    expect(document.querySelector('[data-page]')?.getAttribute('data-page')).toBe('2')
+    await waitFor(() => expect(screen.getByText('第 2 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
+    expect(document.querySelector('.page[data-page-number="2"]')).toBeTruthy()
     expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(2)
   })
 
@@ -197,7 +239,7 @@ describe('PdfSourceViewer', () => {
 
   it('releases the pdf.js document when the modal closes', async () => {
     const { rerender } = renderViewer({ mode: 'browse', documents })
-    await waitFor(() => expect(getPageMock).toHaveBeenCalled())
+    await waitFor(() => expect(document.querySelector('.pdfViewer')).toBeTruthy())
     rerender(
       <PdfSourceViewer visible={false} source={located} mode="browse" documents={documents} onClose={() => {}} />,
     )
@@ -228,7 +270,7 @@ describe('PdfSourceViewer', () => {
     const mixed = [documents[0], { doc_code: 'EMPTY', label: '缺原件材料', pdf_file: null }, documents[2]]
     const onSelectDocument = vi.fn()
     renderViewer({ mode: 'browse', documents: mixed, source: { ...mixed[0], page: 1 }, onSelectDocument })
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '切换原件' }))
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '切换原件' }))
     const option = await screen.findByText('缺原件材料（无原件）')
     expect(option.closest('.ant-select-item-option')?.classList.contains('ant-select-item-option-disabled')).toBe(true)
     fireEvent.click(option)

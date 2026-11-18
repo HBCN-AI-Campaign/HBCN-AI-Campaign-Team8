@@ -47,6 +47,8 @@ def evaluate_failed(task, previous, scope, rule_snapshot):
     outputs = [run_c1(task, selected, _has_complete_source_location,
                       review_all=True, rule_snapshot=rule_snapshot)]
     decision = deepcopy(previous.decision_model)
+    from .scoped_review import _retire_resolved_field_errors
+    _retire_resolved_field_errors(task, decision, previous.id)
     rows = [f['c1_review'] for f in findings if f.get('c1_review')]
     decided = sum(row.get('status') in {'pass', 'fail', 'not_applicable'} for row in rows)
     decision.update(status='completed' if decided == len(rows) else 'partial',

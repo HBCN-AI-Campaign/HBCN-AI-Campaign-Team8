@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Button, Drawer, Empty, Input, Select, Space, Switch, Tabs, Tooltip } from 'antd'
 import { DownOutlined, EyeOutlined, RightOutlined, SettingOutlined } from '@ant-design/icons'
-import type { BusinessReviewFinding, CheckResult, DocumentOut, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
+import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, TaskAssociationOut, TaskAssociationUpdate } from '@/types'
 import { typeLabel } from '@/utils'
 import type { GraphNode, SupportNode } from './hooks/useObjectGraph'
 import type { RiskFilter } from './reviewRisk'
@@ -28,6 +28,7 @@ interface Props {
   checks?: CheckResult[]
   onSelectRisk?: (doc: DocumentOut, filter: RiskFilter) => void
   association?: TaskAssociationOut | null
+  reviewScope?: Pick<BusinessReviewRun, 'run_id' | 'is_current' | 'decision_model'> | null
   canEditAssociation?: boolean
   canManageMaterials?: boolean
   onAddMaterial?: () => void
@@ -41,7 +42,7 @@ interface Props {
 }
 
 export default function MaterialSidebar({ documents, nodes, supports, selectedId, onSelect, onOpenOriginal, onSelectAll,
-  association, canEditAssociation = false, associationLoading = false, associationError, associationOpenRequest = 0,
+  association, reviewScope, canEditAssociation = false, associationLoading = false, associationError, associationOpenRequest = 0,
   onSaveAssociation, onAssociationModeChange, canManageMaterials = false, onAddMaterial, onReplaceMaterial, onRemoveMaterial }: Props) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
@@ -65,6 +66,19 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
     return current.length !== group.material_doc_ids.length || current.some(id => !group.material_doc_ids.includes(id))
   })
   const waiting = !!association && (association.status === 'awaiting_confirmation' || association.required && !association.confirmed)
+  // Only a current saved run can describe its comparison coverage. The editable
+  // association/tree may already represent a different set of materials.
+  const excludedIds = reviewScope?.decision_model.transaction_groups?.unassigned_document_ids
+  const excludedDocuments = reviewScope?.is_current === true && Number.isInteger(reviewScope.run_id)
+    && (reviewScope.run_id ?? 0) > 0 && Array.isArray(excludedIds) && excludedIds.length > 0
+    ? [...new Set(excludedIds)].map(id => {
+      const matches = documents.filter(doc => doc.id === id)
+      return Number.isInteger(id) && id > 0 && matches.length === 1
+        && ['COMMERCIAL_CONTRACT', 'COMMERCIAL_ORDER', 'PROFORMA_INVOICE', 'WAYBILL', 'CUSTOMS_DECLARATION'].includes(matches[0].type_code)
+        ? matches[0] : null
+    }) : []
+  const excludedNames = excludedDocuments.length > 0 && excludedDocuments.every(doc => doc !== null)
+    ? excludedDocuments.map(doc => materialDisplayName(doc!, documents)).join('、') : ''
 
   const tree = useMemo(() => {
     const facilities = nodes.filter(node => node.kind === 'facility' && node.doc)
@@ -193,6 +207,7 @@ export default function MaterialSidebar({ documents, nodes, supports, selectedId
         {collapsed.size ? '展开' : '收起'}
       </Button>
     </div>
+    {excludedNames && <p className="muted">未纳入本次支付比较：{excludedNames}</p>}
     {!documents.length ? <Empty description="暂无材料" /> : <div className="mt-tree" role="tree" aria-label="案件材料">
       {!visibleRows.length && <Empty description="没有匹配的材料" />}
       {visibleRows.map(({ item, depth, parent, ancestorSiblings, hasNextSibling }, index) => {

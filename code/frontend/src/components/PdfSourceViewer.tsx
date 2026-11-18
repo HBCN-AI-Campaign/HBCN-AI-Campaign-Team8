@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Modal, Button, Select, Spin } from 'antd'
 import * as pdfjsLib from 'pdfjs-dist'
+import 'pdfjs-dist/web/pdf_viewer.css'
 // Keep the worker in this frontend bundle: an old tab must not fetch a removed
 // content-addressed worker module after a release or reuse a failed fake worker.
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline'
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist'
+import type { EventBus, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import type { FieldSource } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import { documentUrl } from '@/utils'
 import { pdfTextLocation } from './pdfTextLocation'
 
-const RENDER_WIDTH = 760 // 画布 CSS 宽度（高清用 devicePixelRatio 缩放）
 const SCROLL_MAX_HEIGHT = '72vh'
 
 export interface ViewerDocument {
@@ -23,7 +24,7 @@ interface Props {
   visible: boolean
   source: FieldSource | null
   title?: string
-  /** 兼容调用方的定位/浏览意图；两种模式均使用单页翻页。 */
+  /** 兼容调用方的定位/浏览意图；两种模式均支持连续浏览和翻页。 */
   mode?: 'locate' | 'browse'
   /** 整套材料。提供后弹窗内可直接切换文档，不必关窗再点下一行 */
   documents?: ViewerDocument[]
@@ -31,6 +32,17 @@ interface Props {
   onClose: () => void
   sidePanel?: ReactNode
   onDownload?: () => void
+}
+
+function validBox(box: number[] | null | undefined): box is number[] {
+  return Array.isArray(box) && box.length === 4
+    && box.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+    && box[2] > box[0] && box[3] > box[1]
+}
+
+function detachDocument(engine: PDFViewer) {
+  // PDF.js accepts null to detach the document, despite the 4.x declaration.
+  engine.setDocument(null as unknown as PDFDocumentProxy)
 }
 
 export default function PdfSourceViewer({
@@ -43,242 +55,207 @@ export default function PdfSourceViewer({
   sidePanel,
   onDownload,
 }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const pdfDocRef = useRef<PDFDocumentProxy | null>(null)
-  const loadedUrlRef = useRef('')
-  const workerRef = useRef<{ port: Worker; bridge: pdfjsLib.PDFWorker } | null>(null)
-  // canvas 挂载前到达的渲染请求，挂载后补渲染
-  const pendingPageRef = useRef<number | null>(null)
-  // 正在进行的渲染任务，重新渲染前先取消，避免并发 render 报错
-  const renderTaskRef = useRef<RenderTask | null>(null)
-  // 用于忽略被取消任务的异常
-  const renderSeqRef = useRef(0)
-  const pageRequestRef = useRef(0)
-  // 切换文档/关闭时递增，作废所有在飞的渲染，避免写进错误的画布
-  const docSeqRef = useRef(0)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
-
-  const [loading, setLoading] = useState(false)
+  const [container, setContainer] = useState<HTMLDivElement | null>(null)
+  const [loaded, setLoaded] = useState<{ file: string; doc: PDFDocumentProxy } | null>(null)
+  const [viewer, setViewer] = useState<{ engine: PDFViewer; events: EventBus } | null>(null)
+  const [readyDoc, setReadyDoc] = useState<PDFDocumentProxy | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
-  const [numPages, setNumPages] = useState(1)
   const [curPage, setCurPage] = useState(1)
-  const [cssW, setCssW] = useState(0)
-  const [cssH, setCssH] = useState(0)
-  const [textBox, setTextBox] = useState<{ file: string; page: number; quote: string; bbox: number[] } | null>(null)
+  const [textBox, setTextBox] = useState<{ doc: PDFDocumentProxy; page: number; quote: string; bbox: number[] } | null>(null)
+  const highlightRef = useRef<HTMLDivElement | null>(null)
+  const initialPositionRef = useRef<string | null>(null)
+  const positionedRef = useRef<string | null>(null)
 
   const pdfFile = source?.pdf_file ?? null
+  const doc = visible && pdfFile && loaded?.file === pdfFile ? loaded.doc : null
+  const ready = !!doc && doc === readyDoc
+  const loading = !!pdfFile && !error && !ready
+  const numPages = doc?.numPages ?? 1
+  const sourcePage = source?.page
+  const hasPage = Number.isInteger(sourcePage) && (sourcePage ?? 0) > 0
+  const hitPage = hasPage ? sourcePage! : 1
+  const target = Math.min(hitPage, numPages)
+  const quote = source?.quote
+  const sourceBox = source?.bbox
+  const bbox = textBox && textBox.doc === doc && textBox.page === hitPage && textBox.quote === quote
+    ? textBox.bbox : sourceBox
+  const validLocator = hasPage && hitPage <= numPages && validBox(bbox)
+  const sourceKey = JSON.stringify([pdfFile, source?.doc_code, hitPage, quote, sourceBox])
 
-  const destroyDocument = useCallback(() => {
-    const doc = pdfDocRef.current
-    const worker = workerRef.current
-    workerRef.current = null
-    pdfDocRef.current = null
-    loadedUrlRef.current = ''
-    const disposeWorker = () => { worker?.bridge.destroy(); worker?.port.terminate() }
-    if (doc) void Promise.resolve(doc.destroy()).catch(() => {}).finally(disposeWorker)
-    else disposeWorker()
-  }, [])
-
-  // 渲染某一页到 canvas（高清 devicePixelRatio 缩放）
-  const renderPage = useCallback(async (pageNum: number) => {
-    const pdfDoc = pdfDocRef.current
-    if (!pdfDoc) return
-    const seq = ++renderSeqRef.current
-    const canvas = canvasRef.current
-    if (!canvas) {
-      // canvas 还没挂载（Modal 刚打开），记下来等挂载后补渲染
-      pendingPageRef.current = pageNum
-      return
-    }
-    pendingPageRef.current = null
-    // 取消上一个尚未完成的渲染任务，避免同一 canvas 并发 render
-    if (renderTaskRef.current) {
-      try {
-        renderTaskRef.current.cancel()
-      } catch {
-        /* ignore */
+  // The Modal mounts its body when first opened. Initialize only after the
+  // absolute scroll container exists, and release the viewer's observers on close.
+  useEffect(() => {
+    if (!visible || !container) return
+    const lifetime = new AbortController()
+    let session: { engine: PDFViewer; events: EventBus } | null = null
+    void import('pdfjs-dist/web/pdf_viewer.mjs').then(({ EventBus, PDFViewer }) => {
+      if (lifetime.signal.aborted) return
+      const events = new EventBus()
+      const options = {
+        container, eventBus: events, abortSignal: lifetime.signal,
+        textLayerMode: 0, annotationMode: pdfjsLib.AnnotationMode.DISABLE,
+        annotationEditorMode: pdfjsLib.AnnotationEditorType.DISABLE,
       }
-      renderTaskRef.current = null
+      const engine = new PDFViewer(options)
+      session = { engine, events }
+      setViewer(session)
+    }).catch(reason => {
+      if (!lifetime.signal.aborted) setError('PDF 查看器初始化失败：' + String(reason?.message || reason))
+    })
+    return () => {
+      lifetime.abort()
+      if (session) detachDocument(session.engine)
+      setViewer(current => current === session ? null : current)
     }
-    const docSeq = docSeqRef.current
-    let page
-    try {
-      page = await pdfDoc.getPage(pageNum)
-    } catch (e) {
-      if (docSeq === docSeqRef.current && seq === renderSeqRef.current) throw e
-      return
-    }
-    // 等待期间可能已切换文档或关闭弹窗，此时画布已不属于这一页
-    if (docSeq !== docSeqRef.current || seq !== renderSeqRef.current) return
-    const baseViewport = page.getViewport({ scale: 1 })
-    const scale = RENDER_WIDTH / baseViewport.width
-    const viewport = page.getViewport({ scale })
-    const w = Math.round(viewport.width)
-    const h = Math.round(viewport.height)
-    setCssW(w)
-    setCssH(h)
+  }, [visible, container, attempt])
 
-    const dpr = window.devicePixelRatio || 1
-    canvas.width = Math.round(viewport.width * dpr)
-    canvas.height = Math.round(viewport.height * dpr)
-    canvas.style.width = w + 'px'
-    canvas.style.height = h + 'px'
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const task = page.render({ canvasContext: ctx, viewport })
-    renderTaskRef.current = task
-    try {
-      await task.promise
-    } catch (e) {
-      // 任务被后续渲染取消时会抛 RenderingCancelledException，忽略
-      if (docSeq === docSeqRef.current && seq === renderSeqRef.current
-        && (e as { name?: string })?.name !== 'RenderingCancelledException') throw e
-    } finally {
-      if (renderSeqRef.current === seq) renderTaskRef.current = null
-    }
-  }, [])
-
-  // canvas callback ref —— 挂载后若有待渲染页则补渲染
-  const setCanvas = useCallback(
-    (el: HTMLCanvasElement | null) => {
-      canvasRef.current = el
-      if (el && pendingPageRef.current != null) {
-        const docSeq = docSeqRef.current
-        void renderPage(pendingPageRef.current).catch((e) => {
-          if (docSeq === docSeqRef.current) setError('读取页面失败：' + ((e as Error)?.message || e))
-        })
-      }
-    },
-    [renderPage],
-  )
-
-  // 加载 PDF（按需切换文档）+ 渲染命中页
-  const loadPdf = useCallback(async () => {
-    const seq = ++docSeqRef.current
-    renderSeqRef.current += 1
-    pageRequestRef.current += 1
-    renderTaskRef.current?.cancel()
-    renderTaskRef.current = null
-    pendingPageRef.current = null
-    scrollRef.current?.scrollTo?.({ top: 0, left: 0 })
-    if (!pdfFile) {
-      destroyDocument()
-      pendingPageRef.current = null
-      setNumPages(1)
-      setCssW(0); setCssH(0)
-      setError('该字段无原件 PDF，无法定位。')
-      setLoading(false)
-      return
-    }
+  useEffect(() => {
+    if (!visible) return
     setError('')
-    setLoading(true)
+    setLoaded(null)
+    if (!pdfFile) return
+    let active = true
+    let worker: { port: Worker; bridge?: pdfjsLib.PDFWorker } | undefined
+    let task: PDFDocumentLoadingTask | undefined
+    let opened: PDFDocumentProxy | undefined
     try {
       const url = documentUrl(pdfFile)
-      if (url !== loadedUrlRef.current) {
-        destroyDocument()
-        setCssW(0); setCssH(0)
-        const token = useAuthStore.getState().token
-        const port = new PdfWorker()
-        const worker: pdfjsLib.PDFWorker = pdfjsLib.PDFWorker.fromPort({ port })
-        workerRef.current = { port, bridge: worker }
-        const doc = await pdfjsLib.getDocument({
-          url,
-          worker,
-          httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
-        }).promise
-        if (seq !== docSeqRef.current) {
-          void doc.destroy()
-          return
-        }
-        pdfDocRef.current = doc
-        loadedUrlRef.current = url
-        setNumPages(doc.numPages)
-      }
-      if (seq !== docSeqRef.current) return
-      const target = Math.max(1, Math.min(source?.page || 1, pdfDocRef.current?.numPages || 1))
-      setCurPage(target)
-      await renderPage(target)
-    } catch (e) {
-      if (seq === docSeqRef.current) {
-        destroyDocument()
-        setError('加载 PDF 失败：' + ((e as Error)?.message || e))
-      }
-    } finally {
-      if (seq === docSeqRef.current) setLoading(false)
+      const token = useAuthStore.getState().token
+      worker = { port: new PdfWorker() }
+      worker.bridge = pdfjsLib.PDFWorker.fromPort({ port: worker.port })
+      task = pdfjsLib.getDocument({
+        url, worker: worker.bridge,
+        httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+      })
+      void task.promise.then(result => {
+        if (!active) return
+        opened = result
+        setLoaded({ file: pdfFile, doc: result })
+      }).catch(reason => {
+        if (active) setError('加载 PDF 失败：' + String(reason?.message || reason))
+      })
+    } catch (reason) {
+      setError('加载 PDF 失败：' + String((reason as Error)?.message || reason))
     }
-  }, [pdfFile, source?.page, renderPage, destroyDocument])
+    return () => {
+      active = false
+      const disposeWorker = () => { worker?.bridge?.destroy(); worker?.port.terminate() }
+      const destroy = task?.destroy ? () => task!.destroy() : opened ? () => opened!.destroy() : null
+      if (destroy) void Promise.resolve().then(destroy).catch(() => {}).finally(disposeWorker)
+      else disposeWorker()
+    }
+  }, [visible, pdfFile, attempt])
 
-  // source 变化且 Modal 已打开时重新加载（命中页/文件切换）
+  // A document is attached once. pagesinit means the target page view exists.
+  // PDF.js then fetches page sizes separately from its canvas rendering queue.
   useEffect(() => {
-    if (visible) loadPdf()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, pdfFile, source?.page])
+    if (!viewer || !doc) return
+    const { engine, events } = viewer
+    let active = true
+    positionedRef.current = null
+    const onPagesInit = () => setReadyDoc(doc)
+    const onPageChanging = ({ pageNumber }: { pageNumber: number }) => setCurPage(pageNumber)
+    events.on('pagesinit', onPagesInit)
+    events.on('pagechanging', onPageChanging)
+    try {
+      engine.setDocument(doc)
+      void engine.pagesPromise?.catch((reason: unknown) => {
+        if (active) setError('读取页面失败：' + String((reason as Error)?.message || reason))
+      })
+    } catch (reason) {
+      setError('读取页面失败：' + String((reason as Error)?.message || reason))
+    }
+    return () => {
+      active = false
+      events.off('pagesinit', onPagesInit)
+      events.off('pagechanging', onPageChanging)
+      if (engine.pdfDocument === doc) detachDocument(engine)
+      setReadyDoc(current => current === doc ? null : current)
+    }
+  }, [viewer, doc])
 
-  // Content reading and geometry are separate. Reuse the actual PDF text layer
-  // only when a source box is absent/coarse; ambiguous matches never invent a box.
+  // An unambiguous match in the real text layer can refine absent or coarse boxes.
   useEffect(() => {
     let current = true
     setTextBox(null)
-    const box = source?.bbox
-    const precise = Array.isArray(box) && box.length === 4
-      && box.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
-      && box[2] > box[0] && box[3] > box[1]
-      && (box[2] - box[0]) * (box[3] - box[1]) < 0.25
-    const pageNumber = source?.page
-    const quote = source?.quote
-    const doc = pdfDocRef.current
-    if (!visible || loading || error || precise || !pdfFile || !doc || !quote
-      || !Number.isInteger(pageNumber) || !pageNumber || pageNumber < 1 || pageNumber > doc.numPages) return
-    void doc.getPage(pageNumber).then(async page => {
+    const precise = validBox(sourceBox) && (sourceBox[2] - sourceBox[0]) * (sourceBox[3] - sourceBox[1]) < 0.25
+    if (!doc || precise || !quote || !hasPage || hitPage > doc.numPages) return
+    void doc.getPage(hitPage).then(async page => {
       const content = await page.getTextContent()
-      const bbox = pdfTextLocation(content.items, quote, page.getViewport({ scale: 1 }))
-      if (current && bbox) setTextBox({ file: pdfFile, page: pageNumber, quote, bbox })
-    }).catch(() => {}) // Text-layer absence never prevents opening the original page.
+      const box = pdfTextLocation(content.items, quote, page.getViewport({ scale: 1 }))
+      if (current && box) setTextBox({ doc, page: hitPage, quote, bbox: box })
+    }).catch(() => {})
     return () => { current = false }
-  }, [visible, loading, error, pdfFile, source?.page, source?.quote, source?.bbox])
+  }, [doc, hitPage, hasPage, quote, sourceBox])
 
-  useEffect(() => () => {
-    docSeqRef.current += 1
-    renderSeqRef.current += 1
-    renderTaskRef.current?.cancel()
-    destroyDocument()
-  }, [destroyDocument])
+  const drawHighlight = useCallback(() => {
+    highlightRef.current?.remove()
+    highlightRef.current = null
+    if (!ready || !viewer || !validLocator || !validBox(bbox)) return
+    const page = viewer.engine.getPageView(hitPage - 1)?.div
+    if (!page) return
+    const highlight = document.createElement('div')
+    highlight.setAttribute('aria-label', '原文位置')
+    Object.assign(highlight.style, {
+      position: 'absolute', left: `${bbox[0] * 100}%`, top: `${bbox[1] * 100}%`,
+      width: `${(bbox[2] - bbox[0]) * 100}%`, height: `${(bbox[3] - bbox[1]) * 100}%`,
+      border: '2px solid #ef4444', background: 'rgba(239,68,68,.16)', pointerEvents: 'none', zIndex: '5',
+    })
+    page.append(highlight)
+    highlightRef.current = highlight
+  }, [ready, viewer, validLocator, bbox, hitPage])
 
-  // 关闭弹窗时释放 pdf.js worker 侧资源
+  const goto = useCallback((page: number, focus = false) => {
+    if (!ready || !viewer || !container || page < 1 || page > numPages) return
+    viewer.engine.scrollPageIntoView({ pageNumber: page })
+    setCurPage(page)
+    const match = focus ? highlightRef.current : null
+    if (match) {
+      const box = match.getBoundingClientRect()
+      const bounds = container.getBoundingClientRect()
+      container.scrollTop += box.top - bounds.top - container.clientHeight / 3
+      if (box.left < bounds.left || box.right > bounds.right) {
+        container.scrollLeft += box.left - bounds.left - container.clientWidth / 3
+      }
+    }
+  }, [ready, viewer, container, numPages])
+
   useEffect(() => {
-    if (visible) return
-    docSeqRef.current += 1
-    renderSeqRef.current += 1
-    if (renderTaskRef.current) {
-      try {
-        renderTaskRef.current.cancel()
-      } catch {
-        /* ignore */
-      }
-      renderTaskRef.current = null
+    drawHighlight()
+    if (!ready || !viewer) return
+    const onPageRendered = ({ pageNumber }: { pageNumber: number }) => {
+      if (pageNumber !== hitPage) return
+      drawHighlight()
+      if (initialPositionRef.current === sourceKey) goto(target, true)
     }
-    destroyDocument()
-    pendingPageRef.current = null
-  }, [visible, destroyDocument])
+    viewer.events.on('pagerendered', onPageRendered)
+    return () => {
+      viewer.events.off('pagerendered', onPageRendered)
+      highlightRef.current?.remove()
+      highlightRef.current = null
+    }
+  }, [viewer, ready, hitPage, drawHighlight, sourceKey, target, goto])
 
-  const goto = async (p: number) => {
-    if (p < 1 || p > numPages || !pdfDocRef.current) return
-    const docSeq = docSeqRef.current
-    const request = ++pageRequestRef.current
-    setCurPage(p)
-    scrollRef.current?.scrollTo?.({ top: 0, left: 0 })
-    setError('')
-    setLoading(true)
-    try {
-      await renderPage(p)
-    } catch (e) {
-      if (docSeq === docSeqRef.current && request === pageRequestRef.current) {
-        setError('读取页面失败：' + ((e as Error)?.message || e))
+  useEffect(() => {
+    if (!ready || !viewer || positionedRef.current === sourceKey) return
+    positionedRef.current = sourceKey
+    initialPositionRef.current = sourceKey
+    goto(target, true)
+    // Mixed-size placeholders are corrected when PDF.js reads the page metadata.
+    void viewer.engine.pagesPromise?.then(() => {
+      if (initialPositionRef.current === sourceKey && viewer.engine.pdfDocument === doc) {
+        drawHighlight()
+        goto(target, true)
+        initialPositionRef.current = null
       }
-    } finally {
-      if (docSeq === docSeqRef.current && request === pageRequestRef.current) setLoading(false)
-    }
+    }).catch(() => {})
+  }, [ready, viewer, doc, sourceKey, target, goto, drawHighlight])
+
+  const stopInitialPositioning = () => { initialPositionRef.current = null }
+  const navigate = (page: number, focus = false) => {
+    stopInitialPositioning()
+    goto(page, focus)
   }
 
   const currentIndex = useMemo(() => {
@@ -293,36 +270,6 @@ export default function PdfSourceViewer({
     if (index < 0 || !documents?.[index]?.pdf_file) return
     onSelectDocument?.(index)
   }
-
-  // bbox 归一化 0~1（左上角原点）→ CSS 像素定位
-  const bbox = textBox?.file === pdfFile && textBox.page === source?.page && textBox.quote === source?.quote
-    ? textBox.bbox : source?.bbox
-  const validLocator = Number.isInteger(source?.page) && (source?.page ?? 0) > 0
-    && Array.isArray(bbox) && bbox.length === 4
-    && bbox.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
-    && bbox[2] > bbox[0] && bbox[3] > bbox[1]
-  const highlightStyle =
-    validLocator && bbox && cssW
-      ? {
-          left: `${bbox[0] * cssW}px`,
-          top: `${bbox[1] * cssH}px`,
-          width: `${(bbox[2] - bbox[0]) * cssW}px`,
-          height: `${(bbox[3] - bbox[1]) * cssH}px`,
-        }
-      : null
-
-  const hitPage = source?.page ?? 1
-  const focusHit = useCallback(() => {
-    const scroller = scrollRef.current
-    if (!scroller || !validLocator || !bbox || curPage !== hitPage) return
-    scroller.scrollTo?.({
-      top: Math.max(0, 16 + bbox[1] * cssH - scroller.clientHeight / 3),
-      left: Math.max(0, 16 + bbox[0] * cssW - scroller.clientWidth / 3),
-    })
-  }, [validLocator, bbox, curPage, hitPage, cssH, cssW])
-  useEffect(() => {
-    if (visible && !loading) focusHit()
-  }, [visible, loading, focusHit])
 
   return (
     <Modal
@@ -372,24 +319,24 @@ export default function PdfSourceViewer({
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Button disabled={loading || !pdfDocRef.current || curPage <= 1} onClick={() => { void goto(curPage - 1) }}>
+          <Button disabled={loading || !ready || curPage <= 1} onClick={() => { navigate(curPage - 1) }}>
             上一页
           </Button>
           <Select
             aria-label="跳转页码"
             value={curPage}
-            disabled={loading || !pdfDocRef.current}
+            disabled={loading || !ready}
             style={{ width: 110 }}
             showSearch
             optionFilterProp="label"
-            onChange={(page: number) => { void goto(page) }}
+            onChange={(page: number) => { navigate(page) }}
             options={Array.from({ length: numPages }, (_, index) => ({ value: index + 1, label: `第 ${index + 1} 页` }))}
           />
           <span style={{ fontSize: 13, color: '#64748b' }}>共 {numPages} 页</span>
-          <Button disabled={loading || !pdfDocRef.current || curPage >= numPages} onClick={() => { void goto(curPage + 1) }}>
+          <Button disabled={loading || !ready || curPage >= numPages} onClick={() => { navigate(curPage + 1) }}>
             下一页
           </Button>
-          <Button size="small" type="link" disabled={loading || !pdfDocRef.current} onClick={() => { void goto(hitPage) }}>
+          <Button size="small" type="link" disabled={loading || !ready} onClick={() => { navigate(target, true) }}>
             回到命中页
           </Button>
         </div>
@@ -397,55 +344,26 @@ export default function PdfSourceViewer({
 
       <div className={sidePanel ? 'pdf-evidence-comparison' : undefined}>
       <Spin spinning={loading}>
-        {error ? (
+        {error || !pdfFile ? (
           <div style={{ padding: 40, color: '#ef4444', fontSize: 14 }}>
-            <div>{error}</div>
-            {pdfFile && <Button style={{ marginTop: 12 }} loading={loading} disabled={loading}
-              onClick={() => { void loadPdf() }}>重试读取原件</Button>}
+            <div>{error || '该字段无原件 PDF，无法定位。'}</div>
+            {pdfFile && <Button style={{ marginTop: 12 }} onClick={() => setAttempt(value => value + 1)}>
+              重试读取原件
+            </Button>}
           </div>
         ) : (
-          <div
-            ref={scrollRef}
-            style={{
-              maxHeight: SCROLL_MAX_HEIGHT,
-              minHeight: 200,
-              overflow: 'auto',
-              background: '#f1f5f9',
-              borderRadius: 8,
-              padding: 16,
-              display: 'flex',
-              // Preserve readable page width when the comparison panel is narrow.
-              justifyContent: 'safe center',
-            }}
-          >
+          <div style={{ position: 'relative', height: SCROLL_MAX_HEIGHT, minHeight: 200 }}>
             <div
-              data-page={curPage}
-              style={{
-                position: 'relative',
-                width: cssW,
-                height: cssH,
-                flexShrink: 0,
-                boxShadow: '0 2px 12px rgba(0, 0, 0, 0.12)',
-                background: '#fff',
-              }}
+              ref={setContainer}
+              aria-label="原件连续浏览"
+              tabIndex={0}
+              onWheel={stopInitialPositioning}
+              onTouchStart={stopInitialPositioning}
+              onPointerDown={stopInitialPositioning}
+              onKeyDown={stopInitialPositioning}
+              style={{ position: 'absolute', inset: 0, overflow: 'auto', background: '#f1f5f9', borderRadius: 8 }}
             >
-              <canvas ref={setCanvas} />
-              {/* 高亮框：仅在命中页展示 */}
-              {highlightStyle && curPage === hitPage && (
-                <div
-                  aria-label="原文位置"
-                  style={{
-                    position: 'absolute',
-                    border: '2px solid #ef4444',
-                    background: 'rgba(239, 68, 68, 0.16)',
-                    borderRadius: 3,
-                    boxShadow: '0 0 0 2px rgba(239, 68, 68, 0.25)',
-                    animation: 'pv-pulse 1.1s ease-in-out infinite',
-                    pointerEvents: 'none',
-                    ...highlightStyle,
-                  }}
-                />
-              )}
+              <div className="pdfViewer" style={{ width: 'max-content', minWidth: '100%', padding: '12px 16px' }} />
             </div>
           </div>
         )}
