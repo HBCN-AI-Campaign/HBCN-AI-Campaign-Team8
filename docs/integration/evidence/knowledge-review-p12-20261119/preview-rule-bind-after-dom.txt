@@ -1,0 +1,334 @@
+- banner:
+  - link "返回我的待办":
+    - /url: /dashboard
+    - generic: 贷
+    - generic: 境外贷款单据审核平台
+  - button "设置" [expanded]:
+    - generic: 设 置
+  - generic: 初审人 maker
+  - generic: 试用经办人
+  - generic: 试
+- main:
+  - button "arrow-left 返回我的待办":
+    - img "arrow-left":
+    - generic: 返回我的待办
+  - heading "KB-P12-20261119" [level=2]
+  - generic: 智能审核
+  - generic: 001-666666 · USG有限公司
+  - generic: USG Co. Ltd.
+  - generic: 待处理
+  - generic: 客户号 001-666666
+  - generic: 单据 2 份
+  - button "提交终审":
+    - img "send":
+    - generic: 提交终审
+  - button "恢复慧眼助手":
+    - img "robot":
+    - generic: 慧眼助手
+  - button "重审受影响项":
+    - generic: 重审受影响项
+  - button "全部重新审核":
+    - generic: 全部重新审核
+  - complementary "客户与材料":
+    - generic: 客户与材料
+    - heading "USG有限公司" [level=3]
+    - paragraph: USG Co. Ltd.
+    - paragraph: 客户号：001-666666
+    - strong: 2 份材料
+    - searchbox "搜索材料"
+    - button "search":
+      - img "search":
+    - button "全 案":
+      - generic: 全 案
+    - button "收起材料树":
+      - generic: 收 起
+    - tree "案件材料":
+      - treeitem "收起提款指令 提款指令 打开原件：提款指令" [expanded] [level=1]:
+        - button "收起提款指令":
+          - img "down":
+        - generic: 提款指令
+        - button "打开原件：提款指令":
+          - img "eye":
+      - treeitem "授信函/贷款合同 打开原件：授信函/贷款合同" [level=2]:
+        - generic: 授信函/贷款合同
+        - button "打开原件：授信函/贷款合同":
+          - img "eye":
+      - treeitem "未关联支付的材料" [level=1]:
+        - generic: 未关联支付的材料
+    - button "setting 管理材料与关联":
+      - img "setting":
+      - generic: 管理材料与关联
+  - separator:
+    - img "left":
+  - region "材料比对与复核":
+    - tablist:
+      - tab "file-done 智能审核" [selected]:
+        - img "file-done":
+        - text: 智能审核
+      - tab "eye 识别与证据":
+        - img "eye":
+        - text: 识别与证据
+    - tabpanel "file-done 智能审核":
+      - region "规则核对":
+        - region "案情概览":
+          - heading "案情概览" [level=3]
+          - paragraph: 建单客户：USG Co. Ltd.。
+          - paragraph: 本次提款：USD 500000.00，利息期 3个月，到期日 2024-01-24，用于pay for vendor。
+          - paragraph: 支付指令未提供。
+        - region "业务概览":
+          - strong: 概览
+          - region "审核要点":
+            - button "深度思考"
+            - button "导出明细"
+            - heading "审核要点" [level=3]
+            - button "刷新"
+            - list:
+              - button "提款与全案 25项明细 结合提款指令与全案材料，核对提款条款及相关支持材料。 查看本组明细":
+                - strong: 提款与全案
+                - generic: 25项明细
+                - generic: 结合提款指令与全案材料，核对提款条款及相关支持材料。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "提款指令授信函日期 2023-10-24 与已识别的 FOL 最初/最新订立日期均不一致":
+                - generic: 提款指令授信函日期 2023-10-24 与已识别的 FOL 最初/最新订立日期均不一致
+                - generic: ›
+              - button "提款币种 USD 不在 FOL 允许币种范围（Multiple Currency/RMB）":
+                - generic: 提款币种 USD 不在 FOL 允许币种范围（Multiple Currency/RMB）
+                - generic: ›
+              - button "授信品种及主体分配尚未唯一关联；中英文名称差异须对照原件明确确认对应关系":
+                - generic: 授信品种及主体分配尚未唯一关联；中英文名称差异须对照原件明确确认对应关系
+                - generic: ›
+              - button "FOL 表述为“AAA Bank (China) Company Limited, acting through any one or more of its branches or sub-branches”（可通过任一/多个分支行行事），请人工确认本次提款分支行":
+                - generic: FOL 表述为“AAA Bank (China) Company Limited, acting through any one or more of its branches or sub-branches”（可通过任一/多个分支行行事），请人工确认本次提款分支行
+                - generic: ›
+              - button "[专项] 提款日 2023-10-24 是否为中国及对应币种的节假日，需联网节假日日历判定":
+                - generic: "[专项] 提款日 2023-10-24 是否为中国及对应币种的节假日，需联网节假日日历判定"
+                - generic: ›
+              - button "提款日 2023-10-24 早于当前日期 2026-11-19，可能为历史提款，请确认":
+                - generic: 提款日 2023-10-24 早于当前日期 2026-11-19，可能为历史提款，请确认
+                - generic: ›
+              - 'button "提款授信内容“Loan Facility: USD 5,500,000.00”与 FOL 授信内容“Multiple Currency Revolving Loan Facility; RMB Overdraft Facility”语义无法判定，需人工确认"':
+                - generic: "提款授信内容“Loan Facility: USD 5,500,000.00”与 FOL 授信内容“Multiple Currency Revolving Loan Facility; RMB Overdraft Facility”语义无法判定，需人工确认"
+                - generic: ›
+              - button "名义限额计价币种未明确或与提款币种不同，须核实允许币种及汇率依据，暂不比较金额大小":
+                - generic: 名义限额计价币种未明确或与提款币种不同，须核实允许币种及汇率依据，暂不比较金额大小
+                - generic: ›
+              - button "提款利息期“3个月”与FOL条款“利息期按总则定义（Interest Period means each period determined hereunder by reference to which interest on a Facility is calculated）。总则3.4(a)：借款人于每个Interest Period最后一日付息，利息期等于该笔Utilization的初始期限，或借款人与银行约定并见于附表/Utilization Request的其他期间，自Utilization Date（已提用则为上一利息期最后一日）起算。MCRLF：每笔Loan期限1、3或6个月，含展期不超过12个月。RMB Overdraft：按每日透支余额计息，于每月20日欠款后付。”未形成可直接比较的完整月份列表，交C1结合原文、共享单位及贷款人同意条件分析":
+                - generic: 提款利息期“3个月”与FOL条款“利息期按总则定义（Interest Period means each period determined hereunder by reference to which interest on a Facility is calculated）。总则3.4(a)：借款人于每个Interest Period最后一日付息，利息期等于该笔Utilization的初始期限，或借款人与银行约定并见于附表/Utilization Request的其他期间，自Utilization Date（已提用则为上一利息期最后一日）起算。MCRLF：每笔Loan期限1、3或6个月，含展期不超过12个月。RMB Overdraft：按每日透支余额计息，于每月20日欠款后付。”未形成可直接比较的完整月份列表，交C1结合原文、共享单位及贷款人同意条件分析
+                - generic: ›
+              - 'button "提款利率“SOFR Simple Reference Rate (Overnight) or (as the case may be) SOFR Reference Rate (Overnight) if so defined plus 1.2% per annum”与 FOL 条款“Multiple Currency Revolving Loan Facility: SOFR; RMB Overdraft Facility: fixed rate equal to 3.7% per annum plus the LPR published on 20 May 2022, payable on the 20th day of each month in arrears”表述不同，需结合适用期限、利率组合及议定条件分析，不能仅凭字面差异认定不一致"':
+                - generic: "提款利率“SOFR Simple Reference Rate (Overnight) or (as the case may be) SOFR Reference Rate (Overnight) if so defined plus 1.2% per annum”与 FOL 条款“Multiple Currency Revolving Loan Facility: SOFR; RMB Overdraft Facility: fixed rate equal to 3.7% per annum plus the LPR published on 20 May 2022, payable on the 20th day of each month in arrears”表述不同，需结合适用期限、利率组合及议定条件分析，不能仅凭字面差异认定不一致"
+                - generic: ›
+              - button "[专项] 到期日 2024-01-24 是否为本地及对应币种节假日，需联网节假日日历判定":
+                - generic: "[专项] 到期日 2024-01-24 是否为本地及对应币种节假日，需联网节假日日历判定"
+                - generic: ›
+              - button "提款至到期相隔 92 天；适用 FOL 最长期限与起算条款交 C1 结合原文判断，不用每月31天近似":
+                - generic: 提款至到期相隔 92 天；适用 FOL 最长期限与起算条款交 C1 结合原文判断，不用每月31天近似
+                - generic: ›
+              - button "[专项] 需结合 FOL 特别授信条款中的还款计划（如有）及累计提款总额，校验本次提款到期日与计划金额/比例是否匹配":
+                - generic: "[专项] 需结合 FOL 特别授信条款中的还款计划（如有）及累计提款总额，校验本次提款到期日与计划金额/比例是否匹配"
+                - generic: ›
+              - button "[专项] 校验到期日需用户输入历史提款总额作为辅助数据":
+                - generic: "[专项] 校验到期日需用户输入历史提款总额作为辅助数据"
+                - generic: ›
+              - button "贷款用途“pay for vendor”与 FOL 用途范围“working capital requirement, including (1) purchase of raw materials and other goods, (2) rewards, salaries, fees and other charges, (3) other working capital needs as agreed by the Lender”语义不匹配，需确认是否仍在授信用途内":
+                - generic: 贷款用途“pay for vendor”与 FOL 用途范围“working capital requirement, including (1) purchase of raw materials and other goods, (2) rewards, salaries, fees and other charges, (3) other working capital needs as agreed by the Lender”语义不匹配，需确认是否仍在授信用途内
+                - generic: ›
+              - button "账号“205017602”数字位数 9，不符合 12 位要求（xxx-xxxxxx-xxx 或 xxxxxxxxxxxx）":
+                - generic: 账号“205017602”数字位数 9，不符合 12 位要求（xxx-xxxxxx-xxx 或 xxxxxxxxxxxx）
+                - generic: ›
+              - button "承诺内容需与适用标准逐项比对，交 C1 结合已有来源自主分析；未提供标准全文或适用依据时仅说明具体缺口":
+                - generic: 承诺内容需与适用标准逐项比对，交 C1 结合已有来源自主分析；未提供标准全文或适用依据时仅说明具体缺口
+                - generic: ›
+              - button "[专项] 若文件中显示其他文件编号，应在同一编号下检查；编号不匹配则材料不匹配":
+                - generic: "[专项] 若文件中显示其他文件编号，应在同一编号下检查；编号不匹配则材料不匹配"
+                - generic: ›
+              - button "[专项] 检查采购/服务标的是否在借款人经营范围内（需借款人经营范围数据源）":
+                - generic: "[专项] 检查采购/服务标的是否在借款人经营范围内（需借款人经营范围数据源）"
+                - generic: ›
+              - button "[专项] 需根据合同/订单支付条款（如“款到发货、收货后开票”）判断订单/运单/报关/发票日期逻辑合理性":
+                - generic: "[专项] 需根据合同/订单支付条款（如“款到发货、收货后开票”）判断订单/运单/报关/发票日期逻辑合理性"
+                - generic: ›
+              - button "[专项] 需根据合同/发票/订单支付条款检查提款日期是否合理（如发货后 N 个月内支付；无期限要求则检查最早发票日期与提款日期是否超 3 个月）":
+                - generic: "[专项] 需根据合同/发票/订单支付条款检查提款日期是否合理（如发货后 N 个月内支付；无期限要求则检查最早发票日期与提款日期是否超 3 个月）"
+                - generic: ›
+              - button "[专项] 需区分含税金额与不含税金额后再比较单价（文件税标口径需识别）":
+                - generic: "[专项] 需区分含税金额与不含税金额后再比较单价（文件税标口径需识别）"
+                - generic: ›
+              - button "[专项] 若文件有生效条款，需检查是否符合条款要求（文件生效条款文案需识别）":
+                - generic: "[专项] 若文件有生效条款，需检查是否符合条款要求（文件生效条款文案需识别）"
+                - generic: ›
+              - button "[专项] 同一公司同性质印章（公章/财务章）样式应一致（需印章图像比对能力）":
+                - generic: "[专项] 同一公司同性质印章（公章/财务章）样式应一致（需印章图像比对能力）"
+                - generic: ›
+              - button "[专项] 若无生效条款，需参考当地普适性规则（北大法宝等）给出校验建议":
+                - generic: "[专项] 若无生效条款，需参考当地普适性规则（北大法宝等）给出校验建议"
+                - generic: ›
+              - button "全案合规 3项明细 结合全案材料核对合规要求，具体问题及依据见下方。 查看本组明细":
+                - strong: 全案合规
+                - generic: 3项明细
+                - generic: 结合全案材料核对合规要求，具体问题及依据见下方。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "贷款用途是否属于禁止领域，交 C1 结合适用规则与原文自主判断":
+                - generic: 贷款用途是否属于禁止领域，交 C1 结合适用规则与原文自主判断
+                - generic: ›
+              - button "[专项] 需检查采购/服务标的是否有监管法规要求、是否满足行内手册要求、是否需要相关审批":
+                - generic: "[专项] 需检查采购/服务标的是否有监管法规要求、是否满足行内手册要求、是否需要相关审批"
+                - generic: ›
+              - button "[专项] 检查销售方国别是否落入制裁国家范围（需制裁名单数据源）":
+                - generic: "[专项] 检查销售方国别是否落入制裁国家范围（需制裁名单数据源）"
+                - generic: ›
+          - generic "字段关联追溯 · 识别值与关联检查"
+        - region "回复邮件":
+          - heading "回复邮件" [level=3]
+          - button "paper-clip 去补件":
+            - img "paper-clip":
+            - generic: 去补件
+          - button "刷 新":
+            - generic: 刷 新
+          - img "暂无数据"
+          - generic: 尚未生成回复邮件
+          - button "按当前审核生成邮件":
+            - generic: 按当前审核生成邮件
+          - button "自行编写":
+            - generic: 自行编写
+          - paragraph: 邮件需另行发送。
+          - button "paper-clip 附件原文（2 份）":
+            - img "paper-clip":
+            - generic: 附件原文（2 份）
+  - separator
+- dialog "设置":
+  - button "关闭":
+    - img "close":
+  - generic: 设置
+  - region "审核设置":
+    - heading "审核设置" [level=1]
+    - navigation "设置页面":
+      - button "规则维护"
+      - button "术语管理"
+      - button "审核模型"
+    - region "规则维护":
+      - heading "规则维护" [level=4]
+      - text: 保存只更新配置。返回案件选择“重审受影响项”应用全部受影响实例；单项重审只更新所选项，历史记录保留。
+      - button "刷新目录":
+        - generic: 刷新目录
+      - alert:
+        - img "info-circle":
+        - generic: R04S02 已保存 v4（已启用）；旧结果待应用规则变更。
+        - generic: 保存未执行审核。案件中的旧版本结果需显式应用；停用后，该项不进行规则计算或 AI 检查，未执行不代表通过。
+      - textbox "搜索规则":
+        - /placeholder: 规则编号、名称或说明
+        - text: R04S02
+      - button "close-circle":
+        - img "close-circle":
+      - generic "按重要性筛选":
+        - combobox "按重要性筛选"
+        - generic: 全部重要性
+      - generic "按启用状态筛选":
+        - combobox "按启用状态筛选"
+        - generic: 全部状态
+      - generic: 86 条规则 · 33 组
+      - table:
+        - rowgroup:
+          - row "编号 规则 重要性 检查状态 版本 操作":
+            - columnheader "编号"
+            - columnheader "规则"
+            - columnheader "重要性"
+            - columnheader "检查状态"
+            - columnheader "版本"
+            - columnheader "操作"
+        - rowgroup:
+          - row "R04S02 提款日不为节假日 提款日不应为中国及对应币种的节假日 中 已启用 v4 编辑 停用这项检查 删除":
+            - cell "R04S02"
+            - cell "提款日不为节假日 提款日不应为中国及对应币种的节假日":
+              - strong: 提款日不为节假日
+              - generic: 提款日不应为中国及对应币种的节假日
+            - cell "中":
+              - generic: 中
+            - cell "已启用"
+            - cell "v4"
+            - cell "编辑 停用这项检查 删除":
+              - button "编辑":
+                - generic: 编辑
+              - button "停用这项检查":
+                - generic: 停用这项检查
+              - button "删除":
+                - generic: 删除
+      - list:
+        - listitem "上一页":
+          - button "left" [disabled]:
+            - img "left":
+        - listitem "1":
+          - generic: "1"
+        - listitem "下一页":
+          - button "right" [disabled]:
+            - img "right":
+- dialog "规则 R04S02":
+  - button "关闭":
+    - img "close":
+  - generic: 规则 R04S02
+  - strong: 提款日不为节假日
+  - generic "查看版本历史":
+    - combobox "查看版本历史"
+    - generic "v4 · 试用经办人 · 2026/11/19 03:07:06"
+  - generic: 试用经办人 · 2026/11/19 03:07:06 · 用户授权P12受控验收：临时追加本人个人库官方原通知，保留原依赖和规则正文，完成删除与同件恢复实测后按版本核对恢复。
+  - generic "重要性（规则基准）": "* 重要性（规则基准）"
+  - combobox "* 重要性（规则基准）"
+  - generic "中"
+  - generic "启用这项检查"
+  - switch "启用这项检查" [checked]:
+    - generic: 启用
+    - generic: 停用
+  - generic: 重要性不代表本案通过或不通过。停用后，后续执行跳过本项规则计算与 AI 检查，显示已停用、未执行；历史原判和引用保留。保存不会自动重审。
+  - generic "关联字段"
+  - text: 授信使用申请书（提款指令） / 币种 (currency)
+  - button "移除字段 授信使用申请书（提款指令） / 币种 (currency)": ×
+  - text: 授信使用申请书（提款指令） / 拟提款日 (drawdown_date)
+  - button "移除字段 授信使用申请书（提款指令） / 拟提款日 (drawdown_date)": ×
+  - combobox "关联字段"
+  - heading "资料依赖" [level=5]
+  - generic: 搜索文件名或粘贴资料编号后选择，版本自动带入；用途沿用本条规则要求。资料不可用时，审核会提示缺少依据。
+  - generic "资料（本人个人库与公共库）": "* 资料（本人个人库与公共库）"
+  - combobox "* 资料（本人个人库与公共库）"
+  - generic "公共 · official-holidays-2023-2026-development-import.md"
+  - text: 资料编号：
+  - text: ab7f3074-27e0-43c5-9293-183b2443ad8c
+  - button "复制":
+    - img "copy":
+  - text: 已绑定版本：acf940a957cd · 用途沿用本条规则要求
+  - text: acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888
+  - button "复制":
+    - img "copy":
+  - button "移除这项资料依赖":
+    - generic: 移除这项资料依赖
+  - generic "资料（本人个人库与公共库）": "* 资料（本人个人库与公共库）"
+  - combobox "* 资料（本人个人库与公共库）"
+  - generic "个人 · 独立验收-国务院2023年度节假日原通知.md"
+  - text: 资料编号：
+  - text: c1f6f174-4019-4f00-bd3d-53f180f14a88
+  - button "复制":
+    - img "copy":
+  - text: 已绑定版本：ec7bb895cec5 · 用途沿用本条规则要求
+  - text: ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5
+  - button "复制":
+    - img "copy":
+  - button "移除这项资料依赖":
+    - generic: 移除这项资料依赖
+  - button "添加资料":
+    - generic: 添加资料
+  - generic: 仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。
+  - button "collapsed 规则说明与 AI 检查提示":
+    - img "collapsed":
+    - generic: 规则说明与 AI 检查提示
+  - text: "* *"
+  - generic "修改理由（可空，仍自动留痕）"
+  - textbox "修改理由（可空，仍自动留痕）"
+  - button "collapsed 现有代码与来源（只读）":
+    - img "collapsed":
+    - generic: 现有代码与来源（只读）
+  - generic: 版本内容 SHA256：c62495e0ee079637291b2e2c9396ca4a95fadab9d83a0cc2a1873ed65eea48ad
+  - button "关 闭":
+    - generic: 关 闭
+  - button "保存为新版本" [active]:
+    - generic: 保存为新版本

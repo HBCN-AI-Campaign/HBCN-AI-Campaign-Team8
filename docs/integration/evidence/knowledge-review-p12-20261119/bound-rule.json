@@ -1,0 +1,113 @@
+{
+  "title": "提款日不为节假日",
+  "sub_no": 2,
+  "enabled": true,
+  "rule_id": "R04S02",
+  "rule_no": 4,
+  "category": "核心授信比对",
+  "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+  "importance": "medium",
+  "description": "提款日不应为中国及对应币种的节假日",
+  "dependencies": [
+    {
+      "document_type": "DRAWDOWN_INSTRUCTION",
+      "field_key": "currency"
+    },
+    {
+      "document_type": "DRAWDOWN_INSTRUCTION",
+      "field_key": "drawdown_date"
+    }
+  ],
+  "execution_kind": "existing_code_then_sdk",
+  "implementation": {
+    "code": "@register\nclass R04S02_DrawdownDateNotHoliday(Rule):\n    id = \"R04S02\"\n    rule_no = 4\n    sub_no = 2\n    name = \"提款日不为节假日\"\n    dimension = \"A\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        use_date = _d(dd.get(\"drawdown_date\"))\n        if use_date is None:\n            return _skip(self.id, self.name, self.dimension, \"拟授信使用日为空，跳过。\")\n        return _handoff(self.id, self.name, self.dimension,\n                        f\"提款日 {use_date} 是否为中国及对应币种的节假日，需联网节假日日历判定。\",\n                        suggestion=\"接入节假日日历后自动判定；当前移交专项审核人工确认。\")\n",
+    "file": "app/rule_engine/rules_v2.py",
+    "sha256": "4bb2075ee4935b993caa2af4b16ef4ecddf6fbcc32ba6bb815f85ef882664f8a",
+    "class_name": "R04S02_DrawdownDateNotHoliday"
+  },
+  "source_mapping": {
+    "status": "mapped",
+    "sub_no": 2,
+    "rule_no": 4,
+    "source_file": "database/material/checklist_rules.json",
+    "mapping_kind": "numbered_workbook_detail",
+    "mapping_rows": [
+      {
+        "must_do": null,
+        "source_row": 10,
+        "source_seq": 2,
+        "subrule_id": "DRAWDOWN__DRAWDOWN_DATE__2",
+        "source_note": "提款日不应为中国及对应币种的节假日",
+        "mapping_note": "Exact rule_id match; subrule-to-finding is many-to-one.",
+        "source_cells": {
+          "A": "核心授信比对",
+          "B": "拟授信使用日（提款日）",
+          "C": "授信使用申请书：拟授信使用日（提款日）",
+          "D": 2,
+          "E": "提款日不应为中国及对应币种的节假日",
+          "F": null,
+          "G": null
+        },
+        "source_logic": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)",
+        "source_sheet": "表格_20261024 (5)",
+        "source_workbook": "明细规则&字段_20261024（诸葛）.xlsx",
+        "business_group_id": "DRAWDOWN__DRAWDOWN_DATE",
+        "website_finding_id": "DRAWDOWN__DRAWDOWN_DATE"
+      }
+    ],
+    "business_group_id": "DRAWDOWN__DRAWDOWN_DATE",
+    "source_definition": {
+      "id": "DRAWDOWN__DRAWDOWN_DATE",
+      "docs": [
+        "DRAWDOWN_INSTRUCTION"
+      ],
+      "field": "drawdown_date",
+      "sheet": "核心授信比对",
+      "category": "核心授信比对",
+      "sub_rules": [
+        {
+          "seq": 2,
+          "docs": [
+            "DRAWDOWN_INSTRUCTION"
+          ],
+          "note": "提款日不应为中国及对应币种的节假日",
+          "logic": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)",
+          "must_do": null
+        }
+      ],
+      "compare_field": "拟授信使用日（提款日）"
+    },
+    "website_finding_id": "R04S02"
+  },
+  "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+  "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+  "unresolved_references": [],
+  "data_dependencies": [
+    {
+      "document_id": "ab7f3074-27e0-43c5-9293-183b2443ad8c",
+      "library": "shared",
+      "owner_id": null,
+      "content_sha256": "acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888",
+      "purpose": "按实际日期检索地区年度完整假日及补班表和官方来源",
+      "applicability": "按合同约定国家/地区、年份及公众/银行结算口径；美国2023–2025未覆盖，不由USD推定纽约"
+    },
+    {
+      "document_id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+      "library": "personal",
+      "owner_id": 1,
+      "content_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+      "purpose": "",
+      "applicability": ""
+    }
+  ],
+  "version": 4,
+  "content_hash": "c62495e0ee079637291b2e2c9396ca4a95fadab9d83a0cc2a1873ed65eea48ad",
+  "audit": {
+    "actor_id": 1,
+    "actor_name": "试用经办人",
+    "action": "new_version",
+    "previous_version": 3,
+    "reason": "用户授权P12受控验收：临时追加本人个人库官方原通知，保留原依赖和规则正文，完成删除与同件恢复实测后按版本核对恢复。",
+    "created_at": "2026-11-19T03:07:06.807863+08:00"
+  }
+}

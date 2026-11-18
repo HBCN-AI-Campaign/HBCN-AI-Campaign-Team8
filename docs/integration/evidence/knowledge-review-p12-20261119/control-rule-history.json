@@ -1,0 +1,194 @@
+{
+  "history": {
+    "items": [
+      {
+        "title": "独立验收临时规则（非业务规则，仅用于删除操作）",
+        "sub_no": 1,
+        "enabled": false,
+        "rule_id": "KB-P12-DELETE-20261119",
+        "rule_no": 999,
+        "category": "核心授信比对",
+        "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+        "importance": "medium",
+        "description": "受控临时规则，仅验证删除及历史保留，不参与实际客户判断。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "drawdown_date"
+          }
+        ],
+        "execution_kind": "existing_code_then_sdk",
+        "implementation": {
+          "code": "@register\nclass R04S02_DrawdownDateNotHoliday(Rule):\n    id = \"R04S02\"\n    rule_no = 4\n    sub_no = 2\n    name = \"提款日不为节假日\"\n    dimension = \"A\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        use_date = _d(dd.get(\"drawdown_date\"))\n        if use_date is None:\n            return _skip(self.id, self.name, self.dimension, \"拟授信使用日为空，跳过。\")\n        return _handoff(self.id, self.name, self.dimension,\n                        f\"提款日 {use_date} 是否为中国及对应币种的节假日，需联网节假日日历判定。\",\n                        suggestion=\"接入节假日日历后自动判定；当前移交专项审核人工确认。\")\n",
+          "file": "app/rule_engine/rules_v2.py",
+          "sha256": "4bb2075ee4935b993caa2af4b16ef4ecddf6fbcc32ba6bb815f85ef882664f8a",
+          "class_name": "R04S02_DrawdownDateNotHoliday"
+        },
+        "source_mapping": {
+          "status": "controlled_acceptance_fixture",
+          "business_case": false
+        },
+        "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+        "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+        "unresolved_references": [],
+        "data_dependencies": [],
+        "deleted": true,
+        "version": 2,
+        "content_hash": "c706090d260b05762397dd5de6c2f1340afc89649fc65f3ca6da61d7471761b7",
+        "audit": {
+          "actor_id": 1,
+          "actor_name": "试用经办人",
+          "action": "delete",
+          "previous_version": 1,
+          "reason": "从规则维护删除",
+          "created_at": "2026-11-19T03:01:55.779374+08:00"
+        }
+      },
+      {
+        "title": "独立验收临时规则（非业务规则，仅用于删除操作）",
+        "sub_no": 1,
+        "enabled": true,
+        "rule_id": "KB-P12-DELETE-20261119",
+        "rule_no": 999,
+        "category": "核心授信比对",
+        "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+        "importance": "medium",
+        "description": "受控临时规则，仅验证删除及历史保留，不参与实际客户判断。",
+        "dependencies": [
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "currency"
+          },
+          {
+            "document_type": "DRAWDOWN_INSTRUCTION",
+            "field_key": "drawdown_date"
+          }
+        ],
+        "execution_kind": "existing_code_then_sdk",
+        "implementation": {
+          "code": "@register\nclass R04S02_DrawdownDateNotHoliday(Rule):\n    id = \"R04S02\"\n    rule_no = 4\n    sub_no = 2\n    name = \"提款日不为节假日\"\n    dimension = \"A\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        use_date = _d(dd.get(\"drawdown_date\"))\n        if use_date is None:\n            return _skip(self.id, self.name, self.dimension, \"拟授信使用日为空，跳过。\")\n        return _handoff(self.id, self.name, self.dimension,\n                        f\"提款日 {use_date} 是否为中国及对应币种的节假日，需联网节假日日历判定。\",\n                        suggestion=\"接入节假日日历后自动判定；当前移交专项审核人工确认。\")\n",
+          "file": "app/rule_engine/rules_v2.py",
+          "sha256": "4bb2075ee4935b993caa2af4b16ef4ecddf6fbcc32ba6bb815f85ef882664f8a",
+          "class_name": "R04S02_DrawdownDateNotHoliday"
+        },
+        "source_mapping": {
+          "status": "controlled_acceptance_fixture",
+          "business_case": false
+        },
+        "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+        "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+        "unresolved_references": [],
+        "data_dependencies": [],
+        "version": 1,
+        "content_hash": "82bbabf2bd55d2fd8d54fabbd3b3709e2f9defce5858bb958706952eba8e7c8e",
+        "audit": {
+          "actor_id": 1,
+          "actor_name": "试用经办人",
+          "action": "controlled_acceptance_fixture",
+          "previous_version": null,
+          "reason": "用户授权本轮真实删除操作验收；非86项正式规则",
+          "created_at": "2026-11-19T03:00:17.709328+08:00"
+        }
+      }
+    ]
+  },
+  "original": {
+    "title": "独立验收临时规则（非业务规则，仅用于删除操作）",
+    "sub_no": 1,
+    "enabled": true,
+    "rule_id": "KB-P12-DELETE-20261119",
+    "rule_no": 999,
+    "category": "核心授信比对",
+    "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+    "importance": "medium",
+    "description": "受控临时规则，仅验证删除及历史保留，不参与实际客户判断。",
+    "dependencies": [
+      {
+        "document_type": "DRAWDOWN_INSTRUCTION",
+        "field_key": "currency"
+      },
+      {
+        "document_type": "DRAWDOWN_INSTRUCTION",
+        "field_key": "drawdown_date"
+      }
+    ],
+    "execution_kind": "existing_code_then_sdk",
+    "implementation": {
+      "code": "@register\nclass R04S02_DrawdownDateNotHoliday(Rule):\n    id = \"R04S02\"\n    rule_no = 4\n    sub_no = 2\n    name = \"提款日不为节假日\"\n    dimension = \"A\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        use_date = _d(dd.get(\"drawdown_date\"))\n        if use_date is None:\n            return _skip(self.id, self.name, self.dimension, \"拟授信使用日为空，跳过。\")\n        return _handoff(self.id, self.name, self.dimension,\n                        f\"提款日 {use_date} 是否为中国及对应币种的节假日，需联网节假日日历判定。\",\n                        suggestion=\"接入节假日日历后自动判定；当前移交专项审核人工确认。\")\n",
+      "file": "app/rule_engine/rules_v2.py",
+      "sha256": "4bb2075ee4935b993caa2af4b16ef4ecddf6fbcc32ba6bb815f85ef882664f8a",
+      "class_name": "R04S02_DrawdownDateNotHoliday"
+    },
+    "source_mapping": {
+      "status": "controlled_acceptance_fixture",
+      "business_case": false
+    },
+    "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+    "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+    "unresolved_references": [],
+    "data_dependencies": [],
+    "version": 1,
+    "content_hash": "82bbabf2bd55d2fd8d54fabbd3b3709e2f9defce5858bb958706952eba8e7c8e",
+    "audit": {
+      "actor_id": 1,
+      "actor_name": "试用经办人",
+      "action": "controlled_acceptance_fixture",
+      "previous_version": null,
+      "reason": "用户授权本轮真实删除操作验收；非86项正式规则",
+      "created_at": "2026-11-19T03:00:17.709328+08:00"
+    }
+  },
+  "deleted": {
+    "title": "独立验收临时规则（非业务规则，仅用于删除操作）",
+    "sub_no": 1,
+    "enabled": false,
+    "rule_id": "KB-P12-DELETE-20261119",
+    "rule_no": 999,
+    "category": "核心授信比对",
+    "ai_prompt": "assert not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, country='CN') and not is_holiday(DRAWDOWN_INSTRUCTION.drawdown_date, currency=DRAWDOWN_INSTRUCTION.currency)\n提款日不应为中国及对应币种的节假日\n\n年度依据：国务院办公厅2026年节假日安排，国办发明电〔2025〕7号，2025-11-04发布；来源 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm 。2026年公共放假区间（含首尾）：元旦01-01至01-03；春节02-15至02-23；清明04-04至04-06；劳动节05-01至05-05；端午06-19至06-21；中秋09-25至09-27；国庆10-01至10-07。调整上班日期：01-04、02-14、02-28、05-09、09-20、10-10。对普通周末、调休上班日和公共节假日分别判断，不把调休上班直接等同银行特别开放。此资料适用于2026年中国境内公共假日及CNY境内节假日判断；其他年份、其他币种结算中心、合同明确的特别营业条件须读取相应实际依据，不外推。本规则若只检查是否节假日，有这份适用日历和日期即可判断，不额外要求客户证明普通工作日银行营业；不要把代码原判“需联网”当作已经提供日历后仍缺证。输出具体日期、星期、是否落在放假区间及依据适用范围，不向用户暴露表达式。",
+    "importance": "medium",
+    "description": "受控临时规则，仅验证删除及历史保留，不参与实际客户判断。",
+    "dependencies": [
+      {
+        "document_type": "DRAWDOWN_INSTRUCTION",
+        "field_key": "currency"
+      },
+      {
+        "document_type": "DRAWDOWN_INSTRUCTION",
+        "field_key": "drawdown_date"
+      }
+    ],
+    "execution_kind": "existing_code_then_sdk",
+    "implementation": {
+      "code": "@register\nclass R04S02_DrawdownDateNotHoliday(Rule):\n    id = \"R04S02\"\n    rule_no = 4\n    sub_no = 2\n    name = \"提款日不为节假日\"\n    dimension = \"A\"\n\n    def evaluate(self, docs: DocBundle) -> RuleResult:\n        dd = docs.first(\"DRAWDOWN_INSTRUCTION\")\n        if not dd:\n            return _skip(self.id, self.name, self.dimension, \"缺少提款指令，无法校验。\")\n        use_date = _d(dd.get(\"drawdown_date\"))\n        if use_date is None:\n            return _skip(self.id, self.name, self.dimension, \"拟授信使用日为空，跳过。\")\n        return _handoff(self.id, self.name, self.dimension,\n                        f\"提款日 {use_date} 是否为中国及对应币种的节假日，需联网节假日日历判定。\",\n                        suggestion=\"接入节假日日历后自动判定；当前移交专项审核人工确认。\")\n",
+      "file": "app/rule_engine/rules_v2.py",
+      "sha256": "4bb2075ee4935b993caa2af4b16ef4ecddf6fbcc32ba6bb815f85ef882664f8a",
+      "class_name": "R04S02_DrawdownDateNotHoliday"
+    },
+    "source_mapping": {
+      "status": "controlled_acceptance_fixture",
+      "business_case": false
+    },
+    "dependency_note": "仅列代码 docs.locate 与原规则 TYPE.field 的明确引用，不代表全部语义/运行依赖；可按固定字段目录补充。",
+    "deterministic_notice": "已有代码计算及原判保留；编辑只影响后续显式审核的 AI 检查说明，不修改计算函数。",
+    "unresolved_references": [],
+    "data_dependencies": [],
+    "deleted": true,
+    "version": 2,
+    "content_hash": "c706090d260b05762397dd5de6c2f1340afc89649fc65f3ca6da61d7471761b7",
+    "audit": {
+      "actor_id": 1,
+      "actor_name": "试用经办人",
+      "action": "delete",
+      "previous_version": 1,
+      "reason": "从规则维护删除",
+      "created_at": "2026-11-19T03:01:55.779374+08:00"
+    }
+  },
+  "current_catalog_count": 86,
+  "present_in_current_catalog": false
+}

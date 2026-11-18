@@ -1,0 +1,116 @@
+{
+  "release": "d7210a61add542c061f3f09a44195180af26a44b",
+  "kind": "documentation_and_actual_acceptance_evidence_only",
+  "files": [
+    {
+      "path": "docs/integration/个人资料删除恢复与真实审核-P12验收回执-20261119.md",
+      "sha256": "fc23401fd9d1fdeeeb060a09ce02831a555ea0e30ed7401570b6728098a8a085",
+      "size_bytes": 5042
+    },
+    {
+      "path": "docs/integration/个人及公共资料业务审核-P11实施回执-20261119.md",
+      "sha256": "71ef830a789dbab4632e34570c83bf1ffcd7bf87ae03b0ded55ba0877032bf5e",
+      "size_bytes": 5529
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/acceptance-summary.json",
+      "sha256": "dfc10e31ad4705785358ac67aeb0d42c99d1d6b0e65fd061def131698b222aaa",
+      "size_bytes": 72223
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/missing-completed-review.json",
+      "sha256": "d8e59c1867edf65384195f9a228848aace6cc8955cac57f175b22ce58ca51305",
+      "size_bytes": 872995
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/restored-completed-review.json",
+      "sha256": "1dd683950e29ebe9d88c8d88194fea0101e8f73dd71f597ba52ae5adda27c6ae",
+      "size_bytes": 905339
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/bound-rule.json",
+      "sha256": "355e4c439b0b8a62b2b2c5a3b8af277cacd49186a6c47870b93df572db582ca1",
+      "size_bytes": 6722
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/restored-rule.json",
+      "sha256": "8f342c72c3c6536b1d74fabb87481098121828aba642581d82c89313c9ce8cf2",
+      "size_bytes": 6361
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/control-rule-history.json",
+      "sha256": "1ef35a0542d8ada14feaa23c11d7481789ba073c6087d3b4c22c5269dd5439e6",
+      "size_bytes": 16602
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/withdrawn-read-check.json",
+      "sha256": "b088e2386b9ce49bc04e031de5adff0135ff3cb431b543341e94781d26a91c13",
+      "size_bytes": 238
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/summary.json",
+      "sha256": "2fff57fbb2bc108e7c823b8c2971f4a28f5236fd46537c691021855459c94627",
+      "size_bytes": 847
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/control-source.json",
+      "sha256": "5b045c2ae844933f2ad057e9017ff428a6334bb00c2ffd4f9eea3b61f95cb9c9",
+      "size_bytes": 385
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/独立验收-国务院2023年度节假日原通知.md",
+      "sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+      "size_bytes": 1648
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preparation.md",
+      "sha256": "126eac749807897357cd6f02982e7e1527ea30c984e3d46360ee6dcf83d97fd1",
+      "size_bytes": 2605
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-p09-before-dom.txt",
+      "sha256": "ccca5d2bf502cf6b92ffeae9076655b91cf8f313fe692fdcb13fd3799e7f902d",
+      "size_bytes": 18463
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-p09-after-dom.txt",
+      "sha256": "5fef1a2b22eed4d9494b5a776370aa83dbaa7b7a2414cc2be37b53052eabdc6d",
+      "size_bytes": 17634
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-rule-bind-before-dom.txt",
+      "sha256": "22a92054a100c4bb033c0cbd8eb141b6a66223f7e92add6477f1220e76fadea8",
+      "size_bytes": 22263
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-rule-bind-after-dom.txt",
+      "sha256": "cb10f19a81a731ea994a05824dd888df00ea422a2697bc164f662a5be355e563",
+      "size_bytes": 22068
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-source-delete-before-dom.txt",
+      "sha256": "d4e50cfeb86f7c5ebf2955b3a7d573ab8e6bc4f3858e8b3ccc99ec70efe3ef3d",
+      "size_bytes": 18362
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-source-delete-after-dom.txt",
+      "sha256": "ee978750980eea5596d5a90deebfd12ef5841ad4f00934082a977e7516cb7f82",
+      "size_bytes": 17657
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-source-restored-dom.txt",
+      "sha256": "ee6fc0ad8791b00c008f9aa7a17961e86a45bb145d5c811c76a6708388302728",
+      "size_bytes": 18362
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-personal-receipt-dom.txt",
+      "sha256": "60e7735fed5f6b56b60b7622c81d749d47fed7b5c48d418a89ab4eae19c044da",
+      "size_bytes": 43131
+    },
+    {
+      "path": "docs/integration/evidence/knowledge-review-p12-20261119/preview-personal-source-open-dom.txt",
+      "sha256": "1500dd4f630d474529d296c964c44d4f24f1cbf3d92fbb81ea71d9ea2df43e18",
+      "size_bytes": 46721
+    }
+  ]
+}

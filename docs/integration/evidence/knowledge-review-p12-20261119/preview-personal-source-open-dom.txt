@@ -1,0 +1,705 @@
+- banner:
+  - link "返回我的待办":
+    - /url: /dashboard
+    - generic: 贷
+    - generic: 境外贷款单据审核平台
+  - button "设置":
+    - generic: 设置
+  - generic: 初审人 maker
+  - generic: 试用经办人
+  - generic: 试
+- main:
+  - button "arrow-left 返回我的待办":
+    - img "arrow-left":
+    - generic: 返回我的待办
+  - heading "KB-P12-20261119" [level=2]
+  - generic: 智能审核
+  - generic: 001-666666 · USG有限公司
+  - generic: USG Co. Ltd.
+  - generic: 待处理
+  - generic: 客户号 001-666666
+  - generic: 单据 2 份
+  - button "提交终审":
+    - img "send":
+    - generic: 提交终审
+  - button "重审受影响项":
+    - generic: 重审受影响项
+  - button "全部重新审核":
+    - generic: 全部重新审核
+  - complementary "客户与材料":
+    - generic: 客户与材料
+    - heading "USG有限公司" [level=3]
+    - paragraph: USG Co. Ltd.
+    - paragraph: 客户号：001-666666
+    - strong: 2 份材料
+    - searchbox "搜索材料"
+    - button "search":
+      - img "search":
+    - button "全 案":
+      - generic: 全 案
+    - button "收起材料树":
+      - generic: 收 起
+    - tree "案件材料":
+      - treeitem "收起提款指令 提款指令 打开原件：提款指令" [expanded] [level=1]:
+        - button "收起提款指令":
+          - img "down":
+        - generic: 提款指令
+        - button "打开原件：提款指令":
+          - img "eye":
+      - treeitem "授信函/贷款合同 打开原件：授信函/贷款合同" [level=2]:
+        - generic: 授信函/贷款合同
+        - button "打开原件：授信函/贷款合同":
+          - img "eye":
+      - treeitem "未关联支付的材料" [level=1]:
+        - generic: 未关联支付的材料
+    - button "setting 管理材料与关联":
+      - img "setting":
+      - generic: 管理材料与关联
+  - separator:
+    - img "left":
+  - region "材料比对与复核":
+    - tablist:
+      - tab "file-done 智能审核" [selected]:
+        - img "file-done":
+        - text: 智能审核
+      - tab "eye 识别与证据":
+        - img "eye":
+        - text: 识别与证据
+    - tabpanel "file-done 智能审核":
+      - region "规则核对":
+        - region "案情概览":
+          - heading "案情概览" [level=3]
+          - paragraph: 建单客户：USG Co. Ltd.。
+          - paragraph: 本次提款：USD 500000.00，利息期 3个月，到期日 2024-01-24，用于pay for vendor。
+          - paragraph: 支付指令未提供。
+        - region "业务概览":
+          - strong: 概览
+          - region "审核要点":
+            - button "深度思考"
+            - button "导出明细"
+            - heading "审核要点" [level=3]
+            - button "刷新"
+            - list:
+              - button "提款与全案 25项明细 中风险 结合提款指令与全案材料，核对提款条款及相关支持材料。 查看本组明细":
+                - strong: 提款与全案
+                - generic: 25项明细
+                - generic: 中风险
+                - generic: 结合提款指令与全案材料，核对提款条款及相关支持材料。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "提款指令授信函日期 2023-10-24 与已识别的 FOL 最初/最新订立日期均不一致":
+                - generic: 提款指令授信函日期 2023-10-24 与已识别的 FOL 最初/最新订立日期均不一致
+                - generic: ›
+              - button "提款币种 USD 不在 FOL 允许币种范围（Multiple Currency/RMB）":
+                - generic: 提款币种 USD 不在 FOL 允许币种范围（Multiple Currency/RMB）
+                - generic: ›
+              - button "授信品种及主体分配尚未唯一关联；中英文名称差异须对照原件明确确认对应关系":
+                - generic: 授信品种及主体分配尚未唯一关联；中英文名称差异须对照原件明确确认对应关系
+                - generic: ›
+              - button "FOL 表述为“AAA Bank (China) Company Limited, acting through any one or more of its branches or sub-branches”（可通过任一/多个分支行行事），请人工确认本次提款分支行":
+                - generic: FOL 表述为“AAA Bank (China) Company Limited, acting through any one or more of its branches or sub-branches”（可通过任一/多个分支行行事），请人工确认本次提款分支行
+                - generic: ›
+              - button "中风险 缺少USD对应结算中心2023年度完整假日表，币种侧的提款日节假日判断暂无法完成":
+                - generic: 中风险
+                - generic: 缺少USD对应结算中心2023年度完整假日表，币种侧的提款日节假日判断暂无法完成
+                - generic: ›
+              - button "提款日 2023-10-24 早于当前日期 2026-11-19，可能为历史提款，请确认":
+                - generic: 提款日 2023-10-24 早于当前日期 2026-11-19，可能为历史提款，请确认
+                - generic: ›
+              - 'button "提款授信内容“Loan Facility: USD 5,500,000.00”与 FOL 授信内容“Multiple Currency Revolving Loan Facility; RMB Overdraft Facility”语义无法判定，需人工确认"':
+                - generic: "提款授信内容“Loan Facility: USD 5,500,000.00”与 FOL 授信内容“Multiple Currency Revolving Loan Facility; RMB Overdraft Facility”语义无法判定，需人工确认"
+                - generic: ›
+              - button "名义限额计价币种未明确或与提款币种不同，须核实允许币种及汇率依据，暂不比较金额大小":
+                - generic: 名义限额计价币种未明确或与提款币种不同，须核实允许币种及汇率依据，暂不比较金额大小
+                - generic: ›
+              - button "提款利息期“3个月”与FOL条款“利息期按总则定义（Interest Period means each period determined hereunder by reference to which interest on a Facility is calculated）。总则3.4(a)：借款人于每个Interest Period最后一日付息，利息期等于该笔Utilization的初始期限，或借款人与银行约定并见于附表/Utilization Request的其他期间，自Utilization Date（已提用则为上一利息期最后一日）起算。MCRLF：每笔Loan期限1、3或6个月，含展期不超过12个月。RMB Overdraft：按每日透支余额计息，于每月20日欠款后付。”未形成可直接比较的完整月份列表，交C1结合原文、共享单位及贷款人同意条件分析":
+                - generic: 提款利息期“3个月”与FOL条款“利息期按总则定义（Interest Period means each period determined hereunder by reference to which interest on a Facility is calculated）。总则3.4(a)：借款人于每个Interest Period最后一日付息，利息期等于该笔Utilization的初始期限，或借款人与银行约定并见于附表/Utilization Request的其他期间，自Utilization Date（已提用则为上一利息期最后一日）起算。MCRLF：每笔Loan期限1、3或6个月，含展期不超过12个月。RMB Overdraft：按每日透支余额计息，于每月20日欠款后付。”未形成可直接比较的完整月份列表，交C1结合原文、共享单位及贷款人同意条件分析
+                - generic: ›
+              - 'button "提款利率“SOFR Simple Reference Rate (Overnight) or (as the case may be) SOFR Reference Rate (Overnight) if so defined plus 1.2% per annum”与 FOL 条款“Multiple Currency Revolving Loan Facility: SOFR; RMB Overdraft Facility: fixed rate equal to 3.7% per annum plus the LPR published on 20 May 2022, payable on the 20th day of each month in arrears”表述不同，需结合适用期限、利率组合及议定条件分析，不能仅凭字面差异认定不一致"':
+                - generic: "提款利率“SOFR Simple Reference Rate (Overnight) or (as the case may be) SOFR Reference Rate (Overnight) if so defined plus 1.2% per annum”与 FOL 条款“Multiple Currency Revolving Loan Facility: SOFR; RMB Overdraft Facility: fixed rate equal to 3.7% per annum plus the LPR published on 20 May 2022, payable on the 20th day of each month in arrears”表述不同，需结合适用期限、利率组合及议定条件分析，不能仅凭字面差异认定不一致"
+                - generic: ›
+              - button "[专项] 到期日 2024-01-24 是否为本地及对应币种节假日，需联网节假日日历判定":
+                - generic: "[专项] 到期日 2024-01-24 是否为本地及对应币种节假日，需联网节假日日历判定"
+                - generic: ›
+              - button "提款至到期相隔 92 天；适用 FOL 最长期限与起算条款交 C1 结合原文判断，不用每月31天近似":
+                - generic: 提款至到期相隔 92 天；适用 FOL 最长期限与起算条款交 C1 结合原文判断，不用每月31天近似
+                - generic: ›
+              - button "[专项] 需结合 FOL 特别授信条款中的还款计划（如有）及累计提款总额，校验本次提款到期日与计划金额/比例是否匹配":
+                - generic: "[专项] 需结合 FOL 特别授信条款中的还款计划（如有）及累计提款总额，校验本次提款到期日与计划金额/比例是否匹配"
+                - generic: ›
+              - button "[专项] 校验到期日需用户输入历史提款总额作为辅助数据":
+                - generic: "[专项] 校验到期日需用户输入历史提款总额作为辅助数据"
+                - generic: ›
+              - button "贷款用途“pay for vendor”与 FOL 用途范围“working capital requirement, including (1) purchase of raw materials and other goods, (2) rewards, salaries, fees and other charges, (3) other working capital needs as agreed by the Lender”语义不匹配，需确认是否仍在授信用途内":
+                - generic: 贷款用途“pay for vendor”与 FOL 用途范围“working capital requirement, including (1) purchase of raw materials and other goods, (2) rewards, salaries, fees and other charges, (3) other working capital needs as agreed by the Lender”语义不匹配，需确认是否仍在授信用途内
+                - generic: ›
+              - button "账号“205017602”数字位数 9，不符合 12 位要求（xxx-xxxxxx-xxx 或 xxxxxxxxxxxx）":
+                - generic: 账号“205017602”数字位数 9，不符合 12 位要求（xxx-xxxxxx-xxx 或 xxxxxxxxxxxx）
+                - generic: ›
+              - button "承诺内容需与适用标准逐项比对，交 C1 结合已有来源自主分析；未提供标准全文或适用依据时仅说明具体缺口":
+                - generic: 承诺内容需与适用标准逐项比对，交 C1 结合已有来源自主分析；未提供标准全文或适用依据时仅说明具体缺口
+                - generic: ›
+              - button "[专项] 若文件中显示其他文件编号，应在同一编号下检查；编号不匹配则材料不匹配":
+                - generic: "[专项] 若文件中显示其他文件编号，应在同一编号下检查；编号不匹配则材料不匹配"
+                - generic: ›
+              - button "[专项] 检查采购/服务标的是否在借款人经营范围内（需借款人经营范围数据源）":
+                - generic: "[专项] 检查采购/服务标的是否在借款人经营范围内（需借款人经营范围数据源）"
+                - generic: ›
+              - button "[专项] 需根据合同/订单支付条款（如“款到发货、收货后开票”）判断订单/运单/报关/发票日期逻辑合理性":
+                - generic: "[专项] 需根据合同/订单支付条款（如“款到发货、收货后开票”）判断订单/运单/报关/发票日期逻辑合理性"
+                - generic: ›
+              - button "[专项] 需根据合同/发票/订单支付条款检查提款日期是否合理（如发货后 N 个月内支付；无期限要求则检查最早发票日期与提款日期是否超 3 个月）":
+                - generic: "[专项] 需根据合同/发票/订单支付条款检查提款日期是否合理（如发货后 N 个月内支付；无期限要求则检查最早发票日期与提款日期是否超 3 个月）"
+                - generic: ›
+              - button "[专项] 需区分含税金额与不含税金额后再比较单价（文件税标口径需识别）":
+                - generic: "[专项] 需区分含税金额与不含税金额后再比较单价（文件税标口径需识别）"
+                - generic: ›
+              - button "[专项] 若文件有生效条款，需检查是否符合条款要求（文件生效条款文案需识别）":
+                - generic: "[专项] 若文件有生效条款，需检查是否符合条款要求（文件生效条款文案需识别）"
+                - generic: ›
+              - button "[专项] 同一公司同性质印章（公章/财务章）样式应一致（需印章图像比对能力）":
+                - generic: "[专项] 同一公司同性质印章（公章/财务章）样式应一致（需印章图像比对能力）"
+                - generic: ›
+              - button "[专项] 若无生效条款，需参考当地普适性规则（北大法宝等）给出校验建议":
+                - generic: "[专项] 若无生效条款，需参考当地普适性规则（北大法宝等）给出校验建议"
+                - generic: ›
+              - button "全案合规 3项明细 结合全案材料核对合规要求，具体问题及依据见下方。 查看本组明细":
+                - strong: 全案合规
+                - generic: 3项明细
+                - generic: 结合全案材料核对合规要求，具体问题及依据见下方。
+                - generic: 查看本组明细
+                - generic: ›
+              - button "贷款用途是否属于禁止领域，交 C1 结合适用规则与原文自主判断":
+                - generic: 贷款用途是否属于禁止领域，交 C1 结合适用规则与原文自主判断
+                - generic: ›
+              - button "[专项] 需检查采购/服务标的是否有监管法规要求、是否满足行内手册要求、是否需要相关审批":
+                - generic: "[专项] 需检查采购/服务标的是否有监管法规要求、是否满足行内手册要求、是否需要相关审批"
+                - generic: ›
+              - button "[专项] 检查销售方国别是否落入制裁国家范围（需制裁名单数据源）":
+                - generic: "[专项] 检查销售方国别是否落入制裁国家范围（需制裁名单数据源）"
+                - generic: ›
+          - generic "字段关联追溯 · 识别值与关联检查"
+        - region "回复邮件":
+          - heading "回复邮件" [level=3]
+          - button "paper-clip 去补件":
+            - img "paper-clip":
+            - generic: 去补件
+          - button "loading 刷 新":
+            - img "loading"
+            - generic: 刷 新
+          - generic: 已同步本轮审核结果
+          - generic: 当前邮件尚未复核
+          - generic "版本与复核记录"
+          - generic "收件人与主题"
+          - generic: 正文
+          - textbox "正式邮件正文":
+            - /placeholder: 填写回复邮件正文…
+            - text: "您好， 关于 USG Co. Ltd. 的提款材料，以下为本次审核反馈。 经核对提款指令与授信函，以下事项需请确认或补充： 1. 提款指令所载授信函日期为2023年10月24日，与授信函落款日期2023年1月1日不一致，请核实并说明原因。 2. 提款指令拟使用的授信为“Loan Facility: USD 5,500,000.00”，授信函列示的授信品种为“Multiple Currency Revolving Loan Facility”及“RMB Overdraft Facility”，请确认本次提款对应的具体授信品种、额度及主体，并核对提款主体与授信函所载借款人名称（含中英文）的对应关系。 3. 提款币种为美元，授信函对多币种贷款仅表述为“Multiple Currency”，未列明具体币种清单；请确认美元是否属于本次提款可使用的币种。 4. 提款金额为 USD 500,000.00，授信函多币种循环贷款额度为 USD 50,000,000.00；请确认本次提款所适用的额度及可用金额。 5. 提款利息期为3个月，提款利率为 SOFR 加 1.2% 年利率；授信函对多币种循环贷款约定 SOFR，对 RMB Overdraft 约定按3.7%加2022年5月20日公布的LPR计息。请确认本次提款适用的授信品种、利率及利息期与授信函约定一致。 6. 提款日为2023年10月24日，早于当前日期；到期日为2024年1月24日，提款至到期约92天。请确认是否为历史提款，并确认期限符合授信函约定。 7. 贷款用途为“pay for vendor”，请确认属于授信函约定的流动资金用途范围，并补充具体采购或付款背景。 8. 贷款支付账号为“205017602”，当前显示为9位数字，请核实账号是否完整并提供准确账号。 9. 授信函表述可通过任一或多个分支行行事，请确认本次提款的具体分支行。 执行说明：提款日2023年10月24日经核为中国工作日（周二，不在当年中秋国庆假期内），中国侧的节假日条件已经满足；但美元对应结算中心2023年度假日表尚未取得，该币种侧的节假日校验未能完成，请补充该结算中心2023年度完整假日表或合同约定的营业日口径后复核。到期日2024年1月24日的节假日校验仍待完成；部分专项核查及承诺内容比对因缺少适用标准或外部数据，尚未完成；部分单据字段的识别结果仍需以原件核对。请就上述事项予以确认或补充，以便继续审核。 谢谢。"
+          - button "通过 Outlook 发送":
+            - generic: 通过 Outlook 发送
+          - button "保存正式稿" [disabled]:
+            - generic: 保存正式稿
+          - button "同步本轮变化／重试":
+            - generic: 同步本轮变化／重试
+          - button "下载邮件草稿 .eml":
+            - generic: 下载邮件草稿 .eml
+          - button "复制邮件":
+            - generic: 复制邮件
+          - paragraph: 邮件需另行发送。
+          - button "paper-clip 附件原文（2 份）":
+            - img "paper-clip":
+            - generic: 附件原文（2 份）
+  - separator
+  - region "慧眼助手":
+    - main:
+      - img "thunderbolt":
+      - strong: 慧眼助手
+      - generic: KB-P12-20261119 · 只读咨询
+      - button "展开慧眼助手":
+        - img "expand":
+      - button "收起慧眼助手":
+        - img "minus":
+      - radiogroup "慧眼助手页面":
+        - radio "聊天"
+        - generic "聊天"
+        - radio "最近会话"
+        - generic "最近会话"
+        - radio "技能库"
+        - generic "技能库"
+        - radio "知识库" [checked]
+        - generic "知识库"
+        - radio "专家库"
+        - generic "专家库"
+      - region "知识库":
+        - generic: 知识库
+        - tablist:
+          - tab "个人知识库" [selected]
+          - tab "公共知识库"
+        - tabpanel "个人知识库"
+        - paragraph: 管理你上传的个人资料。可在文件旁申请加入公共知识库，由 Checker 审批发布。
+        - status "知识库同步状态":
+          - text: 当前列表同步完成。
+          - generic: 最近成功同步：2026/11/19 03:12:27
+        - strong: "3"
+        - generic: 个人文件
+        - strong: "3"
+        - generic: 可检索
+        - strong: "0"
+        - generic: 处理中
+        - searchbox "搜索库内文件名": 独立验收-国务院2023年度节假日原通知
+        - button "close-circle":
+          - img "close-circle":
+        - button "search":
+          - img "search":
+        - button "文件入库":
+          - img "plus":
+          - generic: 文件入库
+        - button "刷新文件列表":
+          - img "reload":
+        - generic "文件资料范围":
+          - combobox "文件资料范围"
+          - generic "全部范围"
+        - generic "入库状态":
+          - combobox "入库状态"
+          - generic "全部状态"
+        - paragraph: 当前显示 1 / 3 个文件；上方统计包含全部范围与状态。
+        - list:
+          - img "file-text":
+          - heading "独立验收-国务院2023年度节假日原通知.md" [level=4]:
+            - generic "独立验收-国务院2023年度节假日原通知.md"
+          - text: 资料编号：
+          - text: c1f6f174-4019-4f00-bd3d-53f180f14a88
+          - button "复制资料编号 c1f6f174-4019-4f00-bd3d-53f180f14a88":
+            - img "copy":
+          - text: 业务规则
+          - generic: 可检索
+          - list:
+            - button "详 情":
+              - generic: 详 情
+            - emphasis
+            - button "申请加入公共知识库":
+              - generic: 申请加入公共知识库
+            - emphasis
+            - button "删 除":
+              - generic: 删 除
+- dialog "审核明细":
+  - button "Close":
+    - generic "关闭":
+      - img "close":
+  - generic: 审核明细
+  - region "审核明细":
+    - heading "审核明细" [level=3]
+    - generic: 展开查看比对、依据与处置
+    - group "按风险筛选规则":
+      - button "全部 87" [pressed]:
+        - generic: 全部 87
+      - button "高风险 0":
+        - generic: 高风险 0
+      - button "中风险 1":
+        - generic: 中风险 1
+      - button "低风险 0":
+        - generic: 低风险 0
+      - button "不适用 38":
+        - generic: 不适用 38
+      - generic: 显示 0 组 · 0 条
+    - img "暂无数据"
+    - generic: 暂无交叉核对结果
+    - button "collapsed 本次提款与授信关联待核实":
+      - img "collapsed":
+      - strong: 本次提款与授信关联待核实
+    - button "collapsed 申请日期不早于授信函订立日期":
+      - img "collapsed":
+      - strong: 申请日期不早于授信函订立日期
+    - button "collapsed 申请日期不早于拟授信使用日":
+      - img "collapsed":
+      - strong: 申请日期不早于拟授信使用日
+    - button "collapsed 日期为空则忽略（自动支持）":
+      - img "collapsed":
+      - strong: 日期为空则忽略（自动支持）
+    - button "collapsed 分支行为必填项":
+      - img "collapsed":
+      - strong: 分支行为必填项
+    - button "collapsed 不适用 分支行与 FOL 表述一致":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 分支行与 FOL 表述一致
+    - button "collapsed FOL 任一分支行时提示人工检查":
+      - img "collapsed":
+      - strong: FOL 任一分支行时提示人工检查
+    - button "collapsed 提款指令授信函日期等于 FOL 最初或最新订立日期":
+      - img "collapsed":
+      - strong: 提款指令授信函日期等于 FOL 最初或最新订立日期
+    - button "collapsed 拟授信使用日为必填项":
+      - img "collapsed":
+      - strong: 拟授信使用日为必填项
+    - button "expanded 中风险 提款日不为节假日" [expanded]:
+      - img "expanded":
+      - generic "本项审核风险": 中风险
+      - strong: 提款日不为节假日
+    - text: 中国侧已可判：2023-10-24为周二，不在2023年中秋国庆放假区间（09-29至10-06），中国节假日条件满足；但USD对应结算中心2023年假日表未取得（资料仅收美国2026年），
+    - button "术语：币种": 币种
+    - text: 侧无法核验。
+    - table:
+      - rowgroup:
+        - row "比较依据 看原文":
+          - columnheader "比较依据"
+          - columnheader "看原文"
+      - rowgroup:
+        - 'row "提款指令 01 · 第 1 页 (a) Proposed Utilization Date: October 24,2023 查看原文"':
+          - 'cell "提款指令 01 · 第 1 页 (a) Proposed Utilization Date: October 24,2023"':
+            - generic: 提款指令 01 · 第 1 页
+            - text: "(a) Proposed Utilization Date: October 24,2023"
+          - cell "查看原文":
+            - button "查看原文":
+              - generic: 查看原文
+        - 'row "提款指令 01 · 第 1 页 (d) Currency: USD 查看原文"':
+          - 'cell "提款指令 01 · 第 1 页 (d) Currency: USD"':
+            - generic: 提款指令 01 · 第 1 页
+            - text: "(d) Currency: USD"
+          - cell "查看原文":
+            - button "查看原文":
+              - generic: 查看原文
+        - row "知识库 RAG official-holidays-2023-2026-development-import.md | 中秋节、国庆节 | 2023-09-29 至 2023-10-06 | 2023-10-07、2023-10-08 | 查看原文":
+          - cell "知识库 RAG official-holidays-2023-2026-development-import.md | 中秋节、国庆节 | 2023-09-29 至 2023-10-06 | 2023-10-07、2023-10-08 |":
+            - generic: 知识库 RAG
+            - text: official-holidays-2023-2026-development-import.md
+            - text: "| 中秋节、国庆节 | 2023-09-29 至 2023-10-06 | 2023-10-07、2023-10-08 |"
+          - cell "查看原文":
+            - button "查看原文":
+              - generic: 查看原文
+        - row "知识库 RAG official-holidays-2023-2026-development-import.md 当前表返回2026–2030；本包只收2026。2023、2024、2025未覆盖。不能由USD推定合同约定纽约结算，亦非所有美国银行假日或纽约合同营业日表。 查看原文":
+          - cell "知识库 RAG official-holidays-2023-2026-development-import.md 当前表返回2026–2030；本包只收2026。2023、2024、2025未覆盖。不能由USD推定合同约定纽约结算，亦非所有美国银行假日或纽约合同营业日表。":
+            - generic: 知识库 RAG
+            - text: official-holidays-2023-2026-development-import.md
+            - text: 当前表返回2026–2030；本包只收2026。2023、2024、2025未覆盖。不能由USD推定合同约定纽约结算，亦非所有美国银行假日或纽约合同营业日表。
+          - cell "查看原文":
+            - button "查看原文":
+              - generic: 查看原文
+        - row "知识库 RAG official-holidays-2023-2026-development-import.md 不得从USD单独推定纽约结算。 查看原文":
+          - cell "知识库 RAG official-holidays-2023-2026-development-import.md 不得从USD单独推定纽约结算。":
+            - generic: 知识库 RAG
+            - text: official-holidays-2023-2026-development-import.md
+            - text: 不得从USD单独推定纽约结算。
+          - cell "查看原文":
+            - button "查看原文":
+              - generic: 查看原文
+    - region "本次资料依据":
+      - strong: 本次资料依据
+      - generic: 知识库 RAG
+      - generic "official-holidays-2023-2026-development-import.md · 本次检索到 · 页码未提供"
+      - generic "独立验收-国务院2023年度节假日原通知.md · 本次检索到 · 页码未提供"
+      - generic: 个人资料
+      - paragraph:
+        - text: 资料编号：
+        - text: c1f6f174-4019-4f00-bd3d-53f180f14a88
+        - button "复制":
+          - img "copy":
+      - paragraph:
+        - text: 采用版本：
+        - generic "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5":
+          - text: ec7bb895cec5
+          - button "复制":
+            - img "copy":
+      - strong: 页码未提供
+      - button "查看原文":
+        - generic: 查看原文
+      - blockquote: "# 独立验收资料：国务院2023年度节假日原通知 来源：中国政府网/国务院办公厅。发布日期：2022-12-08。 官方原文：https://www.gov.cn/zhengce/content/2022-12/08/content_5730844.htm 本件取自2026-11-18已存官方原文快照的完整2023年度通知；用于本次受控资料生命周期验收。行政放假调休通知不等同于某一银行的实际营业或清算安排。 国务院办公厅关于2023年 部分节假日安排的通知 国办发明电〔2022〕16号 各省、自治区、直辖市人民政府，国务院各部委、各直属机构： 经国务院批准，现将2023年元旦、春节、清明节、劳动节、端午节、中秋节和国庆节放假调休日期的具体安排通知如下。 一、元旦： 2022年12月31日至2023年1月2日放假调休，共3天。 二、春节： 1月21日至27日放假调休，共7天。1月28日（星期六）、1月29日（星期日）上班。 三、清明节： 4月5日放假，共1天。 四、劳动节： 4月29日至5月3日放假调休，共5天。4月23日（星期日）、5月6日（星期"
+      - blockquote: 月29日（星期日）上班。 三、清明节： 4月5日放假，共1天。 四、劳动节： 4月29日至5月3日放假调休，共5天。4月23日（星期日）、5月6日（星期六）上班。 五、端午节： 6月22日至24日放假调休，共3天。6月25日（星期日）上班。 六、中秋节、国庆节： 9月29日至10月6日放假调休，共8天。10月7日（星期六）、10月8日（星期日）上班。 节假日期间，各地区、各部门要妥善安排好值班和安全、保卫、疫情防控等工作，遇有重大突发事件，要按规定及时报告并妥善处置，确保人民群众祥和平安度过节日假期。 国务院办公厅 2022年12月8日
+      - paragraph: 以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。
+    - generic "完整分析与提醒"
+    - textbox "补充本项信息":
+      - /placeholder: 补充本项信息（可选），将随本项重新审核交给AI判断，不修改全局规则
+    - button "check 确认已核实":
+      - img "check":
+      - generic: 确认已核实
+    - button "reload 重新审核本项":
+      - img "reload":
+      - generic: 重新审核本项
+    - button "collapsed 提款日不早于当前日期":
+      - img "collapsed":
+      - strong: 提款日不早于当前日期
+    - button "collapsed 授信段可为空 / NA（自动支持）":
+      - img "collapsed":
+      - strong: 授信段可为空 / NA（自动支持）
+    - button "collapsed 不适用 授信段与 FOL 对应段落语义一致":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 授信段与 FOL 对应段落语义一致
+    - button "collapsed 拟使用的授信为必填项":
+      - img "collapsed":
+      - strong: 拟使用的授信为必填项
+    - button "collapsed 授信内容与 FOL 完全一致":
+      - img "collapsed":
+      - strong: 授信内容与 FOL 完全一致
+    - button "collapsed 提款币种为必填项":
+      - img "collapsed":
+      - strong: 提款币种为必填项
+    - button "collapsed 币种在 FOL 币种范围内":
+      - img "collapsed":
+      - strong: 币种在 FOL 币种范围内
+    - button "collapsed FOL 任意币种约定时忽略比对":
+      - img "collapsed":
+      - strong: FOL 任意币种约定时忽略比对
+    - button "collapsed 提款金额为必填项":
+      - img "collapsed":
+      - strong: 提款金额为必填项
+    - button "collapsed 提款金额 ≤ FOL 可用金额":
+      - img "collapsed":
+      - strong: 提款金额 ≤ FOL 可用金额
+    - button "collapsed 利息期可为空 / NA（自动支持）":
+      - img "collapsed":
+      - strong: 利息期可为空 / NA（自动支持）
+    - button "collapsed 利息期符合 FOL 可选值之一":
+      - img "collapsed":
+      - strong: 利息期符合 FOL 可选值之一
+    - button "collapsed FOL 贷款人同意类表述时忽略比对":
+      - img "collapsed":
+      - strong: FOL 贷款人同意类表述时忽略比对
+    - button "collapsed 贷款利率为必填项":
+      - img "collapsed":
+      - strong: 贷款利率为必填项
+    - button "collapsed 利率与 FOL 对应利率一致":
+      - img "collapsed":
+      - strong: 利率与 FOL 对应利率一致
+    - button "collapsed FOL 贷款人确定利率时忽略比对":
+      - img "collapsed":
+      - strong: FOL 贷款人确定利率时忽略比对
+    - button "collapsed 贷款到期日为必填项":
+      - img "collapsed":
+      - strong: 贷款到期日为必填项
+    - button "collapsed 到期日不为节假日":
+      - img "collapsed":
+      - strong: 到期日不为节假日
+    - button "collapsed 期限不长于 FOL 最长期限":
+      - img "collapsed":
+      - strong: 期限不长于 FOL 最长期限
+    - button "collapsed 首个授信使用日起算期限（需基准日）":
+      - img "collapsed":
+      - strong: 首个授信使用日起算期限（需基准日）
+    - button "collapsed 到期日与还款计划匹配":
+      - img "collapsed":
+      - strong: 到期日与还款计划匹配
+    - button "collapsed 校验到期日需历史提款总额":
+      - img "collapsed":
+      - strong: 校验到期日需历史提款总额
+    - button "collapsed 贷款用途为必填项":
+      - img "collapsed":
+      - strong: 贷款用途为必填项
+    - button "collapsed 用途在 FOL 约定范围内":
+      - img "collapsed":
+      - strong: 用途在 FOL 约定范围内
+    - button "collapsed 用途不得用于禁止领域":
+      - img "collapsed":
+      - strong: 用途不得用于禁止领域
+    - button "collapsed 贷款支付账号为必填项":
+      - img "collapsed":
+      - strong: 贷款支付账号为必填项
+    - button "collapsed 账号为 12 位数字且格式合规":
+      - img "collapsed":
+      - strong: 账号为 12 位数字且格式合规
+    - button "collapsed 贷款支付方式为必填项":
+      - img "collapsed":
+      - strong: 贷款支付方式为必填项
+    - button "collapsed 不适用 超受托支付限额应勾选银行受托支付":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 超受托支付限额应勾选银行受托支付
+    - button "collapsed 承诺内容与标准文本一致":
+      - img "collapsed":
+      - strong: 承诺内容与标准文本一致
+    - button "collapsed 不适用 提款与支付币种可不相等":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 提款与支付币种可不相等
+    - button "collapsed 不适用 币种相等时支付加总 ≥ 提款金额":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 币种相等时支付加总 ≥ 提款金额
+    - button "collapsed 不适用 币种不等时折算后支付加总 ≥ 提款金额":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 币种不等时折算后支付加总 ≥ 提款金额
+    - button "collapsed 不适用 大写金额与汇款金额一致":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 大写金额与汇款金额一致
+    - button "collapsed 不适用 支付指令账号与放款指示账号一致":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 支付指令账号与放款指示账号一致
+    - button "collapsed 不适用 汇款人名称与 FOL 借款人一致":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 汇款人名称与 FOL 借款人一致
+    - button "collapsed 不适用 订单/运单/发票合同号与商业合同相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 订单/运单/发票合同号与商业合同相符
+    - button "collapsed 不适用 运单/发票订单号与商业订单相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 运单/发票订单号与商业订单相符
+    - button "collapsed 不适用 报关单合同协议号与合同/订单/发票号相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 报关单合同协议号与合同/订单/发票号相符
+    - button "collapsed 不适用 多合同报关可查海关网站":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 多合同报关可查海关网站
+    - button "collapsed 不适用 运单与报关单提单号相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 运单与报关单提单号相符
+    - button "collapsed 不适用 提单号真伪验证":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 提单号真伪验证
+    - button "collapsed 不适用 采购/服务标的跨文件一致或合同≥订单≥发票=运单=报关单":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 采购/服务标的跨文件一致或合同≥订单≥发票=运单=报关单
+    - button "collapsed 不适用 包含关系需考虑文件交叉/部分提货":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 包含关系需考虑文件交叉/部分提货
+    - button "collapsed 文件编号匹配（同编号下检查）":
+      - img "collapsed":
+      - strong: 文件编号匹配（同编号下检查）
+    - button "collapsed 不适用 汇款附言/交易附言与文件内容相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 汇款附言/交易附言与文件内容相符
+    - button "collapsed 不适用 贷款用途与实际标的为包含关系":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 贷款用途与实际标的为包含关系
+    - button "collapsed 不适用 采购/服务标的不涉及禁止领域":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 采购/服务标的不涉及禁止领域
+    - button "collapsed 标的监管法规/行内手册/审批要求":
+      - img "collapsed":
+      - strong: 标的监管法规/行内手册/审批要求
+    - button "collapsed 不适用 标的符合 FOL 贷款用途":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 标的符合 FOL 贷款用途
+    - button "collapsed 标的在借款人经营范围内":
+      - img "collapsed":
+      - strong: 标的在借款人经营范围内
+    - button "collapsed 不适用 商业合同日期早于等于其他文件日期":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 商业合同日期早于等于其他文件日期
+    - button "collapsed 支付条款下的日期逻辑合理性":
+      - img "collapsed":
+      - strong: 支付条款下的日期逻辑合理性
+    - button "collapsed 订单/运单/报关单为非必要文件（自动支持）":
+      - img "collapsed":
+      - strong: 订单/运单/报关单为非必要文件（自动支持）
+    - button "collapsed 提款日期与支付条款匹配":
+      - img "collapsed":
+      - strong: 提款日期与支付条款匹配
+    - button "collapsed 不适用 支付指令付款日期不晚于提款日期":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 支付指令付款日期不晚于提款日期
+    - button "collapsed 不适用 销售方名称一致且与收款方相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 销售方名称一致且与收款方相符
+    - button "collapsed 不适用 报关单主体可能为运输方（提示）":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 报关单主体可能为运输方（提示）
+    - button "collapsed 已停用 销售方与借款人非关联方":
+      - img "collapsed":
+      - generic: 已停用
+      - strong: 销售方与借款人非关联方
+    - button "collapsed 销售方国别不落入制裁范围":
+      - img "collapsed":
+      - strong: 销售方国别不落入制裁范围
+    - button "collapsed 不适用 收货方名称一致且与借款人相符":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 收货方名称一致且与借款人相符
+    - button "collapsed 不适用 报关单主体可能为运输方（收货方提示）":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 报关单主体可能为运输方（收货方提示）
+    - button "collapsed 不适用 收款行国家与运单/报关单启运国相同":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 收款行国家与运单/报关单启运国相同
+    - button "collapsed 不适用 收款行国家与合同/订单/发票收款国相同":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 收款行国家与合同/订单/发票收款国相同
+    - button "collapsed 不适用 贷款去向国家不涉及制裁国":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 贷款去向国家不涉及制裁国
+    - button "collapsed 不适用 支付金额 ≤ 发票/报关/运单/订单/合同金额":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 支付金额 ≤ 发票/报关/运单/订单/合同金额
+    - button "collapsed 不适用 合同 ≥ 订单 ≥ 发票（量级）":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 合同 ≥ 订单 ≥ 发票（量级）
+    - button "collapsed 不适用 发票数量 ≤ 报关/运单/订单/合同数量":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 发票数量 ≤ 报关/运单/订单/合同数量
+    - button "collapsed 不适用 形式发票单价等于报关单单价":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 形式发票单价等于报关单单价
+    - button "collapsed 不适用 发票单价等于订单/合同单价（无浮动时）":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 发票单价等于订单/合同单价（无浮动时）
+    - button "collapsed 区分含税与不含税单价":
+      - img "collapsed":
+      - strong: 区分含税与不含税单价
+    - button "collapsed 生效条款符合要求":
+      - img "collapsed":
+      - strong: 生效条款符合要求
+    - button "collapsed 同性质印章样式一致":
+      - img "collapsed":
+      - strong: 同性质印章样式一致
+    - button "collapsed 无生效条款时按普适规则校验":
+      - img "collapsed":
+      - strong: 无生效条款时按普适规则校验
+    - button "collapsed 不适用 合同生效期与续期校验":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 合同生效期与续期校验
+    - button "collapsed 不适用 支付指令收款信息与合同/订单一致":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 支付指令收款信息与合同/订单一致
+    - button "collapsed 不适用 支付方式为转账/TT/现金等合规方式":
+      - img "collapsed":
+      - generic: 不适用
+      - strong: 支付方式为转账/TT/现金等合规方式
+- dialog "独立验收-国务院2023年度节假日原通知.md":
+  - button "Close":
+    - generic "关闭":
+      - img "close":
+  - generic: 独立验收-国务院2023年度节假日原通知.md
+  - text: 资料编号：
+  - text: c1f6f174-4019-4f00-bd3d-53f180f14a88
+  - button "复制资料编号 c1f6f174-4019-4f00-bd3d-53f180f14a88":
+    - img "copy":
+  - paragraph: 版本 SHA-256：ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5
+  - region "原件读取结果":
+    - link "下载原件":
+      - /url: blob:http://preview.101.201.232.81.sslip.io/2e5d7e8b-9c00-4ba6-8905-0fc752c5c3e1
+    - paragraph: 此文件格式不支持直接预览，请下载原件查看。
+  - blockquote: "# 独立验收资料：国务院2023年度节假日原通知 来源：中国政府网/国务院办公厅。发布日期：2022-12-08。 官方原文：https://www.gov.cn/zhengce/content/2022-12/08/content_5730844.htm 本件取自2026-11-18已存官方原文快照的完整2023年度通知；用于本次受控资料生命周期验收。行政放假调休通知不等同于某一银行的实际营业或清算安排。 国务院办公厅关于2023年 部分节假日安排的通知 国办发明电〔2022〕16号 各省、自治区、直辖市人民政府，国务院各部委、各直属机构： 经国务院批准，现将2023年元旦、春节、清明节、劳动节、端午节、中秋节和国庆节放假调休日期的具体安排通知如下。 一、元旦： 2022年12月31日至2023年1月2日放假调休，共3天。 二、春节： 1月21日至27日放假调休，共7天。1月28日（星期六）、1月29日（星期日）上班。 三、清明节： 4月5日放假，共1天。 四、劳动节： 4月29日至5月3日放假调休，共5天。4月23日（星期日）、5月6日（星期"
+  - article:
+    - strong: 页码未标定
+    - paragraph: "# 独立验收资料：国务院2023年度节假日原通知 来源：中国政府网/国务院办公厅。发布日期：2022-12-08。 官方原文：https://www.gov.cn/zhengce/content/2022-12/08/content_5730844.htm 本件取自2026-11-18已存官方原文快照的完整2023年度通知；用于本次受控资料生命周期验收。行政放假调休通知不等同于某一银行的实际营业或清算安排。 国务院办公厅关于2023年 部分节假日安排的通知 国办发明电〔2022〕16号 各省、自治区、直辖市人民政府，国务院各部委、各直属机构： 经国务院批准，现将2023年元旦、春节、清明节、劳动节、端午节、中秋节和国庆节放假调休日期的具体安排通知如下。 一、元旦： 2022年12月31日至2023年1月2日放假调休，共3天。 二、春节： 1月21日至27日放假调休，共7天。1月28日（星期六）、1月29日（星期日）上班。 三、清明节： 4月5日放假，共1天。 四、劳动节： 4月29日至5月3日放假调休，共5天。4月23日（星期日）、5月6日（星期六）上班。 五、端午节： 6月22日至24日放假调休，共3天。6月25日（星期日）上班。 六、中秋节、国庆节： 9月29日至10月6日放假调休，共8天。10月7日（星期六）、10月8日（星期日）上班。 节假日期间，各地区、各部门要妥善安排好值班和安全、保卫、疫情防控等工作，遇有重大突发事件，要按规定及时报告并妥善处置，确保人民群众祥和平安度过节日假期。 国务院办公厅 2022年12月8日"
+  - paragraph: 页码以返回来源为准；未提供有效坐标时无法定位到原文区域。

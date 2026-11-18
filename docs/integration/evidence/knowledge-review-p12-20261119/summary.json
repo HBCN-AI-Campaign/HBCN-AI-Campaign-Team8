@@ -1,0 +1,42 @@
+{
+  "original_before": {
+    "task_id": 8,
+    "input_hash": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+    "latest_run_id": 27,
+    "documents": [
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48
+    ]
+  },
+  "original_after": {
+    "task_id": 8,
+    "input_hash": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+    "latest_run_id": 27,
+    "documents": [
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48
+    ]
+  },
+  "original_unchanged": true,
+  "run_ids": [
+    28,
+    29,
+    30
+  ],
+  "task_code": "KB-P12-20261119",
+  "document_id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+  "source_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+  "restored_rule_version": 5
+}

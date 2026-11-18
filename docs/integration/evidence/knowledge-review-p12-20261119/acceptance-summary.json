@@ -1,0 +1,1217 @@
+{
+  "release": "d7210a61add542c061f3f09a44195180af26a44b",
+  "environment": "preview",
+  "summary": {
+    "original_before": {
+      "task_id": 8,
+      "input_hash": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+      "latest_run_id": 27,
+      "documents": [
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ]
+    },
+    "original_after": {
+      "task_id": 8,
+      "input_hash": "5f4e7892ecdd7d21daf7ff31bee4c37a7464e276339b7b04e8a387706dabf97b",
+      "latest_run_id": 27,
+      "documents": [
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48
+      ]
+    },
+    "original_unchanged": true,
+    "run_ids": [
+      28,
+      29,
+      30
+    ],
+    "task_code": "KB-P12-20261119",
+    "document_id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+    "source_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+    "restored_rule_version": 5
+  },
+  "missing_execution": {
+    "id": "78e64787804c42169e116b67d0c2c6ec",
+    "job_id": 28230,
+    "stage": "review",
+    "status": "running",
+    "native_status": "doing",
+    "recovery_pending": false,
+    "last_heartbeat": "2026-11-19T03:09:26.783895+08:00",
+    "detail": null,
+    "attempts": 0,
+    "retryable": false,
+    "scheduled_at": null,
+    "progress": {
+      "label": "正在读取审核材料与规则",
+      "phase": "preparing",
+      "started_at": "2026-11-18T19:09:29.262769+00:00",
+      "updated_at": "2026-11-18T19:09:29.262769+00:00"
+    }
+  },
+  "restored_execution": {
+    "id": "de2a7b0893b84b5ebce6bb4d14b656b8",
+    "job_id": 28234,
+    "stage": "review",
+    "status": "running",
+    "native_status": "doing",
+    "recovery_pending": false,
+    "last_heartbeat": "2026-11-19T03:12:16.820759+08:00",
+    "detail": null,
+    "attempts": 0,
+    "retryable": false,
+    "scheduled_at": null,
+    "progress": {
+      "label": "正在读取审核材料与规则",
+      "phase": "preparing",
+      "started_at": "2026-11-18T19:12:25.779769+00:00",
+      "updated_at": "2026-11-18T19:12:25.779769+00:00"
+    }
+  },
+  "completed_executions": [
+    {
+      "id": "78e64787804c42169e116b67d0c2c6ec",
+      "job_id": 28230,
+      "stage": "review",
+      "status": "completed",
+      "native_status": "succeeded",
+      "recovery_pending": false,
+      "last_heartbeat": "2026-11-19T03:11:36.813000+08:00",
+      "detail": null,
+      "attempts": 1,
+      "retryable": false,
+      "scheduled_at": null
+    },
+    {
+      "id": "de2a7b0893b84b5ebce6bb4d14b656b8",
+      "job_id": 28234,
+      "stage": "review",
+      "status": "completed",
+      "native_status": "succeeded",
+      "recovery_pending": false,
+      "last_heartbeat": "2026-11-19T03:13:26.837654+08:00",
+      "detail": null,
+      "attempts": 1,
+      "retryable": false,
+      "scheduled_at": null
+    }
+  ],
+  "runs": [
+    {
+      "run_id": 29,
+      "input_hash": "967049f0e96035931239c4a7f1cbf1f777dc047ff3140c3adf9228e8ef1341ac",
+      "selected_finding_ids": [
+        "R04S02"
+      ],
+      "actor_id": 1,
+      "personal_owner_id": 1,
+      "knowledge_snapshot_hash": "c0dbf7342de185249dd395ed32f2ebacbcbf3ba1758aad6212463f32f9c71793",
+      "control_source_in_frozen_personal_catalog": [],
+      "rule_snapshot": {
+        "status": "recorded",
+        "format": "rule-settings-snapshot/1",
+        "snapshot_hash": "338693fa87def251fecef18d96a44806386b13734374ad1cd6426f71773e3d2e",
+        "deleted_versions": {
+          "KB-P12-DELETE-20261119": {
+            "version": 2,
+            "content_hash": "c706090d260b05762397dd5de6c2f1340afc89649fc65f3ca6da61d7471761b7"
+          }
+        },
+        "review_model": "deepseek-v4.1-flash",
+        "versions": {
+          "R01S01": {
+            "version": 1,
+            "content_hash": "b9fb48a13302c20ac799dff8eda0d5dc6c910a9d7d3f3b17b8288724842a5c25"
+          },
+          "R01S02": {
+            "version": 1,
+            "content_hash": "42636b5a83d1eead4ce56fe4f5267979f56970f5143a85fc6691793e05443feb"
+          },
+          "R01S03": {
+            "version": 1,
+            "content_hash": "fa16fce22dd28eb3a9e43e05c82deb5671b099f46bc415d904c748e1cef9aef2"
+          },
+          "R02S01": {
+            "version": 1,
+            "content_hash": "efa4a8e56d69d44ed675bb371886d55eb14490dd405d9098bbaff0b1db93f393"
+          },
+          "R02S02": {
+            "version": 1,
+            "content_hash": "e4e43004ef9bb91dba5c09481da9212df550c5be414a5fdfac4c26660334f36c"
+          },
+          "R03S01": {
+            "version": 1,
+            "content_hash": "140c45d33b8678e54808876a899106fb4f74ac815619f30ba53bb536b5b1768b"
+          },
+          "R04S01": {
+            "version": 1,
+            "content_hash": "d31e81e02194b8d3cb293588f414b48de4122e7db3dea17ff317665282266f67"
+          },
+          "R04S03": {
+            "version": 1,
+            "content_hash": "67c6b5da3dc80d24ff85e7dc41388d8a09bf79bfb1d4cf27f285306834ab39f9"
+          },
+          "R05S01": {
+            "version": 1,
+            "content_hash": "00ee54dc19c0bfb6ff071d9d19154742dacd22b0483e053a36f7f664c46d39c7"
+          },
+          "R05S02": {
+            "version": 1,
+            "content_hash": "e6bbfcbafbb44a370a1b6afee65215cbc415f5262206d45fb95056e3e9ae58d3"
+          },
+          "R06S01": {
+            "version": 1,
+            "content_hash": "f1905e344ca738f5c71d60599f19f1b647278961628273ba9d0d7223bacdfc5e"
+          },
+          "R07S01": {
+            "version": 1,
+            "content_hash": "1ba31d29babb7dcdcd50310de52fe6ed68c6804f3bd7029e998e06ffc49908e9"
+          },
+          "R07S02": {
+            "version": 1,
+            "content_hash": "beee557356e49a0b57d0aed7acd874918881bedaae4ac4a0c4894c8b99b31269"
+          },
+          "R07S03": {
+            "version": 1,
+            "content_hash": "cb0274eeee6bf84f190fea45af9b83d72e5de1082b2422e100e7dc21ea84771a"
+          },
+          "R08S01": {
+            "version": 1,
+            "content_hash": "caa0d29b31a591c4a6b764de1c75346b5b332fc5cfe9d6b7e6c65cc9778f0f7e"
+          },
+          "R08S02": {
+            "version": 1,
+            "content_hash": "1faa1a2abc612ab33b4d380fcc7ca81772e0baf14ebb3e2f5a0ba9cb1f214b97"
+          },
+          "R09S01": {
+            "version": 1,
+            "content_hash": "0007b375286a50cb24c2ca6e7ca9ae181ed946e34e241fed5fe896815e017e92"
+          },
+          "R09S03": {
+            "version": 1,
+            "content_hash": "bc02dd08952cce0a6a9b7ac31ae1ed45d848d02d95df0d82e23db778047cf6a7"
+          },
+          "R09S04": {
+            "version": 1,
+            "content_hash": "a7a4e13cc0763f2a8f3f6430e0b53156072811ffdfa2ba792216ec3cf088264e"
+          },
+          "R10S01": {
+            "version": 1,
+            "content_hash": "2ef9ed2f407df2820d58130f30680c2a2d6acd6930843c9e2347e2949548d1b1"
+          },
+          "R10S03": {
+            "version": 1,
+            "content_hash": "6801d89d21b1f02ca9aef424a50a7c23b9cdd7fb28af6d255b45c532480bae80"
+          },
+          "R11S01": {
+            "version": 1,
+            "content_hash": "741abaf7fd352120386bb62f0d17486e4fcd433e578bb035b1c0c4c89af855a0"
+          },
+          "R11S03": {
+            "version": 1,
+            "content_hash": "7167c814f95b5f0e8c4074d11f681e17d028436002cdf24f5c4a21828b3d03f5"
+          },
+          "R11S04": {
+            "version": 1,
+            "content_hash": "5a04a235de187642a468dc2eedd38cdb2b3df227dee27cabf9cdba7af3da23ef"
+          },
+          "R11S05": {
+            "version": 1,
+            "content_hash": "eb5ba3c35846221ae7bbf90b6f4ecdc2200168e311a7499c3d15e83f27399506"
+          },
+          "R11S06": {
+            "version": 1,
+            "content_hash": "5eacb000d02ad7bf4cd05b4c192522bfd95a6162d6ff23a763f9797821d252d9"
+          },
+          "R12S01": {
+            "version": 1,
+            "content_hash": "c99cfcc0f594dd38e04378fd977fc3ea20e10749b601a599b53d9f79e51eb0fb"
+          },
+          "R12S02": {
+            "version": 1,
+            "content_hash": "184462b6ea25e2dc0db074ad7db6d725ac908461ef754ff1785cf6e5613998ba"
+          },
+          "R12S03": {
+            "version": 1,
+            "content_hash": "a3faff8f19cd84ec6384f2a6bbbb6f96c48411429511924c3b0ffc236c199a58"
+          },
+          "R13S01": {
+            "version": 1,
+            "content_hash": "48fb5e0c479b1459ed4afbbb7ac63030cee0b1da27c10cb390466520d0618e26"
+          },
+          "R13S02": {
+            "version": 1,
+            "content_hash": "00bf7d746f609a43b38dbc4a578c0c75998310b678c58466c811276e2e65e6a3"
+          },
+          "R14S01": {
+            "version": 1,
+            "content_hash": "3537a8947cd82251c502f301b3fc4114bd87e81f9eb09f864df48538848e1175"
+          },
+          "R15S01": {
+            "version": 1,
+            "content_hash": "7da6cd36c1f1e6e024a16003899ef5f97139c9831cfbf7be458c68f0a0f056fa"
+          },
+          "R16S01": {
+            "version": 1,
+            "content_hash": "5bc1b273d2a36bc33367a4deb12006846a46ed091cc9bab961c73b420cb94c60"
+          },
+          "R17S01": {
+            "version": 1,
+            "content_hash": "b6e15e6d9c910d5c6dfe31eeaba30f2c1a0e3066b390a4800eb36186e840c571"
+          },
+          "R17S02": {
+            "version": 1,
+            "content_hash": "2880ba5a792cbe7ed128667da7da0c9e2fb6a476542287aa40d76b718e458026"
+          },
+          "R17S03": {
+            "version": 1,
+            "content_hash": "e291e96ef11de6190fe24c24fc7760c8b9a27796a19628cacf4b45a40e328932"
+          },
+          "R19S01": {
+            "version": 1,
+            "content_hash": "f299b771f2d233823f0677214262727445befea8492e7a5ac3f6403eaab50d04"
+          },
+          "R21S01": {
+            "version": 1,
+            "content_hash": "66ab2bb5d15ab191f80a4bba7df439e4ba18a734fba1bd131c434db556df5f06"
+          },
+          "R22S01": {
+            "version": 1,
+            "content_hash": "eb2beb0717748686b652b0f9c28cd79a31c9fcdaab288a5077e8cf7989f4fbb5"
+          },
+          "R22S02": {
+            "version": 1,
+            "content_hash": "f76ddba897038a1f44ec0ee700359e84aea23cd3b54bf2e82709dad0ae35df0d"
+          },
+          "R23S01": {
+            "version": 1,
+            "content_hash": "6835a573dcdcc7faae871189178e25d76240b2a8036f2d0db9929b2e2d713c75"
+          },
+          "R23S02": {
+            "version": 1,
+            "content_hash": "228445911e3795829d151d8c8db548769e139ee888a9d8d992bc8bd1d422725b"
+          },
+          "R24S01": {
+            "version": 1,
+            "content_hash": "1d4780e7a78f42f0a8fe7e3f5a9b2e62a20822959151092c98f45282455172fa"
+          },
+          "R24S02": {
+            "version": 1,
+            "content_hash": "502881098f93904037f450e2f3b6369be76538b9e5cf9a09eddae5ff15b2903a"
+          },
+          "R24S04": {
+            "version": 1,
+            "content_hash": "381321bb76608b021afa4ba523bc3ba5763e0f3f5f29a2abbcb37691d2165508"
+          },
+          "R24S05": {
+            "version": 1,
+            "content_hash": "9d76552e2e0794c67c93603a621e9be415bed1f3b1458e97b2743eb09c99d6f8"
+          },
+          "R24S06": {
+            "version": 1,
+            "content_hash": "e8d30512a300197a712ead64166a3a9732d9da1ef3676da65b02b6bfa4fdeea3"
+          },
+          "R24S07": {
+            "version": 1,
+            "content_hash": "300e0598f7e3687eade729f26ea09f8f3245f81667592c8aa644a7f2533dafda"
+          },
+          "R24S08": {
+            "version": 1,
+            "content_hash": "00ea4e8c161ef592e615afba6545e6143dbc5de0a1218b66c39bd547bd1147f5"
+          },
+          "R25S03": {
+            "version": 1,
+            "content_hash": "0f5b75648a9016df66fdaeb300def3d2631a92ccdd584d4cdab9b06488ed313b"
+          },
+          "R25S04": {
+            "version": 1,
+            "content_hash": "2a222acf035b5a806e728f6e733b2f6b362ca1530de61433fa2a453c1f4a2eed"
+          },
+          "R25S06": {
+            "version": 1,
+            "content_hash": "d13b724c188aba512684ddf7220a4a86cfec6e9a68958d0f0ffca32debab5866"
+          },
+          "R26S01": {
+            "version": 1,
+            "content_hash": "040a9f6867e1df3a63275f72a211facf04b84e5e32615c93a7fec80e66211b7f"
+          },
+          "R26S02": {
+            "version": 1,
+            "content_hash": "b716d03fbb8b7fe5d12feeb94569e3ebbbf3f4b827b90d5642988e7126408a7e"
+          },
+          "R26S04": {
+            "version": 1,
+            "content_hash": "3a7c80e9c561edc720029776cae6ab3a91a78b24c073c1b5af083306ab0d753c"
+          },
+          "R26S05": {
+            "version": 1,
+            "content_hash": "586b1a88fba855f664124ce31c3ff2c30cac8efc3c7b0d685e65705eac7c9d0a"
+          },
+          "R26S06": {
+            "version": 1,
+            "content_hash": "d3c3a6baf50cb257966005b5c21feb7abcefeb4ed67b060551742b4515f94871"
+          },
+          "R27S01": {
+            "version": 1,
+            "content_hash": "2151912f0c3d743114df334ee51c8a78089a47e7d3765e19c46603fbf51afca5"
+          },
+          "R27S02": {
+            "version": 1,
+            "content_hash": "64c73292eb0ea1a1a0de9aa5a7864fa9db0516e0424aaecb1ca0ef60d17c5741"
+          },
+          "R28S01": {
+            "version": 1,
+            "content_hash": "0aa4a7ebeeb97d7cadc88682a023e8f71b89a783c461dd8ed888a91302eaca1f"
+          },
+          "R28S02": {
+            "version": 1,
+            "content_hash": "8d084e3476d67890570a37ab907e8078c2bcc248dc56e18d0bc51481c8d73bce"
+          },
+          "R29S01": {
+            "version": 1,
+            "content_hash": "44452e0d90fd09ae9bb358392eaf887b766c29b80ee7214b7c4a476bfae984fc"
+          },
+          "R30S02": {
+            "version": 1,
+            "content_hash": "d00c8a2a90f8d14ed5c0f46a62c4aa414a05303ef3c1c533a42d61578bbb689f"
+          },
+          "R30S03": {
+            "version": 1,
+            "content_hash": "108a86e826e44e9f0504128eea9fc711e74ff41aa56d3f1284e817db9e03aba4"
+          },
+          "R32S01": {
+            "version": 1,
+            "content_hash": "b270b56e0fb1b80a3b20e37982fad55d5f6b68038137248df1074acffe9362de"
+          },
+          "R02S03": {
+            "version": 2,
+            "content_hash": "688d950fa41de419da4087aeae82e29ef918253364a96c3da5865928c97a3910"
+          },
+          "R06S02": {
+            "version": 3,
+            "content_hash": "384e401c1b42c9b8c3b62cb52c676ed6d4fc59e943304d0badcf569445d8a9b4"
+          },
+          "R10S02": {
+            "version": 2,
+            "content_hash": "ed1fd069ac0a2f1a07941b0aec03f1827fd62cf5b531f59777bf02c84e781303"
+          },
+          "R14S02": {
+            "version": 2,
+            "content_hash": "ef82d0457f6b2a46fb05843bc18218309f1d177e53fdb342e4b882b1b9fb00ca"
+          },
+          "R18S01": {
+            "version": 2,
+            "content_hash": "b95a6e028cbe1832a07e503e39e70f93bf349ed9914781c285ef4db66fe5170e"
+          },
+          "R20S01": {
+            "version": 2,
+            "content_hash": "068cf44694e50faa0485af16d92459c09f7a187054ba8525aa69f2c4ec5fa180"
+          },
+          "R24S03": {
+            "version": 2,
+            "content_hash": "9f99a5997f1d28b63e4e2236e046dd51e58354721864919a30816958f86d3c22"
+          },
+          "R25S01": {
+            "version": 2,
+            "content_hash": "65e084568e8def9abb0419ba2f1b4aee308ce69cca7bcadb7f50905a05346483"
+          },
+          "R25S02": {
+            "version": 2,
+            "content_hash": "fd1c3bb9f1eeed0141dbfff0ad5a7f46834e0e190497ef90090edbda4c41d7fe"
+          },
+          "R27S03": {
+            "version": 2,
+            "content_hash": "3d7e1c04c3178da0d2a901a4dcc876fcdcf152b8460faa90372aeb87b98a828e"
+          },
+          "R30S01": {
+            "version": 2,
+            "content_hash": "e0b91c503511f04c2fbbe2e90a8a2d548561e64fc230d4423a2499043187083d"
+          },
+          "R31S01": {
+            "version": 2,
+            "content_hash": "9f4cc12595460a7a593708f4aeebe3cff0dd79da15fe7bb7726897e20341409b"
+          },
+          "R31S02": {
+            "version": 2,
+            "content_hash": "4f086a58035fa9d71bc6f7e84c2b887e5be9bb7866dcc0e51f1c07785099acf5"
+          },
+          "R31S03": {
+            "version": 2,
+            "content_hash": "c5131a739847c956ac37d224ef3c6382b0dd00da2a9e56f121511ce91e7b0892"
+          },
+          "R31S04": {
+            "version": 3,
+            "content_hash": "d0a67af67f8805f731d6128d3c933e0ef4603dfbb08cbb7fe1eee6f2cba4b133"
+          },
+          "R33S01": {
+            "version": 3,
+            "content_hash": "a34cc0fffe5fcd77d62b4eaba9d42fdae5b5186aeadd1b6b07d18d52f2ad2e9c"
+          },
+          "R26S03": {
+            "version": 2,
+            "content_hash": "307ca09c8904643e2d66927b9426515c8a7a36496fe664c5793aff210da611e6"
+          },
+          "R11S02": {
+            "version": 3,
+            "content_hash": "4c354c8a0884cef0229a78011f8701357d4e3e1b5bf027731de4581715fc391e"
+          },
+          "R24S09": {
+            "version": 2,
+            "content_hash": "8892a73af94c06471e1bc954a325c5795d6e263244650dcfc5a6fa5620bba38d"
+          },
+          "R04S02": {
+            "version": 4,
+            "content_hash": "c62495e0ee079637291b2e2c9396ca4a95fadab9d83a0cc2a1873ed65eea48ad"
+          }
+        }
+      },
+      "rule_sdk_call_count": 0,
+      "rule_sdk_calls": [],
+      "finding": {
+        "finding_id": "R04S02",
+        "status": "needs_review",
+        "risk_level": null,
+        "why": "本规则绑定的资料当前不可用；缺少该依据，未据此作确定性结论。",
+        "data_dependency_receipts": [
+          {
+            "document_id": "ab7f3074-27e0-43c5-9293-183b2443ad8c",
+            "content_sha256": "acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888",
+            "title": "official-holidays-2023-2026-development-import.md",
+            "status": "loaded",
+            "passages": [
+              {
+                "page": null,
+                "chunk_id": "2b93798d-3ad6-4e91-8e50-3f265f1faf85",
+                "text": "国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个地区2019–2028十年，本包正文仅收2023–2026。美国官方入口当前含2026–2030，仅收2026。入口存在不等于历史覆盖。未列国家/地区、年份仅可通过官方查询入口后续取证，当前不得声称已经联网核实。\r\n\r\n## 使用边界\r\n\r\n先查绑定资料，按实际国家/地区、年度、合同营业日/结算口径比较，引用实际官方URL及年度。不得从USD单独推定纽约结算。单个检索片段未列日期，不能据此认定工作日；须确认取得该地区年度完整假日与补班范围，再结合周末、合同条款；完整范围未取得时明确缺哪部分。历史日期规则、其他业务风险继续适用。当前审核AI通用网页兜底尚未接通；资料中的URL为来源记录，不表示AI能打开网页。\r\n\r\n相邻每份年度明细保留机构、标题、发布日期（无法取得则明确标示）、抓取日期、官方URL、适用范围。中国区间含首尾；2024-06-08至10含通知“6月10日放假，与周末连休”的周末；2024-02-09原通知为鼓励安排",
+                "text_sha256": "f1e5a6530b591f5bb5f1c99d628f497e842a016656dd32c43b545ad2039b36cc",
+                "external_source_ref": "KB-edbc3f8a51a62a0cc593441d",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=2b93798d-3ad6-4e91-8e50-3f265f1faf85"
+              },
+              {
+                "page": null,
+                "chunk_id": "a7213d50-2ef7-4f04-90f9-5f77928466fc",
+                "text": "# 官方年度日历资料包（开发初始化版）\r\n\r\n版本：2026-11-18-v1。抓取日期：2026-11-18。登记方式：用户授权开发初始化导入；没有用户申请或Checker审批。\r\n\r\n## 实际正文覆盖目录\r\n\r\n| 国家/地区 | 收录完整年度数 | 已收录年度 | 口径 |\r\n|---|---|---|---|\r\n| 中国大陆 | 4 | 2023、2024、2025、2026 | 国务院办公厅年度部分节假日、调休补班；非银行结算系统营业表 |\r\n| 香港 | 4 | 2023、2024、2025、2026 | 香港政府公众假期（包括每周日）；非所有银行结算系统营业表 |\r\n| 英格兰及威尔士 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 苏格兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 北爱尔兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 美国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个",
+                "text_sha256": "0cd43b0e55458612d5175e875147670c49daf115d6059a1db3d6095592286a6e",
+                "external_source_ref": "KB-f65848b274a295aaf63b0bbb",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=a7213d50-2ef7-4f04-90f9-5f77928466fc"
+              },
+              {
+                "page": null,
+                "chunk_id": "ff98c4a1-c217-42e8-8656-5dd8764c49df",
+                "text": "ay |\r\n| 2026-12-26 | The first weekday after Christmas Day | Saturday |\r\n\r\n\r\n\r\n# 英国官方银行假日（2023–2026）\r\n\r\nGOV.UK / Cabinet Office，UK bank holidays JSON。动态数据无单一发布日期；抓取2026-11-18。官方URL：https://www.gov.uk/bank-holidays.json 。官方API目录：https://www.api.gov.uk/gds/bank-holidays/ 。当前JSON各地区实际返回2019–2028十年；本包仅收录2023–2026完整年度。无调休补班安排。需结合周末和合同营业日口径；币种不决定结算中心。\r\n\r\n## 英国 英格兰及威尔士 2023 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用英格兰及威尔士 2023年度，其他日是否工作日须结合周末/合同定义",
+                "text_sha256": "2bcdc6d49564a63149b3026c544b63892630f6fe45ece10fdcf4dac5e9748fd6",
+                "external_source_ref": "KB-7034eda4b2977f106f8f1ccb",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=ff98c4a1-c217-42e8-8656-5dd8764c49df"
+              },
+              {
+                "page": null,
+                "chunk_id": "58ee5418-f9bc-4c43-9327-aca293ed9925",
+                "text": "日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2023-01-02 | The day following the first day of January | Monday |\r\n| 2023-01-23 | The second day of Lunar New Year | Monday |\r\n| 2023-01-24 | The third day of Lunar New Year | Tuesday |\r\n| 2023-01-25 | The fourth day of Lunar New Year | Wednesday |\r\n| 2023-04-05 | Ching Ming Festival | Wednesday |\r\n| 2023-04-07 | Good Friday | Friday |\r\n| 2023-04-08 | The day following Good Friday | Saturday |\r\n| 2023-04-10 | Easter Monday",
+                "text_sha256": "7a40369f2f7f22d3585cc19b2dc31710cbc3ec932eef48a85f0c3fe33b2d082f",
+                "external_source_ref": "KB-28b902f62856319836fc89cb",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=58ee5418-f9bc-4c43-9327-aca293ed9925"
+              },
+              {
+                "page": null,
+                "chunk_id": "058f6b19-f18e-4c31-a1cb-c3bc23f99bbc",
+                "text": "示）、抓取日期、官方URL、适用范围。中国区间含首尾；2024-06-08至10含通知“6月10日放假，与周末连休”的周末；2024-02-09原通知为鼓励安排休息，不列统一放假。\r\n\r\n## 来源快照\r\n\r\n原始官方响应保存在source/，SHA256见source-manifest.json；中国2025已独立查得官方原文，不按记忆补日期。以下正文是供RAG读取的相同资料，不改切块机制。\r\n\r\n\r\n\r\n# 中国大陆官方年度节假日\r\n\r\n口径：国务院办公厅年度通知所列部分节假日及调休工作日。该表不是银行结算营业日历。每条区间均含首尾日期；调休工作日另列。\r\n\r\n## 2023\r\n\r\n来源：中国政府网，《国务院办公厅关于2023年部分节假日安排的通知》，发布日期2022-12-08，抓取2026-11-18。官方原文：https://www.gov.cn/zhengce/content/2022-12/08/content_5730844.htm 。\r\n\r\n| 假日 | 放假日期（YYYY-MM-DD，含首尾） | 调休工作日 |\r\n|---|---|---|\r\n| 元旦 | 202",
+                "text_sha256": "42a40cd5773a8df1191afc51c79b10036fe8498cd89d67f8cf5eed869bfc4791",
+                "external_source_ref": "KB-05323c4734872a57c1c46754",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=058f6b19-f18e-4c31-a1cb-c3bc23f99bbc"
+              },
+              {
+                "page": null,
+                "chunk_id": "c4682b73-da58-43c5-ba6e-8422f63122ae",
+                "text": "mer bank holiday | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 英格兰及威尔士 2024 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；8条。仅适用英格兰及威尔士 2024年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2024-01-01 | New Year’s Day | 无 |\r\n| 2024-03-29 | Good Friday | 无 |\r\n| 2024-04-01 | Easter Monday | 无 |\r\n| 2024-05-06 | Early May bank holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n| 2024-08-26 | Summer",
+                "text_sha256": "602727e76a353cbe39f6dd8355ededec62832bc7baa7873bbbab785722686f60",
+                "external_source_ref": "KB-3db2443f70b3ffbdfea33fe0",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=c4682b73-da58-43c5-ba6e-8422f63122ae"
+              },
+              {
+                "page": null,
+                "chunk_id": "70a930b1-f8e5-4c23-a1f5-e0df649c7e6e",
+                "text": "following National Day | Monday |\r\n| 2023-10-23 | Chung Yeung Festival | Monday |\r\n| 2023-12-25 | Christmas Day | Monday |\r\n| 2023-12-26 | The first weekday after Christmas Day | Tuesday |\r\n\r\n\r\n\r\n## 香港 2024 公众假期\r\n\r\n来源机构：香港特别行政区政府。标题：General holidays for 2024。发布日期：网页未标示。抓取日期：2026-11-18。官方URL：https://www.gov.hk/en/about/abouthk/holiday/2024.htm 。年度公众假期表完整转录；每周日也是公众假期，周六不因此自动视为工作日；银行及结算系统另依条款。\r\n\r\n| 日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2024-01-01 | The first day o",
+                "text_sha256": "318c37be1d14c4ac8fdb8c074dd16eecf9ace8535c00c968eb03c70e544cc453",
+                "external_source_ref": "KB-fb48a61e5864cd6ce7f2e230",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=70a930b1-f8e5-4c23-a1f5-e0df649c7e6e"
+              },
+              {
+                "page": null,
+                "chunk_id": "b1578613-9b61-405a-93b5-e53eec1597da",
+                "text": "0-25，抓取2026-11-18。官方原文：https://www.gov.cn/zhengce/content/202310/content_6911527.htm 。\r\n\r\n| 假日 | 放假日期（YYYY-MM-DD，含首尾） | 调休工作日 |\r\n|---|---|---|\r\n| 元旦 | 2024-01-01 | 无 |\r\n| 春节 | 2024-02-10 至 2024-02-17 | 2024-02-04、2024-02-18 |\r\n| 清明节 | 2024-04-04 至 2024-04-06 | 2024-04-07 |\r\n| 劳动节 | 2024-05-01 至 2024-05-05 | 2024-04-28、2024-05-11 |\r\n| 端午节 | 2024-06-08 至 2024-06-10 | 无 |\r\n| 中秋节 | 2024-09-15 至 2024-09-17 | 2024-09-14 |\r\n| 国庆节 | 2024-10-01 至 2024-10-07 | 2024-09-29、2024-10-12 |\r\n\r\n## 2025\r\n\r\n来源：中国政府",
+                "text_sha256": "d79fd5783f164cee1548fc070e69fa7190f8007c17e173a39a08b0a70dc27854",
+                "external_source_ref": "KB-31ee0215580701cf42498494",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=b1578613-9b61-405a-93b5-e53eec1597da"
+              }
+            ],
+            "library": "shared",
+            "owner_id": null
+          },
+          {
+            "document_id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+            "library": "personal",
+            "owner_id": 1,
+            "content_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+            "title": null,
+            "status": "unavailable",
+            "reason": "绑定资料不在本次经办人的可用资料版本中，可能已删除、变更或不具备权限",
+            "passages": []
+          }
+        ]
+      },
+      "c1": {
+        "model": null,
+        "route": "rule_data_dependency_unavailable",
+        "stage": "skipped",
+        "status": "needs_review",
+        "reason": "本规则绑定的资料当前不可用；缺少该依据，未据此作确定性结论。",
+        "service_error": "rule_data_dependency_unavailable"
+      }
+    },
+    {
+      "run_id": 30,
+      "input_hash": "967049f0e96035931239c4a7f1cbf1f777dc047ff3140c3adf9228e8ef1341ac",
+      "selected_finding_ids": [
+        "R04S02"
+      ],
+      "actor_id": 1,
+      "personal_owner_id": 1,
+      "knowledge_snapshot_hash": "ba3152e3ad7313a16ecb935aa925380e4c58b32c1a25a9c6cb1169fb0e2a159f",
+      "control_source_in_frozen_personal_catalog": [
+        {
+          "document_id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+          "content_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+          "title": "独立验收-国务院2023年度节假日原通知.md",
+          "scope": "business_rules",
+          "state": "ready",
+          "retrievable": true
+        }
+      ],
+      "rule_snapshot": {
+        "status": "recorded",
+        "format": "rule-settings-snapshot/1",
+        "snapshot_hash": "338693fa87def251fecef18d96a44806386b13734374ad1cd6426f71773e3d2e",
+        "deleted_versions": {
+          "KB-P12-DELETE-20261119": {
+            "version": 2,
+            "content_hash": "c706090d260b05762397dd5de6c2f1340afc89649fc65f3ca6da61d7471761b7"
+          }
+        },
+        "review_model": "deepseek-v4.1-flash",
+        "versions": {
+          "R01S01": {
+            "version": 1,
+            "content_hash": "b9fb48a13302c20ac799dff8eda0d5dc6c910a9d7d3f3b17b8288724842a5c25"
+          },
+          "R01S02": {
+            "version": 1,
+            "content_hash": "42636b5a83d1eead4ce56fe4f5267979f56970f5143a85fc6691793e05443feb"
+          },
+          "R01S03": {
+            "version": 1,
+            "content_hash": "fa16fce22dd28eb3a9e43e05c82deb5671b099f46bc415d904c748e1cef9aef2"
+          },
+          "R02S01": {
+            "version": 1,
+            "content_hash": "efa4a8e56d69d44ed675bb371886d55eb14490dd405d9098bbaff0b1db93f393"
+          },
+          "R02S02": {
+            "version": 1,
+            "content_hash": "e4e43004ef9bb91dba5c09481da9212df550c5be414a5fdfac4c26660334f36c"
+          },
+          "R03S01": {
+            "version": 1,
+            "content_hash": "140c45d33b8678e54808876a899106fb4f74ac815619f30ba53bb536b5b1768b"
+          },
+          "R04S01": {
+            "version": 1,
+            "content_hash": "d31e81e02194b8d3cb293588f414b48de4122e7db3dea17ff317665282266f67"
+          },
+          "R04S03": {
+            "version": 1,
+            "content_hash": "67c6b5da3dc80d24ff85e7dc41388d8a09bf79bfb1d4cf27f285306834ab39f9"
+          },
+          "R05S01": {
+            "version": 1,
+            "content_hash": "00ee54dc19c0bfb6ff071d9d19154742dacd22b0483e053a36f7f664c46d39c7"
+          },
+          "R05S02": {
+            "version": 1,
+            "content_hash": "e6bbfcbafbb44a370a1b6afee65215cbc415f5262206d45fb95056e3e9ae58d3"
+          },
+          "R06S01": {
+            "version": 1,
+            "content_hash": "f1905e344ca738f5c71d60599f19f1b647278961628273ba9d0d7223bacdfc5e"
+          },
+          "R07S01": {
+            "version": 1,
+            "content_hash": "1ba31d29babb7dcdcd50310de52fe6ed68c6804f3bd7029e998e06ffc49908e9"
+          },
+          "R07S02": {
+            "version": 1,
+            "content_hash": "beee557356e49a0b57d0aed7acd874918881bedaae4ac4a0c4894c8b99b31269"
+          },
+          "R07S03": {
+            "version": 1,
+            "content_hash": "cb0274eeee6bf84f190fea45af9b83d72e5de1082b2422e100e7dc21ea84771a"
+          },
+          "R08S01": {
+            "version": 1,
+            "content_hash": "caa0d29b31a591c4a6b764de1c75346b5b332fc5cfe9d6b7e6c65cc9778f0f7e"
+          },
+          "R08S02": {
+            "version": 1,
+            "content_hash": "1faa1a2abc612ab33b4d380fcc7ca81772e0baf14ebb3e2f5a0ba9cb1f214b97"
+          },
+          "R09S01": {
+            "version": 1,
+            "content_hash": "0007b375286a50cb24c2ca6e7ca9ae181ed946e34e241fed5fe896815e017e92"
+          },
+          "R09S03": {
+            "version": 1,
+            "content_hash": "bc02dd08952cce0a6a9b7ac31ae1ed45d848d02d95df0d82e23db778047cf6a7"
+          },
+          "R09S04": {
+            "version": 1,
+            "content_hash": "a7a4e13cc0763f2a8f3f6430e0b53156072811ffdfa2ba792216ec3cf088264e"
+          },
+          "R10S01": {
+            "version": 1,
+            "content_hash": "2ef9ed2f407df2820d58130f30680c2a2d6acd6930843c9e2347e2949548d1b1"
+          },
+          "R10S03": {
+            "version": 1,
+            "content_hash": "6801d89d21b1f02ca9aef424a50a7c23b9cdd7fb28af6d255b45c532480bae80"
+          },
+          "R11S01": {
+            "version": 1,
+            "content_hash": "741abaf7fd352120386bb62f0d17486e4fcd433e578bb035b1c0c4c89af855a0"
+          },
+          "R11S03": {
+            "version": 1,
+            "content_hash": "7167c814f95b5f0e8c4074d11f681e17d028436002cdf24f5c4a21828b3d03f5"
+          },
+          "R11S04": {
+            "version": 1,
+            "content_hash": "5a04a235de187642a468dc2eedd38cdb2b3df227dee27cabf9cdba7af3da23ef"
+          },
+          "R11S05": {
+            "version": 1,
+            "content_hash": "eb5ba3c35846221ae7bbf90b6f4ecdc2200168e311a7499c3d15e83f27399506"
+          },
+          "R11S06": {
+            "version": 1,
+            "content_hash": "5eacb000d02ad7bf4cd05b4c192522bfd95a6162d6ff23a763f9797821d252d9"
+          },
+          "R12S01": {
+            "version": 1,
+            "content_hash": "c99cfcc0f594dd38e04378fd977fc3ea20e10749b601a599b53d9f79e51eb0fb"
+          },
+          "R12S02": {
+            "version": 1,
+            "content_hash": "184462b6ea25e2dc0db074ad7db6d725ac908461ef754ff1785cf6e5613998ba"
+          },
+          "R12S03": {
+            "version": 1,
+            "content_hash": "a3faff8f19cd84ec6384f2a6bbbb6f96c48411429511924c3b0ffc236c199a58"
+          },
+          "R13S01": {
+            "version": 1,
+            "content_hash": "48fb5e0c479b1459ed4afbbb7ac63030cee0b1da27c10cb390466520d0618e26"
+          },
+          "R13S02": {
+            "version": 1,
+            "content_hash": "00bf7d746f609a43b38dbc4a578c0c75998310b678c58466c811276e2e65e6a3"
+          },
+          "R14S01": {
+            "version": 1,
+            "content_hash": "3537a8947cd82251c502f301b3fc4114bd87e81f9eb09f864df48538848e1175"
+          },
+          "R15S01": {
+            "version": 1,
+            "content_hash": "7da6cd36c1f1e6e024a16003899ef5f97139c9831cfbf7be458c68f0a0f056fa"
+          },
+          "R16S01": {
+            "version": 1,
+            "content_hash": "5bc1b273d2a36bc33367a4deb12006846a46ed091cc9bab961c73b420cb94c60"
+          },
+          "R17S01": {
+            "version": 1,
+            "content_hash": "b6e15e6d9c910d5c6dfe31eeaba30f2c1a0e3066b390a4800eb36186e840c571"
+          },
+          "R17S02": {
+            "version": 1,
+            "content_hash": "2880ba5a792cbe7ed128667da7da0c9e2fb6a476542287aa40d76b718e458026"
+          },
+          "R17S03": {
+            "version": 1,
+            "content_hash": "e291e96ef11de6190fe24c24fc7760c8b9a27796a19628cacf4b45a40e328932"
+          },
+          "R19S01": {
+            "version": 1,
+            "content_hash": "f299b771f2d233823f0677214262727445befea8492e7a5ac3f6403eaab50d04"
+          },
+          "R21S01": {
+            "version": 1,
+            "content_hash": "66ab2bb5d15ab191f80a4bba7df439e4ba18a734fba1bd131c434db556df5f06"
+          },
+          "R22S01": {
+            "version": 1,
+            "content_hash": "eb2beb0717748686b652b0f9c28cd79a31c9fcdaab288a5077e8cf7989f4fbb5"
+          },
+          "R22S02": {
+            "version": 1,
+            "content_hash": "f76ddba897038a1f44ec0ee700359e84aea23cd3b54bf2e82709dad0ae35df0d"
+          },
+          "R23S01": {
+            "version": 1,
+            "content_hash": "6835a573dcdcc7faae871189178e25d76240b2a8036f2d0db9929b2e2d713c75"
+          },
+          "R23S02": {
+            "version": 1,
+            "content_hash": "228445911e3795829d151d8c8db548769e139ee888a9d8d992bc8bd1d422725b"
+          },
+          "R24S01": {
+            "version": 1,
+            "content_hash": "1d4780e7a78f42f0a8fe7e3f5a9b2e62a20822959151092c98f45282455172fa"
+          },
+          "R24S02": {
+            "version": 1,
+            "content_hash": "502881098f93904037f450e2f3b6369be76538b9e5cf9a09eddae5ff15b2903a"
+          },
+          "R24S04": {
+            "version": 1,
+            "content_hash": "381321bb76608b021afa4ba523bc3ba5763e0f3f5f29a2abbcb37691d2165508"
+          },
+          "R24S05": {
+            "version": 1,
+            "content_hash": "9d76552e2e0794c67c93603a621e9be415bed1f3b1458e97b2743eb09c99d6f8"
+          },
+          "R24S06": {
+            "version": 1,
+            "content_hash": "e8d30512a300197a712ead64166a3a9732d9da1ef3676da65b02b6bfa4fdeea3"
+          },
+          "R24S07": {
+            "version": 1,
+            "content_hash": "300e0598f7e3687eade729f26ea09f8f3245f81667592c8aa644a7f2533dafda"
+          },
+          "R24S08": {
+            "version": 1,
+            "content_hash": "00ea4e8c161ef592e615afba6545e6143dbc5de0a1218b66c39bd547bd1147f5"
+          },
+          "R25S03": {
+            "version": 1,
+            "content_hash": "0f5b75648a9016df66fdaeb300def3d2631a92ccdd584d4cdab9b06488ed313b"
+          },
+          "R25S04": {
+            "version": 1,
+            "content_hash": "2a222acf035b5a806e728f6e733b2f6b362ca1530de61433fa2a453c1f4a2eed"
+          },
+          "R25S06": {
+            "version": 1,
+            "content_hash": "d13b724c188aba512684ddf7220a4a86cfec6e9a68958d0f0ffca32debab5866"
+          },
+          "R26S01": {
+            "version": 1,
+            "content_hash": "040a9f6867e1df3a63275f72a211facf04b84e5e32615c93a7fec80e66211b7f"
+          },
+          "R26S02": {
+            "version": 1,
+            "content_hash": "b716d03fbb8b7fe5d12feeb94569e3ebbbf3f4b827b90d5642988e7126408a7e"
+          },
+          "R26S04": {
+            "version": 1,
+            "content_hash": "3a7c80e9c561edc720029776cae6ab3a91a78b24c073c1b5af083306ab0d753c"
+          },
+          "R26S05": {
+            "version": 1,
+            "content_hash": "586b1a88fba855f664124ce31c3ff2c30cac8efc3c7b0d685e65705eac7c9d0a"
+          },
+          "R26S06": {
+            "version": 1,
+            "content_hash": "d3c3a6baf50cb257966005b5c21feb7abcefeb4ed67b060551742b4515f94871"
+          },
+          "R27S01": {
+            "version": 1,
+            "content_hash": "2151912f0c3d743114df334ee51c8a78089a47e7d3765e19c46603fbf51afca5"
+          },
+          "R27S02": {
+            "version": 1,
+            "content_hash": "64c73292eb0ea1a1a0de9aa5a7864fa9db0516e0424aaecb1ca0ef60d17c5741"
+          },
+          "R28S01": {
+            "version": 1,
+            "content_hash": "0aa4a7ebeeb97d7cadc88682a023e8f71b89a783c461dd8ed888a91302eaca1f"
+          },
+          "R28S02": {
+            "version": 1,
+            "content_hash": "8d084e3476d67890570a37ab907e8078c2bcc248dc56e18d0bc51481c8d73bce"
+          },
+          "R29S01": {
+            "version": 1,
+            "content_hash": "44452e0d90fd09ae9bb358392eaf887b766c29b80ee7214b7c4a476bfae984fc"
+          },
+          "R30S02": {
+            "version": 1,
+            "content_hash": "d00c8a2a90f8d14ed5c0f46a62c4aa414a05303ef3c1c533a42d61578bbb689f"
+          },
+          "R30S03": {
+            "version": 1,
+            "content_hash": "108a86e826e44e9f0504128eea9fc711e74ff41aa56d3f1284e817db9e03aba4"
+          },
+          "R32S01": {
+            "version": 1,
+            "content_hash": "b270b56e0fb1b80a3b20e37982fad55d5f6b68038137248df1074acffe9362de"
+          },
+          "R02S03": {
+            "version": 2,
+            "content_hash": "688d950fa41de419da4087aeae82e29ef918253364a96c3da5865928c97a3910"
+          },
+          "R06S02": {
+            "version": 3,
+            "content_hash": "384e401c1b42c9b8c3b62cb52c676ed6d4fc59e943304d0badcf569445d8a9b4"
+          },
+          "R10S02": {
+            "version": 2,
+            "content_hash": "ed1fd069ac0a2f1a07941b0aec03f1827fd62cf5b531f59777bf02c84e781303"
+          },
+          "R14S02": {
+            "version": 2,
+            "content_hash": "ef82d0457f6b2a46fb05843bc18218309f1d177e53fdb342e4b882b1b9fb00ca"
+          },
+          "R18S01": {
+            "version": 2,
+            "content_hash": "b95a6e028cbe1832a07e503e39e70f93bf349ed9914781c285ef4db66fe5170e"
+          },
+          "R20S01": {
+            "version": 2,
+            "content_hash": "068cf44694e50faa0485af16d92459c09f7a187054ba8525aa69f2c4ec5fa180"
+          },
+          "R24S03": {
+            "version": 2,
+            "content_hash": "9f99a5997f1d28b63e4e2236e046dd51e58354721864919a30816958f86d3c22"
+          },
+          "R25S01": {
+            "version": 2,
+            "content_hash": "65e084568e8def9abb0419ba2f1b4aee308ce69cca7bcadb7f50905a05346483"
+          },
+          "R25S02": {
+            "version": 2,
+            "content_hash": "fd1c3bb9f1eeed0141dbfff0ad5a7f46834e0e190497ef90090edbda4c41d7fe"
+          },
+          "R27S03": {
+            "version": 2,
+            "content_hash": "3d7e1c04c3178da0d2a901a4dcc876fcdcf152b8460faa90372aeb87b98a828e"
+          },
+          "R30S01": {
+            "version": 2,
+            "content_hash": "e0b91c503511f04c2fbbe2e90a8a2d548561e64fc230d4423a2499043187083d"
+          },
+          "R31S01": {
+            "version": 2,
+            "content_hash": "9f4cc12595460a7a593708f4aeebe3cff0dd79da15fe7bb7726897e20341409b"
+          },
+          "R31S02": {
+            "version": 2,
+            "content_hash": "4f086a58035fa9d71bc6f7e84c2b887e5be9bb7866dcc0e51f1c07785099acf5"
+          },
+          "R31S03": {
+            "version": 2,
+            "content_hash": "c5131a739847c956ac37d224ef3c6382b0dd00da2a9e56f121511ce91e7b0892"
+          },
+          "R31S04": {
+            "version": 3,
+            "content_hash": "d0a67af67f8805f731d6128d3c933e0ef4603dfbb08cbb7fe1eee6f2cba4b133"
+          },
+          "R33S01": {
+            "version": 3,
+            "content_hash": "a34cc0fffe5fcd77d62b4eaba9d42fdae5b5186aeadd1b6b07d18d52f2ad2e9c"
+          },
+          "R26S03": {
+            "version": 2,
+            "content_hash": "307ca09c8904643e2d66927b9426515c8a7a36496fe664c5793aff210da611e6"
+          },
+          "R11S02": {
+            "version": 3,
+            "content_hash": "4c354c8a0884cef0229a78011f8701357d4e3e1b5bf027731de4581715fc391e"
+          },
+          "R24S09": {
+            "version": 2,
+            "content_hash": "8892a73af94c06471e1bc954a325c5795d6e263244650dcfc5a6fa5620bba38d"
+          },
+          "R04S02": {
+            "version": 4,
+            "content_hash": "c62495e0ee079637291b2e2c9396ca4a95fadab9d83a0cc2a1873ed65eea48ad"
+          }
+        }
+      },
+      "rule_sdk_call_count": 1,
+      "rule_sdk_calls": [
+        {
+          "model_requested": "deepseek-v4.1-flash",
+          "operation": "rule_review",
+          "started_at_unix": 1795029146.544614,
+          "finished_at_unix": 1795029168.6524608,
+          "seconds": 22.107848,
+          "request_chars": 1023966,
+          "error": null
+        }
+      ],
+      "finding": {
+        "finding_id": "R04S02",
+        "status": "needs_review",
+        "risk_level": "medium",
+        "why": "中国侧已可判：2023-10-24为周二，不在2023年中秋国庆放假区间（09-29至10-06），中国节假日条件满足；但USD对应结算中心2023年假日表未取得（资料仅收美国2026年），币种侧无法核验。",
+        "data_dependency_receipts": [
+          {
+            "document_id": "ab7f3074-27e0-43c5-9293-183b2443ad8c",
+            "content_sha256": "acf940a957cd818366dfd247b82912d8dbd44a226c76fe66c993b8788bad3888",
+            "title": "official-holidays-2023-2026-development-import.md",
+            "status": "loaded",
+            "passages": [
+              {
+                "page": null,
+                "chunk_id": "2b93798d-3ad6-4e91-8e50-3f265f1faf85",
+                "text": "国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个地区2019–2028十年，本包正文仅收2023–2026。美国官方入口当前含2026–2030，仅收2026。入口存在不等于历史覆盖。未列国家/地区、年份仅可通过官方查询入口后续取证，当前不得声称已经联网核实。\r\n\r\n## 使用边界\r\n\r\n先查绑定资料，按实际国家/地区、年度、合同营业日/结算口径比较，引用实际官方URL及年度。不得从USD单独推定纽约结算。单个检索片段未列日期，不能据此认定工作日；须确认取得该地区年度完整假日与补班范围，再结合周末、合同条款；完整范围未取得时明确缺哪部分。历史日期规则、其他业务风险继续适用。当前审核AI通用网页兜底尚未接通；资料中的URL为来源记录，不表示AI能打开网页。\r\n\r\n相邻每份年度明细保留机构、标题、发布日期（无法取得则明确标示）、抓取日期、官方URL、适用范围。中国区间含首尾；2024-06-08至10含通知“6月10日放假，与周末连休”的周末；2024-02-09原通知为鼓励安排",
+                "text_sha256": "f1e5a6530b591f5bb5f1c99d628f497e842a016656dd32c43b545ad2039b36cc",
+                "external_source_ref": "KB-edbc3f8a51a62a0cc593441d",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=2b93798d-3ad6-4e91-8e50-3f265f1faf85"
+              },
+              {
+                "page": null,
+                "chunk_id": "a7213d50-2ef7-4f04-90f9-5f77928466fc",
+                "text": "# 官方年度日历资料包（开发初始化版）\r\n\r\n版本：2026-11-18-v1。抓取日期：2026-11-18。登记方式：用户授权开发初始化导入；没有用户申请或Checker审批。\r\n\r\n## 实际正文覆盖目录\r\n\r\n| 国家/地区 | 收录完整年度数 | 已收录年度 | 口径 |\r\n|---|---|---|---|\r\n| 中国大陆 | 4 | 2023、2024、2025、2026 | 国务院办公厅年度部分节假日、调休补班；非银行结算系统营业表 |\r\n| 香港 | 4 | 2023、2024、2025、2026 | 香港政府公众假期（包括每周日）；非所有银行结算系统营业表 |\r\n| 英格兰及威尔士 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 苏格兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 北爱尔兰 | 4 | 2023–2026 | GOV.UK 银行假日 |\r\n| 美国联邦储备系统 | 1 | 2026 | Fed K.8；区分联储银行和理事会；美国2023/2024/2025未覆盖 |\r\n\r\n英国官方JSON快照实际含三个",
+                "text_sha256": "0cd43b0e55458612d5175e875147670c49daf115d6059a1db3d6095592286a6e",
+                "external_source_ref": "KB-f65848b274a295aaf63b0bbb",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=a7213d50-2ef7-4f04-90f9-5f77928466fc"
+              },
+              {
+                "page": null,
+                "chunk_id": "ff98c4a1-c217-42e8-8656-5dd8764c49df",
+                "text": "ay |\r\n| 2026-12-26 | The first weekday after Christmas Day | Saturday |\r\n\r\n\r\n\r\n# 英国官方银行假日（2023–2026）\r\n\r\nGOV.UK / Cabinet Office，UK bank holidays JSON。动态数据无单一发布日期；抓取2026-11-18。官方URL：https://www.gov.uk/bank-holidays.json 。官方API目录：https://www.api.gov.uk/gds/bank-holidays/ 。当前JSON各地区实际返回2019–2028十年；本包仅收录2023–2026完整年度。无调休补班安排。需结合周末和合同营业日口径；币种不决定结算中心。\r\n\r\n## 英国 英格兰及威尔士 2023 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；9条。仅适用英格兰及威尔士 2023年度，其他日是否工作日须结合周末/合同定义",
+                "text_sha256": "2bcdc6d49564a63149b3026c544b63892630f6fe45ece10fdcf4dac5e9748fd6",
+                "external_source_ref": "KB-7034eda4b2977f106f8f1ccb",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=ff98c4a1-c217-42e8-8656-5dd8764c49df"
+              },
+              {
+                "page": null,
+                "chunk_id": "58ee5418-f9bc-4c43-9327-aca293ed9925",
+                "text": "日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2023-01-02 | The day following the first day of January | Monday |\r\n| 2023-01-23 | The second day of Lunar New Year | Monday |\r\n| 2023-01-24 | The third day of Lunar New Year | Tuesday |\r\n| 2023-01-25 | The fourth day of Lunar New Year | Wednesday |\r\n| 2023-04-05 | Ching Ming Festival | Wednesday |\r\n| 2023-04-07 | Good Friday | Friday |\r\n| 2023-04-08 | The day following Good Friday | Saturday |\r\n| 2023-04-10 | Easter Monday",
+                "text_sha256": "7a40369f2f7f22d3585cc19b2dc31710cbc3ec932eef48a85f0c3fe33b2d082f",
+                "external_source_ref": "KB-28b902f62856319836fc89cb",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=58ee5418-f9bc-4c43-9327-aca293ed9925"
+              },
+              {
+                "page": null,
+                "chunk_id": "058f6b19-f18e-4c31-a1cb-c3bc23f99bbc",
+                "text": "示）、抓取日期、官方URL、适用范围。中国区间含首尾；2024-06-08至10含通知“6月10日放假，与周末连休”的周末；2024-02-09原通知为鼓励安排休息，不列统一放假。\r\n\r\n## 来源快照\r\n\r\n原始官方响应保存在source/，SHA256见source-manifest.json；中国2025已独立查得官方原文，不按记忆补日期。以下正文是供RAG读取的相同资料，不改切块机制。\r\n\r\n\r\n\r\n# 中国大陆官方年度节假日\r\n\r\n口径：国务院办公厅年度通知所列部分节假日及调休工作日。该表不是银行结算营业日历。每条区间均含首尾日期；调休工作日另列。\r\n\r\n## 2023\r\n\r\n来源：中国政府网，《国务院办公厅关于2023年部分节假日安排的通知》，发布日期2022-12-08，抓取2026-11-18。官方原文：https://www.gov.cn/zhengce/content/2022-12/08/content_5730844.htm 。\r\n\r\n| 假日 | 放假日期（YYYY-MM-DD，含首尾） | 调休工作日 |\r\n|---|---|---|\r\n| 元旦 | 202",
+                "text_sha256": "42a40cd5773a8df1191afc51c79b10036fe8498cd89d67f8cf5eed869bfc4791",
+                "external_source_ref": "KB-05323c4734872a57c1c46754",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=058f6b19-f18e-4c31-a1cb-c3bc23f99bbc"
+              },
+              {
+                "page": null,
+                "chunk_id": "c4682b73-da58-43c5-ba6e-8422f63122ae",
+                "text": "mer bank holiday | 无 |\r\n| 2023-12-25 | Christmas Day | 无 |\r\n| 2023-12-26 | Boxing Day | 无 |\r\n\r\n## 英国 英格兰及威尔士 2024 年完整银行假日表\r\n\r\n来源：GOV.UK / Cabinet Office；https://www.gov.uk/bank-holidays.json ；抓取2026-11-18；8条。仅适用英格兰及威尔士 2024年度，其他日是否工作日须结合周末/合同定义。\r\n\r\n| 日期 | 假日 | 替代日说明 |\r\n|---|---|---|\r\n| 2024-01-01 | New Year’s Day | 无 |\r\n| 2024-03-29 | Good Friday | 无 |\r\n| 2024-04-01 | Easter Monday | 无 |\r\n| 2024-05-06 | Early May bank holiday | 无 |\r\n| 2024-05-27 | Spring bank holiday | 无 |\r\n| 2024-08-26 | Summer",
+                "text_sha256": "602727e76a353cbe39f6dd8355ededec62832bc7baa7873bbbab785722686f60",
+                "external_source_ref": "KB-3db2443f70b3ffbdfea33fe0",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=c4682b73-da58-43c5-ba6e-8422f63122ae"
+              },
+              {
+                "page": null,
+                "chunk_id": "70a930b1-f8e5-4c23-a1f5-e0df649c7e6e",
+                "text": "following National Day | Monday |\r\n| 2023-10-23 | Chung Yeung Festival | Monday |\r\n| 2023-12-25 | Christmas Day | Monday |\r\n| 2023-12-26 | The first weekday after Christmas Day | Tuesday |\r\n\r\n\r\n\r\n## 香港 2024 公众假期\r\n\r\n来源机构：香港特别行政区政府。标题：General holidays for 2024。发布日期：网页未标示。抓取日期：2026-11-18。官方URL：https://www.gov.hk/en/about/abouthk/holiday/2024.htm 。年度公众假期表完整转录；每周日也是公众假期，周六不因此自动视为工作日；银行及结算系统另依条款。\r\n\r\n| 日期 | 假日名称 | 星期/范围 |\r\n|---|---|---|\r\n| 每星期日 | Every Sunday | 周日（全年度） |\r\n| 2024-01-01 | The first day o",
+                "text_sha256": "318c37be1d14c4ac8fdb8c074dd16eecf9ace8535c00c968eb03c70e544cc453",
+                "external_source_ref": "KB-fb48a61e5864cd6ce7f2e230",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=70a930b1-f8e5-4c23-a1f5-e0df649c7e6e"
+              },
+              {
+                "page": null,
+                "chunk_id": "b1578613-9b61-405a-93b5-e53eec1597da",
+                "text": "0-25，抓取2026-11-18。官方原文：https://www.gov.cn/zhengce/content/202310/content_6911527.htm 。\r\n\r\n| 假日 | 放假日期（YYYY-MM-DD，含首尾） | 调休工作日 |\r\n|---|---|---|\r\n| 元旦 | 2024-01-01 | 无 |\r\n| 春节 | 2024-02-10 至 2024-02-17 | 2024-02-04、2024-02-18 |\r\n| 清明节 | 2024-04-04 至 2024-04-06 | 2024-04-07 |\r\n| 劳动节 | 2024-05-01 至 2024-05-05 | 2024-04-28、2024-05-11 |\r\n| 端午节 | 2024-06-08 至 2024-06-10 | 无 |\r\n| 中秋节 | 2024-09-15 至 2024-09-17 | 2024-09-14 |\r\n| 国庆节 | 2024-10-01 至 2024-10-07 | 2024-09-29、2024-10-12 |\r\n\r\n## 2025\r\n\r\n来源：中国政府",
+                "text_sha256": "d79fd5783f164cee1548fc070e69fa7190f8007c17e173a39a08b0a70dc27854",
+                "external_source_ref": "KB-31ee0215580701cf42498494",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/source",
+                "reader_url": "/api/assistant/v1/rag/library/documents/ab7f3074-27e0-43c5-9293-183b2443ad8c/content?chunk_id=b1578613-9b61-405a-93b5-e53eec1597da"
+              }
+            ],
+            "library": "shared",
+            "owner_id": null
+          },
+          {
+            "document_id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+            "content_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+            "title": "独立验收-国务院2023年度节假日原通知.md",
+            "status": "loaded",
+            "passages": [
+              {
+                "page": null,
+                "chunk_id": "a4e6ab04-2287-4469-b37f-d18027324a5c",
+                "text": "# 独立验收资料：国务院2023年度节假日原通知\r\n\r\n来源：中国政府网/国务院办公厅。发布日期：2022-12-08。\r\n官方原文：https://www.gov.cn/zhengce/content/2022-12/08/content_5730844.htm\r\n本件取自2026-11-18已存官方原文快照的完整2023年度通知；用于本次受控资料生命周期验收。行政放假调休通知不等同于某一银行的实际营业或清算安排。\r\n\r\n国务院办公厅关于2023年\r\n部分节假日安排的通知\r\n国办发明电〔2022〕16号\r\n各省、自治区、直辖市人民政府，国务院各部委、各直属机构：\r\n经国务院批准，现将2023年元旦、春节、清明节、劳动节、端午节、中秋节和国庆节放假调休日期的具体安排通知如下。\r\n一、元旦：\r\n2022年12月31日至2023年1月2日放假调休，共3天。\r\n二、春节：\r\n1月21日至27日放假调休，共7天。1月28日（星期六）、1月29日（星期日）上班。\r\n三、清明节：\r\n4月5日放假，共1天。\r\n四、劳动节：\r\n4月29日至5月3日放假调休，共5天。4月23日（星期日）、5月6日（星期",
+                "text_sha256": "b855665aed97d4bb699a2b928f2cb214a2aff83f1c691ce2554ac477749ca459",
+                "external_source_ref": "KB-635f41f4b46ec10156880568",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/documents/c1f6f174-4019-4f00-bd3d-53f180f14a88/source",
+                "reader_url": "/api/assistant/v1/rag/documents/c1f6f174-4019-4f00-bd3d-53f180f14a88/content?chunk_id=a4e6ab04-2287-4469-b37f-d18027324a5c"
+              },
+              {
+                "page": null,
+                "chunk_id": "eeba67a1-92bd-46af-9b11-e97b26024757",
+                "text": "月29日（星期日）上班。\r\n三、清明节：\r\n4月5日放假，共1天。\r\n四、劳动节：\r\n4月29日至5月3日放假调休，共5天。4月23日（星期日）、5月6日（星期六）上班。\r\n五、端午节：\r\n6月22日至24日放假调休，共3天。6月25日（星期日）上班。\r\n六、中秋节、国庆节：\r\n9月29日至10月6日放假调休，共8天。10月7日（星期六）、10月8日（星期日）上班。\r\n节假日期间，各地区、各部门要妥善安排好值班和安全、保卫、疫情防控等工作，遇有重大突发事件，要按规定及时报告并妥善处置，确保人民群众祥和平安度过节日假期。\r\n国务院办公厅\r\n2022年12月8日",
+                "text_sha256": "eb3841d8240d51db98f9586f3a4bd59678e02ca4becd472528aa454bc1d20c8a",
+                "external_source_ref": "KB-d18a8bc2d9caf774c9acdd8c",
+                "retrieval_notice": "以下仅为指定版本资料的候选片段，不代表全量资料或完整名单核验；输入仅含当前结构化待查主体、国别、日期等事实，未扫描材料全部正文。没有检索到某主体或日期，不等于其不在名单或已符合规则，须结合片段适用范围判断。",
+                "source_url": "/api/assistant/v1/rag/documents/c1f6f174-4019-4f00-bd3d-53f180f14a88/source",
+                "reader_url": "/api/assistant/v1/rag/documents/c1f6f174-4019-4f00-bd3d-53f180f14a88/content?chunk_id=eeba67a1-92bd-46af-9b11-e97b26024757"
+              }
+            ],
+            "library": "personal",
+            "owner_id": 1
+          }
+        ]
+      },
+      "c1": {
+        "model": "deepseek-v4.1-flash",
+        "route": "deepseek",
+        "stage": "sdk",
+        "status": "needs_review",
+        "reason": "中国侧已可判：2023-10-24为周二，不在2023年中秋国庆放假区间（09-29至10-06），中国节假日条件满足；但USD对应结算中心2023年假日表未取得（资料仅收美国2026年），币种侧无法核验。",
+        "service_error": null
+      }
+    }
+  ],
+  "changed_findings_excluding_reuse_provenance": [
+    "R04S02"
+  ],
+  "control_rule": {
+    "id": "KB-P12-DELETE-20261119",
+    "historical_versions": [
+      2,
+      1
+    ],
+    "deleted_version": 2,
+    "deleted": true,
+    "current_catalog_count": 86,
+    "present": false
+  },
+  "withdrawn_read_check": {
+    "current_catalog_contains_control": false,
+    "ordinary_read_status": 404,
+    "historical_state": "withdrawn",
+    "historical_sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+    "original_bytes": 1648
+  },
+  "duplicate": {
+    "created": false,
+    "status_url": "/api/assistant/v1/rag/documents/c1f6f174-4019-4f00-bd3d-53f180f14a88"
+  },
+  "duplicate_document": {
+    "id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+    "sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+    "state": "withdrawn",
+    "chunk_count": 2
+  },
+  "restored_document": {
+    "id": "c1f6f174-4019-4f00-bd3d-53f180f14a88",
+    "sha256": "ec7bb895cec530b804c392f523ecb7d2f9d1ee0389f33339bc88229101a989a5",
+    "state": "ready",
+    "chunk_count": 2,
+    "events": [
+      {
+        "at": "2026-11-18T19:00:32.886497+00:00",
+        "label": "文件已接收",
+        "stage": "received"
+      },
+      {
+        "at": "2026-11-18T19:00:32.922317+00:00",
+        "label": "正在提取原文",
+        "stage": "parsing"
+      },
+      {
+        "at": "2026-11-18T19:00:32.935860+00:00",
+        "label": "正在切分可引用片段；质量复核可并行进行",
+        "stage": "splitting"
+      },
+      {
+        "at": "2026-11-18T19:00:32.945354+00:00",
+        "label": "正在调用百炼生成向量",
+        "stage": "embedding"
+      },
+      {
+        "at": "2026-11-18T19:00:33.259822+00:00",
+        "label": "正在提交检索索引",
+        "stage": "indexing"
+      },
+      {
+        "at": "2026-11-18T19:00:33.279513+00:00",
+        "label": "已完成，可开始问答",
+        "stage": "ready",
+        "excluded_pages": []
+      },
+      {
+        "at": "2026-11-18T19:09:11.754816+00:00",
+        "actor": "trusted_service",
+        "label": "文档已撤回",
+        "stage": "withdrawn",
+        "reason": "authorization_revoked"
+      },
+      {
+        "at": "2026-11-18T19:12:13.384787+00:00",
+        "label": "用户重新添加资料",
+        "stage": "restored"
+      }
+    ]
+  },
+  "rule_restored_to_original_editable_definition": true,
+  "limits": [
+    "Only R04S02 received a fresh rule SDK call; other baseline findings were reused with explicit provenance.",
+    "Personal content was loaded into the rule review; final cited date evidence primarily came from the existing public calendar.",
+    "The currency-side calendar gap remains medium risk; this is not a low-risk clearance or full-case acceptance.",
+    "Duplicate upload and explicit restore used normal APIs; rule binding and deletion used the actual UI.",
+    "Markdown original opened as authenticated download plus parsed text; no inline PDF preview is claimed."
+  ]
+}
