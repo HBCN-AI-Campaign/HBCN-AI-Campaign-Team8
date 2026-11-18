@@ -102,6 +102,7 @@ def select_findings(findings, previous, scope, snapshot, task=None):
                 or bool(changed_docs & dependency_codes)
                 or bool(set(scope.get('changed_document_types') or []) & dependency_types)
                 or (not instances and (prior or {}).get('pending_review'))
+                or (not instances and ((prior or {}).get('c1_review') or {}).get('service_error'))
                 or scope.get('shared_facility_context_changed')
                 or finding.get('transaction_scope') != prior.get('transaction_scope')):
             selected.append(finding)

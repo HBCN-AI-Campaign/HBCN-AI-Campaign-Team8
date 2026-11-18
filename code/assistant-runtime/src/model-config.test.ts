@@ -3,12 +3,12 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import { APPROVED_MODELS, providerModels } from "./model-config"
 
-test("approved model uses catalog context and keeps the project's output cap", () => {
+test("approved models use their SDK catalog capabilities without the project output cap", () => {
   expect(APPROVED_MODELS).toEqual(["deepseek-v4.1-flash", "glm-5.3", "qwen3.8-flash"])
   expect(providerModels("deepseek-v4.1-flash")).toEqual({
-    "deepseek-v4.1-flash": { name: "deepseek-v4.1-flash", limit: { context: 1_000_000, output: 32_000 } },
-    "glm-5.3": { name: "glm-5.3", limit: { context: 1_000_000, output: 32_000 } },
-    "qwen3.8-flash": { name: "qwen3.8-flash", limit: { context: 1_000_000, output: 32_000 } },
+    "deepseek-v4.1-flash": { name: "deepseek-v4.1-flash", limit: { context: 1_000_000, input: undefined, output: 384_000 } },
+    "glm-5.3": { name: "glm-5.3", limit: { context: 1_000_000, input: undefined, output: 131_072 } },
+    "qwen3.8-flash": { name: "qwen3.8-flash", limit: { context: 1_000_000, input: undefined, output: 131_072 } },
   })
   for (const id of ["", "qwen3.8-max", "deepseek-v4-flash", "deepseek-v4.1-flash-typo"]) {
     expect(() => providerModels(id)).toThrow("Unapproved runtime model")

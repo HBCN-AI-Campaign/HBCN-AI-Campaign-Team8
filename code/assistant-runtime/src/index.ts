@@ -211,14 +211,33 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
       await context.tool.transform((tools) => {
         tools.add({
           name: BUSINESS_RESULT_TOOL,
-          description: 'Submit the complete rule-review items using the existing result fields. This delivers AI initial judgments to the caller; it does not write a database or approve a loan. After submission end briefly without repeating the result.',
+          description: 'Submit completed rule-review items using the existing result fields. You may submit several smaller calls. The receipt lists pending IDs; continue until none remain. This does not write a database or approve a loan.',
           input: businessResultSchema,
           options: { codemode: false, permission: BUSINESS_RESULT_TOOL },
           async execute(result, toolContext) {
             const run = activeRuns.get(toolContext.sessionID)
             if (run?.mode !== 'business' || run.operation !== 'rule_review') throw new Error('本轮不是业务规则初审')
-            run.business_result = result as Record<string, unknown>
-            return { content: 'business_result_accepted：本批审核结果已接收，请简短结束，不重复输出。' }
+            const expected = new Set((run.business_payload!.items as Array<{ id: string }>).map(item => item.id))
+            const submitted = (result as { items: Array<Record<string, unknown>> }).items
+            const seen = new Set<string>()
+            for (const item of submitted) {
+              if (typeof item.id !== 'string' || !expected.has(item.id) || seen.has(item.id)) {
+                throw new Error('只提交本批要求的审核项ID，同一次提交不能重复ID。')
+              }
+              if (typeof item.reason !== 'string' || !item.reason.trim()) throw new Error('每项须提供具体判定依据。')
+              seen.add(item.id)
+            }
+            const accepted = new Map(((run.business_result?.items || []) as Array<Record<string, unknown>>)
+              .map(item => [item.id as string, item]))
+            for (const item of submitted) accepted.set(item.id as string, item)
+            run.business_result = { items: [...expected].filter(id => accepted.has(id)).map(id => accepted.get(id)!) }
+            const pending = [...expected].filter(id => !accepted.has(id))
+            return { content: JSON.stringify({
+              status: pending.length ? 'business_result_partial' : 'business_result_accepted',
+              received_ids: [...accepted.keys()], pending_ids: pending,
+              instruction: pending.length ? '已保存本次提交。继续分析并分次提交剩余项目，无需重复已接收项。'
+                : '本批全部结果已接收，请简短结束，不重复输出。',
+            }) }
           },
         })
         tools.add({
@@ -592,6 +611,8 @@ async function handleRun(request: Request) {
         })
         cancelled.catch(() => undefined)
         let terminalEventSent = false
+        let completionFollowupSent = false
+        let followupPrompt: string | undefined
         let receiptAccepted: () => void
         const receiptComplete = new Promise<void>(resolve => { receiptAccepted = resolve })
         let timedOut = false
@@ -646,7 +667,8 @@ async function handleRun(request: Request) {
                 ...(name === RAG_TOOL && input!.mode === 'chat' ? { result_count: input!.knowledge_state.evidence.length } : {}),
                 ...(name === EVIDENCE_TOOL ? { result_count: input!.evidence.filter((item) => item.type !== "expert").length, ...(input!.mode === "business" ? { evidence_read: input!.evidence_reads?.at(-1) } : {}) } : {}) })
               if (input!.mode === 'business' && input!.operation === 'rule_review'
-                  && name === BUSINESS_RESULT_TOOL && input!.business_result) {
+                  && name === BUSINESS_RESULT_TOOL && input!.business_result
+                  && (input!.business_result.items as unknown[]).length === (input!.business_payload!.items as unknown[]).length) {
                 // The validated tool submission is the result. Waiting for an
                 // additional model-written acknowledgement adds no business work.
                 sendEvidenceTrace()
@@ -661,6 +683,17 @@ async function handleRun(request: Request) {
               sendTool({ name: toolNames.get(event.data.id) || "unknown", status: "error" })
             } else if (event.type === "session.execution.succeeded") {
               const ruleReview = input!.mode === 'business' && input!.operation === 'rule_review'
+              const received = new Set(((input!.business_result?.items || []) as Array<{ id: string }>).map(item => item.id))
+              const pending = ruleReview ? (input!.business_payload!.items as Array<{ id: string }>)
+                .filter(item => !received.has(item.id)).map(item => item.id) : []
+              if (pending.length && !completionFollowupSent) {
+                // Keep the SDK session and its tools/evidence. A model-written
+                // final acknowledgement must not turn a partial delivery into success.
+                completionFollowupSent = true
+                followupPrompt = `本批尚未完成，已提交结果保留。请继续分析并通过 ${BUSINESS_RESULT_TOOL} 分次提交剩余项目：${JSON.stringify(pending)}。不要重复已接收项；确有业务缺证据时据实返回needs_review及具体原因。`
+                return
+              }
+              if (pending.length) sendSse(controller, 'warning', { message: 'AI仍未交齐本批结果，已保留完成项；缺失项可补审。' })
               const answer = ruleReview ? '' : finalAnswer((await opencode!.message.list({ sessionID: session.id })).data)
               const structured = ruleReview ? input!.business_result ?? null
                 : input!.mode === 'business' ? structuredResult(answer) : null
@@ -702,28 +735,33 @@ async function handleRun(request: Request) {
         ].join("\n")
 
         try {
-          pumpPromise = pump()
-          const runPromise = Promise.all([
-            opencode!.sessions.prompt({ sessionID: session.id, text: prompt }),
-            pumpPromise,
-          ])
-          runPromise.catch(() => undefined)
-          if (input!.mode === "business") {
-            if (input!.operation === 'rule_review') await Promise.race([runPromise, receiptComplete, cancelled])
-            else await Promise.race([runPromise, cancelled])
-          } else {
-            await Promise.race([
-              runPromise,
-              cancelled,
-              new Promise<never>((_, reject) => {
-                deadline = setTimeout(() => {
-                  timedOut = true
-                  abort.abort()
-                  reject(new Error("Agent run timed out"))
-                }, timeoutMs)
-              }),
+          let nextPrompt = prompt
+          do {
+            followupPrompt = undefined
+            pumpPromise = pump()
+            const runPromise = Promise.all([
+              opencode!.sessions.prompt({ sessionID: session.id, text: nextPrompt }),
+              pumpPromise,
             ])
-          }
+            runPromise.catch(() => undefined)
+            if (input!.mode === "business") {
+              if (input!.operation === 'rule_review') await Promise.race([runPromise, receiptComplete, cancelled])
+              else await Promise.race([runPromise, cancelled])
+            } else {
+              await Promise.race([
+                runPromise,
+                cancelled,
+                new Promise<never>((_, reject) => {
+                  deadline = setTimeout(() => {
+                    timedOut = true
+                    abort.abort()
+                    reject(new Error("Agent run timed out"))
+                  }, timeoutMs)
+                }),
+              ])
+            }
+            nextPrompt = followupPrompt || ''
+          } while (nextPrompt && !terminalEventSent && !abort.signal.aborted)
         } catch {
           if (!terminalEventSent) {
             sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })

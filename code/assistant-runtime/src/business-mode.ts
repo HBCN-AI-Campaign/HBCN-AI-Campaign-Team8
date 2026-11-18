@@ -69,7 +69,7 @@ export function businessPrompt(operation: string, payload: Record<string, unknow
   prepared: PreparedBusinessEvidence = prepareBusinessEvidence(payload)) {
   const head = [
     operation === 'rule_review'
-      ? `业务规则初判：通过 ${BUSINESS_RESULT_TOOL} 工具提交本批全部 items，完整保留 items.id；提交后简短结束，不在正文重复结果。不写数据库、不作最终贷款批准。`
+      ? `业务规则初判：通过 ${BUSINESS_RESULT_TOOL} 工具提交审核结果，完整保留 items.id。可自主拆成多次较小的工具调用，已完成项先提交；根据工具回执的pending_ids继续完成剩余项，全部接收后简短结束，不在正文重复结果。不写数据库、不作最终贷款批准。`
       : "业务结构化执行：只输出JSON，完整保留所有items.id；不输出思维链。不写数据库、不作最终贷款批准。",
     `operation=${operation}`, instructions,
   ]

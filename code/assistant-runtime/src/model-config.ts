@@ -1,14 +1,23 @@
-// Context source: @opencode/sdk 2.0.32's bundled models.dev snapshot,
-// @opencode/core/dist/chunks/instance-ec8g0tcf.js:
-// alibaba-cn.models["deepseek-v4.1-flash"].limit.context = 1_000_000.
-// Output stays at this project's existing 32_000 request cap, not the catalog's 384_000.
+import { ModelsDev } from '@opencode/core/models-dev'
+import { LayerNode } from '@opencode/util/effect/layer-node'
+import { Effect } from 'effect'
+
 export const APPROVED_MODELS = ["deepseek-v4.1-flash", "glm-5.3", "qwen3.8-flash"]
+
+// Read the installed SDK's provider catalog. Do not replace model capabilities
+// with a project output cap or silently fall back to the SDK's 32k default.
+// The bundled snapshot/cache works offline; no model/provider request is made.
+const catalog = await Effect.runPromise(Effect.gen(function* () {
+  const service = yield* ModelsDev.Service
+  return yield* service.get()
+}).pipe(Effect.provide(LayerNode.compile(ModelsDev.configured({ fetch: false })))))
+const models = catalog.find(provider => provider.info.id === 'alibaba-cn')?.models
 
 export function providerModels(modelID: string) {
   if (!APPROVED_MODELS.includes(modelID)) throw new Error("Unapproved runtime model")
-  // All three entries have a 1M context in the bundled alibaba-cn catalog.
-  // Keep the existing output cap; review model changes require explicit selection.
-  return Object.fromEntries(APPROVED_MODELS.map(id => [id,
-    { name: id, limit: { context: 1_000_000, output: 32_000 } },
-  ]))
+  return Object.fromEntries(APPROVED_MODELS.map(id => {
+    const model = models?.find(model => model.id === id)
+    if (!model?.limit.context || !model.limit.output) throw new Error(`SDK model capabilities missing: ${id}`)
+    return [id, { name: id, limit: { ...model.limit } }]
+  }))
 }

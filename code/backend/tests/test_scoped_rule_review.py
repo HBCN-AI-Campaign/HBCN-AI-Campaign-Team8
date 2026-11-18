@@ -65,6 +65,25 @@ class ScopedRuleReviewTests(unittest.TestCase):
         self.assertEqual([row['rule_id'] for row in selected], ['ONE', 'TWO', 'THREE'])
         self.assertEqual(retained, [])
 
+    def test_affected_button_retries_technical_failures_without_rerunning_business_findings(self):
+        self.old[0]['c1_review']['service_error'] = 'invalid_sdk_item'
+        self.old[1].update(status='fail', risk_level='high')
+        self.old[1]['c1_review']['status'] = 'fail'
+        with patch('app.business_review.service.input_fingerprint', return_value='same'):
+            scope = review_scope(self.previous, self.task, self.snapshot, review_mode='affected')
+        selected, retained = select_findings(deepcopy(self.old), self.previous, scope, self.snapshot, self.task)
+        self.assertEqual([row['finding_id'] for row in selected], ['ONE'])
+        self.assertEqual([row['finding_id'] for row in retained], ['TWO', 'THREE'])
+        self.assertEqual(retained[0]['status'], 'fail')
+
+    def test_explicit_instance_does_not_silently_include_other_failed_payment(self):
+        self.payment_peers()
+        self.old[1]['c1_review']['service_error'] = 'invalid_sdk_item'
+        selected, retained = select_findings(deepcopy(self.old), self.previous,
+            {'source_run_id': 9, 'finding_ids': ['ONE:PAY-A']}, self.snapshot, self.task)
+        self.assertEqual([row['finding_id'] for row in selected], ['ONE:PAY-A'])
+        self.assertEqual([row['finding_id'] for row in retained], ['ONE:PAY-B'])
+
     def payment_peers(self):
         self.old = [dict(finding_id='ONE:' + payment, rule_id='ONE', status='needs_review',
             transaction_scope={'payment_id': payment}, rule_revision=deepcopy(self.snapshot['rules']['ONE']),
