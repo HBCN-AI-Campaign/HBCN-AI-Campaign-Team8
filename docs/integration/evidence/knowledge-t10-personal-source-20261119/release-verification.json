@@ -1,0 +1,423 @@
+{
+  "provenance": {
+    "commit": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+    "checked_at": "2026-11-19T01:13:23.089025+00:00",
+    "free_bytes": 218165248,
+    "environments": {
+      "preview": {
+        "phase": "stage_ready",
+        "package_sha256": "0c38e72cace1eab14c7ac2b92cfb949ce806b32944f769f181c623a283066c5b",
+        "changed_packaged_files": [
+          "code/frontend/src/views/task-object/ReviewEvidenceTable.tsx"
+        ],
+        "build_strategy": "frontend-only; verified unchanged dependencies reused from same environment",
+        "dependency_origin_commit": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+        "reused_paths": {
+          ".venvs/backend": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/.venvs/backend",
+          ".venvs/rag-service": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/.venvs/rag-service",
+          "code/assistant-runtime/node_modules": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/assistant-runtime/node_modules"
+        },
+        "runtime_bundle_provenance": {
+          "origin_release": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4",
+          "bundle_sha256": "c09987fc9cfd6545b85d76a33acfdbd81d040c669e76a6b84497287040b5ad73",
+          "same_environment": true,
+          "unchanged_runtime_source_manifest_verified": true,
+          "rebuilt": false
+        },
+        "frontend_build_provenance": {
+          "kind": "single Linux build from this commit",
+          "origin_dependency_release": "/opt/hbcn/preview/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4",
+          "isolated_dependency_directory": "/var/lib/hbcn/preview/build/a33ee25ebc00d70b16491972e646ccbff3f2cc55/frontend-build/node_modules",
+          "old_dependency_bytes_unchanged": true,
+          "package_install_performed": false,
+          "VITE_PUBLIC_TRIAL_LOGIN": "true",
+          "base": "/"
+        },
+        "completed": [
+          "frontend_build",
+          "reused_backend_pip_check",
+          "reused_backend_imports",
+          "reused_rag_pip_check",
+          "reused_runtime_sdk_versions"
+        ],
+        "backup": "/var/backups/hbcn-preview/20261118T214617Z-release-a33ee25",
+        "current": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0
+      },
+      "develop": {
+        "phase": "stage_ready",
+        "package_sha256": "2d72d420d79ba2351d258fa6e602e3c22d22d668940e27f9896999d9c6120957",
+        "changed_packaged_files": [
+          "code/frontend/src/views/task-object/ReviewEvidenceTable.tsx"
+        ],
+        "build_strategy": "frontend-only; verified unchanged dependencies reused from same environment",
+        "dependency_origin_commit": "e9386382b09bf66da528d4f9bd9308674a4c73a4",
+        "reused_paths": {
+          ".venvs/backend": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/.venvs/backend",
+          ".venvs/rag-service": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/.venvs/rag-service",
+          "code/assistant-runtime/node_modules": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4/code/assistant-runtime/node_modules"
+        },
+        "runtime_bundle_provenance": {
+          "origin_release": "/opt/hbcn/develop/releases/e9386382b09bf66da528d4f9bd9308674a4c73a4",
+          "bundle_sha256": "7ef6d70a057f69091cefeffec71304eeda552ad8bc71a5b8efa5f6a1a258ec70",
+          "same_environment": true,
+          "unchanged_runtime_source_manifest_verified": true,
+          "rebuilt": false
+        },
+        "frontend_build_provenance": {
+          "kind": "copy of same-commit Linux frontend artifact",
+          "origin_release": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "VITE_PUBLIC_TRIAL_LOGIN": "true",
+          "base": "/",
+          "environment_specific_prefill_and_release_metadata_copied": false
+        },
+        "completed": [
+          "same_commit_frontend_artifact_copied",
+          "reused_backend_pip_check",
+          "reused_backend_imports",
+          "reused_rag_pip_check",
+          "reused_runtime_sdk_versions"
+        ],
+        "backup": "/var/backups/hbcn-develop/20261119T011027Z-release-a33ee25",
+        "current": "/opt/hbcn/develop/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0
+      }
+    }
+  },
+  "queues_after": {
+    "checked_at": "2026-11-19T09:13:02.635784+08:00",
+    "preview": {
+      "sha": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+      "business": {
+        "schema": "hbcn_business_preview",
+        "jobs": [],
+        "assistant_active": 0,
+        "public_submissions": [
+          {
+            "status": "published",
+            "count": 2
+          }
+        ]
+      },
+      "shared_rag": {
+        "schema": "hbcn_rag_preview",
+        "states": [
+          {
+            "state": "ready",
+            "count": 13
+          },
+          {
+            "state": "failed",
+            "count": 1
+          }
+        ]
+      }
+    },
+    "develop": {
+      "sha": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+      "business": {
+        "schema": "hbcn_business_develop",
+        "jobs": [],
+        "assistant_active": 0,
+        "public_submissions": [
+          {
+            "status": "published",
+            "count": 2
+          },
+          {
+            "status": "pending",
+            "count": 1
+          }
+        ]
+      },
+      "shared_rag": {
+        "schema": "hbcn_rag_develop",
+        "states": [
+          {
+            "state": "ready",
+            "count": 13
+          },
+          {
+            "state": "failed",
+            "count": 1
+          }
+        ]
+      }
+    }
+  },
+  "verification": {
+    "preview": {
+      "current": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+      "units": {
+        "api": {
+          "MainPID": "889490",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "889556",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "889460",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "889462",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "889464",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "preview",
+        "source_branch": "main",
+        "commit": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+        "deployed_at_utc": "2026-11-18T21:46:37.712390+00:00",
+        "components": {
+          "frontend": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "backend": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "worker": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "runtime": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "rag": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "rag_personal": "a33ee25ebc00d70b16491972e646ccbff3f2cc55"
+        },
+        "full_business_acceptance": false
+      },
+      "visible_tasks": [
+        "KB-P12-20261119",
+        "2026-0006",
+        "2026-0005",
+        "2026-0004",
+        "2026-0003",
+        "2026-0002"
+      ],
+      "role_logins": [
+        {
+          "label": "初审人 maker",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "复核人 checker",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "binding_matches": true,
+        "rules_pending": true,
+        "is_current": false
+      },
+      "runtime_budget_ms": 3600000,
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      },
+      "review_sources": {
+        "run_id": 31,
+        "citations": {
+          "rag_search": 31,
+          "pkulaw-law-search_search_law_articles": 9
+        }
+      }
+    },
+    "develop": {
+      "current": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+      "units": {
+        "api": {
+          "MainPID": "895349",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "895356",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "894692",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "894697",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "894700",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/a33ee25ebc00d70b16491972e646ccbff3f2cc55/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "develop",
+        "source_branch": "dev",
+        "commit": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+        "deployed_at_utc": "2026-11-19T01:10:50.041471+00:00",
+        "components": {
+          "frontend": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "backend": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "worker": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "runtime": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "rag": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+          "rag_personal": "a33ee25ebc00d70b16491972e646ccbff3f2cc55"
+        },
+        "full_business_acceptance": false
+      },
+      "visible_tasks": [
+        "2026-0004",
+        "2026-0003",
+        "2026-0002",
+        "2026-0001"
+      ],
+      "role_logins": [
+        {
+          "label": "业务经办人",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "审核人员",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "task_absent": true
+      },
+      "runtime_budget_ms": 3600000,
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      }
+    }
+  },
+  "preservation": {
+    "preview": {
+      "sha": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+      "activation_completed_at": "2026-11-19T05:46:44.156737+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 6,
+        "documents": 37,
+        "field_verifications": 4,
+        "business_review_runs": 14,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 11,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 87,
+        "rule_management_revisions": 118,
+        "assistant_rag_public_submissions": 2
+      },
+      "latest": [
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 7,
+          "latest_run": 22
+        },
+        {
+          "task_id": 8,
+          "latest_run": 31
+        },
+        {
+          "task_id": 9,
+          "latest_run": 32
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    },
+    "develop": {
+      "sha": "a33ee25ebc00d70b16491972e646ccbff3f2cc55",
+      "activation_completed_at": "2026-11-19T09:10:58.534230+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 4,
+        "documents": 31,
+        "field_verifications": 22,
+        "business_review_runs": 19,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 20,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 86,
+        "rule_management_revisions": 112,
+        "assistant_rag_public_submissions": 3
+      },
+      "latest": [
+        {
+          "task_id": 3,
+          "latest_run": 18
+        },
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 5,
+          "latest_run": 28
+        },
+        {
+          "task_id": 6,
+          "latest_run": 27
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    }
+  }
+}
