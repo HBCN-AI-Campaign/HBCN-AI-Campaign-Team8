@@ -13,6 +13,21 @@ import { documentUrl } from '@/utils'
 import { pdfTextLocation } from './pdfTextLocation'
 
 const SCROLL_MAX_HEIGHT = '72vh'
+const bundledCMaps = import.meta.glob<string>('/node_modules/pdfjs-dist/cmaps/*.bcmap', {
+  eager: true, query: '?url', import: 'default',
+})
+
+// Saved annotations can use non-embedded CJK fonts, including Latin text and
+// checkmarks. Resolve their character maps from this release's PDF.js assets.
+class BundledCMapReaderFactory {
+  async fetch({ name }: { name: string }) {
+    const url = bundledCMaps[`/node_modules/pdfjs-dist/cmaps/${name}.bcmap`]
+    if (!url) throw new Error(`PDF character map unavailable: ${name}`)
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`PDF character map load failed: ${response.status}`)
+    return { cMapData: new Uint8Array(await response.arrayBuffer()), isCompressed: true }
+  }
+}
 
 export interface ViewerDocument {
   doc_code: string
@@ -96,7 +111,9 @@ export default function PdfSourceViewer({
       const events = new EventBus()
       const options = {
         container, eventBus: events, abortSignal: lifetime.signal,
-        textLayerMode: 0, annotationMode: pdfjsLib.AnnotationMode.DISABLE,
+        // Include saved annotation/form appearances in the original's canvas,
+        // without enabling interactive form filling or annotation editing.
+        textLayerMode: 0, annotationMode: pdfjsLib.AnnotationMode.ENABLE,
         annotationEditorMode: pdfjsLib.AnnotationEditorType.DISABLE,
       }
       const engine = new PDFViewer(options)
@@ -128,6 +145,7 @@ export default function PdfSourceViewer({
       worker.bridge = pdfjsLib.PDFWorker.fromPort({ port: worker.port })
       task = pdfjsLib.getDocument({
         url, worker: worker.bridge,
+        CMapReaderFactory: BundledCMapReaderFactory, useWorkerFetch: false,
         httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
       })
       void task.promise.then(result => {
