@@ -13,6 +13,35 @@ class ParseError(RuntimeError):
     pass
 
 
+def normalize_native_bullets(page, text: str):
+    """Decode known Wingdings bullets only when every occurrence has font proof."""
+    wanted = {char for char in text if char in {'\uf09f', '\uf06c'}}
+    if not wanted:
+        return text, []
+    counts, fonts, rejected = {}, {}, set()
+
+    def inspect(value, _cm, _tm, font, _size):
+        name = str(font.get('/BaseFont', '')) if font else ''
+        family = name.lstrip('/').split('+')[-1].lower()
+        for char in value:
+            if char not in wanted:
+                continue
+            if family not in {'wingdings', 'wingdings-regular'}:
+                rejected.add(char)
+            counts[char] = counts.get(char, 0) + 1
+            fonts.setdefault(char, set()).add(name)
+
+    page.extract_text(visitor_text=inspect)
+    changes = []
+    for char in sorted(wanted):
+        if char in rejected or counts.get(char) != text.count(char):
+            continue
+        changes.append(dict(codepoint=f'U+{ord(char):04X}', replacement='•',
+                            occurrences=counts[char], fonts=sorted(fonts[char])))
+        text = text.replace(char, '•')
+    return text, changes
+
+
 class HtmlText(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -75,6 +104,7 @@ def extract_pages(filename: str, content: bytes, request_id: str | None = None) 
         total = 0
         for index, page in enumerate(document.pages):
             text = (page.extract_text() or "").strip()
+            text, symbol_normalizations = normalize_native_bullets(page, text)
             method = "native_pdf"
             if not text:
                 import pypdfium2
@@ -103,6 +133,8 @@ def extract_pages(filename: str, content: bytes, request_id: str | None = None) 
                 method = extraction["method"]
             if method == "native_pdf":
                 extraction = {"method": method, "review_reasons": []}
+                if symbol_normalizations:
+                    extraction['symbol_normalizations'] = symbol_normalizations
             total += len(text)
             if total > settings.RAG_MAX_TEXT_CHARS:
                 raise ParseError("文档文本超过处理上限，请拆分后上传")

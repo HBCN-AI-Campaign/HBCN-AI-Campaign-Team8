@@ -1,0 +1,44 @@
+{
+  "id": "N05-CROSS-REFERENCE-20261119",
+  "status": "frozen_code_and_offline_contract_not_model_acceptance",
+  "baseline": "108d47ece3920bcabce46281e4b661f99ed2109b",
+  "files": [
+    {
+      "path": "code/backend/app/assistant_business.py",
+      "sha256": "952e89d4a85cee2d5b456c66eda8fb5a32123b0583631ad76be3a383f5d54b2a"
+    },
+    {
+      "path": "code/backend/tests/test_assistant_business.py",
+      "sha256": "470392c7a8263bd96e5aa1e3a6a9bb2c3b14ca0ab51d98200409f85254b36478"
+    },
+    {
+      "path": "code/backend/tests/test_n05_cross_reference_context.py",
+      "sha256": "7c29debc7229ec040f1bad02a012648d9c949e2a45d9164a3250017225a9bb22"
+    },
+    {
+      "path": "docs/integration/N05-跨文件引用正文漏读-实现回执-20261119.md",
+      "sha256": "a578d87eb87b793c56984db3e509189259efd10f0ac31983b5fe8ab9773288ae"
+    }
+  ],
+  "evidence": {
+    "capture": "E:/HBCN_QA/n06-source-readonly-20261119/formal-task8-run31.private.json",
+    "capture_kind": "read_only_sql_and_cache_files",
+    "sha256": "d9f303e6def8938cf56a4d12afb186e5213055a7b38b8a71a0d7beaec2578a9d",
+    "task_id": 8,
+    "run_id": 31,
+    "body_present": true,
+    "api_projection": "publisher read-only GET pending, not falsely claimed",
+    "historical_request": "complete original SDK request unavailable; no claim it was byte-replayed"
+  },
+  "validation": {
+    "command": "BUSINESS_EXECUTION_MODE=isolated_test .venv/Scripts/python.exe -m unittest tests.test_n05_cross_reference_context tests.test_assistant_business.BusinessTransportTests.test_rule_prompt_separates_applicability_from_missing_external_verification -v",
+    "tests": 2,
+    "subcases": "same and different invoice identifier preserved",
+    "failures": 0,
+    "diff_check": 0,
+    "model_calls": 0,
+    "ocr_calls": 0,
+    "business_writes": 0
+  },
+  "final_acceptance": "Observe current group contract body and invoice reference in the coordinated single fresh formal review; preserve NA, manual links, true mismatches and history; no separate paid R24 rerun"
+}

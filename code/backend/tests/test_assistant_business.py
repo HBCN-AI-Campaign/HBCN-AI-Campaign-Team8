@@ -372,6 +372,10 @@ class BusinessTransportTests(unittest.TestCase):
         self.assertIn("the original rule result is a reference, not a required conclusion", sent["instructions"])
         self.assertIn("explicit rule-and-fact basis for inapplicability", sent["instructions"])
         self.assertIn("needs_review, not not_applicable", sent["instructions"])
+        self.assertIn("body text of the current group's relevant documents", sent["instructions"])
+        self.assertIn("An NA or blank reference in one document does not establish", sent["instructions"])
+        self.assertIn("different document types need not share their own identifiers", sent["instructions"])
+        self.assertIn("Unread or unavailable relevant text is not evidence", sent["instructions"])
         self.assertIn("do not hide hard contradictions or invent evidence", sent["instructions"])
         self.assertEqual([item["status"] for item in result["items"]], ["needs_review", "not_applicable"])
 

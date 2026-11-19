@@ -1,0 +1,156 @@
+{
+  "kind": "N04_local_frozen_not_online_completed",
+  "ocr_pages": 0,
+  "new_page_chunks": 16,
+  "characters": 6219,
+  "package_sha256": "f4291efdcf72f58da9aa22874baa2b2ed80807889d7f13c5c08fc21811d2ed35",
+  "file_sha256": {
+    "code/rag-service/app/parsing.py": "e23d630522cfe6d511974434bba412fd61b22eb2e580ed865466b5940d0ee505",
+    "code/rag-service/tests/test_native_bullet_normalization.py": "987ebb586c5435950f5b78a02c1144a0f3b652dfb54c76e4c6e8cd8c2def2419"
+  },
+  "documents": [
+    {
+      "t16_id": "T16-07",
+      "document_id": "1f512f01-90a7-4f05-8521-f03a653c4a70",
+      "source_sha256": "d8453612cd1dcc58cfbe2445d7761f271196bfec1f58323755515fd29d5d7f64",
+      "expected_parsed_sha256": "6e181968fdd83eb51ad1d08bf1cd30a555dba13b6fba10608060b03d409e0b34",
+      "expected_report_sha256": "4af70ed19c0f5df87dd3712cdef1a9e6d2e094122ddd756c123cd5fa1f2c2b67",
+      "edits": [
+        {
+          "page": 17,
+          "unit_index": 16,
+          "before_text_sha256": "7fa94050d5eec5c65891f03292a5530a40f6d0f43b38d3c5559ed291ee65ce57",
+          "normalizations": [
+            {
+              "codepoint": "U+F09F",
+              "replacement": "•",
+              "occurrences": 2,
+              "fonts": [
+                "/BCDLEE+Wingdings-Regular"
+              ]
+            }
+          ],
+          "chunk_count": 4
+        }
+      ]
+    },
+    {
+      "t16_id": "T16-14",
+      "document_id": "127b789e-27fa-46a6-be90-1057ada7ee4a",
+      "source_sha256": "ccda4a8910c80f33dfaf55ef527adc51f09594ad0919e14d079d280f5e6e33a4",
+      "expected_parsed_sha256": "60e05352e2917094afff0b9e9d0b9748f97a5736e945375d707fff92610ffff8",
+      "expected_report_sha256": "18a030da498412a908cbc32e7f8030ebcef5b6f4c2663c9f1fad8962a6c8efeb",
+      "edits": [
+        {
+          "page": 23,
+          "unit_index": 22,
+          "before_text_sha256": "b3d4ad34b6f9e1a09279fa8b7ed18c5dfd7f023b8f9385f1d4bcb7a3b8c461c5",
+          "normalizations": [
+            {
+              "codepoint": "U+F09F",
+              "replacement": "•",
+              "occurrences": 3,
+              "fonts": [
+                "/BCDNEE+Wingdings-Regular"
+              ]
+            }
+          ],
+          "chunk_count": 3
+        },
+        {
+          "page": 24,
+          "unit_index": 23,
+          "before_text_sha256": "b78bf3d43f82d08c5dfe407c1e3310772bf2a6780448f59a64216c3b307875ca",
+          "normalizations": [
+            {
+              "codepoint": "U+F09F",
+              "replacement": "•",
+              "occurrences": 3,
+              "fonts": [
+                "/BCDNEE+Wingdings-Regular"
+              ]
+            }
+          ],
+          "chunk_count": 2
+        }
+      ]
+    },
+    {
+      "t16_id": "T16-17",
+      "document_id": "42540bb2-d8b5-45db-acc1-bbe652228002",
+      "source_sha256": "72b8856765d7f42ca5f43123d1de16f2276f7ed0a263c30480dd60865c97f23c",
+      "expected_parsed_sha256": "ffa6a68dddfd17d64499d627f256ab03c424013b4af94d0321f7fc551e93e2fa",
+      "expected_report_sha256": "aad184f925eadd98cec7d459941b7f0d40264eb9bc88f8ba6145d89ac230a21f",
+      "edits": [
+        {
+          "page": 1,
+          "unit_index": 0,
+          "before_text_sha256": "d20a1ac331d3834239365aa16cc3b4b50de3cc5cedbae0674b37a6fdfb2c9f6e",
+          "normalizations": [
+            {
+              "codepoint": "U+F06C",
+              "replacement": "•",
+              "occurrences": 3,
+              "fonts": [
+                "/VVRVIF+Wingdings-Regular"
+              ]
+            }
+          ],
+          "chunk_count": 3
+        }
+      ]
+    },
+    {
+      "t16_id": "T16-20",
+      "document_id": "d73d6965-c376-4027-b45e-096c1f69c622",
+      "source_sha256": "a4a476be544ec2cbcac9e7d6d372de2e79ad570c1f7a96708083a6e7562087c5",
+      "expected_parsed_sha256": "c6063ba2f34ec23680d2d4599d75d2dde6e82e2de3aaad50b0fe724582d9f850",
+      "expected_report_sha256": "51ecf0021cae352530e028f744d1bf1c6bfe769b875ad4da3025b803b77d2215",
+      "edits": [
+        {
+          "page": 2,
+          "unit_index": 1,
+          "before_text_sha256": "8ac857b900c831bc3be6995796926ed2d936563a7620d42b2ffe7911ed7204c2",
+          "normalizations": [
+            {
+              "codepoint": "U+F06C",
+              "replacement": "•",
+              "occurrences": 5,
+              "fonts": [
+                "/SYUSUI+Wingdings-Regular"
+              ]
+            }
+          ],
+          "chunk_count": 1
+        },
+        {
+          "page": 3,
+          "unit_index": 2,
+          "before_text_sha256": "b5fbff9985bd01e00613dbbdaf92e0227d55b9d8d9e9e1db11df219d6394a54c",
+          "normalizations": [
+            {
+              "codepoint": "U+F06C",
+              "replacement": "•",
+              "occurrences": 7,
+              "fonts": [
+                "/SYUSUI+Wingdings-Regular"
+              ]
+            }
+          ],
+          "chunk_count": 3
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "new_bullet_tests": 3,
+    "existing_document_quality_tests": 8,
+    "failures": 0,
+    "legacy_pdf_layout_head_same": {
+      "total": 7,
+      "failures": 1,
+      "errors": 3
+    }
+  },
+  "online_status": "not_written_pending_publisher_controlled_window"
+}
