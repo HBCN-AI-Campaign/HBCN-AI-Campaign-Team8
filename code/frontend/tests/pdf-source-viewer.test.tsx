@@ -8,9 +8,10 @@ import * as pdfjsLib from 'pdfjs-dist'
 const destroyMock = vi.fn()
 const pdfDocument = { numPages: 3, getPage: vi.fn(), destroy: destroyMock }
 const attachments = vi.fn()
+const viewerOptions = vi.fn()
 
 vi.mock('pdfjs-dist', () => ({
-  AnnotationMode: { DISABLE: 0 },
+  AnnotationMode: { DISABLE: 0, ENABLE: 1, ENABLE_FORMS: 2 },
   AnnotationEditorType: { DISABLE: -1 },
   PDFWorker: class { static fromPort() { return new this() }; destroy() {} },
   getDocument: vi.fn(() => ({ promise: Promise.resolve(pdfDocument) })),
@@ -31,6 +32,7 @@ vi.mock('pdfjs-dist/web/pdf_viewer.mjs', () => {
     pagesPromise: Promise<void> | null = null
     private root: HTMLElement
     constructor(private options: { container: HTMLElement; eventBus: EventBus }) {
+      viewerOptions(options)
       this.root = options.container.firstElementChild as HTMLElement
     }
     setDocument(doc: { numPages: number } | null) {
@@ -114,6 +116,28 @@ describe('PdfSourceViewer', () => {
     vi.mocked(pdfjsLib.getDocument).mockClear()
     destroyMock.mockClear()
     attachments.mockClear()
+    viewerOptions.mockClear()
+  })
+
+  it('renders saved annotation and form appearances while keeping form filling and annotation editing disabled', async () => {
+    renderViewer()
+    await waitFor(() => expect(attachments).toHaveBeenCalledWith(pdfDocument))
+    expect(viewerOptions).toHaveBeenLastCalledWith(expect.objectContaining({
+      annotationMode: pdfjsLib.AnnotationMode.ENABLE,
+      annotationEditorMode: pdfjsLib.AnnotationEditorType.DISABLE,
+    }))
+    const loadingOptions = vi.mocked(pdfjsLib.getDocument).mock.calls[0][0] as {
+      useWorkerFetch: boolean
+      CMapReaderFactory: new () => { fetch(input: { name: string }): Promise<{ cMapData: Uint8Array; isCompressed: boolean }> }
+    }
+    expect(loadingOptions.useWorkerFetch).toBe(false)
+    const fetchMap = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Uint8Array([1, 2, 3])))
+    try {
+      const map = await new loadingOptions.CMapReaderFactory().fetch({ name: 'UniGB-UCS2-H' })
+      expect(fetchMap.mock.calls[0][0]).toMatch(/UniGB-UCS2-H.*bcmap/)
+      expect(map).toEqual({ cMapData: new Uint8Array([1, 2, 3]), isCompressed: true })
+    } finally { fetchMap.mockRestore() }
+    expect(await screen.findByLabelText('原文位置')).toBeTruthy()
   })
 
   it('shows an error for an old demo path without loading a substitute PDF', async () => {
