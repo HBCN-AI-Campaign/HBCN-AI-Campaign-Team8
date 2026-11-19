@@ -69,10 +69,7 @@ def _text_offsets(text):
     chars, offsets = [], []
     for index, char in enumerate(text):
         for visible in unicodedata.normalize('NFKC', char).casefold():
-            if visible.isspace():
-                if chars and chars[-1] != ' ':
-                    chars.append(' '); offsets.append(index)
-            else:
+            if not visible.isspace():
                 chars.append(visible); offsets.append(index)
     return ''.join(chars).rstrip(), offsets
 
@@ -163,6 +160,23 @@ def page_sources(pages, identity=None):
     return [source for page in pages or [] if isinstance(page, dict) and same_original(page)
             for source in page.get('blocks') or [] if isinstance(source, dict)
             and source.get('page') == page.get('page') and same_original(source)]
+
+
+def cell_source_catalog(document):
+    """Expose actual cell identities for model selection, without dense polygons."""
+    rows=[]
+    for source in page_sources(document.get('ocr_text_pages'),document):
+        geometry=source.get('source_geometry') or {}
+        if geometry.get('version')!='textin-geometry/1':
+            continue
+        for cell in geometry.get('cells') or []:
+            if cell.get('cell_id') and isinstance(cell.get('text'),str):
+                rows.append(dict(doc_code=document.get('doc_code'),
+                    source_sha256=document.get('source_sha256'),page=source['page'],
+                    block_id=source.get('block_id'),element_id=geometry.get('element_id'),
+                    **{key:deepcopy(cell[key]) for key in
+                       ('cell_id','text','row','col','row_span','col_span') if key in cell}))
+    return rows
 
 
 def without_character_geometry(value):

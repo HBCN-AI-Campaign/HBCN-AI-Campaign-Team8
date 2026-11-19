@@ -1,0 +1,78 @@
+{
+  "id": "T12",
+  "title": "Selected-field refresh and source-location binding",
+  "branch": "lfc",
+  "status": "frozen_for_handoff",
+  "scope": [
+    "Normal refresh API, execution queue, selected-field SDK resolution and field-only persistence.",
+    "Whitespace-equivalent source quote mapping and selected OCR-cell identity exposure for evidence binding."
+  ],
+  "field_refresh_contract": {
+    "method": "POST",
+    "path": "/api/tasks/{task_code}/refresh-parsing",
+    "query": {
+      "document_id": "one document in the task",
+      "field_keys": "repeat once per selected field",
+      "fields_only": true
+    },
+    "example": "/api/tasks/{task_code}/refresh-parsing?document_id=54&field_keys=payee_bank_code&field_keys=amount&fields_only=true",
+    "effect": "Reuse the bound parse receipt, force only selected SDK field items, persist selected field values with their normal audit, and mark an existing review stale without creating or updating a review run."
+  },
+  "source_location_change": {
+    "effect": "Ignore whitespace layout differences when mapping quote offsets while retaining raw character offsets; expose actual OCR cell ids and text to field resolution without sending dense character polygons.",
+    "api_or_model_call": false
+  },
+  "boundaries": {
+    "default_refresh_behavior_changed": false,
+    "ocr_calls": 0,
+    "visual_model_calls": 0,
+    "full_document_field_resolution": false,
+    "automatic_business_review": false,
+    "real_sdk_calls": 0,
+    "selected_test_field": "FOL:commitment"
+  },
+  "verification": {
+    "field_refresh_command": "BUSINESS_EXECUTION_MODE=isolated_test DATABASE_URL=sqlite:///:memory: python -m unittest tests.test_field_refresh_execution_wiring tests.test_parsing_supplement_receipt_identity -q",
+    "field_refresh_result": "18 tests passed; this result is recorded from the completed run and was not rerun for this freeze.",
+    "python_compile": "passed for tasks.py, execution.py, parsing_refresh.py, pipeline.py",
+    "openapi": "passed; document_id, field_keys and fields_only appear as query parameters",
+    "diff_check": "passed",
+    "source_location_command": "BUSINESS_EXECUTION_MODE=isolated_test DATABASE_URL=sqlite:///:memory: python -m unittest tests.test_t12_actual_quote_binding -q",
+    "source_location_result": "7 tests passed; separate from the 18 field-refresh tests.",
+    "live_calls": "No OCR, visual model, SDK, business review, deployment or upload was run."
+  },
+  "files": [
+    {
+      "path": "code/backend/app/routers/tasks.py",
+      "sha256": "a88c0b883787cd543faeb55f94d31db6c3293fc66baf278f8ef26da28954ecfa"
+    },
+    {
+      "path": "code/backend/app/business_review/execution.py",
+      "sha256": "dcd177da9c6a2ec4cea9dd089d8a11108555aed2edfcae3bc88fe315536b3de3"
+    },
+    {
+      "path": "code/backend/app/business_review/parsing_refresh.py",
+      "sha256": "2c4b62a58ab7371a9c21589bcff13a7769d448b68a74bcaf7a28c752a43970e1"
+    },
+    {
+      "path": "code/backend/app/parsing/pipeline.py",
+      "sha256": "c9157eda6684a09702d09d834df40f4ed82be675f297952e2d852ddda357a590"
+    },
+    {
+      "path": "code/backend/app/parsing/source_geometry.py",
+      "sha256": "6e9b32f4afcab4c3f26f3d961ae8c90c8896405330fb5325fd584f7111b7586b"
+    },
+    {
+      "path": "code/backend/tests/test_field_refresh_execution_wiring.py",
+      "sha256": "9c323ab5319f1f8f1748fb20a6d25613461bc85cf612b702deb969965b3e2ae1"
+    },
+    {
+      "path": "code/backend/tests/test_parsing_supplement_receipt_identity.py",
+      "sha256": "c3aac4ab50dffe1019db5c733e7fe5f8c38282aac706e758c8c82ac4d4541454"
+    },
+    {
+      "path": "code/backend/tests/test_t12_actual_quote_binding.py",
+      "sha256": "c1051b4db2b2302d1a9d0c0e7c560424cbc0364c41f81c052fc4948fc3d2ee1b"
+    }
+  ]
+}

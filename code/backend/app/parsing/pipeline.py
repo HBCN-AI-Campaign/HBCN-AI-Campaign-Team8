@@ -932,7 +932,7 @@ def _bind_evidence_locations(document, evidence_refs, *, reuse=False):
         text=item.get('text') or item.get('quote')
         quote=_citation_quote(text) if isinstance(text,str) else ''
         matching=[span for span in spans if type(page) is int and page==span[0] and
-                  quote.replace('\0','').strip() and quote in span[1]]
+                  quote.replace('\0','').strip() and quote.replace(' ','') in span[1].replace(' ','')]
         supported=bool(matching) and item.get('doc_code',document.get('doc_code'))==document.get('doc_code')
         if reported_source.get('page') is not None and reported_source['page']!=page:
             supported=False
@@ -950,7 +950,14 @@ def _bind_evidence_locations(document, evidence_refs, *, reuse=False):
         same_original=all(selector.get(key,document.get(key))==document.get(key)
                           for key in ('source_sha256','doc_code','doc_id','pdf_file'))
         has_sha=isinstance(document.get('source_sha256'),str) and bool(re.fullmatch(r'[0-9a-fA-F]{64}',document['source_sha256']))
-        location=(locate_quote(sources,text,page,selector) if supported and same_original and has_sha else None)
+        location=(locate_quote(sources,text,page,selector) if same_original and has_sha and
+                  (reported_source.get('page') is None or reported_source['page']==page) else None)
+        # Original cell characters can establish a quote whose layout whitespace
+        # differs from the outer HTML text. This never compares working values.
+        supported=same_original and (supported or bool(location))
+        item['citation_status']='verified' if supported else 'unverified'
+        if supported:
+            item['citation_note']='已匹配原件同页引文；仅核实文字来源，不代表业务结论已核实'
         box_supported=box_supported and same_original
         # Locator claims cannot survive as authoritative provenance by themselves.
         location_keys=('block_id','element_id','cell_id','text_range','precision','source_sha256')
@@ -984,9 +991,16 @@ def _set_field_evidence_locations(field, refs, document):
                   type(ref.get('page')) is int and ref['page']>=1 and
                   (not document.get('page_count') or ref['page']<=document['page_count'])),None)
     source={k:deepcopy(v) for k,v in (field.get('source') or {}).items() if k not in
-        {'page','bbox','element_id','cell_id','text_range','precision'}}
+        {'page','bbox','block_id','element_id','cell_id','text_range','precision','source_sha256'}}
     if located:source.update({k:deepcopy(located[k]) for k in
         ('page','bbox','block_id','element_id','cell_id','text_range','precision','source_sha256') if k in located})
+    else:
+        page_ref=next((ref for ref in refs if ref.get('citation_status')=='verified' and
+                       type(ref.get('page')) is int and ref['page']>=1 and
+                       (not document.get('page_count') or ref['page']<=document['page_count'])),None)
+        if page_ref:
+            source.update(page=page_ref['page'],bbox=None,precision='page',
+                          source_sha256=document.get('source_sha256'))
     field['source']=source or None
     field['location_status']='available' if located else 'unavailable'
     field['scope']={'pages':sorted({ref['page'] for ref in refs
@@ -1150,7 +1164,7 @@ def _field_source_input(field):
     return source
 
 
-def _prefill_unresolved_candidates(document, prior_fields=None):
+def _prefill_unresolved_candidates(document, prior_fields=None, field_keys=None):
     """Carry the table forward with the best candidate while keeping it unverified.
 
     Policy (AGENTS.md 2026-10-26): a usable candidate must not be blocked by a
@@ -1168,6 +1182,8 @@ def _prefill_unresolved_candidates(document, prior_fields=None):
     for definition in rule_field_catalog(document.get('type_code')):
         specs.setdefault(definition['rule_field'],{**definition,'key':definition['rule_field']})
     for field in document.get('fields') or []:
+        if field_keys is not None and field.get('key') not in field_keys:
+            continue
         if field.get('resolution_error') and field.get('ai_resolution'):
             continue
         if field.get('value') not in (None,'',[]):
@@ -1234,7 +1250,8 @@ def _prefill_unresolved_candidates(document, prior_fields=None):
     return filled
 
 
-def resolve_parse_fields(result, runner=None, *, progress=None):
+def resolve_parse_fields(result, runner=None, *, progress=None, field_keys=None,
+                          force_field_keys=None, allow_visual=True):
     """Resolve independent document field groups in one four-worker phase.
 
     Each existing request contains one complete document and unchanged field
@@ -1242,8 +1259,11 @@ def resolve_parse_fields(result, runner=None, *, progress=None):
     merges results, traces and progress after each worker returns.
     """
     documents=(result or {}).get('documents') or []
+    selected_keys=None if field_keys is None else set(field_keys)
+    forced_keys=set(force_field_keys or ())
     if len(documents)<2:
-        return _resolve_parse_fields_serial(result,runner)
+        return _resolve_parse_fields_serial(result,runner,field_keys=selected_keys,
+            force_field_keys=forced_keys,allow_visual=allow_visual)
     from .parallel import run_phase
     base=deepcopy(result)
     prior_trace=deepcopy((base.get('field_resolution') or {}).get('model_trace') or [])
@@ -1262,7 +1282,8 @@ def resolve_parse_fields(result, runner=None, *, progress=None):
             try:return callback(operation,request)
             finally:calls.append(dict(items=len(request.get('items') or []),seconds=round(time.perf_counter()-started,6)))
         try:
-            part=_resolve_parse_fields_serial(payload,execute)
+            part=_resolve_parse_fields_serial(payload,execute,field_keys=selected_keys,
+                force_field_keys=forced_keys,allow_visual=allow_visual)
         except Exception as exc:
             # A document-local preparation/projection failure must not discard
             # the other groups or replace this file's original working values.
@@ -1300,7 +1321,8 @@ def resolve_parse_fields(result, runner=None, *, progress=None):
     return base
 
 
-def _resolve_parse_fields_serial(result, runner=None):
+def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
+                                 force_field_keys=None, allow_visual=True):
     """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
 
     Inject runner for offline contract tests. The default lazily uses the shared
@@ -1311,6 +1333,7 @@ def _resolve_parse_fields_serial(result, runner=None):
     from .rule_fields import rule_field_catalog
     from .source_context import field_source_context
     output=deepcopy(result or {})
+    forced_keys=set(force_field_keys or ())
     traces=deepcopy((output.get('field_resolution') or {}).get('model_trace') or []);errors=[];visual_decisions=[]
     prior_fields={}
     for document in output.get('documents') or []:
@@ -1338,9 +1361,10 @@ def _resolve_parse_fields_serial(result, runner=None):
         pending={};redeciding=set()
         for field in document.get('fields') or []:
             key=field['key']
+            if field_keys is not None and key not in field_keys:continue
             if field.get('value_origin')=='human':continue
             identity=f"{document['doc_code']}:{key}"
-            if has_field_resolution(field,definitions.get(key),document):
+            if key not in forced_keys and has_field_resolution(field,definitions.get(key),document):
                 decision=field.get('ai_resolution')
                 refs=(decision if isinstance(decision,dict) else field).get('evidence_refs') or []
                 if (not refs and not (field.get('scope') or {}).get('pages') and
@@ -1350,7 +1374,7 @@ def _resolve_parse_fields_serial(result, runner=None):
                 _set_field_evidence_locations(field,refs,document)
                 if isinstance(decision,dict):decision['evidence_refs']=deepcopy(refs)
                 continue
-            if (field.get('value') is not None and field.get('status')=='accepted' and
+            if key not in forced_keys and (field.get('value') is not None and field.get('status')=='accepted' and
                     field.get('method')=='code_mapping' and field.get('adoption_basis')!='high_score_literal'
                     and not field.get('selective_visual')):
                 field.setdefault('value_origin','code' if field.get('method')=='code_mapping' else 'unknown')
@@ -1358,7 +1382,7 @@ def _resolve_parse_fields_serial(result, runner=None):
             if key in definitions:
                 identity=f"{document['doc_code']}:{key}"
                 pending[identity]=(field,definitions[key])
-                if field.get('ai_resolution') or field.get('ai_resolution_applied'):
+                if key in forced_keys or field.get('ai_resolution') or field.get('ai_resolution_applied'):
                     redeciding.add(identity)
         if not pending:
             _project_document_fields(document)
@@ -1371,6 +1395,8 @@ def _resolve_parse_fields_serial(result, runner=None):
                            'exception_type':type(exc).__name__})
         request_document=deepcopy(document)
         request_document=without_character_geometry(request_document)
+        from .source_geometry import cell_source_catalog
+        request_document['ocr_cell_sources']=cell_source_catalog(document)
         # Non-field visual facts belong to later document review, not a changed
         # fixed-field SDK request or its retained decision basis.
         request_document.pop('visual_observations',None)
@@ -1408,7 +1434,7 @@ def _resolve_parse_fields_serial(result, runner=None):
             for identity,(field,definition) in pending.items():
                 visual=field.get('selective_visual') or {}
                 decision=field.get('visual_field_resolution') or {}
-                if (definition.get('visual_context')=='selection_group' and visual.get('status')=='completed'
+                if (allow_visual and definition.get('visual_context')=='selection_group' and visual.get('status')=='completed'
                     and decision.get('input_sha256')==visual.get('input_sha256')
                     and decision.get('source_sha256')==document.get('source_sha256')
                     and (decision.get('item') or {}).get('id')==identity):
@@ -1494,7 +1520,7 @@ def _resolve_parse_fields_serial(result, runner=None):
     # Final pass: whatever AI could not confirm but still has a usable candidate is
     # prefilled as an unverified working value so review can continue downstream.
     for document in output.get('documents') or []:
-        _prefill_unresolved_candidates(document,prior_fields)
+        _prefill_unresolved_candidates(document,prior_fields,field_keys)
     output['field_resolution']={'model_trace':traces,'errors':errors,'visual_decision_ids':visual_decisions}
     return output
 

@@ -125,7 +125,8 @@ def _native_source_pages(bound, document, pending):
     return native, issues
 
 
-def _resolve_cached_result(task, result, task_version, runner=None, document_id=None, document_ids=None):
+def _resolve_cached_result(task, result, task_version, runner=None, document_id=None, document_ids=None,
+                           field_keys=None):
     """Resolve unfinished cached fields through the existing SDK; never rerun OCR."""
     from ..parsing.pipeline import has_field_resolution, resolve_parse_fields, field_resolution_definitions
     from ..parsing.selective_visual import refresh_visual_sources
@@ -136,6 +137,7 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
                  and (document_ids is None or doc.id in document_ids)}
     source_errors = [deepcopy(error) for error in (result.get('field_resolution') or {}).get('errors') or []
                      if error.get('code') == 'SOURCE_BINDING_MISMATCH']
+    selected_keys = None if field_keys is None else set(field_keys)
     for document in output.get("documents") or []:
         bound = task_docs.get(document.get("doc_code"))
         if bound is None:
@@ -162,6 +164,8 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
                 document.setdefault('fields', []).append({**deepcopy(completed), 'key': key})
         for machine in document.get("fields") or []:
             key = machine.get("key")
+            if selected_keys is not None and key not in selected_keys:
+                continue
             completed = (current.get(key) or {}).get('machine') or {}
             # A successful visual read survives a later SDK failure too: reuse
             # its sources, while retaining the old working value and audit.
@@ -179,7 +183,7 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
                 reusable = has_field_resolution({**completed, **source}, definitions.get(key), document)
                 machine.clear()
                 machine.update(deepcopy(completed), key=key)
-                if not reusable:
+                if key in (selected_keys or ()) or not reusable:
                     # The receipt supplies pre-SDK source evidence; the previous
                     # decision remains history and is excluded from the request.
                     machine.update(source)
@@ -188,16 +192,19 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
             elif completed.get('selective_visual') or completed.get('selective_visual_attempt'):
                 machine.update({name: deepcopy(completed[name]) for name in
                     ('candidates', 'row_results', 'table_scope', 'selective_visual', 'selective_visual_attempt', 'visual_field_resolution') if name in completed})
-        failures = refresh_visual_sources(bound, document, definitions, protected)
+        failures = ({} if selected_keys is not None else
+                    refresh_visual_sources(bound, document, definitions, protected))
         fatal = [error for error in failures.values() if error['code'] == 'SOURCE_BINDING_MISMATCH']
         if fatal:
             source_errors.extend({**error, 'doc_code': document['doc_code']} for error in fatal)
             continue
         pending = [field for field in document.get('fields') or []
-                   if field['key'] in definitions and field.get('value_origin') != 'human'
-                   and not has_field_resolution(field, definitions[field['key']], document)
+                   if field['key'] in definitions and (selected_keys is None or field['key'] in selected_keys)
+                   and field.get('value_origin') != 'human'
+                   and (selected_keys is not None or not has_field_resolution(field, definitions[field['key']], document))
                    and not (field.get('value') is not None and field.get('status') == 'accepted'
                             and field.get('method') == 'code_mapping'
+                            and field['key'] not in (selected_keys or ())
                             and not field.get('selective_visual')
                             and field.get('adoption_basis') != 'high_score_literal')]
         if pending:
@@ -237,7 +244,8 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
     # This response describes this refresh's calls. Historical parse traces
     # remain in the original receipt, not in the new attempt's call list.
     output['field_resolution'] = {'model_trace': [], 'errors': []}
-    resolved = resolve_parse_fields(output, runner=tracked_runner)
+    resolved = resolve_parse_fields(output, runner=tracked_runner, field_keys=field_keys,
+        force_field_keys=field_keys, allow_visual=field_keys is None)
     resolved['field_resolution']['errors'].extend(source_errors)
     resolution = resolved.setdefault('field_resolution', {})
     # Completed image-model decisions use the same apply/audit seam without a
@@ -251,6 +259,10 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
         for document in resolved.get('documents') or [] for field in document.get('fields') or []
         if f"{document['doc_code']}:{field['key']}" in returned - failed
         and field.get('ai_resolution_applied') and field.get('value_origin') == 'ai']
+    if selected_keys is not None:
+        for document in resolved.get('documents') or []:
+            document['fields'] = [field for field in document.get('fields') or []
+                                  if field.get('key') in selected_keys]
     return resolved
 
 
@@ -441,8 +453,73 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
     return changed
 
 
+def prepare_field_refresh_snapshot(db, task):
+    """Freeze the existing task inputs without starting a review or changing status."""
+    from types import SimpleNamespace
+    from .. import models
+    from .service import eager_load_verifications, input_fingerprint, latest_review_run, lock_task_inputs
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise ValueError('已归档任务不能刷新解析字段')
+    eager_load_verifications(db, task)
+
+    def snapshot(row):
+        return SimpleNamespace(**{column.key: deepcopy(getattr(row, column.key))
+                                  for column in row.__table__.columns})
+
+    detached = snapshot(task)
+    detached.documents = []
+    for document in task.documents:
+        copied = snapshot(document)
+        copied.field_verifications = [snapshot(item) for item in document.field_verifications]
+        detached.documents.append(copied)
+    current = latest_review_run(db, task.id)
+    previous = snapshot(current) if current else None
+    digest = input_fingerprint(detached)
+    db.commit()
+    return detached, digest, previous
+
+
+def persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed, *, execution_id=None):
+    """Save only selected cached field decisions; keep the prior review untouched."""
+    from .. import models
+    from .service import input_fingerprint, latest_review_run, lock_task_inputs
+    task = lock_task_inputs(db, db.get(models.ReviewTask, snapshot.id))
+    current = latest_review_run(db, task.id)
+    if (task.status == models.TaskStatus.COMPLETED or input_fingerprint(task) != digest
+            or (current.id if current else None) != (previous.id if previous else None)):
+        db.rollback()
+        raise ValueError('材料或审核版本已更新；本次字段结果未写回')
+    if execution_id:
+        from ..execution.service import assert_current_execution
+        assert_current_execution(db)
+    saved_by_id = {document.id: document for document in task.documents}
+    changed_ids = set(refreshed.get('scope', {}).get('document_ids') or [])
+    for document in snapshot.documents:
+        if document.id not in changed_ids:
+            continue
+        saved = saved_by_id[document.id]
+        fields = deepcopy(document.fields or {})
+        for key in ('_field_edits', '_field_verification_bindings'):
+            if key in (saved.fields or {}):
+                fields[key] = deepcopy(saved.fields[key])
+        saved.fields = fields
+        saved.field_sources = deepcopy(document.field_sources or {})
+    changed_documents = refreshed.get('changed_documents') or []
+    if changed_documents:
+        from .pending_changes import record_input_change
+        record_input_change(db, task, actor_id, {'kind': 'fields',
+            'doc_codes': changed_documents, 'field_keys': refreshed.get('scope', {}).get('field_keys') or [],
+            'parse_document_ids': []})
+        if current is not None:
+            db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=actor_id,
+                action='resolve_fields_ai', reason='显式整理指定识别字段；未自动重审',
+                detail=deepcopy(refreshed.get('field_resolution') or {})))
+    return task, current
+
+
 def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None, document_id=None,
-                           document_ids=None):
+                           document_ids=None, field_keys=None):
     """Refresh cached decisions; optional SDK field resolution never invokes OCR."""
     from .service import input_fingerprint
     results, changed = {}, []
@@ -450,9 +527,19 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                  and (document_ids is None or doc.id in document_ids)]
     if document_id is not None and not documents:
         raise ValueError('单据不属于当前任务')
+    if field_keys is not None:
+        if document_id is None or document_ids is not None or not documents or not field_keys:
+            raise ValueError('单字段刷新必须指定单据和字段')
+        from ..parsing.pipeline import field_resolution_definitions
+        definitions = field_resolution_definitions(getattr(documents[0].type_code, 'value', documents[0].type_code))
+        unknown = set(field_keys) - set(definitions)
+        if unknown:
+            raise ValueError('选择的字段不属于当前单据')
     scope = {'mode': 'document' if document_id is not None or document_ids is not None else 'task',
              'document_ids': [doc.id for doc in documents],
              'doc_codes': [doc.doc_code for doc in documents]}
+    if field_keys is not None:
+        scope['field_keys'] = sorted(set(field_keys))
     task_version = input_fingerprint(task)
     for doc in documents:
         original = (doc.fields or {}).get("_parsing") or {}
@@ -486,7 +573,8 @@ def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None
                                                        if item.get('doc_code') != source_code]
                 results[run_id] = _resolve_cached_result(task, results[run_id], task_version, runner,
                     document_id=document_id, document_ids=[bound.id for bound in documents
-                        if ((bound.fields or {}).get('_parsing') or {}).get('run_id') == run_id])
+                        if ((bound.fields or {}).get('_parsing') or {}).get('run_id') == run_id],
+                    field_keys=field_keys)
     if resolve_with_ai and input_fingerprint(task) != task_version:
         raise ValueError("任务输入版本已变化，字段AI补全结果未应用，请刷新后重试")
     resolutions = {key: result.get("field_resolution") or {"model_trace": [], "errors": []}

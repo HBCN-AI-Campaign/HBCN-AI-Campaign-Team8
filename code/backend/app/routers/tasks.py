@@ -1,5 +1,6 @@
 """任务路由：创建任务、触发核对、查询结果。体现权限雏形。"""
 from copy import deepcopy
+from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
@@ -434,15 +435,55 @@ def run_checks(
 @router.post("/{task_code}/refresh-parsing")
 def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
                          document_id: int | None = Query(default=None, gt=0),
+                         field_keys: Annotated[list[str] | None, Query()] = None,
+                         fields_only: bool = False,
                          user: User = Depends(get_current_user)):
-    """Refresh unfinished cached fields and continue the existing rule/C1 chain."""
-    from ..business_review.parsing_refresh import refresh_task_documents
+    """Refresh cached fields, or explicitly refresh selected fields without review."""
+    from ..business_review import parsing_refresh
     task = _get_task(db, task_code)
     _require_maker_owner(task, user)
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
         raise HTTPException(403, detail="无权修改其他经办人提交的任务")
     if document_id is not None and not any(doc.id == document_id for doc in task.documents):
         raise HTTPException(404, detail="单据不属于当前任务")
+    if fields_only:
+        if document_id is None or not field_keys:
+            raise HTTPException(400, detail='仅整理字段时必须指定单据和至少一个字段')
+        target = next(doc for doc in task.documents if doc.id == document_id)
+        from ..parsing.pipeline import field_resolution_definitions
+        definitions = field_resolution_definitions(getattr(target.type_code, 'value', target.type_code))
+        selected = sorted(set(key.strip() for key in field_keys if key.strip()))
+        if not selected or set(selected) - set(definitions):
+            raise HTTPException(400, detail='所选字段不属于当前单据')
+        if task.status == models.TaskStatus.COMPLETED:
+            raise HTTPException(409, detail='已归档任务不能刷新解析字段')
+        if settings.BUSINESS_EXECUTION_MODE == 'postgres':
+            from ..business_review.execution import enqueue_review
+            from ..execution.service import get_execution
+            request = enqueue_review(db, task, user.id, stage='refresh', document_id=document_id,
+                                     fields_only=True, field_keys=selected)
+            db.commit()
+            return {'status': 'queued', 'fields_only': True, 'field_keys': selected,
+                'task_code': task.task_code, 'task_id': task.id,
+                'execution': get_execution(db, request.id, request.owner_id)['execution'],
+                'task': get_task_detail(task_code, db=db, user=user, include_audit=True)}
+        try:
+            snapshot, digest, previous = parsing_refresh.prepare_field_refresh_snapshot(db, task)
+            refreshed = parsing_refresh.refresh_task_documents(snapshot, actor_id=user.id, resolve_with_ai=True,
+                document_id=document_id, field_keys=selected)
+            parsing_refresh.persist_field_refresh(db, snapshot, digest, previous, user.id, refreshed)
+        except (FileNotFoundError, ValueError) as exc:
+            db.rollback()
+            raise HTTPException(409, detail=str(exc) or '原解析回执不可用') from exc
+        db.commit()
+        current = latest_review_run(db, task.id)
+        return {'status': 'changed' if refreshed['changed_documents'] else 'noop', 'fields_only': True,
+            'field_keys': selected, 'task_code': task.task_code, 'task_id': task.id,
+            'review_run_id': current.id if current else None,
+            'field_resolution': refreshed['field_resolution'],
+            'task': get_task_detail(task_code, db=db, user=user, include_audit=True)}
+    if field_keys:
+        raise HTTPException(400, detail='指定字段范围时必须同时设置fields_only=true')
     if settings.BUSINESS_EXECUTION_MODE == 'postgres':
         if task.status == models.TaskStatus.COMPLETED:
             raise HTTPException(409, detail='已归档任务不能刷新解析字段')
@@ -467,7 +508,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
     actor_id = user.id
     snapshot, digest, previous = orchestration.prepare_review_snapshot(db, task)
     try:
-        refreshed = refresh_task_documents(snapshot, actor_id=actor_id, resolve_with_ai=True,
+        refreshed = parsing_refresh.refresh_task_documents(snapshot, actor_id=actor_id, resolve_with_ai=True,
                                            document_id=document_id)
     except (FileNotFoundError, ValueError) as exc:
         db.rollback()

@@ -16,49 +16,65 @@ from .service import eager_load_verifications, input_fingerprint, lock_task_inpu
 
 
 def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None,
-                   change_scope=None):
+                   change_scope=None, fields_only=False, field_keys=None):
     association = task.association_data or {}
-    if task.association_confirmation_required and not association.get('confirmed'):
+    if not fields_only and task.association_confirmation_required and not association.get('confirmed'):
         from fastapi import HTTPException
         raise HTTPException(409, detail='请先确认支付指令与支持材料的关联')
     db.flush()
-    eager_load_verifications(db, task)
-    persist_working_values(task, actor_id)
-    from ..rule_management.service import capture_snapshot, CatalogUnavailable
-    try:
-        rule_snapshot = capture_snapshot(db)
-    except CatalogUnavailable as exc:
-        from fastapi import HTTPException
-        raise HTTPException(503, detail={'code': 'RULE_SETTINGS_UNAVAILABLE',
-            'message': str(exc)}) from exc
+    if fields_only:
+        if stage != 'refresh' or not document_id or not field_keys:
+            raise ValueError('Field-only refresh requires one document and selected fields')
+        field_keys = sorted(set(field_keys))
+        rule_snapshot = review_knowledge = None
+    else:
+        eager_load_verifications(db, task)
+        persist_working_values(task, actor_id)
+        from ..rule_management.service import capture_snapshot, CatalogUnavailable
+        try:
+            rule_snapshot = capture_snapshot(db)
+        except CatalogUnavailable as exc:
+            from fastapi import HTTPException
+            raise HTTPException(503, detail={'code': 'RULE_SETTINGS_UNAVAILABLE',
+                'message': str(exc)}) from exc
+        from ..assistant_review_knowledge import freeze_review_knowledge
+        review_knowledge = freeze_review_knowledge(db, actor_id)
     version = input_fingerprint(task)
     batch = f'task:{task.id}' + (f':doc:{document_id or "all"}' if stage == 'refresh' else '')
-    if (change_scope or {}).get('kind') == 'resume_failed':
+    if fields_only:
+        batch += ':fields:' + ','.join(field_keys)
+    elif (change_scope or {}).get('kind') == 'resume_failed':
         if rule_snapshot['snapshot_hash'] != change_scope.get('rule_snapshot_hash'):
             from .service import latest_review_run
             from .scoped_review import review_scope
             change_scope = review_scope(latest_review_run(db, task.id), task, rule_snapshot)
         else:
             batch += f':resume:{change_scope["source_run_id"]}'
-    if (change_scope or {}).get('kind') in {'rules', 'full'}:
+    if not fields_only and (change_scope or {}).get('kind') in {'rules', 'full'}:
         import json
         batch += ':partial:' + json.dumps(change_scope, sort_keys=True)
     from .incremental import code_version
-    from ..assistant_review_knowledge import freeze_review_knowledge
-    review_knowledge = freeze_review_knowledge(db, actor_id)
-    # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
-    # than appending a 64-character version to an already nonempty task key.
-    batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}:knowledge:{review_knowledge["snapshot_hash"]}'.encode()).hexdigest()
+    if fields_only:
+        batch = hashlib.sha256(f'{batch}:version:{version}:code:{code_version()}'.encode()).hexdigest()
+    else:
+        # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
+        # than appending a 64-character version to an already nonempty task key.
+        batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}:knowledge:{review_knowledge["snapshot_hash"]}'.encode()).hexdigest()
+    payload = {'actor_id': actor_id, 'advance_stage': advance_stage, 'document_id': document_id,
+        'change_scope': change_scope}
+    if fields_only:
+        payload.update(fields_only=True, field_keys=field_keys)
+    else:
+        payload.update(review_knowledge=review_knowledge, rule_settings_snapshot=deepcopy(rule_snapshot))
     row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage=stage,
-        task_id=task.id, batch_id=batch, input_version=version,
-        payload={'actor_id': actor_id, 'review_knowledge': review_knowledge, 'advance_stage': advance_stage, 'document_id': document_id,
-                 'change_scope': change_scope, 'rule_settings_snapshot': deepcopy(rule_snapshot)})
+        task_id=task.id, batch_id=batch, input_version=version, payload=payload)
     current = get_execution(db, row.id, row.owner_id)
     if current['state'] == 'failed':
         retry_execution(db, row.id, row.owner_id)
-    task.needs_recheck = current['state'] != 'completed'
+    if not fields_only:
+        task.needs_recheck = current['state'] != 'completed'
     # 审核与经办人提交终审分开；读取已完成的幂等请求不改变已提交状态。
-    if task.status not in (models.TaskStatus.COMPLETED, models.TaskStatus.NEED_SUPPLEMENT):
+    if not fields_only and task.status not in (models.TaskStatus.COMPLETED, models.TaskStatus.NEED_SUPPLEMENT):
         if current['state'] != 'completed' or task.status != models.TaskStatus.TO_RECHECK:
             task.status = models.TaskStatus.AI_REVIEWING
     return row
@@ -199,8 +215,40 @@ def _assert_save_retry(db, task, request):
         raise ValueError('INPUT_VERSION_CHANGED')
 
 
+def _execute_field_refresh(request):
+    from .parsing_refresh import prepare_field_refresh_snapshot, persist_field_refresh, refresh_task_documents
+    actor_id = request['payload'].get('actor_id')
+    document_id = request['payload'].get('document_id')
+    field_keys = request['payload'].get('field_keys') or []
+    expected = request['input_version']
+    with SessionLocal() as db:
+        task = db.get(models.ReviewTask, request['task_id'])
+        if task is None:
+            raise ValueError('REVIEW_TASK_MISSING')
+        task = lock_task_inputs(db, task)
+        if input_fingerprint(task) != expected:
+            raise ValueError('INPUT_VERSION_CHANGED')
+        snapshot, digest, previous = prepare_field_refresh_snapshot(db, task)
+        if digest != expected:
+            raise ValueError('INPUT_VERSION_CHANGED')
+
+    refreshed = refresh_task_documents(snapshot, actor_id=actor_id, resolve_with_ai=True,
+        document_id=document_id, field_keys=field_keys)
+    with SessionLocal() as db:
+        task, _ = persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed,
+            execution_id=request['id'])
+        result = {'task_id': task.id, 'task_code': task.task_code, 'fields_only': True,
+            'changed_documents': refreshed['changed_documents'],
+            'field_resolution': refreshed['field_resolution'], 'input_version': expected}
+        store_result(db, request['id'], result)
+        db.commit()
+        return result
+
+
 def _execute(request):
     # Import the existing orchestration only in a worker; never run AI on API acceptance.
+    if request['payload'].get('fields_only'):
+        return _execute_field_refresh(request)
     if request['payload'].get('association_only'):
         return _execute_association(request)
     from .orchestration import prepare_review_snapshot, evaluate_snapshot, persist_snapshot_review

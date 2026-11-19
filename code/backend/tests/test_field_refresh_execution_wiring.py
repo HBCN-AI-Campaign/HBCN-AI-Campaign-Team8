@@ -136,6 +136,64 @@ class FieldRefreshExecutionWiringTests(unittest.TestCase):
             self.assertEqual(persisted.fields['interest_period'], 'Synthetic source-based interest_period')
             self.assertEqual(persisted.fields['_parsing'], original)
 
+    def test_explicit_field_refresh_forces_only_selected_key_without_visual_or_ocr(self):
+        task, receipt = self.saved_task(stale=())
+        before = deepcopy(task.documents[0].fields)
+        requested = []
+        def runner(operation, payload):
+            requested.extend(item['id'] for item in payload['items'])
+            return {'items': [answer(item['id'], 'Selected source-based commitment')
+                              for item in payload['items']], 'model_trace': []}
+        with patch.object(parsing_refresh, 'recover_run', return_value=receipt), \
+             patch.object(parsing_refresh, '_native_source_pages', return_value=([], [])), \
+             patch('app.parsing.selective_visual.refresh_visual_sources') as visual:
+            refreshed = parsing_refresh.refresh_task_documents(task, actor_id=1, resolve_with_ai=True,
+                runner=runner, document_id=1, field_keys=['commitment'])
+        self.assertEqual(requested, ['FOL:commitment'])
+        self.assertEqual(refreshed['field_resolution']['scope']['field_keys'], ['commitment'])
+        self.assertEqual(refreshed['field_resolution']['attempted_ids'], ['FOL:commitment'])
+        visual.assert_not_called()
+        for key in before:
+            if key not in {'commitment', '_parsing_current', '_rule_fields'}:
+                self.assertEqual(task.documents[0].fields[key], before[key])
+
+    def test_field_only_persistence_keeps_manual_audits_and_marks_existing_review_stale(self):
+        saved = SimpleNamespace(id=1, fields={'amount': '10', '_field_edits': [{'field_key': 'amount', 'value': '10'}],
+            '_field_verification_bindings': [{'field_key': 'amount', 'id': 'saved'}]}, field_sources={})
+        task = SimpleNamespace(id=7, task_code='SYNTHETIC', status=models.TaskStatus.TO_RECHECK,
+            documents=[saved], association_data={})
+        snapshot_doc = SimpleNamespace(id=1, fields={'amount': '20', '_field_edits': [{'field_key': 'amount', 'value': 'old'}],
+            '_field_verification_bindings': []}, field_sources={'amount': {'page': 1}})
+        snapshot = SimpleNamespace(id=7, documents=[snapshot_doc])
+        previous = SimpleNamespace(id=42)
+        refreshed = {'scope': {'document_ids': [1], 'doc_codes': ['PI'], 'field_keys': ['amount']},
+            'changed_documents': ['PI'], 'field_resolution': {'attempted_ids': ['PI:amount'], 'errors': []}}
+        db = MagicMock()
+        db.get.return_value = task
+        with patch('app.business_review.service.lock_task_inputs', return_value=task), \
+             patch('app.business_review.service.input_fingerprint', return_value='same-version'), \
+             patch('app.business_review.service.latest_review_run', return_value=previous), \
+             patch('app.business_review.pending_changes.record_input_change') as record:
+            current_task, current_run = parsing_refresh.persist_field_refresh(db, snapshot, 'same-version',
+                previous, 1, refreshed)
+        self.assertIs(current_task, task)
+        self.assertIs(current_run, previous)
+        self.assertEqual(saved.fields['amount'], '20')
+        self.assertEqual(saved.fields['_field_edits'], [{ 'field_key': 'amount', 'value': '10' }])
+        self.assertEqual(saved.fields['_field_verification_bindings'], [{'field_key': 'amount', 'id': 'saved'}])
+        self.assertEqual(saved.field_sources, {'amount': {'page': 1}})
+        record.assert_called_once()
+        event = db.add.call_args.args[0]
+        self.assertEqual((event.run_id, event.action), (42, 'resolve_fields_ai'))
+
+    def test_fields_only_worker_dispatches_around_business_review(self):
+        from app.business_review import execution
+        request = {'payload': {'fields_only': True}}
+        with patch.object(execution, '_execute_field_refresh', return_value={'fields_only': True}) as refresh:
+            result = execution._execute(request)
+        self.assertEqual(result, {'fields_only': True})
+        refresh.assert_called_once_with(request)
+
 
 class PaymentRefreshRouteScopeTests(unittest.TestCase):
     """The existing website command queues only its real material dependencies."""
@@ -205,6 +263,33 @@ class PaymentRefreshRouteScopeTests(unittest.TestCase):
             with self.subTest(options=options):
                 kwargs,_,_=self.queue(**options)
                 self.assertIsNone(kwargs['change_scope'])
+
+    def test_fields_only_route_queues_selected_keys_without_review_scope(self):
+        from contextlib import ExitStack
+        from app.routers import tasks
+        document = SimpleNamespace(id=43, doc_code='PI', type_code='PAYMENT_INSTRUCTION')
+        task = SimpleNamespace(id=7, task_code='SYNTHETIC', documents=[document], submitted_by=1,
+            status=models.TaskStatus.AI_REVIEWING, association_data={}, needs_recheck=False)
+        user = SimpleNamespace(id=1, role=models.Role.OPERATOR)
+        db = MagicMock()
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(tasks, '_get_task', return_value=task))
+            stack.enter_context(patch.object(tasks, '_require_maker_owner'))
+            stack.enter_context(patch.object(tasks.settings, 'BUSINESS_EXECUTION_MODE', 'postgres'))
+            enqueue = stack.enter_context(patch('app.business_review.execution.enqueue_review',
+                return_value=SimpleNamespace(id='execution', owner_id=1)))
+            stack.enter_context(patch('app.execution.service.get_execution', return_value={'execution': {}}))
+            stack.enter_context(patch.object(tasks, 'get_task_detail', return_value={}))
+            with patch('app.rule_management.service.capture_snapshot', side_effect=AssertionError('NO_REVIEW_SETUP')):
+                response = tasks.refresh_task_parsing('SYNTHETIC', db=db, document_id=43,
+                    field_keys=['payee_bank_code', 'amount'], fields_only=True, user=user)
+        self.assertEqual(response['status'], 'queued')
+        self.assertTrue(response['fields_only'])
+        self.assertEqual(response['field_keys'], ['amount', 'payee_bank_code'])
+        self.assertEqual(enqueue.call_args.kwargs, {'stage': 'refresh', 'document_id': 43,
+            'fields_only': True, 'field_keys': ['amount', 'payee_bank_code']})
+        self.assertEqual(task.status, models.TaskStatus.AI_REVIEWING)
+        self.assertFalse(task.needs_recheck)
 
 
 if __name__ == '__main__':
