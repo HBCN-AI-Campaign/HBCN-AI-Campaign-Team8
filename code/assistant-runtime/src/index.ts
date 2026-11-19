@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { CHAT_WRAP_UP, finalizationClock, runWithFinalization } from './chat-finalization'
 import { chatDeadline, chatTimeout, CHAT_HEARTBEAT_MS } from './chat-lifetime'
 import { OpenCode } from "@opencode/sdk"
 import { timingSafeEqual } from "node:crypto"
@@ -42,6 +43,8 @@ type Evidence = {
 type RunInput = {
   workspace?: FileWorkspace
   mode: "chat" | "business"
+  request_timeout_ms?: number
+  finalizing?: boolean
   source_policy: SourcePolicy
   knowledge?: KnowledgeConfig
   knowledge_state: KnowledgeState
@@ -162,7 +165,7 @@ function parseRun(value: unknown): RunInput | null {
   let fileWorkspace: FileWorkspace | undefined
   try { fileWorkspace = source_policy === 'auto' && mode === 'chat' ? parseWorkspace(input.workspace) : undefined } catch { return null }
   if (source_policy === 'knowledge_only' && (mode !== 'chat' || !knowledge || evidence.length)) return null
-  return { mode, operation, business_payload, model: model as string | undefined, source_policy, knowledge: knowledge || undefined,
+  return { mode, request_timeout_ms: typeof input.request_timeout_ms === "number" ? chatTimeout(String(input.request_timeout_ms)) : undefined, operation, business_payload, model: model as string | undefined, source_policy, knowledge: knowledge || undefined,
     workspace: fileWorkspace,
     knowledge_state: { evidence: [], failed: false, searches: 0,
       referenceOffset: Math.max(0, ...evidence.map(item => Number(item.reference_id?.slice(1) || 0))) },
@@ -206,6 +209,9 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
   return Plugin.define({
     id: "hbcn-authorized-evidence",
     async setup(context) {
+      await context.tool.hook("execute.before", (event) => {
+        if (activeRuns.get(event.sessionID)?.finalizing) throw new Error('本轮正在整理已有成果，不再启动新工具。')
+      })
       await context.tool.hook("execute.after", (event) => {
         const run = activeRuns.get(event.sessionID)
         if (run?.mode === "business" && run.external_receipts) attachPkulawReceipt(run.external_receipts, event)
@@ -594,7 +600,10 @@ async function handleRun(request: Request) {
   let sessionID: string | undefined
   let opencode: Awaited<ReturnType<typeof OpenCode.create>> | undefined
   let disconnect: (() => void) | undefined
-  const lifetime = input.mode === 'chat' ? chatDeadline(timeoutMs) : undefined
+  const chatBudget = Math.min(timeoutMs, input.request_timeout_ms ?? timeoutMs)
+  const lifetime = input.mode === 'chat' ? chatDeadline(chatBudget) : undefined
+  const wrapClock = input.mode === 'chat' ? finalizationClock(chatBudget) : undefined
+  let chatCheckpoint = ''
   let rejectDisconnected: () => void
   const disconnected = new Promise<never>((_, reject) => {
     rejectDisconnected = () => reject(new Error('Request cancelled'))
@@ -704,6 +713,9 @@ async function handleRun(request: Request) {
                 ...(name === RAG_TOOL && input!.mode === 'chat' ? { result_count: input!.knowledge_state.evidence.length,
                   personal_accessed: input!.knowledge_state.personalAccessed === true } : {}),
                 ...(name === EVIDENCE_TOOL ? { result_count: input!.evidence.filter((item) => item.type !== "expert").length, ...(input!.mode === "business" ? { evidence_read: input!.evidence_reads?.at(-1) } : {}) } : {}) })
+              if (input!.mode === 'chat') sendSse(controller, 'assistant_checkpoint', {
+                answer: chatCheckpoint, incomplete: true, knowledge_evidence: input!.knowledge_state.evidence,
+              })
               if (input!.mode === 'business' && input!.operation === 'rule_review'
                   && name === BUSINESS_RESULT_TOOL && input!.business_result
                   && (input!.business_result.items as unknown[]).length === (input!.business_payload!.items as unknown[]).length) {
@@ -719,6 +731,16 @@ async function handleRun(request: Request) {
               await toolInputCapture?.failed(event.data.id)
               await recordBusinessToolFailure(event, toolNames.get(event.data.id) || "unknown", Bun.env.ASSISTANT_TOOL_DIAGNOSTICS_PATH, diagnosticContext)
               sendTool({ name: toolNames.get(event.data.id) || "unknown", status: "error" })
+              if (input!.mode === 'chat') sendSse(controller, 'assistant_checkpoint', {
+                answer: chatCheckpoint, incomplete: true, knowledge_evidence: input!.knowledge_state.evidence,
+              })
+            } else if (event.type === "session.text.ended" && input!.mode === 'chat') {
+              const completed = finalAnswer((await withinDeadline(opencode!.message.list({ sessionID: session.id }))).data)
+              if (completed) {
+                chatCheckpoint = completed
+                sendSse(controller, 'assistant_checkpoint', { answer: completed, incomplete: true,
+                  knowledge_evidence: input!.knowledge_state.evidence })
+              }
             } else if (event.type === "session.execution.succeeded") {
               const ruleReview = input!.mode === 'business' && input!.operation === 'rule_review'
               const received = new Set(((input!.business_result?.items || []) as Array<{ id: string }>).map(item => item.id))
@@ -741,18 +763,19 @@ async function handleRun(request: Request) {
               sendEvidenceTrace()
               sendSse(controller, "assistant_result", { answer: answer || null, structured,
                 ...(input!.mode === 'chat' ? {
-                  knowledge_evidence: input!.knowledge_state.evidence, knowledge_failed: input!.knowledge_state.failed,
+                  incomplete: input!.finalizing === true, knowledge_evidence: input!.knowledge_state.evidence, knowledge_failed: input!.knowledge_state.failed,
                   knowledge_directory_read: input!.knowledge_state.directoryRead === true,
                 } : {}) })
               terminalEventSent = true
               return
             } else if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+              if (input!.mode === 'chat' && input!.finalizing && !terminalEventSent) return
               // A completed tool receipt survives a failed final chat acknowledgement;
               // the execution warning is still retained in the audit trace.
               sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })
               sendSse(controller, "warning", executionWarning(event))
               sendEvidenceTrace()
-              sendSse(controller, "assistant_result", { answer: null, structured: input!.business_result ?? null,
+              sendSse(controller, "assistant_result", { answer: input!.mode === "chat" ? chatCheckpoint || null : null, incomplete: input!.mode === "chat", knowledge_evidence: input!.knowledge_state.evidence, structured: input!.business_result ?? null,
                 ...(input!.source_policy === 'knowledge_only' ? { knowledge_failed: true } : {}) })
               terminalEventSent = true
               return
@@ -787,11 +810,21 @@ async function handleRun(request: Request) {
               if (input!.operation === 'rule_review') await Promise.race([runPromise, receiptComplete, cancelled])
               else await Promise.race([runPromise, cancelled])
             } else {
-              await Promise.race([
-                runPromise,
-                cancelled,
-                lifetime!.promise,
-              ])
+              await runWithFinalization({
+                work: async () => { await Promise.race([runPromise, cancelled]) }, soft: wrapClock!.ready,
+                hard: Promise.race([lifetime!.promise, cancelled]),
+                stopExploration: () => { input!.finalizing = true },
+                interrupt: async () => {
+                  await opencode!.sessions.interrupt({ sessionID: session.id })
+                  // Promise.all may reject before the event pump drains interruption.
+                  // Never issue two iterator.next calls on the same subscription.
+                  await pumpPromise?.catch(() => undefined)
+                },
+                finalize: async () => {
+                  pumpPromise = pump()
+                  await Promise.all([opencode!.sessions.prompt({ sessionID: session.id, text: CHAT_WRAP_UP }), pumpPromise])
+                },
+              })
             }
             nextPrompt = followupPrompt || ''
           } while (nextPrompt && !terminalEventSent && !abort.signal.aborted)
@@ -802,20 +835,20 @@ async function handleRun(request: Request) {
               message: lifetime?.expired ? "OpenCode agent run timed out" : "OpenCode runtime request failed",
             })
             sendEvidenceTrace()
-            sendSse(controller, "assistant_result", { answer: null, structured: input!.business_result ?? null,
+            sendSse(controller, "assistant_result", { answer: input!.mode === "chat" ? chatCheckpoint || null : null, incomplete: input!.mode === "chat", knowledge_evidence: input!.knowledge_state.evidence, structured: input!.business_result ?? null,
               ...(input!.source_policy === 'knowledge_only' ? { knowledge_failed: true } : {}) })
           }
         } finally {
-          lifetime?.clear()
+          wrapClock?.clear(); lifetime?.clear()
           abort.abort()
-          if (lifetime?.expired || input!.business_result || request.signal.aborted) await opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
-          try { await iterator.return?.() } catch { /* SDK event subscription is already closed. */ }
+          if (lifetime?.expired || input!.business_result || request.signal.aborted) await Promise.race([opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined), sleep(1_000)])
+          try { await Promise.race([iterator.return?.(), sleep(1_000)]) } catch { /* SDK event subscription is already closed. */ }
           if (pumpPromise) await Promise.race([pumpPromise.catch(() => undefined), sleep(1_000)])
         }
         } finally {
           if (heartbeat) clearInterval(heartbeat)
-          lifetime?.clear()
-          await opencode!.sessions.remove({ sessionID: session.id }).catch(() => undefined)
+          wrapClock?.clear(); lifetime?.clear()
+          await Promise.race([opencode!.sessions.remove({ sessionID: session.id }).catch(() => undefined), sleep(1_000)])
           activeRuns.delete(session.id)
           request.signal.removeEventListener('abort', disconnect!)
           request.signal.removeEventListener('abort', rejectDisconnected!)
@@ -825,14 +858,14 @@ async function handleRun(request: Request) {
       },
       async cancel() {
         abort.abort()
-        await opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined)
+        await Promise.race([opencode!.sessions.interrupt({ sessionID: session.id }).catch(() => undefined), sleep(1_000)])
       },
     })
     return new Response(stream, {
       headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" },
     })
   } catch {
-    lifetime?.clear()
+    wrapClock?.clear(); lifetime?.clear()
     if (sessionID) {
       activeRuns.delete(sessionID)
       await opencode?.sessions.remove({ sessionID }).catch(() => undefined)

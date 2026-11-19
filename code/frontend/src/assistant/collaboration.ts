@@ -132,7 +132,8 @@ export const collaborationApi = {
 /** Reconstruct only public events for the active run after a refresh. */
 export function restoreActiveReply(messages: AssistantMessage[], events: RoomEvent[], active: Run | null): AssistantMessage[] {
   if (!active || messages.some((message) => message.role === 'assistant' && message.run_id === active.id && message.status === 'completed')) return messages
-  const reply: AssistantMessage = { id: `run:${active.id}`, run_id: active.id, role: 'assistant', author_name: '慧眼助手', content: '',
+  const saved = messages.find(message => message.role === 'assistant' && message.run_id === active.id)
+  const reply: AssistantMessage = saved ? { ...saved, streaming: true, steps: [...saved.steps], citations: [...saved.citations] } : { id: `run:${active.id}`, run_id: active.id, role: 'assistant', author_name: '慧眼助手', content: '',
     created_at:messages.at(-1)?.created_at, status: 'running', streaming: true, steps: [], citations: [] }
   for (const event of events) {
     if (event.run_id !== active.id) continue
@@ -144,7 +145,9 @@ export function restoreActiveReply(messages: AssistantMessage[], events: RoomEve
       reply.steps = [...reply.steps.filter((item) => item.key !== step.key), step]
     } else if (event.event === 'delta') reply.content += event.delta || ''
     else if (event.event === 'citations' && event.citations) reply.citations = event.citations
-    else if (event.event === 'message_end' && event.message) return [...messages, { ...event.message, streaming: false }]
+    else if (event.event === 'checkpoint' && event.message) {
+      Object.assign(reply, event.message, { streaming: true, status: 'running' })
+    } else if (event.event === 'message_end' && event.message) return [...messages.filter(item => item.run_id !== active.id || item.role !== 'assistant'), { ...event.message, streaming: false }]
     else if (event.event === 'error' || event.event === 'run_end') {
       reply.streaming = false
       if (event.event === 'error') reply.failure_message = typeof event.message === 'string' ? event.message : event.error_message
@@ -152,7 +155,7 @@ export function restoreActiveReply(messages: AssistantMessage[], events: RoomEve
       reply.steps = reply.steps.map((step) => step.status === 'running' ? { ...step, status: 'error' } : step)
     }
   }
-  return [...messages, reply]
+  return [...messages.filter(item => item.run_id !== active.id || item.role !== 'assistant'), reply]
 }
 
 /** Terminal runs carry a public failure summary, never raw upstream errors. */

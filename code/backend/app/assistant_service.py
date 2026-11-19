@@ -428,6 +428,7 @@ async def run_agent_events(
                 headers={"Authorization": f"Bearer {settings.ASSISTANT_RUNTIME_TOKEN}"},
                 json={
                     "assistant_protocol": ASSISTANT_PROTOCOL,
+                    "request_timeout_ms": max(1000, int((context.get("run_deadline_at", datetime.now(timezone.utc).timestamp() + ASSISTANT_RUN_TIMEOUT_SECONDS) - datetime.now(timezone.utc).timestamp()) * 1000) - 2000),
                     "source_policy": context.get('source_policy', 'auto'),
                     'knowledge': config,
                     **({'workspace': workspace} if workspace and not knowledge_only else {}),
@@ -445,6 +446,7 @@ async def run_agent_events(
                 answer: str | None = None
                 result_seen = False
                 tool_used = False
+                base_evidence = list(evidence)
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -452,12 +454,18 @@ async def run_agent_events(
                         event = json.loads(line[5:].strip())
                     except json.JSONDecodeError:
                         continue
-                    if event.get("event") == "assistant_result":
-                        result_seen = True
+                    if event.get("event") in {"assistant_result", "assistant_checkpoint"}:
+                        checkpoint = event.get("event") == "assistant_checkpoint"
+                        result_seen = result_seen or not checkpoint
                         if config:
-                            evidence = knowledge_evidence(event.get('knowledge_evidence', []), config, evidence)
+                            evidence = knowledge_evidence(event.get('knowledge_evidence', []), config, base_evidence)
                         answer = _safe_final_answer(str(event.get("answer") or ""))
                         citations, valid = cited_sources(answer or '', evidence, tool_used=tool_used)
+                        if checkpoint and not answer and tool_used:
+                            refs = [f"[{item['reference_id']}]" for item in evidence if item.get("reference_id")]
+                            if refs:
+                                answer = "已取得以下来源，结论尚未整理完成：" + "、".join(refs)
+                                citations, valid = cited_sources(answer, evidence, tool_used=True)
                         if not valid:
                             answer = None
                             yield {"event": "step", "step": {"key": "citation-warning-invalid",
@@ -471,12 +479,13 @@ async def run_agent_events(
                             answer = ('本轮知识库检索未完成，未取得可引用依据，请稍后重试。' if event.get('knowledge_failed') or not tool_used
                                       else '在本轮所选知识库范围内未查到可引用的原文依据，暂时无法据此回答；这不代表不存在相关规定。')
                             citations = []
-                        if answer:
+                        if answer and not checkpoint:
                             for index in range(0, len(answer), 80):
                                 yield {"event": "delta", "delta": answer[index:index + 80]}
                         yield {
-                            "event": "assistant_result",
+                            "event": "assistant_checkpoint" if checkpoint else "assistant_result",
                             "answer": answer,
+                            "incomplete": checkpoint or event.get("incomplete") is True,
                             "citations": citations,
                         }
                     elif event.get("event") == "tool":
@@ -501,7 +510,7 @@ async def run_agent_events(
                 if not result_seen:
                     yield {"event": "assistant_result", "answer": None, "citations": []}
     except httpx.TimeoutException:
-        yield {"event": "warning", "message": "助手内部服务响应超时，本次未生成答复；请稍后重试。"}
+        yield {"event": "warning", "message": "本轮响应中断，已保存取得的内容与来源；尚未完成的部分可在下一问继续。"}
         yield {"event": "assistant_result", "answer": None, "citations": []}
     except Exception:
         logger.exception("OpenCode assistant runtime request failed")
@@ -560,8 +569,12 @@ def _prepare_assistant_turn(
         identity = db.get(AssistantMessageAuthor, item.id)
         # Author labels are server-generated context, never a client-supplied role.
         label = f"[讨论成员：{identity.display_name}] " if identity and item.role == "user" else ""
-        conversation.append({"role": item.role, "content": label + item.content})
+        continuation = ("\n已保存来源（阶段记录，须按当前问题核实，不自动重复工具）：" + json.dumps(item.citations, ensure_ascii=False)) if item.status == "partial" and item.citations else ""
+        conversation.append({"role": item.role, "content": label + item.content + continuation})
     context["conversation"] = conversation
+    if run_id:
+        from .assistant_collaboration import run_remaining_seconds
+        context["run_deadline_at"] = datetime.now(timezone.utc).timestamp() + run_remaining_seconds(db.get(AssistantRun, run_id))
     if source_policy != 'knowledge_only' and user.role == models.Role.REVIEWER and task is not None:
         query_text = message + ' '.join(item['content'] for item in conversation[-4:])
         profiles = db.query(models.User, AssistantExpertProfile).join(
@@ -641,6 +654,8 @@ async def stream_assistant(
     yield start_event
     answer: str | None = None
     failure_detail: str | None = None
+    incomplete = False
+    citations = []
     # One entry per business operation; later events update its persisted state.
     runtime_steps: dict[str, dict[str, Any]] = {}
     scope_label = {'all': '全部范围', 'law': '法律法规', 'business_rules': '业务规则',
@@ -666,8 +681,17 @@ async def stream_assistant(
         runtime_steps[skill_step["key"]] = skill_step
         yield {"event": "step", "step": skill_step}
     async for event in run_agent_events(message, context, instructions):
-        if event.get("event") == "assistant_result":
+        if event.get("event") == "assistant_checkpoint":
+            if event.get("answer"):
+                checkpoint = await run_in_threadpool(
+                    _persist_assistant_answer, db, user_id, session_id, run_id, event["answer"],
+                    [*runtime_steps.values(), *tool_steps.values()], event.get("citations", []), True, True,
+                )
+                if checkpoint is not None:
+                    yield checkpoint
+        elif event.get("event") == "assistant_result":
             answer = event.get("answer")
+            incomplete = event.get("incomplete") is True
             citations = event.get("citations", [])
         elif event.get("event") == "step" and event.get("step"):
             runtime_steps[event["step"]["key"]] = event["step"]
@@ -712,6 +736,8 @@ async def stream_assistant(
             "message": failure_detail or "助手未能生成答复。请确认 OpenCode runtime 和汇丰模型 API 可用后重试。",
         }
         return
+    if incomplete:
+        answer += "\n\n本轮尚未完成；以上为已取得的阶段成果，未完成项可继续提问。"
     disclaimer = "\n\n以上为审核辅助意见，不是贷款最终审批决定，请由有权限的审核人员复核。"
     # Keep the authority reminder mandatory without repeating a clear reminder
     # already written by the model (e.g. when the user requested two sentences).
@@ -728,13 +754,13 @@ async def stream_assistant(
         yield {"event": "citations", "citations": citations}
     final_event = await run_in_threadpool(
         _persist_assistant_answer, db, user_id, session_id, run_id, answer,
-        [*runtime_steps.values(), *tool_steps.values()], citations,
+        [*runtime_steps.values(), *tool_steps.values()], citations, incomplete,
     )
     if final_event is not None:
         yield final_event
 
 
-def _persist_assistant_answer(db, user_id, session_id, run_id, answer, steps, citations):
+def _persist_assistant_answer(db, user_id, session_id, run_id, answer, steps, citations, incomplete=False, checkpoint=False):
     if run_id:
         # A run can be cancelled or its actor revoked while the model generates.
         # Revalidate before committing a completed answer, not only at event read.
@@ -748,22 +774,29 @@ def _persist_assistant_answer(db, user_id, session_id, run_id, answer, steps, ci
             db.rollback()
             return
         session_for_user(db, session_id, db.get(models.User, user_id))
-    persisted = models.AssistantMessage(
-        session_id=session_id,
-        role="assistant",
-        content=answer,
-        status="completed",
-        steps=steps,
-        citations=citations,
-    )
-    db.add(persisted)
-    db.flush()
-    db.add(AssistantMessageAuthor(message_id=persisted.id, display_name="慧眼助手", run_id=run_id))
+    persisted = (db.query(models.AssistantMessage).join(AssistantMessageAuthor,
+        AssistantMessageAuthor.message_id == models.AssistantMessage.id).filter(
+        AssistantMessageAuthor.run_id == run_id, models.AssistantMessage.role == "assistant").first()) if run_id else None
+    if persisted is None:
+        persisted = models.AssistantMessage(session_id=session_id, role="assistant", content=answer)
+        db.add(persisted)
+        db.flush()
+        db.add(AssistantMessageAuthor(message_id=persisted.id, display_name="慧眼助手", run_id=run_id))
+    if checkpoint and persisted.content and answer.startswith("已取得以下来源，结论尚未整理完成："):
+        # A later retrieval checkpoint must not erase an already displayable answer.
+        known = {item.get('id') for item in persisted.citations or []}
+        citations = [*(persisted.citations or []), *[item for item in citations if item.get('id') not in known]]
+        answer = persisted.content
+    persisted.content = answer
+    persisted.status = "partial" if incomplete else "completed"
+    persisted.steps = steps
+    persisted.citations = citations
     # A run's caller commits this message together with its public completion
     # events and terminal status. A failed final-event write must roll it back.
     db.flush()
     event = {
-        "event": "message_end",
+        "event": "checkpoint" if checkpoint else "message_end",
+        "incomplete": incomplete,
         "message": AssistantMessageOut.model_validate(persisted).model_copy(update={
             "author_name": "慧眼助手", "run_id": run_id,
         }).model_dump(mode="json"),

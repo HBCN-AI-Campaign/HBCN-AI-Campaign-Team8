@@ -285,22 +285,22 @@ async def stream_message(
                         source_policy=payload.source_policy, knowledge_scope=payload.knowledge_scope
                     ):
                         run_status = await run_in_threadpool(_save_run_event, stream_db, active, actor, room, item)
-                        if run_status != "running" and not (run_status == "completed" and item.get('event') == 'message_end'):
+                        if run_status != "running" and item.get('event') != 'message_end':
                             break
                         event = item.get("event", "message")
                         yield f"event: {event}\ndata: {json.dumps(item, ensure_ascii=False)}\n\n"
                         if event == "message_end":
-                            terminal = {"event": "run_end", "run_id": run_id, "status": "completed"}
+                            terminal = {"event": "run_end", "run_id": run_id, "status": run_status}
                             yield f"event: run_end\ndata: {json.dumps(terminal, ensure_ascii=False)}\n\n"
                             break
             except TimeoutError:
-                failed = "本轮已达到1小时时限，运行已结束。可查看本轮记录或重新提问。"
+                failed = "本轮未完成；已保存取得的内容与来源，可继续提问。"
                 error = {"event": "error", "message": failed}
                 yield f"event: error\ndata: {json.dumps(error, ensure_ascii=False)}\n\n"
             except Exception:
                 failed = True
                 logger.exception("Assistant stream failed")
-                error = {"event": "error", "message": "助手请求失败，请稍后重试"}
+                error = {"event": "error", "message": "本轮未完成；已保存取得的内容与来源，可继续提问。"}
                 yield f"event: error\ndata: {json.dumps(error, ensure_ascii=False)}\n\n"
             finally:
                 await run_in_threadpool(_finish_run, stream_db, run_id, 'error', failed)

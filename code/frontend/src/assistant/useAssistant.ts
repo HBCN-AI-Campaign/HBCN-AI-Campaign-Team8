@@ -321,6 +321,8 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
           update((message) => ({ ...message, content: message.content + (event.delta || '') }))
         } else if (event.event === 'citations' && event.citations) {
           update((message) => ({ ...message, citations: event.citations! }))
+        } else if (event.event === 'checkpoint' && event.message) {
+          update(message => ({ ...message, ...restoredMessage(event.message!), id: message.id, streaming: true, status: 'running' }))
         } else if (event.event === 'message_end' && event.message) {
           ended = true
           if (request === generation.current) setActiveRun(null)

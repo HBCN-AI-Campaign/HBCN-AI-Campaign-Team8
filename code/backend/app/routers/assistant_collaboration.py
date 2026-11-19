@@ -350,6 +350,8 @@ def cancel_run(session_id: int, run_id: str, db: Session = Depends(get_db), user
     if user.id not in (run.user_id, session.user_id):
         raise HTTPException(403, "仅发起者或会话创建者可停止运行")
     if run.status == "running":
+        from ..assistant_collaboration import retain_unfinished_answer
+        retain_unfinished_answer(db, run, "本轮已停止，已保存取得的内容与来源。")
         run.status = "cancelled"
         db.add(AssistantAudit(session_id=session_id, actor_id=user.id, action="run_cancelled"))
         task = workers.get(run.id)

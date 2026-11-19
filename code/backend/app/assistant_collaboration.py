@@ -79,9 +79,9 @@ def commit_run_event(db: Session, run: AssistantRun, payload: dict):
     """
     public_event(db, run.session_id, payload, run.id)
     if payload.get('event') == 'message_end':
-        run.status = 'completed'
+        run.status = 'error' if payload.get('incomplete') else 'completed'
         run.active_session_id = None
-        public_event(db, run.session_id, {'event': 'run_end', 'status': 'completed'}, run.id)
+        public_event(db, run.session_id, {'event': 'run_end', 'status': run.status}, run.id)
     db.commit()
 
 
@@ -90,9 +90,10 @@ def expire_runs(db: Session, session_id: int):
         AssistantRun.active_session_id == session_id, AssistantRun.expires_at < datetime.now(timezone.utc)
     ).all()
     for run in rows:
+        retain_unfinished_answer(db, run, "本轮未完成；已保存取得的内容与来源，可继续提问。")
         run.status = "error"
         run.active_session_id = None
-        public_event(db, session_id, {"event": "error", "message": "运行超时或服务已重启，请重新发起问题。"}, run.id)
+        public_event(db, session_id, {"event": "error", "message": "本轮未完成；已保存取得的内容与来源，可继续提问。"}, run.id)
         public_event(db, session_id, {"event": "run_end", "status": "error"}, run.id)
     if rows:
         db.commit()
@@ -173,7 +174,7 @@ async def execute_run(factory, run_id: str, content: str, skill_id: str | None,
         except asyncio.CancelledError:
             terminal = "cancelled"
         except TimeoutError:
-            failed = "本轮已达到1小时时限，运行已结束。可查看本轮记录或重新提问。"
+            failed = "本轮未完成；已保存取得的内容与来源，可继续提问。"
         except Exception:
             failed = True
             log.exception("Assistant collaboration run failed")
@@ -205,6 +206,28 @@ def _save_run_event(db, run, user, session, event):
     return run.status
 
 
+def retain_unfinished_answer(db, run, notice):
+    """Preserve committed public checkpoints, never tool logs or reasoning."""
+    message = db.query(models.AssistantMessage).join(AssistantMessageAuthor,
+        AssistantMessageAuthor.message_id == models.AssistantMessage.id).filter(
+        AssistantMessageAuthor.run_id == run.id, models.AssistantMessage.role == 'assistant').first()
+    if message is None:
+        message = models.AssistantMessage(session_id=run.session_id, role='assistant',
+            content='本轮未完成，尚未取得可展示的结论或来源。可继续提问。', status='partial', steps=[], citations=[])
+        db.add(message)
+        db.flush()
+        db.add(AssistantMessageAuthor(message_id=message.id, display_name='慧眼助手', run_id=run.id))
+    else:
+        if notice not in message.content:
+            message.content += '\n\n' + notice
+        message.status = 'partial'
+    db.flush()
+    from .assistant_schemas import AssistantMessageOut
+    public_event(db, run.session_id, {'event': 'checkpoint', 'incomplete': True,
+        'message': AssistantMessageOut.model_validate(message).model_copy(update={
+            'author_name': '慧眼助手', 'run_id': run.id}).model_dump(mode='json')}, run.id)
+
+
 def _finish_run(db, run_id, terminal, failed=False):
     # Also rolls back an answer if cancellation/failure interrupted its atomic
     # completion. No transaction is carried across an external await.
@@ -213,10 +236,11 @@ def _finish_run(db, run_id, terminal, failed=False):
     if run and run.active_session_id is not None:
         if run.status != "running":
             terminal = run.status
+        retain_unfinished_answer(db, run, "本轮已停止，已保存取得的内容与来源。" if terminal == "cancelled" else "本轮未完成；已保存取得的内容与来源，可继续提问。")
         run.status = terminal
         run.active_session_id = None
         if failed:
-            public_event(db, run.session_id, {"event": "error", "message": failed if isinstance(failed, str) else "助手运行未完成，请检查模型或知识库状态后重试。"}, run.id)
+            public_event(db, run.session_id, {"event": "error", "message": failed if isinstance(failed, str) else "本轮未完成；已保存取得的内容与来源，可继续提问。"}, run.id)
         public_event(db, run.session_id, {"event": "run_end", "status": terminal}, run.id)
         db.commit()
     else:

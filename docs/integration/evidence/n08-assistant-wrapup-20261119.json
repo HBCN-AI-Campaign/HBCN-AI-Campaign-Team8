@@ -1,0 +1,103 @@
+{
+  "scope": "N08 local implementation, not site/paid validation",
+  "head": "97877ca10788cc131914a2d41dd6797e5bf13463",
+  "files": [
+    {
+      "path": "code/frontend/src/assistant/AssistantRunBudget.tsx",
+      "bytes": 310,
+      "sha256": "9c9fb8929c029834e0a88fb8dc1d2903bd402a1f0caa05ddaf955734fcb072fe"
+    },
+    {
+      "path": "code/frontend/src/assistant/collaboration.ts",
+      "bytes": 12555,
+      "sha256": "411b1ddf973ef5ec8afcf6c301f34367ca71d3934409ee9393db4c405aa3d210"
+    },
+    {
+      "path": "code/frontend/src/assistant/useAssistant.ts",
+      "bytes": 18911,
+      "sha256": "e3bf9980c055dc3675941f865ace0642974c3b5e93ccd3558b2dc36c0a8d8ab7"
+    },
+    {
+      "path": "code/frontend/tests/assistant-run-budget.test.tsx",
+      "bytes": 2433,
+      "sha256": "0fa6cb4aa7799422d69a158f0136bff7c9ada3a56f993cbfce9b61aaf19862bb"
+    },
+    {
+      "path": "code/assistant-runtime/src/index.ts",
+      "bytes": 58417,
+      "sha256": "bc27b872e533730ca13c8e2bd86988929092b489fd2b1bccab11c8baa1e03f85"
+    },
+    {
+      "path": "code/assistant-runtime/src/chat-finalization.ts",
+      "bytes": 1447,
+      "sha256": "95f9dd05d087044787aa580f94d5b06e39b6dace6aa14f82f24fbffa17104359"
+    },
+    {
+      "path": "code/assistant-runtime/src/chat-finalization.node-test.mjs",
+      "bytes": 2839,
+      "sha256": "daead7ee92552f9ca6d8a8e10c2bcb9bce88a8f21402b8f76105c735efe331f8"
+    },
+    {
+      "path": "code/backend/app/assistant_collaboration.py",
+      "bytes": 14141,
+      "sha256": "430df4f81d99158542ebebc83466da2713161d863849b8e8b8edcc3494dc10a0"
+    },
+    {
+      "path": "code/backend/app/assistant_service.py",
+      "bytes": 48437,
+      "sha256": "fbbce0d04c6452e7ed291ef1cd676833ebb7be3de312cf1ae42577fa492236a9"
+    },
+    {
+      "path": "code/backend/app/routers/assistant.py",
+      "bytes": 16291,
+      "sha256": "493328999cde91c476898e58e194d99e5c7f817b6e6096a4c404967d6eaff829"
+    },
+    {
+      "path": "code/backend/app/routers/assistant_collaboration.py",
+      "bytes": 20729,
+      "sha256": "2dbc2df9f32d12a8fa9e89c6973774995940d5a6c50a155e5186ffccc4084a26"
+    },
+    {
+      "path": "code/backend/app/assistant_contract.py",
+      "bytes": 1851,
+      "sha256": "f603d5ec38ea8f345ff0b95282b1d86177a9d342cb27455ba8352daa1df63257"
+    },
+    {
+      "path": "code/backend/tests/test_assistant_partial_recovery.py",
+      "bytes": 9246,
+      "sha256": "a82eb8862f80598030e63da0d15269b6e1372792128c50c3c420099908875201"
+    }
+  ],
+  "validation": {
+    "runtime_short_clock_node": {
+      "command": "node --test src/chat-finalization.node-test.mjs",
+      "passed": 5,
+      "duration_ms": 3518.4746
+    },
+    "runtime_tsc": "exit0 after final pump-drain correction",
+    "frontend_component": {
+      "command": "node node_modules/vitest/vitest.mjs run tests/assistant-run-budget.test.tsx --maxWorkers=1 --fileParallelism=false",
+      "passed": 3,
+      "seconds": 4.7
+    },
+    "frontend_tsc": "tsc --noEmit -p tsconfig.app.json --incremental false exit0",
+    "backend": {
+      "passed": 9,
+      "seconds": 13.77,
+      "early_atomic_existing_test": {
+        "passed": 1,
+        "seconds": 1.791,
+        "isolated_dependencies": "catalog/workspace mocked, original assertions unchanged"
+      },
+      "manifest": "E:/HBCN_QA/n08-assistant-backend-20261119/manifest.json"
+    },
+    "diff_check": "exit0"
+  },
+  "limits": [
+    "No Bun binary available: native Bun SDK integration not run. Node tests transpile only pure lifecycle module, not SDK calls.",
+    "No one-hour/model/browser/online calls.",
+    "Hung upstream interrupt/pump cannot guarantee model-generated wrap-up; hard cutoff saves already committed public checkpoints or honest no-result.",
+    "User stop never launches wrap-up prompt.",
+    "No deployment/Git commit/business mutation."
+  ]
+}

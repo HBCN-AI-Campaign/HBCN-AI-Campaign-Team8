@@ -34,7 +34,7 @@ def contract_info() -> dict:
         "authentication": "delegated_reviewer_jwt",
         "run_states": ["running", "completed", "error", "cancelled"],
         "public_events": ["message_start", "step", "tool", "delta", "citations",
-                          "message_end", "error", "run_end", "discussion", "members_changed"],
+                          "checkpoint", "message_end", "error", "run_end", "discussion", "members_changed"],
         "limits": {"content_chars": 8000, "knowledge_query_chars": ASSISTANT_RAG_QUERY_MAX_CHARS,
                    "event_page_size": 100,
                    "active_runs_per_session": 1,
