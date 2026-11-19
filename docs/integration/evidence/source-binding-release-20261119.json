@@ -1,0 +1,645 @@
+{
+  "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+  "component_strategy": "Each site frontend source and dist preserved at its own existing SHA; frozen backend/runtime fix only",
+  "scope": {
+    "files": [
+      "code/backend/app/business_review/c1.py",
+      "code/backend/app/assistant_business.py",
+      "code/backend/tests/test_c1_selected_field_geometry.py",
+      "code/assistant-runtime/src/business-evidence.ts",
+      "code/assistant-runtime/src/business-evidence.test.ts",
+      "docs/integration/来源锚点继承-独立复核-20261119.md",
+      "docs/integration/审核引用锚点继承-实施回执-20261119.md",
+      "docs/integration/evidence/c1-field-selector-20261119.json"
+    ],
+    "raw_sha256": {
+      "code/backend/app/business_review/c1.py": "6db2d6ad1a0476df18be2c761a90bc63a0dd956cc6398e0ca1e6628d37e94fb0",
+      "code/backend/app/assistant_business.py": "65882a474732b86edfda632bedceb8c5ea32e77d312631db1b7db583da9bd69c",
+      "code/backend/tests/test_c1_selected_field_geometry.py": "c33c1e68905b8ae1ddbcf480f2eaff5495a7c8e08d24c2f88fc4d80f9500b2ed",
+      "code/assistant-runtime/src/business-evidence.ts": "cf1188c021acc4edfe7e0d371eca007672642f27f81d9ea8031e4f30a7375aac",
+      "code/assistant-runtime/src/business-evidence.test.ts": "dd4574723ec88e419d464f6a2ea7d6a658e24e2aeed53b9334acf556f9926ba3",
+      "docs/integration/来源锚点继承-独立复核-20261119.md": "ef14fc4025d347d0560293b0c214bf2f3ec6c07674e50397a7d20e82b466aa85",
+      "docs/integration/审核引用锚点继承-实施回执-20261119.md": "36e906039e79c90075c631a8aa974d2b47a9222d28f9395ecbb7302f031fd0e4",
+      "docs/integration/evidence/c1-field-selector-20261119.json": "cb1fad6bc09d57ee8a845af42fc51edf23d51b66fa49067ad82765628b392ec4"
+    },
+    "frozen_manifest_sha256": "cb1fad6bc09d57ee8a845af42fc51edf23d51b66fa49067ad82765628b392ec4",
+    "runtime_build_required": true,
+    "frontend_build": false
+  },
+  "verification": {
+    "preview": {
+      "current": "108d47ece3920bcabce46281e4b661f99ed2109b",
+      "business_preserved": "verified independently before release of this site QA window",
+      "units": {
+        "api": {
+          "MainPID": "907176",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "907183",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "907139",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "907141",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "907143",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "preview",
+        "source_branch": "main",
+        "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "deployed_at_utc": "2026-11-19T04:08:14.220129+00:00",
+        "components": {
+          "frontend": "7f25957e3eae107e0e06979657c482372970329e",
+          "backend": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "worker": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "runtime": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "rag": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "rag_personal": "108d47ece3920bcabce46281e4b661f99ed2109b"
+        },
+        "full_business_acceptance": false
+      },
+      "pinned_frontend_source_and_artifact_hashes_unchanged": true,
+      "runtime_new_bundle_verified": {
+        "sha256": "6f14a6ac8907d91344dd00c3c47c52635af164e3ec006ba28253efc0b7f3c2b2",
+        "provenance": {
+          "kind": "single Linux build from frozen new runtime source",
+          "origin_source_commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "dependency_origin_release": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e",
+          "rebuilt": true,
+          "package_install_performed": false
+        }
+      },
+      "visible_tasks": [
+        "KB-P12-20261119",
+        "2026-0006",
+        "2026-0005",
+        "2026-0004",
+        "2026-0003",
+        "2026-0002"
+      ],
+      "role_logins": [
+        {
+          "label": "初审人 maker",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "复核人 checker",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "binding_matches": true,
+        "rules_pending": true,
+        "is_current": false
+      },
+      "runtime_budget_ms": 3600000,
+      "field_refresh_openapi_parameters": [
+        "task_code",
+        "document_id",
+        "field_keys",
+        "fields_only"
+      ],
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      },
+      "review_sources": {
+        "run_id": 31,
+        "citations": {
+          "rag_search": 31,
+          "pkulaw-law-search_search_law_articles": 9
+        }
+      }
+    },
+    "develop": {
+      "current": "108d47ece3920bcabce46281e4b661f99ed2109b",
+      "business_preserved": "verified independently before release of this site QA window",
+      "units": {
+        "api": {
+          "MainPID": "907944",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "907951",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "907915",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "907917",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "907919",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/108d47ece3920bcabce46281e4b661f99ed2109b/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "develop",
+        "source_branch": "dev",
+        "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "deployed_at_utc": "2026-11-19T04:13:54.151076+00:00",
+        "components": {
+          "frontend": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "backend": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "worker": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "runtime": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "rag": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "rag_personal": "108d47ece3920bcabce46281e4b661f99ed2109b"
+        },
+        "full_business_acceptance": false
+      },
+      "pinned_frontend_source_and_artifact_hashes_unchanged": true,
+      "runtime_new_bundle_verified": {
+        "sha256": "6f14a6ac8907d91344dd00c3c47c52635af164e3ec006ba28253efc0b7f3c2b2",
+        "provenance": {
+          "kind": "copy of same-commit and same-source newly built runtime bundle",
+          "origin_source_commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "origin_release": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b",
+          "rebuilt": false,
+          "source_manifest_verified": true,
+          "package_install_performed": false
+        }
+      },
+      "visible_tasks": [
+        "2026-0004",
+        "2026-0003",
+        "2026-0002",
+        "2026-0001"
+      ],
+      "role_logins": [
+        {
+          "label": "业务经办人",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "审核人员",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "task_absent": true
+      },
+      "runtime_budget_ms": 3600000,
+      "field_refresh_openapi_parameters": [
+        "task_code",
+        "document_id",
+        "field_keys",
+        "fields_only"
+      ],
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      }
+    }
+  },
+  "preservation_before_each_QA_release": {
+    "preview": {
+      "sha": "108d47ece3920bcabce46281e4b661f99ed2109b",
+      "activation_completed_at": "2026-11-19T12:08:20.924865+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 6,
+        "documents": 38,
+        "field_verifications": 4,
+        "business_review_runs": 15,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 11,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 87,
+        "rule_management_revisions": 119,
+        "assistant_rag_public_submissions": 5
+      },
+      "latest": [
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 7,
+          "latest_run": 22
+        },
+        {
+          "task_id": 8,
+          "latest_run": 31
+        },
+        {
+          "task_id": 9,
+          "latest_run": 33
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    },
+    "develop": {
+      "sha": "108d47ece3920bcabce46281e4b661f99ed2109b",
+      "activation_completed_at": "2026-11-19T12:14:00.870195+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 4,
+        "documents": 31,
+        "field_verifications": 22,
+        "business_review_runs": 19,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 20,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 86,
+        "rule_management_revisions": 112,
+        "assistant_rag_public_submissions": 3
+      },
+      "latest": [
+        {
+          "task_id": 3,
+          "latest_run": 18
+        },
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 5,
+          "latest_run": 28
+        },
+        {
+          "task_id": 6,
+          "latest_run": 27
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    }
+  },
+  "rag_preservation_before_each_QA_release": {
+    "preview": {
+      "environment": "preview",
+      "all_four_shared_rag_tables_unchanged": true,
+      "T16_twenty_documents_sha_chunks_ready_verified": true,
+      "tables": {
+        "preview": {
+          "documents": {
+            "count": 37,
+            "sha256": "f2341de0835a988cba121bbe72f96afe418d0c4c968e27488f6e2a6400fa5e33"
+          },
+          "document_text_corrections": {
+            "count": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "chunks_v1": {
+            "count": 1868,
+            "sha256": "4d3f97bf9c2977fef767498e5ed9ef2b40e1e0eb615e9698873ee743531373fd"
+          },
+          "chunks_v1_lexical": {
+            "count": 78,
+            "sha256": "72d957da1e5a1520a0ecac4b5e0c75bc71604358ea38ea2f7aee1721672b9f6a"
+          }
+        }
+      }
+    },
+    "develop": {
+      "environment": "develop",
+      "all_four_shared_rag_tables_unchanged": true,
+      "T16_twenty_documents_sha_chunks_ready_verified": true,
+      "tables": {
+        "develop": {
+          "documents": {
+            "count": 33,
+            "sha256": "a537000017f87464368de6d8b1e769882d43131a658ffeb022f7d125043f8027"
+          },
+          "document_text_corrections": {
+            "count": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "chunks_v1": {
+            "count": 1835,
+            "sha256": "a46d442499e543f35e2d39874504d0362ec50e89a3b5afb636e888b8f899df79"
+          },
+          "chunks_v1_lexical": {
+            "count": 78,
+            "sha256": "72d957da1e5a1520a0ecac4b5e0c75bc71604358ea38ea2f7aee1721672b9f6a"
+          }
+        }
+      }
+    }
+  },
+  "resources": {
+    "preview": {
+      "stage": {
+        "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "phase": "stage_ready",
+        "changed_packaged_files": [
+          "code/assistant-runtime/src/business-evidence.test.ts",
+          "code/assistant-runtime/src/business-evidence.ts",
+          "code/backend/app/assistant_business.py",
+          "code/backend/app/business_review/c1.py"
+        ],
+        "build_strategy": "source binding backend/runtime fix; each environment frontend pinned and retained; new runtime bundle",
+        "dependency_origin_commit": "7f25957e3eae107e0e06979657c482372970329e",
+        "frontend_build_provenance": {
+          "kind": "same-environment unchanged frontend artifact reuse",
+          "origin_release": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e",
+          "rebuilt": false,
+          "frontend_source_manifest_unchanged": true,
+          "environment_specific_prefill_and_release_metadata_copied": false
+        },
+        "runtime_bundle_provenance": {
+          "kind": "single Linux build from frozen new runtime source",
+          "origin_source_commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "dependency_origin_release": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e",
+          "rebuilt": true,
+          "package_install_performed": false
+        },
+        "resolved_python_sha256": "f491a8305fe958b9e663fa154a63ce279a30ad7322dbf6f1ced2c8efe148d138",
+        "frontend_index_sha256": "bca2f193d7125b855bb03d9b88b1c915c84cfaa8a0f514fb24423cbd5f17ec32",
+        "runtime_bundle_sha256": "6f14a6ac8907d91344dd00c3c47c52635af164e3ec006ba28253efc0b7f3c2b2"
+      },
+      "activation": {
+        "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "phase": "services_ready",
+        "old_commit": "7f25957e3eae107e0e06979657c482372970329e",
+        "active_jobs_before": 0,
+        "active_runs_before": 0,
+        "shared_rag_queue_before": {
+          "schemas_checked": 1,
+          "busy_by_schema": {
+            "hbcn_rag_preview": 0
+          }
+        },
+        "personal_rag_queue_before": {
+          "schemas_checked": 8,
+          "busy_by_schema": {
+            "ragp_0d9c14ad2dc525787c0bc7efa38536add0aeec7e": 0,
+            "ragp_225004e84e7d74ad514c38ce2e4e3a2f4b6087f3": 0,
+            "ragp_892f51ea16f0c0b1df6764de8c7997d10dadee28": 0,
+            "ragp_8c61f14418e26abeb8485613a89c93d230afa6f6": 0,
+            "ragp_9443d145a0d840c19379a4526d1cedc177503192": 0,
+            "ragp_d7dff7e8f4ab8b461c47b5b5f93f4612a640b2ad": 0,
+            "ragp_de782ec90b1b148703179210cfe163d2fe2c70ca": 0,
+            "ragp_e05e10fb84794fc948ac277f32331814661e4a04": 0
+          }
+        },
+        "counts_before": {
+          "review_tasks": 6,
+          "users": 4,
+          "assistant_rag_public_submissions": 5,
+          "assistant_skill_publications": 0
+        },
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0,
+        "backup_storage": "SSH directly to verified local private backup; remote metadata/logs only",
+        "pg_dump_sha256_quiesced": {
+          "business": "92d869409e6e3a0f173724e400a6419d9f651b08dc9f570165098d7d8b9ca229",
+          "rag": "6f0a1e3c4f7e24d7ff9aaac2e79e382344ad100d8b64b2606e986422cd89f73d",
+          "rag_personal": "c23c22b2b54eb8e72439c1b6ba5415a2eb4006c5021248deccad9b4e73314d89"
+        }
+      }
+    },
+    "develop": {
+      "stage": {
+        "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "phase": "stage_ready",
+        "changed_packaged_files": [
+          "code/assistant-runtime/src/business-evidence.test.ts",
+          "code/assistant-runtime/src/business-evidence.ts",
+          "code/backend/app/assistant_business.py",
+          "code/backend/app/business_review/c1.py"
+        ],
+        "build_strategy": "source binding backend/runtime fix; each environment frontend pinned and retained; new runtime bundle",
+        "dependency_origin_commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "frontend_build_provenance": {
+          "kind": "same-environment unchanged frontend artifact reuse",
+          "origin_release": "/opt/hbcn/develop/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "rebuilt": false,
+          "frontend_source_manifest_unchanged": true,
+          "environment_specific_prefill_and_release_metadata_copied": false
+        },
+        "runtime_bundle_provenance": {
+          "kind": "copy of same-commit and same-source newly built runtime bundle",
+          "origin_source_commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+          "origin_release": "/opt/hbcn/preview/releases/108d47ece3920bcabce46281e4b661f99ed2109b",
+          "rebuilt": false,
+          "source_manifest_verified": true,
+          "package_install_performed": false
+        },
+        "resolved_python_sha256": "0a7970ea369cb2be501bf898bdd9c1e3cb1fccad19f4b48e64cd152b5d4640a2",
+        "frontend_index_sha256": "22d2466005417544abecb5070875c2a8663269a0c90dcbeecd242f6c76b23172",
+        "runtime_bundle_sha256": "6f14a6ac8907d91344dd00c3c47c52635af164e3ec006ba28253efc0b7f3c2b2"
+      },
+      "activation": {
+        "commit": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "phase": "services_ready",
+        "old_commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "active_jobs_before": 0,
+        "active_runs_before": 0,
+        "shared_rag_queue_before": {
+          "schemas_checked": 1,
+          "busy_by_schema": {
+            "hbcn_rag_develop": 0
+          }
+        },
+        "personal_rag_queue_before": {
+          "schemas_checked": 8,
+          "busy_by_schema": {
+            "ragp_0d9c14ad2dc525787c0bc7efa38536add0aeec7e": 0,
+            "ragp_225004e84e7d74ad514c38ce2e4e3a2f4b6087f3": 0,
+            "ragp_892f51ea16f0c0b1df6764de8c7997d10dadee28": 0,
+            "ragp_8c61f14418e26abeb8485613a89c93d230afa6f6": 0,
+            "ragp_9443d145a0d840c19379a4526d1cedc177503192": 0,
+            "ragp_d7dff7e8f4ab8b461c47b5b5f93f4612a640b2ad": 0,
+            "ragp_de782ec90b1b148703179210cfe163d2fe2c70ca": 0,
+            "ragp_e05e10fb84794fc948ac277f32331814661e4a04": 0
+          }
+        },
+        "counts_before": {
+          "review_tasks": 4,
+          "users": 4,
+          "assistant_rag_public_submissions": 3,
+          "assistant_skill_publications": 1
+        },
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0,
+        "backup_storage": "SSH directly to verified local private backup; remote metadata/logs only",
+        "pg_dump_sha256_quiesced": {
+          "business": "95f517d7e7b66b979cb7f653afee6bbd28202c2e03a7fe9aae4aecc39984f88b",
+          "rag": "5fde62d2931befea95d13506766a15b6e1e82cbdd3aa6cdf2dd618c6e6c57d5c",
+          "rag_personal": "a140df0b0b0abfe225edb960efc89138edb3aa8c93e5e734278c4eb2479fccc3"
+        }
+      }
+    }
+  },
+  "packages": {
+    "preview": {
+      "name": "preview-108d47ece3920bcabce46281e4b661f99ed2109b.tar.gz",
+      "bytes": 1306393,
+      "sha256": "6fcacb295e0f46e5850869ae1bc42e0903b2387f19f6dab9b4efc6267aff0dd1",
+      "file_count": 481,
+      "component_source_commits": {
+        "frontend": "7f25957e3eae107e0e06979657c482372970329e",
+        "backend": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "worker": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "runtime": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "rag": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "rag_personal": "108d47ece3920bcabce46281e4b661f99ed2109b"
+      },
+      "approved_changed_packaged_files": [
+        "code/assistant-runtime/src/business-evidence.test.ts",
+        "code/assistant-runtime/src/business-evidence.ts",
+        "code/backend/app/assistant_business.py",
+        "code/backend/app/business_review/c1.py"
+      ]
+    },
+    "develop": {
+      "name": "develop-108d47ece3920bcabce46281e4b661f99ed2109b.tar.gz",
+      "bytes": 1305157,
+      "sha256": "047d729290c1c2bfb780efd43f3441b0445b684a96e1a27433f61d4ddf68a379",
+      "file_count": 481,
+      "component_source_commits": {
+        "frontend": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "backend": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "worker": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "runtime": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "rag": "108d47ece3920bcabce46281e4b661f99ed2109b",
+        "rag_personal": "108d47ece3920bcabce46281e4b661f99ed2109b"
+      },
+      "approved_changed_packaged_files": [
+        "code/assistant-runtime/src/business-evidence.test.ts",
+        "code/assistant-runtime/src/business-evidence.ts",
+        "code/backend/app/assistant_business.py",
+        "code/backend/app/business_review/c1.py"
+      ]
+    }
+  },
+  "backups": {
+    "preview": {
+      "directory_name": "20261119T040533Z-preview-108d47ec",
+      "artifacts": [
+        {
+          "name": "business-quiesced.dump",
+          "bytes": 41059000,
+          "sha256": "92d869409e6e3a0f173724e400a6419d9f651b08dc9f570165098d7d8b9ca229",
+          "verified": true
+        },
+        {
+          "name": "configuration.tar.gz",
+          "bytes": 4243,
+          "sha256": "a69da3af9e7568b6a4c37afaf4b0763e3bfa4231448f701dddb69eeb64b0a1ec",
+          "verified": true
+        },
+        {
+          "name": "rag-quiesced.dump",
+          "bytes": 9510769,
+          "sha256": "6f0a1e3c4f7e24d7ff9aaac2e79e382344ad100d8b64b2606e986422cd89f73d",
+          "verified": true
+        },
+        {
+          "name": "rag_personal-quiesced.dump",
+          "bytes": 14227386,
+          "sha256": "c23c22b2b54eb8e72439c1b6ba5415a2eb4006c5021248deccad9b4e73314d89",
+          "verified": true
+        }
+      ],
+      "total_bytes": 64801398
+    },
+    "develop": {
+      "directory_name": "20261119T041036Z-develop-108d47ec",
+      "artifacts": [
+        {
+          "name": "business-quiesced.dump",
+          "bytes": 41683149,
+          "sha256": "95f517d7e7b66b979cb7f653afee6bbd28202c2e03a7fe9aae4aecc39984f88b",
+          "verified": true
+        },
+        {
+          "name": "configuration.tar.gz",
+          "bytes": 4319,
+          "sha256": "502f8e610be34f8501ba1f20c5b5ad30bd5e219bde7833e89cbcd8167fa6c721",
+          "verified": true
+        },
+        {
+          "name": "rag-quiesced.dump",
+          "bytes": 9342328,
+          "sha256": "5fde62d2931befea95d13506766a15b6e1e82cbdd3aa6cdf2dd618c6e6c57d5c",
+          "verified": true
+        },
+        {
+          "name": "rag_personal-quiesced.dump",
+          "bytes": 14227386,
+          "sha256": "a140df0b0b0abfe225edb960efc89138edb3aa8c93e5e734278c4eb2479fccc3",
+          "verified": true
+        }
+      ],
+      "total_bytes": 65257182
+    }
+  },
+  "deployment_model_ocr_embedding_calls": 0,
+  "business_reset": false,
+  "frontend_builds": 0,
+  "runtime_builds": 1,
+  "independent_live_QA": "One R17 only, handled separately after Preview preservation checkpoint. No field SDK/OCR/full review requested by deployer."
+}
