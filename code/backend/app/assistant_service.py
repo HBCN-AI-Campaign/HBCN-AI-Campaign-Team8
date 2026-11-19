@@ -63,7 +63,8 @@ def task_for_user(db, user: models.User, task_code: str | None):
     """取任务并做最小数据级权限隔离。"""
     if not task_code:
         return None
-    task = db.query(models.ReviewTask).filter_by(task_code=task_code).first()
+    from .task_visibility import visible_clause
+    task = db.query(models.ReviewTask).filter_by(task_code=task_code).filter(visible_clause()).first()
     if not task:
         return None
     if user.role == models.Role.OPERATOR and task.submitted_by != user.id:
@@ -549,7 +550,7 @@ def _prepare_assistant_turn(
         else:
             context.update(task_context(task, db))
     context.update(source_policy=source_policy, knowledge_scope=knowledge_scope)
-    from .assistant_collaboration import is_shared
+    from .assistant_collaboration import is_shared, run_task_code
     # Personal evidence is only available to the owner in a private room;
     # invited/shared rooms keep public knowledge only. Business initial review
     # has its separate public-only adapter and never uses this chat identity.
@@ -569,6 +570,8 @@ def _prepare_assistant_turn(
         identity = db.get(AssistantMessageAuthor, item.id)
         # Author labels are server-generated context, never a client-supplied role.
         label = f"[讨论成员：{identity.display_name}] " if identity and item.role == "user" else ""
+        origin = run_task_code(db, identity.run_id, session) if identity and identity.run_id else session.task_code
+        label += f"[任务：{origin}] " if origin else "[通用讨论] "
         continuation = ("\n已保存来源（阶段记录，须按当前问题核实，不自动重复工具）：" + json.dumps(item.citations, ensure_ascii=False)) if item.status == "partial" and item.citations else ""
         conversation.append({"role": item.role, "content": label + item.content + continuation})
     context["conversation"] = conversation
@@ -617,8 +620,6 @@ def _prepare_assistant_turn(
     db.add(user_message)
     db.flush()
     db.add(AssistantMessageAuthor(message_id=user_message.id, user_id=user.id, display_name=user.display_name, run_id=run_id))
-    if task_code:
-        session.task_code = task_code
     if session.title == "新会话":
         session.title = message[:32]
     session.updated_at = datetime.now(timezone.utc)
@@ -628,7 +629,7 @@ def _prepare_assistant_turn(
         "task_code": task.task_code if task else None,
         "user_message": {"id": user_message.id, "role": "user", "content": message,
                          "author_id": user.id, "author_name": user.display_name, "run_id": run_id,
-                         "status": "completed", "steps": [], "citations": []},
+                         "status": "completed", "steps": [], "citations": [], "task_code": task.task_code if task else None},
     }
     session_id, user_id = session.id, user.id
     # Serialize before commit: default request Sessions expire ORM objects on
@@ -794,10 +795,13 @@ def _persist_assistant_answer(db, user_id, session_id, run_id, answer, steps, ci
     # A run's caller commits this message together with its public completion
     # events and terminal status. A failed final-event write must roll it back.
     db.flush()
+    from .assistant_collaboration import run_task_code
+    origin = run_task_code(db, run_id, db.get(models.AssistantSession, session_id))
     event = {
         "event": "checkpoint" if checkpoint else "message_end",
         "incomplete": incomplete,
         "message": AssistantMessageOut.model_validate(persisted).model_copy(update={
+            "task_code": origin,
             "author_name": "慧眼助手", "run_id": run_id,
         }).model_dump(mode="json"),
     }

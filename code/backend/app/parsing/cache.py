@@ -75,6 +75,62 @@ class ResultCache:
             return None
         return record
 
+    def store_ocr_receipt(self, digest, response, pages, *, input_kind):
+        """Archive the actual OCR response independently of later parsing success.
+
+        The digest identifies uploaded bytes: a PNG/crop is never a PDF digest.
+        No credentials, request headers or model fields are stored here.
+        """
+        if not self.enabled:
+            return
+        if (input_kind not in {'document', 'image'} or not isinstance(digest, str)
+                or len(digest) != 64 or any(char not in '0123456789abcdef' for char in digest)):
+            raise ValueError('INVALID_OCR_INPUT_KIND')
+        payload = json.dumps(response, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        response_sha = hashlib.sha256(payload.encode('utf-8')).hexdigest()
+        record = dict(schema='textin-response/1', input_sha256=digest, input_kind=input_kind,
+                      original_pages=list(pages), response_sha256=response_sha, response=response)
+        serialized = json.dumps(record, ensure_ascii=False, sort_keys=True, allow_nan=False)
+        receipt_sha = hashlib.sha256(serialized.encode('utf-8')).hexdigest()
+        # A page/crop image and a complete-document request have distinct roots.
+        path = self.root / 'ocr_receipts' / input_kind / digest / (receipt_sha + '.json')
+        with _LOCK:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_suffix('.tmp')
+            temp.write_text(serialized, encoding='utf-8')
+            temp.replace(path)
+
+    def load_ocr_receipts(self, digest, *, input_kind='document'):
+        """Read exact-input receipts; callers must authorize the current original.
+
+        Multiple genuine responses remain separate; this does not select a
+        preferred response, migrate fields or automatically overwrite a cache.
+        """
+        if (not self.enabled or input_kind not in {'document', 'image'} or
+                not isinstance(digest, str) or len(digest) != 64 or
+                any(char not in '0123456789abcdef' for char in digest)):
+            return []
+        records = []
+        for path in sorted((self.root / 'ocr_receipts' / input_kind / digest).glob('*.json')):
+            try:
+                record = json.loads(path.read_text(encoding='utf-8'))
+                if not isinstance(record, dict):
+                    continue
+                response = record.get('response')
+                payload = json.dumps(response, ensure_ascii=False, sort_keys=True, allow_nan=False)
+                response_sha = hashlib.sha256(payload.encode('utf-8')).hexdigest()
+                receipt_sha = hashlib.sha256(json.dumps(record, ensure_ascii=False, sort_keys=True,
+                    allow_nan=False).encode('utf-8')).hexdigest()
+                if (record.get('schema') != 'textin-response/1' or record.get('input_sha256') != digest
+                        or record.get('input_kind') != input_kind or not isinstance(response, dict)
+                        or response_sha != record.get('response_sha256') or path.stem != receipt_sha
+                        or not isinstance(record.get('original_pages'), list)):
+                    continue
+                records.append(record)
+            except (OSError, ValueError, TypeError):
+                continue
+        return records
+
     def store(self, digest, ocr_provider, vision_model, schema_version, document, run_id=None):
         if not self.enabled or not digest:
             return
@@ -91,12 +147,55 @@ class ResultCache:
     def reused(self, record, filename, pdf_file):
         """A document reused from a receipt: same values, but this run's own file identity."""
         document = deepcopy(record["document"])
+        self._restore_receipt_geometry(document, record.get('digest'))
         document["source_filename"] = filename
         document["pdf_file"] = pdf_file
         document["cache"] = dict(reused=True, from_run_id=record.get("run_id"),
                                  ocr_provider=record.get("ocr_provider"),
                                  vision_model=record.get("vision_model"))
         return document
+
+    def _restore_receipt_geometry(self, document, digest):
+        """Enrich a returned cache copy from an exact complete-document receipt.
+
+        Existing text, model values and located blocks are not overwritten.
+        Conflicting receipts remain unselected; image/crop archives never enter
+        this path. This performs no OCR, cache rewrite or business persistence.
+        """
+        count = document.get('page_count')
+        if (document.get('source_sha256') != digest or type(count) is not int or count < 1):
+            return
+        pages = list(range(1, count + 1))
+        candidates = {}
+        from .contracts import Page, ParseError
+        from .config import ParserSettings
+        from .providers import TextInSdkProvider
+        from .source_geometry import block_source
+        provider = TextInSdkProvider(ParserSettings(_env_file=None), client=object())
+        for receipt in self.load_ocr_receipts(digest):
+            if receipt['original_pages'] != pages:
+                continue
+            try:
+                blocks = provider.normalize_response(receipt['response'], [Page(n,1,1,b'') for n in pages])
+                if set(blocks) != set(pages):
+                    continue
+                sources = {n: [block_source(block,n) for block in blocks[n]] for n in pages}
+                identity = json.dumps(sources, ensure_ascii=False, sort_keys=True, allow_nan=False)
+                candidates[identity] = sources
+            except (ValueError, TypeError, KeyError, AttributeError, ParseError):
+                continue
+        if len(candidates) != 1:
+            return
+        sources = next(iter(candidates.values()))
+        for page in document.get('ocr_text_pages') or []:
+            if not isinstance(page,dict) or page.get('page') not in sources:
+                continue
+            actual = {block['block_id']: block for block in sources[page['page']]}
+            for block in page.get('blocks') or []:
+                original = actual.get(block.get('block_id'))
+                if (not block.get('source_geometry') and original and original['text'] == block.get('text')
+                        and original.get('source_geometry')):
+                    block['source_geometry'] = deepcopy(original['source_geometry'])
 
     def attribute(self, digests, ocr_provider, vision_model, schema_version, run_id):
         """Name the origin run on entries stored before a run id existed.

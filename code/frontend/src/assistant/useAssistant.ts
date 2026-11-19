@@ -294,8 +294,8 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
       }
       if (controller.signal.aborted) return
       localId = `reply:${randomId()}`
-      const user: AssistantMessage = { id: `user:${localId}`, role: 'user', created_at:new Date().toISOString(), author_name:useAuthStore.getState().displayName, content, status: 'completed', steps: [], citations: [] }
-      const reply: AssistantMessage = { id: localId, created_at:new Date().toISOString(), role: 'assistant', content: '', status: 'running', streaming: true, steps: [], citations: [] }
+      const user: AssistantMessage = { id: `user:${localId}`, role: 'user', task_code: taskCode, created_at:new Date().toISOString(), author_name:useAuthStore.getState().displayName, content, status: 'completed', steps: [], citations: [] }
+      const reply: AssistantMessage = { id: localId, created_at:new Date().toISOString(), role: 'assistant', task_code: taskCode, content: '', status: 'running', streaming: true, steps: [], citations: [] }
       setMessages((items) => [...items, user, reply])
       for await (const event of collaborationApi.streamMessage(id, content, taskCode,
         options?.source_policy === 'knowledge_only' ? undefined : skillId, controller.signal, options)) {
@@ -381,7 +381,7 @@ export function useAssistant(initialTask = '', syncInitialTask = true) {
     sessions, activeId, messages, membershipEvents, capabilities, tasks, skills, taskCode, skillId,
     loading, capabilitiesLoading, switching, sending, error, notice, setSkillId, setError,
     refreshCapabilities, refreshSkills, newConversation, selectSession, deleteSession, send,
-    shared, activeRun, refreshSession, discuss, prepareCollaboration, prepareWorkspace,
+    shared, activeRun, setTaskCode, refreshSession, discuss, prepareCollaboration, prepareWorkspace,
     stop: async () => {
       if (cancelling.current) return
       if (!activeRun || activeId === null) {

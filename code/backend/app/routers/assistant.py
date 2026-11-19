@@ -243,8 +243,6 @@ def _admit_stream_message(session_id, payload, db, user):
     session = _session_for_user(db, session_id, user)
     if is_shared(db, session_id):
         raise HTTPException(409, detail="共享会话请使用 runs 和 events 接口，避免断线重复调用")
-    if payload.task_code and payload.task_code != session.task_code:
-        raise HTTPException(409, detail="会话任务固定，请新建会话切换任务")
     task_code = payload.task_code or session.task_code
     if task_code and not task_for_user(db, user, task_code):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="任务不存在或无权访问")

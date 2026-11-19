@@ -46,6 +46,7 @@ export interface AssistantCitation {
 }
 
 export interface AssistantMessage {
+  task_code?: string | null
   id: number | string
   role: AssistantRole
   content: string

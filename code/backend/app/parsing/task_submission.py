@@ -60,8 +60,13 @@ def list_runs(user,db):
     try:
         runs=jobs._service().list_executions(db,owner_id=user.id if user.role==Role.OPERATOR else None,
             stage='parse')
+        from ..models import ReviewTask
+        hidden = {code for (code,) in db.query(ReviewTask.task_code).filter(
+            ReviewTask.association_data['_deleted'].as_boolean().is_(True)).all()}
         rows=[]
         for run in runs:
+            if run.get('task_code') in hidden:
+                continue
             if run.get('execution',{}).get('stage')!='parse':
                 continue
             if not (run.get('create_task') or run.get('task_code') or run.get('task_execution')):

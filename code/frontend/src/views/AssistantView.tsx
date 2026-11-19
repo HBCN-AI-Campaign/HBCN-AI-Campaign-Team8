@@ -474,7 +474,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
     <div className="hy-history-label">最近会话</div>
     {assistant.loading ? <Skeleton active paragraph={{ rows: 4 }} /> : assistant.sessions.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="开始你的第一轮问答" /> : <Conversations
       className="hy-conversations"
-      items={assistant.sessions.filter(item => !workbench || item.task_code === taskCode).map((item) => ({ key: String(item.id), label: `${item.shared ? item.can_manage === false ? '受邀协作 · ' : '协作 · ' : ''}${conversationTitle(item.title)}`, disabled, icon: <HistoryOutlined /> }))}
+      items={assistant.sessions.map((item) => ({ key: String(item.id), label: `${item.shared ? item.can_manage === false ? '受邀协作 · ' : '协作 · ' : ''}${conversationTitle(item.title)}${item.task_code ? ' · ' + item.task_code : ''}`, disabled, icon: <HistoryOutlined /> }))}
       activeKey={assistant.activeId === null ? '' : String(assistant.activeId)}
       onActiveChange={(key) => {
         const id = Number(key)
@@ -511,7 +511,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
       <main className="hy-main">
         {workbench ? <>
           <header className="hy-workbench-heading">
-            <div className="hy-workbench-identity"><span className="hy-logo"><ThunderboltOutlined /></span><div><strong>慧眼助手</strong><span>{taskCode} · 只读咨询</span></div></div>
+            <div className="hy-workbench-identity"><span className="hy-logo"><ThunderboltOutlined /></span><div><strong>慧眼助手</strong><span>{assistant.taskCode || taskCode} · 只读咨询</span></div></div>
             <Space size={2}>
               {onExpand && <Tooltip title={expanded ? '恢复侧栏' : '展开助手'}><Button type="text" size="small" aria-label={expanded ? '恢复慧眼侧栏' : '展开慧眼助手'} icon={expanded ? <ShrinkOutlined /> : <ExpandOutlined />} onClick={onExpand} /></Tooltip>}
               {onCollapse && <Tooltip title="收起助手"><Button type="text" size="small" aria-label="收起慧眼助手" icon={<MinusOutlined />} onClick={onCollapse} /></Tooltip>}
@@ -521,15 +521,15 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
         </> : <header className="hy-toolbar">
           <div className="hy-title"><Button className="hy-mobile-button" type="text" aria-label="打开会话记录" icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)} /><strong>{activeSession ? conversationTitle(activeSession.title) : '新会话'}</strong><Tag color={assistant.shared ? 'green' : 'blue'}>{assistant.shared ? '协作会话' : assistant.taskCode ? '审核辅助' : '办公助手'}</Tag></div>
           <Space wrap>
-            <Select className="hy-task-select" aria-label="关联审核任务" placeholder="关联审核任务（可选）" allowClear showSearch optionFilterProp="label"
-              value={assistant.taskCode || undefined} disabled={disabled}
+            <Select className="hy-task-select" aria-label="关联审核任务" placeholder="关联审核任务（可选）" showSearch optionFilterProp="label"
+              value={assistant.taskCode || undefined} disabled={disabled || assistant.shared}
               options={[
                 ...(assistant.taskCode && !assistant.tasks.some((task) => task.task_code === assistant.taskCode) ? [{ value: assistant.taskCode, label: assistant.taskCode }] : []),
                 ...assistant.tasks.map((task) => ({ value: task.task_code, label: `${task.task_code} · ${task.borrower}` })),
               ]}
               onChange={(value?: string) => {
                 if ((value || '') === assistant.taskCode) return
-                changeConversation(() => assistant.newConversation(value || ''))
+                assistant.setTaskCode(value || '')
               }} />
             <Button aria-label="业务技能" icon={<ThunderboltOutlined />} onClick={() => setSkillsOpen(true)}>技能库</Button>
             <Button aria-label="知识库" icon={<FileSearchOutlined />} onClick={() => setToolsOpen(true)}>知识库</Button>
@@ -539,6 +539,10 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
         </header>}
 
         <div className="hy-chat-room" hidden={workbench && activeTool !== '聊天'}>
+        {workbench && <Select aria-label="本轮咨询任务" size="small" showSearch optionFilterProp="label"
+          disabled={disabled || assistant.shared} value={assistant.taskCode || undefined}
+          placeholder="选择本轮咨询任务" options={assistant.tasks.map(task => ({value:task.task_code,label:`${task.task_code} · ${task.borrower}`}))}
+          onChange={value => assistant.setTaskCode(value)} />}
         {workbench && <div className="hy-workbench-session"><span title={activeSession ? conversationTitle(activeSession.title) : undefined}>{activeSession ? conversationTitle(activeSession.title) : '新会话'}</span><Tooltip title="新建本任务会话"><Button type="text" size="small" aria-label="新建本任务会话" icon={<PlusOutlined />} disabled={disabled} onClick={() => changeConversation(() => assistant.newConversation(taskCode))} /></Tooltip></div>}
         {activeSession&&<div className="hy-members-strip"><MemberPresence session={activeSession} revision={(assistant.membershipEvents||[]).length} onChanged={assistant.refreshSession}/><span className="hy-muted">{assistant.shared?'成员共享对话和 AI 答复；任务材料按原权限访问':'个人会话'}</span></div>}
         <div className="hy-chat-scroll" ref={scrollArea} onScroll={() => {
@@ -563,7 +567,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
                 placement={message.role === 'user' ? 'end' : 'start'}
                 variant={message.role === 'user' ? 'filled' : 'borderless'}
                 avatar={{ src:message.role==='user'&&message.author_id?avatarFor(message.author_id):undefined, icon: message.role === 'user' ? <UserOutlined /> : <ThunderboltOutlined />, style: { background: message.role === 'user' ? '#edf1f8' : '#315fc4', color: message.role === 'user' ? '#58657d' : '#fff' } }}
-                header={message.role === 'user' ? accountDisplayName(message.author_name || '') || (assistant.shared ? '审核成员' : '你') : '慧眼助手'}
+                header={`${message.role === 'user' ? accountDisplayName(message.author_name || '') || (assistant.shared ? '审核成员' : '你') : '慧眼助手'}${message.task_code ? ' · ' + message.task_code : ''}`}
                 content={message.role === 'user' ? <ConsultationUserMessage content={message.content} /> : <AssistantReply message={message} onUseText={workbench ? setDraft : undefined} />}
               />)(entry.message))}
             </div></>}

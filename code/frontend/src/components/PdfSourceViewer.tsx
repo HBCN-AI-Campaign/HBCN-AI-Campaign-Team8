@@ -78,7 +78,9 @@ export default function PdfSourceViewer({
   const target = Math.min(hitPage, numPages)
   const quote = source?.quote
   const sourceBox = source?.bbox
-  const bbox = textBox && textBox.doc === doc && textBox.page === hitPage && textBox.quote === quote
+  const anchor = source as (FieldSource & { cell_id?: string; text_range?: number[] }) | null
+  const boundBox = validBox(sourceBox) && Boolean(anchor?.cell_id || anchor?.text_range)
+  const bbox = !boundBox && textBox && textBox.doc === doc && textBox.page === hitPage && textBox.quote === quote
     ? textBox.bbox : sourceBox
   const validLocator = hasPage && hitPage <= numPages && validBox(bbox)
   const sourceKey = JSON.stringify([pdfFile, source?.doc_code, hitPage, quote, sourceBox])
@@ -175,19 +177,19 @@ export default function PdfSourceViewer({
     }
   }, [viewer, doc])
 
-  // An unambiguous match in the real text layer can refine absent or coarse boxes.
+  // Native text can refine legacy absent/coarse boxes, never a selected cell/range anchor.
   useEffect(() => {
     let current = true
     setTextBox(null)
     const precise = validBox(sourceBox) && (sourceBox[2] - sourceBox[0]) * (sourceBox[3] - sourceBox[1]) < 0.25
-    if (!doc || precise || !quote || !hasPage || hitPage > doc.numPages) return
+    if (!doc || boundBox || precise || !quote || !hasPage || hitPage > doc.numPages) return
     void doc.getPage(hitPage).then(async page => {
       const content = await page.getTextContent()
       const box = pdfTextLocation(content.items, quote, page.getViewport({ scale: 1 }))
       if (current && box) setTextBox({ doc, page: hitPage, quote, bbox: box })
     }).catch(() => {})
     return () => { current = false }
-  }, [doc, hitPage, hasPage, quote, sourceBox])
+  }, [doc, hitPage, hasPage, quote, sourceBox, boundBox])
 
   const drawHighlight = useCallback(() => {
     highlightRef.current?.remove()

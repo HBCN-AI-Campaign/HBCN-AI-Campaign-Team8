@@ -31,6 +31,17 @@ def original_text_context(source_sha256, pages, page_count, *, source_cache_sha2
         if number in accepted:
             accepted[number]['issues'] = list(dict.fromkeys(
                 (accepted[number].get('issues') or []) + (page.get('issues') or [])))
+            # Equal whole-page text may arrive first without geometry and later
+            # with original cell/character receipts. Preserve both sets of
+            # blocks; never let input order discard the richer source anchor.
+            # Conflicting copies remain distinct so locate_quote can reject
+            # conflicting geometry rather than silently selecting a rectangle.
+            blocks = accepted[number].get('blocks') or []
+            for block in page.get('blocks') or []:
+                if block not in blocks:
+                    blocks.append(deepcopy(block))
+            if blocks:
+                accepted[number]['blocks'] = blocks
             continue
         accepted[number] = deepcopy(page)
     for number in conflicts:

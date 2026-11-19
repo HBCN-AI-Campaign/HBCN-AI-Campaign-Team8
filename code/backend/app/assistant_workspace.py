@@ -122,7 +122,10 @@ def execute_operation(db, session, user, run_id: str, operation: dict) -> dict:
                           for item in file_list(db, session.id)]}
     if action == 'read_business':
         from .assistant_business_reader import read_business
-        return read_business(db, session, user, operation)
+        from types import SimpleNamespace
+        from .assistant_collaboration import run_task_code
+        code = run_task_code(db, run_id, session)
+        return read_business(db, SimpleNamespace(task_code=code), user, operation)
     record, path = find_file(db, session.id, str(operation.get('file_id', '')))
     if action == 'read_file':
         suffix = Path(record['name']).suffix.lower()

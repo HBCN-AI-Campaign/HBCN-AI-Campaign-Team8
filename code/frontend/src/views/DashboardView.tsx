@@ -66,7 +66,7 @@ function fmtDate(iso?: string | null): string {
 
 export default function DashboardView() {
   const navigate = useNavigate()
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const role = useAuthStore((s) => s.role)
   const token = useAuthStore((s) => s.token)
   const userId = useAuthStore((s) => s.userId)
@@ -140,6 +140,27 @@ export default function DashboardView() {
     || appliedSearch.borrower || appliedSearch.taskCode || appliedSearch.loanContract || appliedSearch.dateRange)
 
   const goTask = (code: string) => navigate(`/tasks/${encodeURIComponent(code)}`)
+  const deleteTask = (row: TaskOut) => {
+    const requestToken = token
+    modal.confirm({
+      title: `删除任务 ${row.task_code}？`,
+      content: '删除后将从任务列表移除，历史记录保留。正在处理的任务须等待处理结束。',
+      okText: '删除', cancelText: '取消', okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await api.deleteTask(row.task_code)
+          if (!mounted.current || useAuthStore.getState().token !== requestToken) return
+          setSnapshot(current => current.token === requestToken ? { ...current,
+            tasks: current.tasks.filter(task => task.task_code !== row.task_code),
+            runs: current.runs.filter(run => run.task_code !== row.task_code) } : current)
+          message.success('任务已删除')
+        } catch (error) {
+          if (mounted.current && useAuthStore.getState().token === requestToken) message.error(apiErrorMessage(error, '删除失败，请重试'))
+          throw error
+        }
+      },
+    })
+  }
   const resetSearch = () => {
     setSearch(EMPTY_SEARCH)
     setAppliedSearch(EMPTY_SEARCH)
@@ -297,7 +318,7 @@ export default function DashboardView() {
     },
     {
       title: '操作',
-      width: 150,
+      width: 190,
       render: (_, row) => (
         <Space size={4}>
           {row.submitted_by === userId
@@ -323,6 +344,8 @@ export default function DashboardView() {
           >
             查看详情
           </Button>
+          {isOperator && row.submitted_by === userId && <Button type="link" danger
+            style={{ padding: 0 }} onClick={event => { event.stopPropagation(); deleteTask(row) }}>删除</Button>}
         </Space>
       ),
     },

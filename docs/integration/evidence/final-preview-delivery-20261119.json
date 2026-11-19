@@ -1,0 +1,165 @@
+{
+  "base": "86a00efa5b284ecd1d91fc2896cc55f4f11021c7",
+  "files": [
+    {
+      "path": "code/backend/app/task_visibility.py",
+      "sha256": "27c11c5644117fe9cc93641b3ce445038285d3dee1e157b262bb8b756c802e8f",
+      "size": 298
+    },
+    {
+      "path": "code/backend/app/routers/tasks.py",
+      "sha256": "4d79ea9580ba23176933e6c0608f584c430241658eeab0c63ee204222100d394",
+      "size": 65926
+    },
+    {
+      "path": "code/backend/app/parsing/task_submission.py",
+      "sha256": "19daa12328899b75ea78b51941cbd7c06e6c08fddf0eff8ed5b04bd9bfb1d372",
+      "size": 3944
+    },
+    {
+      "path": "code/backend/app/execution/service.py",
+      "sha256": "6108aa363eb24588293ac5f21b7a4e94ba74e8412ade951ea96d46e4628c11e8",
+      "size": 20541
+    },
+    {
+      "path": "code/backend/tests/test_task_delete.py",
+      "sha256": "6d15f8af690b72bbc0bfbe3c768da1b87db939d5e8c6c04e02885f9886f889cb",
+      "size": 4744
+    },
+    {
+      "path": "code/frontend/src/api.ts",
+      "sha256": "c189de92cc039754db6f04da9ee8c70dd97670a47113dda927fb85e818e8dd0b",
+      "size": 19946
+    },
+    {
+      "path": "code/frontend/src/views/DashboardView.tsx",
+      "sha256": "5b69cb666e43fa85a0aca78219fa0028d248504b0eabeeb5e3add6e09810dbc2",
+      "size": 22516
+    },
+    {
+      "path": "code/backend/app/parsing/cache.py",
+      "sha256": "f38b78dd99fd0837b9de68b8b0dc8287112117c2088f8290774d3313c2de61c6",
+      "size": 12161
+    },
+    {
+      "path": "code/backend/app/parsing/providers.py",
+      "sha256": "d4272c2a0732cb5cf1042ff2fd5be081067692db3d4b975779fb5eb6cad3dfb2",
+      "size": 46278
+    },
+    {
+      "path": "code/backend/app/parsing/original_text_context.py",
+      "sha256": "5378e0eb4720925e8700853ef1ee3f4ffdb6a31756bdcaebee50fd7dc3a1d817",
+      "size": 3748
+    },
+    {
+      "path": "code/backend/tests/test_p1_textin_receipt_cache.py",
+      "sha256": "5a9abfca7c054ac74b46878de84695b98472a75faf6615bfb81eaa0cd7f6b6c2",
+      "size": 8809
+    },
+    {
+      "path": "code/backend/tests/test_p1_source_context_geometry.py",
+      "sha256": "20e43cdb064f299474b20d36367a0154cfd090686e4533b46f0fd701c476015b",
+      "size": 4126
+    },
+    {
+      "path": "code/frontend/src/components/PdfSourceViewer.tsx",
+      "sha256": "8d05af8e8f2c9b30709ca29e4b66b5ccd1537514ebaff24ed688d310540ad5ca",
+      "size": 16488
+    },
+    {
+      "path": "code/frontend/src/views/task-object/ParsingEvidencePanel.tsx",
+      "sha256": "850a631588e26cd545bd7f8f01a03cafd5afdf519454c947a7fd9fbe92e300db",
+      "size": 40938
+    },
+    {
+      "path": "code/frontend/tests/parsing-current-source.test.tsx",
+      "sha256": "d9e1fbbcc7c56651118c543e52b60f321e5b29703ed541ec1a4da3a5fe46a042",
+      "size": 5741
+    },
+    {
+      "path": "docs/integration/N10-完整来源链-定向验收-20261119.md",
+      "sha256": "3a1862aa6e003055124337b0d6152903a40903628467428dde2e66ffe8edb7e2",
+      "size": 1420
+    },
+    {
+      "path": "docs/integration/evidence/n10-complete-source-chain-20261119.json",
+      "sha256": "98a8e6cdeb3221da56869dc3badcd6ac15c365de27f56f1205e8611b57ee9855",
+      "size": 1859
+    },
+    {
+      "path": "code/backend/app/assistant_collaboration.py",
+      "sha256": "15c15a3fc66087ae7b33ca4e36de29641c696bfbccd2f435a5aa0fffe9b24c6c",
+      "size": 15692
+    },
+    {
+      "path": "code/backend/app/assistant_service.py",
+      "sha256": "1cf4ee475586c65b519e41b0a71c4d2988aefb0ab96f679ff53f962a26ef98ed",
+      "size": 48882
+    },
+    {
+      "path": "code/backend/app/assistant_workspace.py",
+      "sha256": "872f58c41fd6c3364af00ea7f36831fd0710ae9be6f1c39ce8cc421ddda84ad2",
+      "size": 12403
+    },
+    {
+      "path": "code/backend/app/assistant_schemas.py",
+      "sha256": "1ce212aa13833538b9a409673e52b3a6c385e756d6a79557e91eca333e7104f0",
+      "size": 6268
+    },
+    {
+      "path": "code/backend/app/routers/assistant.py",
+      "sha256": "c868f1e891a53a36833ce96ce2addadd08b406f7b88b752109f46606d6df5632",
+      "size": 16128
+    },
+    {
+      "path": "code/backend/app/routers/assistant_collaboration.py",
+      "sha256": "6c40824ba94cd6d0f6dd46e47354bf76e049979c92d51575076d3edade5180b8",
+      "size": 21010
+    },
+    {
+      "path": "code/frontend/src/assistant/types.ts",
+      "sha256": "ce82e021376a469ac37a9eb1100adc197b0f6900329023097b0ce9448e9c9036",
+      "size": 3071
+    },
+    {
+      "path": "code/frontend/src/assistant/useAssistant.ts",
+      "sha256": "47b26863f1fd23b520ada12ca34f24671c008047e21ebe7d91913a24653555ba",
+      "size": 18966
+    },
+    {
+      "path": "code/frontend/src/views/AssistantView.tsx",
+      "sha256": "deeffff2dbe18b38b655b5366b242540a0f008b91f77da118b4aee7f63ab3c35",
+      "size": 52833
+    },
+    {
+      "path": "code/backend/tests/test_assistant_cross_case.py",
+      "sha256": "d9690e5206715b6c6ae5632aa5afaf4fe0f41e52dabfd2ed702beeefea107694",
+      "size": 3720
+    },
+    {
+      "path": "code/frontend/tests/assistant-cross-case.test.tsx",
+      "sha256": "da5272e9d167f0478a4e0ce0e850ef89b48b37fb5ccc67a76c7728cbc5517c94",
+      "size": 2871
+    },
+    {
+      "path": "docs/integration/Assistant-cross-case-delivery-20261119.md",
+      "sha256": "b4fbacff438f6404336d30768fc508dbc04f023f0e210a7605ca7e0c233b9ba3",
+      "size": 1851
+    },
+    {
+      "path": "docs/integration/evidence/assistant-cross-case-20261119.json",
+      "sha256": "0e932070811a03fe57f9a7ffa8a89b02dff6340291606f1483eefdfa5801a6e1",
+      "size": 2302
+    },
+    {
+      "path": "docs/integration/设置浮窗与知识库规则自进化闭环-规划验收-20261119.md",
+      "sha256": "142d4f8be7f8bf2118193ef10a3808e14e085ed7327c2cd0f0b43a6a4e729af4",
+      "size": 101206
+    }
+  ],
+  "excluded": [
+    "MaterialSidebar.tsx/css and cancelled drag tests",
+    "tsconfig.app.tsbuildinfo",
+    "private business evidence"
+  ]
+}

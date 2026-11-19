@@ -41,6 +41,7 @@ class AssistantMessageOut(BaseModel):
     author_id: int | None = None
     author_name: str = ""
     run_id: str | None = None
+    task_code: str | None = None
 
     @field_validator("created_at")
     @classmethod

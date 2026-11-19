@@ -38,6 +38,10 @@ def session_for_user(db: Session, session_id: int, user: models.User) -> models.
             raise HTTPException(404, "助手会话不存在或无权访问")
     if session.task_code and not task_for_user(db, user, session.task_code):
         raise HTTPException(404, "任务不存在或无权访问")
+    for event in db.query(AssistantEvent).filter_by(session_id=session_id):
+        code = event.payload.get('task_code') if event.payload.get('event') == 'task_context' else None
+        if code and not task_for_user(db, user, code):
+            raise HTTPException(404, "会话涉及的任务不存在或无权访问")
     return session
 
 
@@ -51,17 +55,24 @@ def visible_sessions(db: Session, user: models.User):
         models.AssistantSession.user_id == user.id,
         models.AssistantSession.id.in_(joined) if user.role == models.Role.REVIEWER else False,
     )).order_by(models.AssistantSession.updated_at.desc()).all()
-    return [row for row in rows
-            if not row.task_code or task_for_user(db, user, row.task_code)]
+    visible = []
+    for row in rows:
+        try:
+            session_for_user(db, row.id, user)
+            visible.append(row)
+        except HTTPException:
+            continue
+    return visible
 
 
 def author_out(db: Session, message: models.AssistantMessage) -> dict:
     identity = db.get(AssistantMessageAuthor, message.id)
     if identity:
-        return {"author_id": identity.user_id, "author_name": identity.display_name, "run_id": identity.run_id}
+        return {"author_id": identity.user_id, "author_name": identity.display_name, "run_id": identity.run_id,
+                "task_code": run_task_code(db, identity.run_id, message.session) if identity.run_id else message.session.task_code}
     # Before collaboration existed, every user message belonged to its owner.
     owner = db.get(models.User, message.session.user_id) if message.role == "user" else None
-    return {"author_id": owner.id if owner else None, "author_name": owner.display_name if owner else "慧眼助手", "run_id": None}
+    return {"author_id": owner.id if owner else None, "author_name": owner.display_name if owner else "慧眼助手", "run_id": None, "task_code": message.session.task_code}
 
 
 def public_event(db: Session, session_id: int, payload: dict, run_id: str | None = None):
@@ -99,11 +110,27 @@ def expire_runs(db: Session, session_id: int):
         db.commit()
 
 
+def selected_task_code(db, user, session, payload):
+    code = payload.task_code or session.task_code
+    if code != session.task_code and is_shared(db, session.id):
+        raise HTTPException(409, "共享会话保持当前任务；请在个人会话跨任务分析")
+    if code and not task_for_user(db, user, code):
+        raise HTTPException(404, "任务不存在或无权访问")
+    return code
+
+
+def run_task_code(db, run_id, session):
+    row = db.query(AssistantEvent).filter_by(session_id=session.id, run_id=run_id).order_by(AssistantEvent.id).all()
+    context = next((item.payload for item in row if item.payload.get('event') == 'task_context'), None)
+    return context.get('task_code') if context is not None else session.task_code
+
+
 def admit_run(db: Session, user: models.User, session: models.AssistantSession, payload) -> tuple[AssistantRun, bool]:
+    task_code = selected_task_code(db, user, session, payload)
     expire_runs(db, session.id)
     client_id = payload.client_message_id or str(uuid4())
     digest = hashlib.sha256(json.dumps({
-        "content": payload.content, "task_code": session.task_code, "skill_id": payload.skill_id,
+        "content": payload.content, "task_code": task_code, "skill_id": payload.skill_id,
         "source_policy": payload.source_policy, "knowledge_scope": payload.knowledge_scope,
     }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     existing = db.query(AssistantRun).filter_by(session_id=session.id, user_id=user.id, client_message_id=client_id).first()
@@ -127,6 +154,8 @@ def admit_run(db: Session, user: models.User, session: models.AssistantSession, 
     )
     db.add(run)
     try:
+        db.flush()
+        public_event(db, session.id, {"event": "task_context", "task_code": task_code}, run.id)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -165,7 +194,7 @@ async def execute_run(factory, run_id: str, content: str, skill_id: str | None,
             run, user, session = loaded
             # wait_for bounds both model access and retrieval; no immortal room lock.
             async with asyncio.timeout(run_remaining_seconds(run)):
-                async for event in stream_assistant(db, user, session, content, session.task_code, skill_id,
+                async for event in stream_assistant(db, user, session, content, run_task_code(db, run.id, session), skill_id,
                                                    run_id=run.id, source_policy=source_policy, knowledge_scope=knowledge_scope):
                     status = await run_in_threadpool(_save_run_event, db, run, user, session, event)
                     if status != "running":

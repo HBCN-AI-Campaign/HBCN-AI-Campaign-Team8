@@ -487,6 +487,10 @@ export const api = {
     return data
   },
 
+  async deleteTask(code: string): Promise<void> {
+    await http.delete(`/api/tasks/${encodeURIComponent(code)}`)
+  },
+
   async removeTaskDocument(code: string, documentId: number): Promise<TaskOut> {
     const { data } = await http.delete<TaskOut>(`/api/tasks/${encodeURIComponent(code)}/documents/${documentId}`)
     return data

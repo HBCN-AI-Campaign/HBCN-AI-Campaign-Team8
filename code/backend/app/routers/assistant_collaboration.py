@@ -236,6 +236,10 @@ def invite(session_id: int, payload: MemberIn, db: Session = Depends(get_db), us
     session = owner_session(db, user, session_id)
     if not session.task_code:
         raise HTTPException(409, "请先创建关联审核任务的会话，再邀请专家共享材料")
+    contexts = [event.payload.get('task_code') for event in db.query(AssistantEvent).filter_by(session_id=session_id)
+                if event.payload.get('event') == 'task_context']
+    if any(code != session.task_code for code in contexts):
+        raise HTTPException(409, '此会话含跨任务分析，请另建单任务共享讨论；原会话保留。')
     target = db.get(models.User, payload.user_id)
     if not target or not target.is_active or target.role != models.Role.REVIEWER or not task_for_user(db, target, session.task_code):
         raise HTTPException(404, "专家不存在或无权访问此任务")
@@ -293,8 +297,8 @@ def revoke(session_id: int, user_id: int, db: Session = Depends(get_db), user: m
 @router.post("/sessions/{session_id}/messages", response_model=AssistantMessageOut, status_code=201)
 def discuss(session_id: int, payload: AssistantChatIn, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     session = session_for_user(db, session_id, user)
-    if payload.task_code and payload.task_code != session.task_code:
-        raise HTTPException(409, "会话任务固定，请新建会话切换任务")
+    from ..assistant_collaboration import selected_task_code
+    selected_task_code(db, user, session, payload)
     message = add_discussion(db, session, user, payload.content)
     result = AssistantMessageOut.model_validate(message).model_copy(update=author_out(db, message))
     public_event(db, session_id, {"event": "discussion", "message": result.model_dump(mode="json")})
@@ -304,8 +308,8 @@ def discuss(session_id: int, payload: AssistantChatIn, db: Session = Depends(get
 
 def _admit_start_run(session_id, payload, db, user):
     session = session_for_user(db, session_id, user)
-    if payload.task_code and payload.task_code != session.task_code:
-        raise HTTPException(409, "会话任务固定，请新建会话切换任务")
+    from ..assistant_collaboration import selected_task_code
+    selected_task_code(db, user, session, payload)
     if payload.skill_id and not get_skill_for_user(db, user.id, payload.skill_id):
         raise HTTPException(404, "审核技能不存在或未发布")
     run, created = admit_run(db, user, session, payload)

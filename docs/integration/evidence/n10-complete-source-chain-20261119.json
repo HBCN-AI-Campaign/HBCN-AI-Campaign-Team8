@@ -1,0 +1,53 @@
+{
+  "base": "86a00efa5b284ecd1d91fc2896cc55f4f11021c7",
+  "files": [
+    {
+      "path": "code/backend/app/parsing/cache.py",
+      "sha256": "f38b78dd99fd0837b9de68b8b0dc8287112117c2088f8290774d3313c2de61c6",
+      "size": 12161
+    },
+    {
+      "path": "code/backend/app/parsing/providers.py",
+      "sha256": "d4272c2a0732cb5cf1042ff2fd5be081067692db3d4b975779fb5eb6cad3dfb2",
+      "size": 46278
+    },
+    {
+      "path": "code/backend/app/parsing/original_text_context.py",
+      "sha256": "5378e0eb4720925e8700853ef1ee3f4ffdb6a31756bdcaebee50fd7dc3a1d817",
+      "size": 3748
+    },
+    {
+      "path": "code/backend/tests/test_p1_textin_receipt_cache.py",
+      "sha256": "5a9abfca7c054ac74b46878de84695b98472a75faf6615bfb81eaa0cd7f6b6c2",
+      "size": 8809
+    },
+    {
+      "path": "code/backend/tests/test_p1_source_context_geometry.py",
+      "sha256": "20e43cdb064f299474b20d36367a0154cfd090686e4533b46f0fd701c476015b",
+      "size": 4126
+    },
+    {
+      "path": "code/frontend/src/components/PdfSourceViewer.tsx",
+      "sha256": "8d05af8e8f2c9b30709ca29e4b66b5ccd1537514ebaff24ed688d310540ad5ca",
+      "size": 16488
+    },
+    {
+      "path": "code/frontend/src/views/task-object/ParsingEvidencePanel.tsx",
+      "sha256": "850a631588e26cd545bd7f8f01a03cafd5afdf519454c947a7fd9fbe92e300db",
+      "size": 40938
+    },
+    {
+      "path": "code/frontend/tests/parsing-current-source.test.tsx",
+      "sha256": "d9e1fbbcc7c56651118c543e52b60f321e5b29703ed541ec1a4da3a5fe46a042",
+      "size": 5741
+    },
+    {
+      "path": "docs/integration/N10-完整来源链-定向验收-20261119.md",
+      "sha256": "3a1862aa6e003055124337b0d6152903a40903628467428dde2e66ffe8edb7e2",
+      "size": 1420
+    }
+  ],
+  "backend": "30 passed 1 skipped",
+  "frontend": "24 passed",
+  "paid_calls": 0
+}

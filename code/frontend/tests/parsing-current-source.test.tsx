@@ -23,9 +23,9 @@ function material(value: string | null = '200', edited = true): DocumentOut {
 }
 
 function expand() { fireEvent.click(screen.getByRole('button', { name: '测试额度 展开' })) }
-function target(source: FieldSource = {}, value: string | null = '200') {
-  return { doc_code: 'SOURCE-ISOLATION', type_code: 'FACILITY_LETTER', field_key: 'amount',
-    pdf_file: 'synthetic.pdf', page: source.page, bbox: source.bbox, quote: value == null ? source.quote : value }
+function target(source: FieldSource = {}) {
+  return { ...source, doc_id: 51, doc_code: 'SOURCE-ISOLATION', type_code: 'FACILITY_LETTER', field_key: 'amount',
+    pdf_file: 'synthetic.pdf' }
 }
 
 describe('更正后当前值来源与历史机器证据分离', () => {
@@ -35,7 +35,7 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     expand()
     expect(screen.getAllByRole('button', { name: '查看原文' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
-    expect(locate).toHaveBeenCalledExactlyOnceWith(target({}, value))
+    expect(locate).toHaveBeenCalledExactlyOnceWith(target())
     expect(screen.getByText('1 个字段 · 1 项待核实 · 1 项无法定位')).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: '无法定位（1）' }))
     expect(screen.getByRole('button', { name: '测试额度 收起' })).toBeTruthy()
@@ -63,7 +63,7 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     render(<ParsingEvidencePanel documents={[doc]} onLocate={locate} />)
     expand()
     fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
-    expect(locate).toHaveBeenCalledExactlyOnceWith(target(oldSource, '100'))
+    expect(locate).toHaveBeenCalledExactlyOnceWith(target(oldSource))
     expect(screen.getByText('1 个字段 · 1 项待核实 · 0 项无法定位')).toBeTruthy()
   })
 
@@ -80,7 +80,19 @@ describe('更正后当前值来源与历史机器证据分离', () => {
     const evidence = document.querySelector('.field-row-candidate-evidence') as HTMLElement
     expect(within(evidence).getByText('原件旧值100')).toBeTruthy()
     fireEvent.click(within(evidence).getByRole('button', { name: '查看原文' }))
-    expect(locate).toHaveBeenCalledExactlyOnceWith({ doc_code: doc.doc_code, type_code: doc.type_code,
-      pdf_file: doc.pdf_file, page: oldSource.page, bbox: oldSource.bbox })
+    expect(locate).toHaveBeenCalledExactlyOnceWith({ doc_id: doc.id, doc_code: doc.doc_code, type_code: doc.type_code,
+      pdf_file: doc.pdf_file, page: oldSource.page, bbox: oldSource.bbox,
+      quote: '原件旧值100', citation_status: 'verified', citation_note: undefined })
+  })
+
+  it('原句及细来源锚点保留，不用显示工作值改写引文', () => {
+    const doc = material('200'), locate = vi.fn()
+    const source = { ...newSource, quote: 'TWO HUNDRED ONLY', source_sha256: 'a'.repeat(64),
+      cell_id: 'selected-cell', text_range: [0, 16] }
+    doc.field_sources = { amount: source }
+    render(<ParsingEvidencePanel documents={[doc]} onLocate={locate} />)
+    expand()
+    fireEvent.click(screen.getByRole('button', { name: '查看原文' }))
+    expect(locate).toHaveBeenCalledExactlyOnceWith(target(source))
   })
 })

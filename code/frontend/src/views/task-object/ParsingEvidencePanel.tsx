@@ -129,14 +129,20 @@ function rowSource(row: FieldRow): FieldSource | null {
 
 function locateTarget(row: FieldRow, source: FieldSource) {
   return {
-    doc_code: row.document.doc_code,
-    type_code: row.document.type_code,
+    ...source,
+    doc_id: source.doc_id ?? row.document.id,
+    doc_code: source.doc_code ?? row.document.doc_code,
+    type_code: source.type_code ?? row.document.type_code,
     field_key: row.key,
-    quote: typeof row.value === 'string' || typeof row.value === 'number' ? String(row.value) : source.quote,
-    pdf_file: row.document.pdf_file,
-    page: source.page,
-    bbox: source.bbox,
+    pdf_file: source.pdf_file ?? row.document.pdf_file,
   }
+}
+
+function evidenceDocument(source: FieldSource | null | undefined, row: FieldRow, documents: DocumentOut[]) {
+  if (source?.doc_id == null && !source?.doc_code) return row.document
+  const matches = documents.filter(document => (source.doc_id == null || source.doc_id === document.id)
+    && (!source.doc_code || source.doc_code === document.doc_code))
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 type CandidateWithEvidence = ParsedCandidate & { evidence?: unknown; evidence_refs?: unknown }
@@ -152,18 +158,22 @@ function candidateEvidence(candidate: CandidateWithEvidence, row: FieldRow, docu
       ? record.source as Record<string, unknown> : record
     const docCode = typeof record?.doc_code === 'string' ? record.doc_code
       : typeof rawSource?.doc_code === 'string' ? rawSource.doc_code : evidenceRow.source?.doc_code
-    const document = docCode ? documents.find(item => item.doc_code === docCode) : row.document
     const source = evidenceRow.source ? {
       ...evidenceRow.source,
-      doc_code: docCode,
-      pdf_file: document?.pdf_file,
-      page: typeof rawSource?.page === 'number' ? rawSource.page
-        : typeof record?.page === 'number' ? record.page : undefined,
-      bbox: Array.isArray(rawSource?.bbox) ? rawSource.bbox as number[]
-        : Array.isArray(record?.bbox) ? record.bbox as number[] : undefined,
-      citation_status: record?.citation_status,
-      citation_note: record?.citation_note,
+      doc_code: evidenceRow.source.doc_code ?? docCode,
+      doc_id: evidenceRow.source.doc_id ?? (typeof record?.doc_id === 'number' ? record.doc_id : undefined),
+      citation_status: record?.citation_status ?? rawSource?.citation_status,
+      citation_note: record?.citation_note ?? rawSource?.citation_note,
     } as FieldSource & { citation_status?: string; citation_note?: string } : null
+    if (source) {
+      source.pdf_file ??= evidenceDocument(source, row, documents)?.pdf_file
+      // Only this verified reference can supply its literal quote; a field's
+      // normalized working value is never a replacement for the original text.
+      if (!source.quote && source.citation_status === 'verified') {
+        const quote = record?.text ?? record?.quote
+        if (typeof quote === 'string') source.quote = quote
+      }
+    }
     return { ...evidenceRow, source, text: typeof record?.text === 'string' ? record.text
       : typeof record?.quote === 'string' ? record.quote : evidenceRow.text }
   })
@@ -384,24 +394,19 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
                 const locatable = detail.evidence.find(evidence => {
                   const source = evidence.source as (FieldSource & { citation_status?: string }) | null
                   if (source?.citation_status !== 'verified') return false
-                  const doc = source.doc_code ? documents.find(item => item.doc_code === source.doc_code) : row.document
-                  return validReviewLocation({ pdf_file: doc?.pdf_file ?? source.pdf_file, page: source.page, bbox: source.bbox } as FieldSource)
+                  return validReviewLocation(source)
                 }) ?? detail.evidence.find(evidence => {
-                  const source = evidence.source
-                  const doc = source?.doc_code ? documents.find(item => item.doc_code === source.doc_code) : row.document
-                  return Boolean(doc?.pdf_file ?? source?.pdf_file)
+                  return Boolean(evidence.source?.pdf_file)
                 })
                 const anchorSource = locatable?.source as (FieldSource & { citation_status?: string }) | null
-                const anchorDoc = anchorSource?.doc_code
-                  ? documents.find(item => item.doc_code === anchorSource.doc_code)
-                  : row.document
+                const anchorDoc = evidenceDocument(anchorSource, row, documents)
                 const anchorVerified = anchorSource?.citation_status === 'verified'
                 const anchorLocation: FieldSource = {
-                  doc_code: anchorDoc?.doc_code,
-                  type_code: anchorDoc?.type_code,
-                  pdf_file: anchorDoc?.pdf_file ?? anchorSource?.pdf_file,
-                  page: anchorVerified ? anchorSource?.page : undefined,
-                  bbox: anchorVerified ? anchorSource?.bbox : undefined,
+                  ...(anchorVerified ? anchorSource : {}),
+                  doc_id: anchorSource?.doc_id ?? anchorDoc?.id,
+                  doc_code: anchorSource?.doc_code ?? anchorDoc?.doc_code,
+                  type_code: anchorSource?.type_code ?? anchorDoc?.type_code,
+                  pdf_file: anchorSource?.pdf_file ?? anchorDoc?.pdf_file,
                 }
                 const canOpen = Boolean(anchorLocation.pdf_file)
                 const canLocate = anchorVerified && validReviewLocation(anchorLocation)

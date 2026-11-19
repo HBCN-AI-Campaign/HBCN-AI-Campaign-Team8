@@ -1,0 +1,65 @@
+{
+  "scope": "private cross-case assistant and unified authorized history",
+  "files": [
+    {
+      "path": "code/backend/app/assistant_collaboration.py",
+      "sha256": "15c15a3fc66087ae7b33ca4e36de29641c696bfbccd2f435a5aa0fffe9b24c6c",
+      "bytes": 15692
+    },
+    {
+      "path": "code/backend/app/assistant_service.py",
+      "sha256": "1cf4ee475586c65b519e41b0a71c4d2988aefb0ab96f679ff53f962a26ef98ed",
+      "bytes": 48882
+    },
+    {
+      "path": "code/backend/app/assistant_workspace.py",
+      "sha256": "872f58c41fd6c3364af00ea7f36831fd0710ae9be6f1c39ce8cc421ddda84ad2",
+      "bytes": 12403
+    },
+    {
+      "path": "code/backend/app/assistant_schemas.py",
+      "sha256": "1ce212aa13833538b9a409673e52b3a6c385e756d6a79557e91eca333e7104f0",
+      "bytes": 6268
+    },
+    {
+      "path": "code/backend/app/routers/assistant.py",
+      "sha256": "c868f1e891a53a36833ce96ce2addadd08b406f7b88b752109f46606d6df5632",
+      "bytes": 16128
+    },
+    {
+      "path": "code/backend/app/routers/assistant_collaboration.py",
+      "sha256": "6c40824ba94cd6d0f6dd46e47354bf76e049979c92d51575076d3edade5180b8",
+      "bytes": 21010
+    },
+    {
+      "path": "code/frontend/src/assistant/types.ts",
+      "sha256": "ce82e021376a469ac37a9eb1100adc197b0f6900329023097b0ce9448e9c9036",
+      "bytes": 3071
+    },
+    {
+      "path": "code/frontend/src/assistant/useAssistant.ts",
+      "sha256": "47b26863f1fd23b520ada12ca34f24671c008047e21ebe7d91913a24653555ba",
+      "bytes": 18966
+    },
+    {
+      "path": "code/frontend/src/views/AssistantView.tsx",
+      "sha256": "deeffff2dbe18b38b655b5366b242540a0f008b91f77da118b4aee7f63ab3c35",
+      "bytes": 52833
+    },
+    {
+      "path": "code/backend/tests/test_assistant_cross_case.py",
+      "sha256": "d9690e5206715b6c6ae5632aa5afaf4fe0f41e52dabfd2ed702beeefea107694",
+      "bytes": 3720
+    },
+    {
+      "path": "code/frontend/tests/assistant-cross-case.test.tsx",
+      "sha256": "da5272e9d167f0478a4e0ce0e850ef89b48b37fb5ccc67a76c7728cbc5517c94",
+      "bytes": 2871
+    },
+    {
+      "path": "docs/integration/Assistant-cross-case-delivery-20261119.md",
+      "sha256": "b4fbacff438f6404336d30768fc508dbc04f023f0e210a7605ca7e0c233b9ba3",
+      "bytes": 1851
+    }
+  ]
+}

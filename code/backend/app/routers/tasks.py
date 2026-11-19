@@ -51,6 +51,7 @@ from ..schemas import (
     TaskAssociationModeIn,
 )
 from ..security import get_current_user, require_role
+from ..task_visibility import visible_clause
 
 
 # 用于区分「未传 execution 参数」与「显式传 None」，便于列表/看板批量预查后注入。
@@ -157,7 +158,7 @@ async def parse_documents(
 @router.get("/dashboard", response_model=DashboardStats)
 def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     from sqlalchemy import func
-    q = db.query(models.ReviewTask)
+    q = db.query(models.ReviewTask).filter(visible_clause())
     # 经办人只统计自己提交的任务；审核人统计全部
     if user.role == Role.OPERATOR:
         q = q.filter_by(submitted_by=user.id)
@@ -196,7 +197,7 @@ def list_tasks(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    q = db.query(models.ReviewTask).options(selectinload(models.ReviewTask.customer))
+    q = db.query(models.ReviewTask).filter(visible_clause()).options(selectinload(models.ReviewTask.customer))
     # mine=true：仅返回当前经办人提交的任务（工作台 tab 筛选用）
     if mine or user.role != Role.REVIEWER:
         q = q.filter_by(submitted_by=user.id)
@@ -219,7 +220,7 @@ def list_tasks(
 
 
 def _get_task(db: Session, task_code: str) -> models.ReviewTask:
-    task = db.query(models.ReviewTask).filter_by(task_code=task_code).first()
+    task = db.query(models.ReviewTask).filter(visible_clause()).filter_by(task_code=task_code).first()
     if not task:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="任务不存在")
     return task
@@ -233,6 +234,25 @@ def _require_task_read(task: models.ReviewTask, user: User) -> None:
 def _require_maker_owner(task: models.ReviewTask, user: User) -> None:
     if user.role != Role.OPERATOR or task.submitted_by != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="仅任务创建经办人可修改业务内容")
+
+
+@router.delete('/{task_code}', status_code=204)
+def delete_task(task_code: str, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    """Hide this task only; preserve originals, audit, executions and shared data."""
+    from datetime import datetime, timezone
+    from ..execution.service import _job
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    requests = db.query(models.ExecutionRequest).filter_by(task_id=task.id).all()
+    for request in requests:
+        job = _job(db, request.job_id)
+        if job and job.get('status') in {'todo', 'doing', 'aborting'}:
+            raise HTTPException(409, '当前任务正在处理，请等待处理结束后删除')
+    task.association_data = {**(task.association_data or {}), '_deleted': True,
+        '_deletion': {'actor_id': user.id, 'at': datetime.now(timezone.utc).isoformat()}}
+    db.commit()
 
 
 @router.get("/reviewers", response_model=list[ReviewerOut])
@@ -963,7 +983,7 @@ def _current_business_run(db: Session, task: models.ReviewTask):
 def get_task_execution_progress(task_code: str, db: Session = Depends(get_db),
                                user: User = Depends(get_current_user)):
     """Poll queue facts/progress without reading documents, rules or old findings."""
-    task = db.query(models.ReviewTask).options(load_only(
+    task = db.query(models.ReviewTask).filter(visible_clause()).options(load_only(
         models.ReviewTask.id, models.ReviewTask.submitted_by)).filter_by(task_code=task_code).first()
     if task is None:
         raise HTTPException(404, detail='任务不存在')

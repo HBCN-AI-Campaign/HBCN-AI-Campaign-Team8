@@ -279,6 +279,11 @@ def list_executions(db: Session, owner_id: int | None = None, *, stage: str | No
 
 def retry_execution(db: Session, execution_id: str, owner_id: int):
     row = _owned(db, execution_id, owner_id)
+    if row.task_id:
+        from ..task_visibility import is_deleted
+        task = db.get(ReviewTask, row.task_id)
+        if task is not None and is_deleted(task):
+            raise ValueError('任务已删除，不能重新执行')
     job = _job(db, row.job_id, lock=True)
     if job['status'] == 'failed':
         if db.bind.dialect.name == 'postgresql':

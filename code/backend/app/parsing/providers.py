@@ -2,6 +2,7 @@
 import base64
 from io import BytesIO
 import json
+import hashlib
 import logging
 import math
 import threading
@@ -152,6 +153,19 @@ class TextInSdkProvider:
 
     def _parse(self, file, filename: str, pages: list[Page], *, single_image=False) -> dict[int, list[Block]]:
         client = self._get_client()
+        # Hash the exact request bytes before the SDK consumes the stream.
+        # Capture failures are diagnostic; they must not block usable OCR.
+        input_sha = None
+        try:
+            position = file.tell()
+            file.seek(0)
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: file.read(1024 * 1024), b''):
+                digest.update(chunk)
+            file.seek(position)
+            input_sha = digest.hexdigest()
+        except (OSError, ValueError, AttributeError):
+            logging.getLogger(__name__).warning('TEXTIN_RECEIPT_INPUT_HASH_UNAVAILABLE')
         try:
             response = client.parse.run(file=file, filename=filename, config=self._parse_config())
         except ParseError:
@@ -165,6 +179,16 @@ class TextInSdkProvider:
                 raise ParseError("TEXTIN_NOT_CONFIGURED") from None
             raise ParseError("TEXTIN_REQUEST_FAILED") from None
 
+        try:
+            from .cache import ResultCache
+            raw = response if isinstance(response, dict) else response.model_dump(mode='json')
+            if input_sha and isinstance(raw, dict):
+                ResultCache(enabled=self.cfg.result_cache_enabled,
+                            root_dir=self.cfg.result_cache_dir or None).store_ocr_receipt(
+                    input_sha, raw, [page.number for page in pages],
+                    input_kind='image' if single_image else 'document')
+        except Exception as exc:
+            logging.getLogger(__name__).warning('TEXTIN_RECEIPT_ARCHIVE_FAILED (%s)', type(exc).__name__)
         return self.normalize_response(response, pages, single_image=single_image)
 
     def normalize_response(self, response, pages: list[Page], *, single_image=False):
@@ -181,6 +205,14 @@ class TextInSdkProvider:
             raise ParseError("TEXTIN_INVALID_RESPONSE")
         for element in elements:
             text = self._value(element, "text")
+            # A table receipt may carry literal text only on its cells. Keep
+            # those cells and their character polygons even without outer HTML.
+            if text is None or isinstance(text, str) and not text.strip():
+                cells = self._value(self._value(element, "table_structure"), "cells")
+                cell_texts = [self._value(cell, "text") for cell in cells] if isinstance(cells, list) else []
+                literal = [value for value in cell_texts if isinstance(value, str) and value.strip()]
+                if literal:
+                    text = '\n'.join(literal)
             if not isinstance(text, str):
                 raise ParseError("TEXTIN_INVALID_BLOCK")
             page_number = self._value(element, "page_number")
