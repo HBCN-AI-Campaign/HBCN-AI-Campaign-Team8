@@ -76,8 +76,13 @@ async def create_run(
     customer_name_zh: str | None = Form(default=None),
     customer_name_en: str | None = Form(default=None),
     association_confirmation_required: bool = Form(default=True),
+    fresh_ai: bool = Form(default=False),
+    require_cached_ocr: bool = Form(default=False),
     user: User = Depends(require_role(Role.OPERATOR)),
 ):
+    # Direct Python callers omit FastAPI Form dependency resolution.
+    fresh_ai = fresh_ai is True
+    require_cached_ocr = require_cached_ocr is True
     from ..parsing.classification import parse_selections
     try:selections=parse_selections(document_types,len(files))
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
@@ -90,6 +95,19 @@ async def create_run(
             item['type_code']=selection.type_code
             item['classification']=dict(method='operator_selected',type_code=selection.type_code,
                 reason=selection.reason,selected_by=user.id,selected_at=jobs.now())
+    if fresh_ai or require_cached_ocr:
+        from ..parsing.cache import ResultCache
+        from ..parsing.config import get_settings
+        cache=ResultCache(root_dir=get_settings().result_cache_dir or None)
+        for item in saved:
+            item['parsing_options']={'fresh_ai':bool(fresh_ai or require_cached_ocr),
+                                     'require_cached_ocr':require_cached_ocr}
+            if require_cached_ocr:
+                try:cache.require_ocr_pages(item['path'])
+                except jobs.ParseError:
+                    _remove_batch(Path(saved[0]['path']).parent)
+                    raise HTTPException(409,detail={'code':'OCR_CACHE_REQUIRED_MISSING_OR_INCOMPLETE',
+                        'message':'完整OCR缓存未就绪，本批未排队且未调用OCR。'}) from None
     # Source facts only, never a second queued/running/completed status store.
     folder=Path(saved[0]['path']).parent
     try:
