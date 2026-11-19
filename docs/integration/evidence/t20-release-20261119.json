@@ -1,0 +1,393 @@
+{
+  "actual_sites": {
+    "preview": "7f25957e3eae107e0e06979657c482372970329e",
+    "develop": "c7147f01cc28631179219aa2dfe8a95a06e91a77"
+  },
+  "develop_T20_activation": "cancelled before starting per latest user instruction",
+  "preview_T20_activation": "already naturally completed; retained per user instruction without rollback or additional restart",
+  "verification": {
+    "preview": {
+      "current": "7f25957e3eae107e0e06979657c482372970329e",
+      "business_preserved": "passed separate ten-table and persistent-file comparison against post-QA baseline",
+      "units": {
+        "api": {
+          "MainPID": "905518",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "905525",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "905487",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "905489",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "905491",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "preview",
+        "source_branch": "main",
+        "commit": "7f25957e3eae107e0e06979657c482372970329e",
+        "deployed_at_utc": "2026-11-19T03:36:13.436480+00:00",
+        "components": {
+          "frontend": "7f25957e3eae107e0e06979657c482372970329e",
+          "backend": "7f25957e3eae107e0e06979657c482372970329e",
+          "worker": "7f25957e3eae107e0e06979657c482372970329e",
+          "runtime": "7f25957e3eae107e0e06979657c482372970329e",
+          "rag": "7f25957e3eae107e0e06979657c482372970329e",
+          "rag_personal": "7f25957e3eae107e0e06979657c482372970329e"
+        },
+        "full_business_acceptance": false
+      },
+      "visible_tasks": [
+        "KB-P12-20261119",
+        "2026-0006",
+        "2026-0005",
+        "2026-0004",
+        "2026-0003",
+        "2026-0002"
+      ],
+      "role_logins": [
+        {
+          "label": "初审人 maker",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "复核人 checker",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "binding_matches": true,
+        "rules_pending": true,
+        "is_current": false
+      },
+      "runtime_budget_ms": 3600000,
+      "field_refresh_openapi_parameters": [
+        "task_code",
+        "document_id",
+        "field_keys",
+        "fields_only"
+      ],
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      },
+      "review_sources": {
+        "run_id": 31,
+        "citations": {
+          "rag_search": 31,
+          "pkulaw-law-search_search_law_articles": 9
+        }
+      }
+    }
+  },
+  "availability_and_service_log": {
+    "checked_at_utc": "2026-11-19T03:38:10.610004+00:00",
+    "sites": {
+      "preview": {
+        "current": "7f25957e3eae107e0e06979657c482372970329e",
+        "http": {
+          "/login": 200,
+          "/api/health": 200
+        }
+      },
+      "develop": {
+        "current": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "http": {
+          "/login": 200,
+          "/api/health": 200
+        }
+      }
+    },
+    "preview_service_transition": "2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 systemd[1]: Stopping hbcn-api@preview.service - HBCN preview api...\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 env[903125]: INFO:     Shutting down\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 env[903125]: INFO:     Waiting for application shutdown.\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 env[903125]: INFO:     Application shutdown complete.\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 env[903125]: INFO:     Finished server process [903125]\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 systemd[1]: hbcn-api@preview.service: Deactivated successfully.\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 systemd[1]: Stopped hbcn-api@preview.service - HBCN preview api.\n2026-11-19T11:33:51+08:00 ai-campaign-2026-team08 systemd[1]: hbcn-api@preview.service: Consumed 9.990s CPU time, 156.9M memory peak, 0B memory swap peak.\n2026-11-19T11:36:17+08:00 ai-campaign-2026-team08 systemd[1]: Started hbcn-api@preview.service - HBCN preview api.\n2026-11-19T11:36:19+08:00 ai-campaign-2026-team08 env[905518]: INFO:     Started server process [905518]\n2026-11-19T11:36:19+08:00 ai-campaign-2026-team08 env[905518]: INFO:     Waiting for application startup.\n2026-11-19T11:36:19+08:00 ai-campaign-2026-team08 env[905518]: INFO:     Application startup complete.\n2026-11-19T11:36:19+08:00 ai-campaign-2026-team08 env[905518]: INFO:     Uvicorn running on http://127.0.0.1:18302 (Press CTRL+C to quit)\n"
+  },
+  "preservation": {
+    "preview": {
+      "sha": "7f25957e3eae107e0e06979657c482372970329e",
+      "activation_completed_at": "2026-11-19T11:36:20.163609+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 6,
+        "documents": 38,
+        "field_verifications": 4,
+        "business_review_runs": 15,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 11,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 87,
+        "rule_management_revisions": 119,
+        "assistant_rag_public_submissions": 2
+      },
+      "latest": [
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 7,
+          "latest_run": 22
+        },
+        {
+          "task_id": 8,
+          "latest_run": 31
+        },
+        {
+          "task_id": 9,
+          "latest_run": 33
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    },
+    "develop": {
+      "sha": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+      "activation_completed_at": "2026-11-19T11:20:17.093810+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 4,
+        "documents": 31,
+        "field_verifications": 22,
+        "business_review_runs": 19,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 20,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 86,
+        "rule_management_revisions": 112,
+        "assistant_rag_public_submissions": 3
+      },
+      "latest": [
+        {
+          "task_id": 3,
+          "latest_run": 18
+        },
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 5,
+          "latest_run": 28
+        },
+        {
+          "task_id": 6,
+          "latest_run": 27
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    }
+  },
+  "preview_resources": {
+    "preview": {
+      "stage": {
+        "commit": "7f25957e3eae107e0e06979657c482372970329e",
+        "phase": "stage_ready",
+        "changed_packaged_files": [
+          "code/frontend/src/views/task-object/MaterialSidebar.css",
+          "code/frontend/src/views/task-object/MaterialSidebar.tsx"
+        ],
+        "build_strategy": "frontend-only; verified unchanged dependencies reused from same environment",
+        "dependency_origin_commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "frontend_build_provenance": {
+          "kind": "single Linux build from this commit",
+          "origin_dependency_release": "/opt/hbcn/preview/releases/36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+          "isolated_dependency_directory": "/var/lib/hbcn/preview/build/7f25957e3eae107e0e06979657c482372970329e/frontend-build/node_modules",
+          "old_dependency_bytes_unchanged": true,
+          "package_install_performed": false,
+          "VITE_PUBLIC_TRIAL_LOGIN": "true",
+          "base": "/"
+        },
+        "runtime_bundle_provenance": {
+          "origin_release": "/opt/hbcn/preview/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "bundle_sha256": "c09987fc9cfd6545b85d76a33acfdbd81d040c669e76a6b84497287040b5ad73",
+          "same_environment": true,
+          "unchanged_runtime_source_manifest_verified": true,
+          "rebuilt": false
+        },
+        "resolved_python_sha256": "f491a8305fe958b9e663fa154a63ce279a30ad7322dbf6f1ced2c8efe148d138",
+        "frontend_index_sha256": "bca2f193d7125b855bb03d9b88b1c915c84cfaa8a0f514fb24423cbd5f17ec32",
+        "runtime_bundle_sha256": "c09987fc9cfd6545b85d76a33acfdbd81d040c669e76a6b84497287040b5ad73"
+      },
+      "activation": {
+        "commit": "7f25957e3eae107e0e06979657c482372970329e",
+        "phase": "services_ready",
+        "old_commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "active_jobs_before": 0,
+        "active_runs_before": 0,
+        "shared_rag_queue_before": {
+          "schemas_checked": 1,
+          "busy_by_schema": {
+            "hbcn_rag_preview": 0
+          }
+        },
+        "personal_rag_queue_before": {
+          "schemas_checked": 8,
+          "busy_by_schema": {
+            "ragp_0d9c14ad2dc525787c0bc7efa38536add0aeec7e": 0,
+            "ragp_225004e84e7d74ad514c38ce2e4e3a2f4b6087f3": 0,
+            "ragp_892f51ea16f0c0b1df6764de8c7997d10dadee28": 0,
+            "ragp_8c61f14418e26abeb8485613a89c93d230afa6f6": 0,
+            "ragp_9443d145a0d840c19379a4526d1cedc177503192": 0,
+            "ragp_d7dff7e8f4ab8b461c47b5b5f93f4612a640b2ad": 0,
+            "ragp_de782ec90b1b148703179210cfe163d2fe2c70ca": 0,
+            "ragp_e05e10fb84794fc948ac277f32331814661e4a04": 0
+          }
+        },
+        "counts_before": {
+          "review_tasks": 6,
+          "users": 4,
+          "assistant_rag_public_submissions": 2,
+          "assistant_skill_publications": 0
+        },
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0,
+        "backup_storage": "SSH directly to verified local private backup; remote metadata/logs only",
+        "pg_dump_sha256_quiesced": {
+          "business": "06a9207716554f692f062acd58b822f6e74846af8731ef2d54be14aacf2a88ec",
+          "rag": "30d2a502ce844a84a22e3a1df038a2d3602122acf2eac5cc16a21a34c6160bac",
+          "rag_personal": "93815ba13b424bd4c1c6ca736da54747cd7ac0dde79d1b6bf65f511c5374ae45"
+        }
+      }
+    },
+    "free_bytes": 32022941696
+  },
+  "stage_only_both": {
+    "preview": {
+      "phase": "stage_ready",
+      "failed_step": null,
+      "reason": null,
+      "completed": [
+        "frontend_build",
+        "reused_backend_pip_check",
+        "reused_backend_imports",
+        "reused_rag_pip_check",
+        "reused_runtime_sdk_versions"
+      ],
+      "frontend_build_provenance": {
+        "kind": "single Linux build from this commit",
+        "origin_dependency_release": "/opt/hbcn/preview/releases/36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+        "isolated_dependency_directory": "/var/lib/hbcn/preview/build/7f25957e3eae107e0e06979657c482372970329e/frontend-build/node_modules",
+        "old_dependency_bytes_unchanged": true,
+        "package_install_performed": false,
+        "VITE_PUBLIC_TRIAL_LOGIN": "true",
+        "base": "/"
+      },
+      "current_changed": false,
+      "database_changed": false
+    },
+    "develop": {
+      "phase": "stage_ready",
+      "failed_step": null,
+      "reason": null,
+      "completed": [
+        "same_commit_frontend_artifact_copied",
+        "reused_backend_pip_check",
+        "reused_backend_imports",
+        "reused_rag_pip_check",
+        "reused_runtime_sdk_versions"
+      ],
+      "frontend_build_provenance": {
+        "kind": "copy of same-commit Linux frontend artifact",
+        "origin_release": "/opt/hbcn/preview/releases/7f25957e3eae107e0e06979657c482372970329e",
+        "VITE_PUBLIC_TRIAL_LOGIN": "true",
+        "base": "/",
+        "environment_specific_prefill_and_release_metadata_copied": false
+      },
+      "current_changed": false,
+      "database_changed": false
+    }
+  },
+  "scope": {
+    "files": [
+      "code/frontend/src/views/task-object/MaterialSidebar.tsx",
+      "code/frontend/src/views/task-object/MaterialSidebar.css",
+      "code/frontend/tests/material-sidebar.test.tsx",
+      "code/frontend/tests/material-sidebar-management.test.tsx",
+      "code/frontend/tests/association-write-feedback.test.tsx",
+      "code/frontend/tests/supplement-refresh-priority.test.tsx",
+      "docs/integration/evidence/sidebar-association-20261119.json",
+      "docs/integration/Sidebar-关联拖放-独立复核-20261119.md"
+    ],
+    "raw_sha256": {
+      "code/frontend/src/views/task-object/MaterialSidebar.tsx": "1b6fe29fc5280f0f2439cebb58ae7b364030d1f9e851f794cdf49fbc99f99431",
+      "code/frontend/src/views/task-object/MaterialSidebar.css": "d31954609fee4c2c964870793794551a1e2b36ff740b29c8770882f22f68ad09",
+      "code/frontend/tests/material-sidebar.test.tsx": "25e3baa354e33d03c6f00701a04a722c461233f857c3e1829ebdc7ec7221e7b4",
+      "code/frontend/tests/material-sidebar-management.test.tsx": "e01e393ea527b0408ddfa48ccf63f9ad94f3389c65d9805742311f0173777130",
+      "code/frontend/tests/association-write-feedback.test.tsx": "c96759db8f010f808286e4c4153a91c5346dc190de38d8b78866efd256061b0e",
+      "code/frontend/tests/supplement-refresh-priority.test.tsx": "8c53972929388d52503e1c50e4417231eb6271f45c59cfba4b586ce7aaaf7669",
+      "docs/integration/evidence/sidebar-association-20261119.json": "66d5653ab8174890f5b9799604dea35af760072a4bd911d55514ae08dd57dd64",
+      "docs/integration/Sidebar-关联拖放-独立复核-20261119.md": "b07de8389dfbe2404444d3261c65aae83391d0b27bc3556affd56224404f5416"
+    }
+  },
+  "preview_local_streamed_backups": {
+    "directory": "20261119T033349Z-preview-7f25957e",
+    "artifacts": [
+      {
+        "name": "business-quiesced.dump",
+        "bytes": 41056997,
+        "sha256": "06a9207716554f692f062acd58b822f6e74846af8731ef2d54be14aacf2a88ec",
+        "verified": true
+      },
+      {
+        "name": "configuration.tar.gz",
+        "bytes": 4245,
+        "sha256": "20338f301af9740cd2add7c9391958f1fb9b845cca4aa2f5e00cb27756422149",
+        "verified": true
+      },
+      {
+        "name": "rag-quiesced.dump",
+        "bytes": 2412068,
+        "sha256": "30d2a502ce844a84a22e3a1df038a2d3602122acf2eac5cc16a21a34c6160bac",
+        "verified": true
+      },
+      {
+        "name": "rag_personal-quiesced.dump",
+        "bytes": 14227386,
+        "sha256": "93815ba13b424bd4c1c6ca736da54747cd7ac0dde79d1b6bf65f511c5374ae45",
+        "verified": true
+      }
+    ],
+    "total_bytes": 57700696
+  },
+  "deployment_model_ocr_embedding_calls": 0,
+  "business_reset": false,
+  "new_browser_review_or_drag_save_acceptance": false,
+  "precise_review_citation_status": "not passed; T12 follow-up separately owned by original parser author"
+}
