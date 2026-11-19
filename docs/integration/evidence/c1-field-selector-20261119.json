@@ -1,0 +1,95 @@
+{
+  "kind": "offline_actual_receipt_replay_not_model_or_site_acceptance",
+  "run_id": 33,
+  "doc_id": 54,
+  "source_sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+  "inputs": {
+    "task-observe.json": "d5ca285cb18d082592494f842bfed4760e6f4169b17da3319622f49c3b20de7d",
+    "review-after-review.json": "1d2016a8ecebf4c594dcd4d69993810eb97814e7667733ce2b6270f62cd20d3d"
+  },
+  "results": {
+    "unchanged_historical_no_field": {
+      "verification_status": "verified",
+      "page": 1,
+      "doc_id": 54,
+      "doc_code": "PAYMENT_INSTRUCTION-S02",
+      "source_sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+      "field_key": null,
+      "cell_id": null,
+      "text_range": null,
+      "bbox": null
+    },
+    "explicit_field_pointer": {
+      "verification_status": "verified",
+      "page": 1,
+      "doc_id": 54,
+      "doc_code": "PAYMENT_INSTRUCTION-S02",
+      "source_sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+      "field_key": "amount",
+      "cell_id": "c5db3767465c48ceaab550b43789563aaa9a7ae047882751f8e001f519de0974",
+      "text_range": [
+        0,
+        10
+      ],
+      "bbox": [
+        0.27479,
+        0.2019,
+        0.365546,
+        0.214371
+      ]
+    },
+    "wrong_field": {
+      "verification_status": "verified",
+      "page": 1,
+      "doc_id": 54,
+      "doc_code": "PAYMENT_INSTRUCTION-S02",
+      "source_sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+      "field_key": "currency",
+      "cell_id": null,
+      "text_range": null,
+      "bbox": null
+    },
+    "foreign_sha": {
+      "verification_status": "verified",
+      "page": 1,
+      "doc_id": 54,
+      "doc_code": "PAYMENT_INSTRUCTION-S02",
+      "source_sha256": "cc4c7fe176cc36360ea87b6a300050dc556c4b16db4341c3652772f1a2ed01aa",
+      "field_key": "amount",
+      "cell_id": null,
+      "text_range": null,
+      "bbox": null
+    }
+  },
+  "file_sha256": {
+    "code/backend/app/business_review/c1.py": "6db2d6ad1a0476df18be2c761a90bc63a0dd956cc6398e0ca1e6628d37e94fb0",
+    "code/backend/app/assistant_business.py": "65882a474732b86edfda632bedceb8c5ea32e77d312631db1b7db583da9bd69c",
+    "code/backend/tests/test_c1_selected_field_geometry.py": "c33c1e68905b8ae1ddbcf480f2eaff5495a7c8e08d24c2f88fc4d80f9500b2ed",
+    "code/assistant-runtime/src/business-evidence.ts": "cf1188c021acc4edfe7e0d371eca007672642f27f81d9ea8031e4f30a7375aac",
+    "code/assistant-runtime/src/business-evidence.test.ts": "dd4574723ec88e419d464f6a2ea7d6a658e24e2aeed53b9334acf556f9926ba3"
+  },
+  "tests": {
+    "backend_total": 65,
+    "backend_passed": 64,
+    "backend_skipped": 1,
+    "backend_failures": 0,
+    "runtime_total": 19,
+    "runtime_failures": 0,
+    "runtime_typecheck_exit": 0,
+    "diff_check_exit": 0
+  },
+  "baseline_unrelated": {
+    "suite": "tests.test_review_source_binding_and_no_match",
+    "total": 12,
+    "failures": 3,
+    "head_function_replay_same_failures": true
+  },
+  "release_requires": [
+    "backend restart by publisher",
+    "new runtime bundle; do not reuse old runtime bundle"
+  ],
+  "limits": [
+    "No SDK/OCR/review/site execution in this fix",
+    "Historical refs without a field pointer remain page-only"
+  ]
+}

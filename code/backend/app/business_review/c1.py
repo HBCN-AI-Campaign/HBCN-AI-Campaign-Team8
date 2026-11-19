@@ -187,6 +187,27 @@ def _original_quote_location(document, quote, page, ref):
                    for key in ('source_sha256', 'doc_id', 'doc_code', 'pdf_file'))):
         return None
     sources = page_sources(context.get('pages'), document)
+    # An explicitly cited field may select its already-bound original cell.
+    # The selected source is only an occurrence selector: its box is never
+    # trusted, and the literal quote is rechecked against this frozen original.
+    field_key = selector.get('field_key') or selector.get('field')
+    if (isinstance(field_key, str) and selector.get('cell_id') is None
+            and selector.get('text_range') is None):
+        field_sources = document.get('sources')
+        selected = field_sources.get(field_key) if isinstance(field_sources, dict) else None
+        if (isinstance(selected, dict) and selected.get('source_sha256') == sha
+                and selected.get('page') == page
+                and selected.get('text_origin') != 'model_transcription'
+                and selected.get('method') != 'vision_image'
+                and all(selected.get(key, document.get(key)) == document.get(key)
+                        for key in ('doc_id', 'doc_code', 'pdf_file'))):
+            keys = ('block_id', 'element_id', 'cell_id', 'text_range')
+            if any(selected.get(key) is not None for key in keys):
+                if any(selector.get(key) is not None and selected.get(key) is not None
+                       and selector[key] != selected[key] for key in keys):
+                    return None
+                selector = {**selector, **{key: selected[key] for key in keys
+                            if selector.get(key) is None and selected.get(key) is not None}}
     location = locate_quote(sources, quote, page, selector)
     return {**location, 'source_sha256': sha} if location else None
 

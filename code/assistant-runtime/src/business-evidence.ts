@@ -203,6 +203,15 @@ export function businessEvidenceCatalog(payload: ObjectValue, prepared: Prepared
         reason: field.reason, scope: field.scope,
       })) : doc.fields,
       field_decisions: doc.field_decisions,
+      source_sha256: doc.source_sha256,
+      // Selected field anchors stay visible even in catalog delivery. Never
+      // inline full source text/geometry arrays just to expose this pointer.
+      ...(object(doc.sources) ? { sources: Object.fromEntries(Object.entries(doc.sources)
+        .filter(([, source]) => object(source)).map(([key, source]) => [key,
+          Object.fromEntries(Object.entries(source as ObjectValue).filter(([name]) =>
+            ['doc_id', 'doc_code', 'pdf_file', 'source_sha256', 'page', 'block_id',
+              'element_id', 'cell_id', 'text_range', 'bbox', 'precision'].includes(name))),
+        ])) } : {}),
       // Existing model observations are counterevidence, not new working values.
       // Keep their identity intact without copying the document's full sources.
       ...(object(doc.source_context) && Array.isArray(doc.source_context.visual_observations)

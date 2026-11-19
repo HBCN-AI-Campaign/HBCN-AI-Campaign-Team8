@@ -1,8 +1,41 @@
 import { describe, expect, test } from "bun:test"
 import { businessEvidenceCatalog, prepareBusinessEvidence, queryBusinessEvidence } from "./business-evidence"
 import { businessInputInfo, businessPrompt, readBusinessEvidence } from "./business-mode"
+import { Schema, SchemaRepresentation } from "effect"
+import { businessResultSchema } from "./business-result"
 
 describe("authorized business evidence model view", () => {
+  test("SDK result schema keeps explicit field and original-cell selectors", () => {
+    const decode = Schema.decodeUnknownSync(SchemaRepresentation.fromJsonSchemaDocument({
+      dialect: 'draft-2020-12', schema: businessResultSchema, definitions: {},
+    }) as Schema.Codec<unknown>)
+    const ref = { doc_code: 'PI', page: 1, text: 'AB', field_key: 'amount',
+      cell_id: 'selected', text_range: [0,2], source_sha256: 'a'.repeat(64) }
+    const result = { items: [{ id: 'R1', status: 'pass', reason: 'Compared.', evidence_refs: [ref] }] }
+    expect(decode(JSON.parse(JSON.stringify(result)))).toEqual(result)
+  })
+
+  test("catalog preserves selected field anchors and their real field keys without raw geometry", () => {
+    const anchor = { page: 1, source_sha256: 'a'.repeat(64), cell_id: 'selected',
+      block_id: 'b', element_id: 'e', text_range: [0, 2], bbox: [.6,.3,.7,.4] }
+    const payload = { visible_document_codes: ['PI'], authorized_evidence: { documents: [
+      { doc_id: 54, doc_code: 'PI', source_sha256: 'a'.repeat(64), fields: { amount: 'AB' },
+        sources: { amount: { ...anchor, text: 'X'.repeat(130_000), source_geometry: { raw: true } } } },
+      { doc_code: 'OTHER', sources: { amount: { ...anchor, cell_id: 'private-other' } } },
+    ] } }
+    const before = JSON.stringify(payload)
+    const prepared = prepareBusinessEvidence(payload)
+    expect(businessInputInfo(payload, prepared).model_input_delivery).toBe('catalog')
+    const catalog = businessEvidenceCatalog(payload, prepared)
+    expect(catalog.documents[0].sources).toEqual({ amount: anchor })
+    expect(catalog.documents[0].source_sha256).toBe('a'.repeat(64))
+    const prompt = businessPrompt('rule_review', payload, 'schema', prepared)
+    expect(prompt).toContain('selected')
+    expect(prompt).not.toContain('private-other')
+    expect(prompt).not.toContain('X'.repeat(1000))
+    expect(JSON.stringify(payload)).toBe(before)
+  })
+
   test("catalog exposes existing visible observations intact alongside conflicting OCR", () => {
     const observation = { label: "Reference", text: "Alternative", page: 1,
       visual_state: "selected", reason: "Marked option", method: "vision_image",
