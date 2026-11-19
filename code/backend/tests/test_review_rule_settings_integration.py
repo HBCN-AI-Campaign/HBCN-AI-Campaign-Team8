@@ -186,6 +186,34 @@ class ReviewRuleSettingsTests(unittest.TestCase):
         self.assertEqual(finding['c1_review']['data_dependency_receipts'][0]['content_sha256'], 'd' * 64)
         self.assertEqual(finding['c1_review']['evidence_refs'][0]['verification_status'], 'verified')
 
+    def test_all_frozen_library_dependencies_reach_sdk_and_receipts(self):
+        document_id = '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc'
+        dependencies = [dict(document_id=document_id, library=library, owner_id=owner,
+            content_sha256=sha * 64, purpose='本项依据', applicability='本次规则')
+            for library, owner, sha in [('shared', None, 'd'), ('personal', 102, 'e')]]
+        with patch('app.assistant_rule_data_sources.resolve_rule_data_dependency',
+                   side_effect=lambda db, dependency, actor_id: dependency):
+            self.edit(data_dependencies=dependencies)
+        request_id = self.accept()
+        sources = [{**dependency, 'title': dependency['library'], 'status': 'loaded',
+                    'passages': [{'page': index + 1, 'chunk_id': f'chunk-{index}',
+                                  'text': f'Synthetic source {index}'}]}
+                   for index, dependency in enumerate(dependencies)]
+        with patch('app.business_review.rule_data_dependencies.load_rule_data_dependency',
+                   side_effect=sources) as load:
+            self.execute(request_id)
+        self.assertEqual([call.args[0] for call in load.call_args_list], dependencies)
+        rule = next(rule for payload in self.sdk_calls for rule in payload['rules']
+                    if rule.get('rule_id') == 'R17S01')
+        self.assertEqual(rule['rule_settings']['data_dependencies'], dependencies)
+        self.assertEqual(rule['data_dependency_sources'],
+                         [{key: value for key, value in source.items() if key != 'status'}
+                          for source in sources])
+        finding = next(row for row in self.latest().findings if row['rule_id'] == 'R17S01')
+        for receipts in (finding['data_dependency_receipts'], finding['c1_review']['data_dependency_receipts']):
+            self.assertEqual([(r['library'], r['document_id'], r['content_sha256']) for r in receipts],
+                             [(d['library'], d['document_id'], d['content_sha256']) for d in dependencies])
+
     def test_unavailable_rule_data_dependency_stays_explicit_and_other_rule_runs(self):
         from app.business_review.rule_data_dependencies import DependencyUnavailable
         dependency = {'document_id': '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc',

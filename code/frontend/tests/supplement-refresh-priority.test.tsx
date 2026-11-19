@@ -9,7 +9,8 @@ import { syntheticRun } from './fixtures/synthetic-review'
 const api = vi.hoisted(() => ({ taskDetail: vi.fn(), getResults: vi.fn(), businessReview: vi.fn(),
   executionProgress: vi.fn(), parseFiles: vi.fn(), supplementTask: vi.fn(),
   verifyDocumentFields: vi.fn(), updateDocFields: vi.fn(), runBusinessReview: vi.fn() }))
-vi.mock('@/api', () => ({ api, http: { get: async () => ({ data: { groups: [], events: [] } }) },
+const http = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('@/api', () => ({ api, http,
   apiErrorMessage: (_: unknown, fallback: string) => fallback }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (s: unknown) => unknown) =>
   select({ role: 'operator', displayName: '隔离经办人' }) }))
@@ -44,8 +45,13 @@ function page() {
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><TaskObjectView taskCode="SYNTHETIC" /></MemoryRouter>
   </App></ConfigProvider>
 }
-async function submitMaterial() {
+async function openMaterialModal() {
+  fireEvent.click(await screen.findByRole('button', { name: /管理材料与关联/ }))
+  fireEvent.click(await screen.findByRole('tab', { name: '材料文件' }))
   fireEvent.click(await screen.findByRole('button', { name: '新增材料', exact: true }))
+}
+async function submitMaterial() {
+  await openMaterialModal()
   const dialog = await screen.findByRole('dialog', { name: '新增材料或补充说明' })
   fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: {
     files: [new File(['isolated receipt fixture'], '新增运单.pdf', { type: 'application/pdf' })],
@@ -72,6 +78,8 @@ async function saveCurrentField() {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  http.get.mockResolvedValue({ data: { task_code: 'SYNTHETIC', required: false, confirmed: true,
+    status: 'saved', groups: [], materials: [], events: [], unassigned_document_ids: [] } })
   api.taskDetail.mockResolvedValue(detail())
   api.getResults.mockResolvedValue([])
   api.businessReview.mockResolvedValue({ ...syntheticRun, findings: [], current_supplement_digest: 'before' })
@@ -85,6 +93,33 @@ beforeEach(() => {
 })
 
 describe('补件后读服从后续字段写回执（真实页面装配，隔离API）', () => {
+  it('补件只增加材料而run和关联状态不变时，重新读取分组并展示新增支付指令', async () => {
+    const old = deferred<TaskDetail>()
+    const initial = { task_code: 'SYNTHETIC', required: true, confirmed: true, status: 'confirmed',
+      groups: [], materials: [], events: [], unassigned_document_ids: [] }
+    let incoming = false
+    http.get.mockImplementation(async () => ({ data: incoming ? { ...initial, groups: [
+      { scope_id: 'payment:PAYMENT_INSTRUCTION-S01', payment_doc_id: 52,
+        payment_doc_code: 'PAYMENT_INSTRUCTION-S01', material_doc_ids: [], relations: [] },
+    ] } : initial }))
+    render(page())
+    await screen.findByText('隔离客户')
+    await waitFor(() => expect(http.get).toHaveBeenCalled())
+    const readsBefore = http.get.mock.calls.length
+    api.taskDetail.mockReturnValueOnce(old.promise)
+    await submitMaterial()
+    incoming = true
+    const fresh = detail('100', true)
+    fresh.documents[1] = { ...fresh.documents[1], doc_code: 'PAYMENT_INSTRUCTION-S01', type_code: 'PAYMENT_INSTRUCTION' }
+    await act(async () => old.resolve(fresh))
+    await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(readsBefore))
+    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    expect(await screen.findByText('支付指令 · PAYMENT_INSTRUCTION-S01')).toBeTruthy()
+    expect(api.runBusinessReview).not.toHaveBeenCalled()
+    expect(api.parseFiles).toHaveBeenCalledOnce()
+    expect(api.supplementTask).toHaveBeenCalledOnce()
+  }, 180000)
+
   it('成功补件关闭模态后可正常更正字段，旧详情晚到不回退200', async () => {
     const old = deferred<TaskDetail>()
     render(page())
@@ -113,7 +148,7 @@ describe('补件后读服从后续字段写回执（真实页面装配，隔离A
     await saveCurrentField()
     await act(async () => old.resolve(detail()))
     expect((screen.getByLabelText('额度 当前值') as HTMLTextAreaElement).value).toBe('200')
-    fireEvent.click(screen.getByRole('button', { name: '新增材料', exact: true }))
+    await openMaterialModal()
     const reopened = await screen.findByRole('dialog', { name: '新增材料或补充说明' })
     expect(within(reopened).getByDisplayValue('本次新增运单，保留未确认说明')).toBeTruthy()
     expect(screen.queryByText('材料已保存，原审核结果待更新；可在审核页发起重审')).toBeNull()

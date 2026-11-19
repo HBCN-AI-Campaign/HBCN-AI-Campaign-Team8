@@ -54,6 +54,9 @@ it('keeps the same review instance, reading state and URL through settings tabs 
   const settings = () => screen.getByRole('button', { name: '设置', exact: true })
   fireEvent.click(settings())
   expect(await screen.findByText('原规则组件已接线')).toBeTruthy()
+  const drawer = screen.getByRole('dialog').closest('.ant-drawer')!
+  expect((drawer as HTMLElement).style.top).toBe('48px')
+  expect((drawer.querySelector('.ant-drawer-content-wrapper') as HTMLElement).style.width).toBe('100%')
   expect(settings().getAttribute('aria-expanded')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: '术语管理' }))
   expect(await screen.findByText('原术语组件')).toBeTruthy()

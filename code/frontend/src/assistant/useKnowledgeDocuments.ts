@@ -1,11 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
-import { ragApi, RagRequestError, type RagDocument, type RagScope } from './ragApi'
+import { ragApi, RagRequestError, type PublicRagDocument, type RagDocument, type RagScope } from './ragApi'
 import { processingDocument } from './knowledgeState'
 
 export const KNOWLEDGE_POLL_MS=4000
 type UploadNotice={kind:'uploading'|'accepted'|'duplicate'|'withdrawn'|'unknown'|'rejected';name:string;scope:RagScope;sha256?:string;id?:string;reason?:string}
 const failure=(cause:unknown)=>cause instanceof Error?cause.message:'知识库请求失败'
+
+/** The shared endpoint returns the entire authorized catalogue, without pagination. */
+export function usePublicKnowledgeDocuments(open:boolean){
+  const token=useAuthStore(state=>state.token)
+  const [docs,setDocs]=useState<PublicRagDocument[]>([])
+  const [loaded,setLoaded]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('')
+  const [lastSynced,setLastSynced]=useState<string|null>(null)
+  const active=useRef(false),request=useRef(0),read=useRef<AbortController|null>(null)
+  const refresh=useCallback(async()=>{
+    if(!active.current||read.current)return
+    const attempt=++request.current,controller=new AbortController()
+    read.current=controller;setLoading(true);setError('')
+    try{
+      const rows=await ragApi.publicDocuments(controller.signal)
+      if(attempt!==request.current||!active.current)return
+      setDocs(rows);setLoaded(true);setLastSynced(new Date().toISOString())
+    }catch(cause){if(attempt===request.current&&active.current)setError(failure(cause))}
+    finally{if(attempt===request.current){read.current=null;setLoading(false)}}
+  },[])
+  useEffect(()=>{
+    setDocs([]);setLoaded(false);setLastSynced(null);setError('')
+  },[token])
+  useEffect(()=>{
+    active.current=open
+    if(open)void refresh()
+    else setLoading(false)
+    return()=>{active.current=false;request.current++;read.current?.abort();read.current=null}
+  },[open,token,refresh])
+  const remove=useCallback((id:string)=>setDocs(rows=>rows.filter(row=>row.document_id!==id)),[])
+  return {docs,loaded,loading,error,lastSynced,refresh,remove}
+}
 
 /** Reads persisted service states; timers only refresh data, never advance ingestion. */
 export function useKnowledgeDocuments(open:boolean){

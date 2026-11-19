@@ -244,6 +244,36 @@ class RuleManagementTests(unittest.TestCase):
             self.assertEqual(kept["data_dependencies"], [previous])
             validate.assert_called_with(db, document_id, "d" * 64)
 
+    def test_multiple_library_dependencies_persist_freeze_and_remove_independently(self):
+        document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
+        shared = dict(document_id=document_id, library="shared", owner_id=None,
+                      content_sha256="d" * 64, purpose="共享依据", applicability="本次规则")
+        personal = dict(document_id=document_id, library="personal", owner_id=self.reviewer.id,
+                        content_sha256="e" * 64, purpose="本人依据", applicability="本次规则")
+        with Session(self.engine) as db, patch(
+            "app.assistant_rule_data_sources.resolve_rule_data_dependency",
+            side_effect=lambda db, dependency, actor_id: dependency,
+        ) as resolve:
+            current = get_revision(db, self.rule_id)
+            first = save_revision(db, self.rule_id,
+                self.edit(current, data_dependencies=[shared]), self.reviewer)
+            db.commit()
+            both = save_revision(db, self.rule_id,
+                self.edit(first, data_dependencies=[shared, personal]), self.reviewer)
+            db.commit()
+            snapshot = capture_snapshot(db)
+            self.assertEqual(get_revision(db, self.rule_id)["data_dependencies"], [shared, personal])
+            self.assertEqual(snapshot["rules"][self.rule_id]["data_dependencies"], [shared, personal])
+            self.assertEqual(sdk_binding(snapshot, self.rule_id, "R17S01", [])["data_dependencies"], [shared, personal])
+            kept = save_revision(db, self.rule_id,
+                self.edit(both, data_dependencies=[personal]), self.reviewer)
+            db.commit()
+            self.assertEqual(kept["data_dependencies"], [personal])
+            self.assertEqual(get_revision(db, self.rule_id)["data_dependencies"], [personal])
+            self.assertEqual(snapshot["rules"][self.rule_id]["data_dependencies"], [shared, personal])
+            self.assertEqual(history(db, self.rule_id)[1]["data_dependencies"], [shared, personal])
+            self.assertEqual(resolve.call_count, 4)
+
     def test_historical_shared_binding_freezes_live_version_without_approval(self):
         document_id = "7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc"
         with Session(self.engine) as db, patch(

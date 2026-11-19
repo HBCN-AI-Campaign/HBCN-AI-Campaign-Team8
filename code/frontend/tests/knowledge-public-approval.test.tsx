@@ -4,10 +4,10 @@ import {KnowledgeLibrary} from '@/assistant/KnowledgeLibrary'
 import {useAuthStore} from '@/stores/auth'
 import {ragApi} from '@/assistant/ragApi'
 
-vi.mock('@/assistant/useKnowledgeDocuments',async()=>{
+vi.mock('@/assistant/useKnowledgeDocuments',async original=>{
   const React=await import('react')
   const {useAuthStore}=await import('@/stores/auth')
-  return {useKnowledgeDocuments:()=>{
+  return {...await original<typeof import('@/assistant/useKnowledgeDocuments')>(),useKnowledgeDocuments:()=>{
     const role=useAuthStore(state=>state.role)
     const [selected,setSelected]=React.useState<string|undefined>(role==='reviewer'?undefined:'doc-1')
     return {
@@ -35,7 +35,7 @@ vi.mock('antd',async original=>{
   List.Item.Meta=({title,description}:any)=>React.createElement('div',{},title,description)
   const Modal=({open,title,children,onOk,okText='确定',okButtonProps={},onCancel}:any)=>open?React.createElement('div',{role:'dialog'},title,children,React.createElement('button',{onClick:onCancel},'取消'),React.createElement('button',{onClick:onOk,disabled:okButtonProps.disabled||okButtonProps.loading},okText)):null
   const Input:any=()=>null
-  Input.Search=()=>null;Input.TextArea=({value,onChange,placeholder}:any)=>React.createElement('textarea',{value,onChange,placeholder})
+  Input.Search=({value,onChange,placeholder,...props}:any)=>React.createElement('input',{'aria-label':props['aria-label'],value,onChange,placeholder});Input.TextArea=({value,onChange,placeholder}:any)=>React.createElement('textarea',{value,onChange,placeholder})
   const Popconfirm=({children,onConfirm,title}:any)=>{
     const [open,setOpen]=React.useState(false)
     return React.createElement('div',{},React.cloneElement(children,{onClick:()=>setOpen(true)}),open&&React.createElement('div',{role:'dialog'},title,React.createElement('button',{onClick:onConfirm},'确认删除')))
@@ -59,6 +59,71 @@ beforeEach(()=>{
 afterEach(()=>{useAuthStore.getState().logout()})
 
 describe('public RAG approval controls',()=>{
+  it('searches the full public catalogue by name, keywords and existing ID, clears, and opens that exact public source',async()=>{
+    const rows=Array.from({length:121},(_,index)=>({document_id:`shared-${index}`,title:`通知 ${index}`,content_sha256:'a'.repeat(64),status:'published'}))
+    rows[120]={document_id:'manual-2026-121',title:'贷款操作手册 V3.2',content_sha256:'b'.repeat(64),status:'published'}
+    vi.mocked(ragApi.publicDocuments).mockResolvedValue(rows)
+    vi.mocked(ragApi.readLocator).mockResolvedValue({document:{id:'manual-2026-121',sha256:'b'.repeat(64)},pages:[]})
+    vi.mocked(ragApi.sourceLocator).mockRejectedValue(new Error('fixture original unavailable'))
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'返回文件列表'}))
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    await screen.findByText('贷款操作手册 V3.2')
+    const search=screen.getByRole('textbox',{name:'搜索公共库文件'})
+    fireEvent.change(search,{target:{value:'贷款 V3.2'}})
+    expect(screen.getAllByRole('button',{name:'查看原文'})).toHaveLength(1)
+    fireEvent.change(search,{target:{value:'MANUAL-2026-121'}})
+    expect(screen.getByText('贷款操作手册 V3.2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button',{name:'查看原文'}))
+    await waitFor(()=>expect(ragApi.readLocator).toHaveBeenCalledWith('/api/assistant/v1/rag/library/documents/manual-2026-121/content',expect.any(AbortSignal)))
+    expect(ragApi.sourceLocator).toHaveBeenCalledWith('/api/assistant/v1/rag/library/documents/manual-2026-121/source',expect.any(AbortSignal))
+    expect((await screen.findAllByText('版本 SHA-256：'+'b'.repeat(64))).length).toBeGreaterThan(0)
+    fireEvent.change(search,{target:{value:'不存在的关键词'}})
+    expect(screen.getByText('没有符合当前搜索条件的公共文件')).toBeTruthy()
+    fireEvent.change(search,{target:{value:''}})
+    expect(screen.getAllByRole('button',{name:'查看原文'})).toHaveLength(121)
+    expect(ragApi.publicDocuments).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps public loading and failures distinct from an empty directory, and reloads without ingestion',async()=>{
+    let reject!:(cause:Error)=>void
+    vi.mocked(ragApi.publicDocuments).mockReturnValueOnce(new Promise((_,fail)=>{reject=fail}))
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'返回文件列表'}))
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    expect(screen.getByLabelText('公共目录同步状态').textContent).toContain('正在读取完整公共目录')
+    expect(screen.queryByText('暂无公共资料')).toBeNull()
+    await act(async()=>reject(new Error('目录连接失败')))
+    expect(screen.getByRole('alert').textContent).toContain('目录连接失败')
+    expect(screen.queryByText('暂无公共资料')).toBeNull()
+    vi.mocked(ragApi.publicDocuments).mockResolvedValue([])
+    fireEvent.click(screen.getByRole('button',{name:'重新加载公共目录'}))
+    expect(await screen.findByText('暂无公共资料')).toBeTruthy()
+    expect(ragApi.submitPublic).not.toHaveBeenCalled()
+  })
+
+  it('loads the public catalogue independently of an unfinished Checker approval queue',async()=>{
+    useAuthStore.getState().setAuth('test-token','reviewer','Checker',2)
+    vi.mocked(ragApi.publicSubmissions).mockReturnValue(new Promise(()=>{}))
+    vi.mocked(ragApi.publicDocuments).mockResolvedValue([{document_id:'public-1',title:'已发布通知',content_sha256:'a'.repeat(64),status:'published'}])
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    expect(await screen.findByText('已发布通知')).toBeTruthy()
+    expect(screen.getByLabelText('公共目录同步状态').textContent).toContain('当前显示 1 / 1')
+  })
+
+  it('discards an old public directory reply after changing account',async()=>{
+    let resolve!:(rows:any[])=>void
+    vi.mocked(ragApi.publicDocuments).mockReturnValueOnce(new Promise(done=>{resolve=done})).mockResolvedValue([])
+    render(<KnowledgeLibrary inline open onClose={()=>{}}/>)
+    fireEvent.click(screen.getByRole('button',{name:'返回文件列表'}))
+    fireEvent.click(screen.getByRole('button',{name:'公共知识库'}))
+    await act(async()=>useAuthStore.getState().setAuth('new-token','operator','Other',7))
+    await act(async()=>resolve([{document_id:'old',title:'旧账号迟到结果',content_sha256:'a'.repeat(64),status:'published'}]))
+    expect(screen.queryByText('旧账号迟到结果')).toBeNull()
+    expect(await screen.findByText('暂无公共资料')).toBeTruthy()
+  })
+
   it('deletes personal material only after explicit confirmation',async()=>{
     vi.mocked(ragApi.deleteDocument).mockResolvedValue({document:{id:'doc-1',state:'withdrawn'}})
     render(<KnowledgeLibrary inline open onClose={()=>{}}/>)

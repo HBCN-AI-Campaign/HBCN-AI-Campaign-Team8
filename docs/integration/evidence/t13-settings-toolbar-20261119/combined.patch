@@ -1,0 +1,85 @@
+diff --git a/code/frontend/src/layouts/MainLayout.css b/code/frontend/src/layouts/MainLayout.css
+index 9cdfd4c4..72f0c4b3 100644
+--- a/code/frontend/src/layouts/MainLayout.css
++++ b/code/frontend/src/layouts/MainLayout.css
+@@ -2,6 +2,8 @@
+   padding: 0 20px;
+ }
+ .main-header-task {
++  position: relative;
++  z-index: 1001;
+   height: 48px;
+   line-height: 48px;
+   flex: 0 0 48px;
+diff --git a/code/frontend/src/layouts/MainLayout.tsx b/code/frontend/src/layouts/MainLayout.tsx
+index dc4c8c7e..87384eb5 100644
+--- a/code/frontend/src/layouts/MainLayout.tsx
++++ b/code/frontend/src/layouts/MainLayout.tsx
+@@ -99,7 +99,7 @@ export default function MainLayout() {
+       </Content>
+       {taskCode && <Drawer title="设置" placement="right" open={settingsOpen}
+         onClose={() => setSettingsOpen(false)} mask={false} push={false}
+-        destroyOnHidden autoFocus={false} width="min(92vw, 1100px)"
++        destroyOnHidden autoFocus={false} width="100%"
+         rootClassName="settings-float-drawer" rootStyle={{ top: 48 }}
+         styles={{ body: { padding: 20, overflow: 'auto' } }}>
+         <SettingsLayout floating />
+diff --git a/code/frontend/src/views/TaskObjectView.tsx b/code/frontend/src/views/TaskObjectView.tsx
+index 46c2c4a6..04326256 100644
+--- a/code/frontend/src/views/TaskObjectView.tsx
++++ b/code/frontend/src/views/TaskObjectView.tsx
+@@ -183,6 +183,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
+           ? reviewFailureCount > 0 ? '审核已结束，部分检查未完成' : '审核已结束，待处理'
+           : null
+     : null
++  const associationMaterialIdentity = JSON.stringify((detail?.documents ?? [])
++    .map(document => [document.id, document.doc_code, document.type_code, document.pdf_file])
++    .sort((left, right) => Number(left[0]) - Number(right[0])))
+   useEffect(() => {
+     if (!code) return
+     const request = ++associationRequest.current
+@@ -193,7 +196,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
+       if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
+     }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
+     return () => { associationRequest.current += 1 }
+-  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status])
++  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status, associationMaterialIdentity])
+   const serverProcessing = waitingForRecovery || ['queued', 'running'].includes(reviewExecution?.status ?? '')
+ 
+   const pdf = usePdfLocator(detail, message)
+@@ -1286,6 +1289,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
+               <Button loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
+                 onClick={() => void rerunReview('all')}>全部重新审核</Button>
+             </>}
++        </Space>
++        {taskReady && updatedRuleCount > 0 && <Typography.Text type="secondary" className="workbench-rule-notice">
++          有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
++        </Typography.Text>}
++        <Space wrap className="workbench-case-actions" style={{ marginInlineStart: 'auto', justifyContent: 'flex-end' }}>
+             {canEdit && taskReady && detail?.status !== 'completed' && detail?.status !== 'to_recheck' &&
+               <SubmitReviewAction key={code} code={code} disabled={serverProcessing || acting}
+                 onSubmitted={task => setDetail(previous => previous?.task_code === task.task_code
+@@ -1305,9 +1313,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
+               }}>关闭归档</Button></Tooltip>}
+             {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
+         </Space>
+-        {taskReady && updatedRuleCount > 0 && <Typography.Text type="secondary" className="workbench-rule-notice">
+-          有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
+-        </Typography.Text>}
+       </div>
+ 
+       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
+diff --git a/code/frontend/tests/main-layout-settings.test.tsx b/code/frontend/tests/main-layout-settings.test.tsx
+index bf81edf2..ce2eedb5 100644
+--- a/code/frontend/tests/main-layout-settings.test.tsx
++++ b/code/frontend/tests/main-layout-settings.test.tsx
+@@ -54,6 +54,9 @@ it('keeps the same review instance, reading state and URL through settings tabs
+   const settings = () => screen.getByRole('button', { name: '设置', exact: true })
+   fireEvent.click(settings())
+   expect(await screen.findByText('原规则组件已接线')).toBeTruthy()
++  const drawer = screen.getByRole('dialog').closest('.ant-drawer')!
++  expect((drawer as HTMLElement).style.top).toBe('48px')
++  expect((drawer.querySelector('.ant-drawer-content-wrapper') as HTMLElement).style.width).toBe('100%')
+   expect(settings().getAttribute('aria-expanded')).toBe('true')
+   fireEvent.click(screen.getByRole('button', { name: '术语管理' }))
+   expect(await screen.findByText('原术语组件')).toBeTruthy()

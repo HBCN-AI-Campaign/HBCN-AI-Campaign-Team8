@@ -22,6 +22,19 @@ describe('rule settings API transport', () => {
     await ruleSettingsApi.delete('R17S01',3)
     expect(http.delete).toHaveBeenCalledExactlyOnceWith('/api/settings/rules/R17S01',{params:{expected_version:3}})
   })
+  it('forwards every data dependency with its own library, owner and frozen version', async () => {
+    const id = '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc'
+    const dependencies = [
+      { library: 'shared' as const, document_id: id, content_sha256: 'd'.repeat(64) },
+      { library: 'personal' as const, owner_id: 1, document_id: id, content_sha256: 'e'.repeat(64) },
+    ]
+    const payload: RuleEdit = { expected_version: 2, description: '检查要求', ai_prompt: '依据本次授权数据检查',
+      dependencies: [], data_dependencies: dependencies, importance: 'high', enabled: true, reason: '' }
+    vi.mocked(http.post).mockResolvedValue({ data: { rule_id: 'R17S01', version: 3, data_dependencies: dependencies } })
+    const saved = await ruleSettingsApi.save('R17S01', payload)
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/settings/rules/R17S01/versions', payload)
+    expect(saved.data_dependencies).toEqual(dependencies)
+  })
   it('uses persistent version endpoints and forwards the expected version unchanged', async () => {
     vi.mocked(http.get).mockResolvedValue({ data: { items: [] } })
     vi.mocked(http.post).mockResolvedValue({ data: { rule_id: 'R17S01', version: 2 } })

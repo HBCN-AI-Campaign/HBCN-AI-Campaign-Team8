@@ -1,0 +1,61 @@
+{
+  "candidate": "T11 association document identity refresh",
+  "product_scope": "TaskObjectView association effect only: 3 identity lines and 1 dependency addition",
+  "tests": {
+    "command": "npm test -- tests/supplement-refresh-priority.test.tsx tests/material-sidebar-management.test.tsx",
+    "exit_code": 1,
+    "passed": 5,
+    "failed_timeout": 2,
+    "total": 7,
+    "duration_seconds": 557.78,
+    "critical_passed": [
+      "documents-only supplement change reloads association and displays new payment group; no review invoked",
+      "new payment row appears while open panel retains unsaved material choices; both rows saved"
+    ],
+    "other_passed": [
+      "existing material management entry",
+      "successful supplement and field-write priority",
+      "detail refresh generation protection"
+    ],
+    "timeouts": [
+      {
+        "case": "lost supplement response, close/reopen and retain notes",
+        "limit_ms": 180000,
+        "elapsed_ms": 215290
+      },
+      {
+        "case": "normal fresh detail with no overlapping write",
+        "limit_ms": 180000,
+        "elapsed_ms": 183097
+      }
+    ],
+    "timeout_root_cause": "unresolved; not classified as confirmed environment or product defect",
+    "raw_log_private": ".tmp/t11-tests-verified.txt",
+    "raw_log_sha256": "fb50877a56f6e2cdace614c447fab07cf4852e414be3eb3240b6ebe553c1f7ef"
+  },
+  "diagnostic_not_candidate": {
+    "command": "npm test -- tests/supplement-refresh-priority.test.tsx --reporter=verbose --maxWorkers=1",
+    "changes": "text/label query optimization and resetAllMocks; all reverted",
+    "passed": 1,
+    "failed": 4,
+    "failure": "upload identification completion text wait",
+    "duration_seconds": 183.84,
+    "raw_log_private": ".tmp/t11-supplement-scoped.txt",
+    "raw_log_sha256": "0756d85026d2426ca54e38bd47aec594dc9c3513281aeba38d337ceb34a1553e"
+  },
+  "typecheck": {
+    "command": "npx tsc --noEmit -p tsconfig.app.json --incremental false",
+    "exit_code": 0,
+    "runs": 2
+  },
+  "diff_check": {
+    "exit_code": 0,
+    "scope": [
+      "code/frontend/src/views/TaskObjectView.tsx",
+      "code/frontend/tests/supplement-refresh-priority.test.tsx",
+      "code/frontend/tests/material-sidebar-management.test.tsx"
+    ]
+  },
+  "website_acceptance": "pending publisher batch deployment and affected browser checks",
+  "no_review_started": true
+}

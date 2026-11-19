@@ -1,0 +1,35 @@
+{
+  "base_head_at_freeze": "cfde854ab954a14a6f7f2177b33f2c0ff12b1f51",
+  "sources": [
+    {
+      "path": "code/frontend/src/views/TaskObjectView.tsx",
+      "sha256": "dd6a08947b43c2b6f85a306599c8d800566af132740ca852f5f50e8e633c2696",
+      "base_blob": "46c2c4a64539ba27ceb5f6d7a1a665b72b50d671",
+      "bytes": 77434
+    },
+    {
+      "path": "code/frontend/tests/supplement-refresh-priority.test.tsx",
+      "sha256": "3831ad42f7d89cc6e04f78e7e4dc0f45123d7ccfb82d91a8f13ccac23872b6da",
+      "base_blob": "7dff0db82297124d0f1babf455c4c5f495dc4d87",
+      "bytes": 11576
+    },
+    {
+      "path": "code/frontend/tests/material-sidebar-management.test.tsx",
+      "sha256": "3aa647e291510fc10194835699480aa678a0b0041d18b6ef0de8367c78a3f982",
+      "base_blob": "c4a4de775d6b2686950029fc5ce9ff84af160694",
+      "bytes": 3680
+    }
+  ],
+  "files": [
+    {
+      "path": "t11.patch",
+      "bytes": 8512,
+      "sha256": "ca4d532baa6f820a1c69814a1fc02cbec2ed90f6e42c081aad647a05359ff216"
+    },
+    {
+      "path": "validation.json",
+      "bytes": 2439,
+      "sha256": "4d0a4837f3cffd9896e3a60c14d4dbee59d7c20d09583034aefdb53d7163a59b"
+    }
+  ]
+}

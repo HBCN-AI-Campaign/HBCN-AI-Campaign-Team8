@@ -1,0 +1,14 @@
+{
+  "test_command": "npm test -- tests/main-layout-settings.test.tsx",
+  "files_passed": 1,
+  "tests_passed": 3,
+  "duration_seconds": 26.88,
+  "test_execution_seconds": 5.21,
+  "typecheck_command": "npx tsc --noEmit -p tsconfig.app.json --incremental false",
+  "typecheck_exit_code": 0,
+  "diff_check_exit_code": 0,
+  "T11_association_block_unchanged": true,
+  "browser_validation": "not performed; unified QA pending",
+  "build_performed": false,
+  "paid_calls": 0
+}

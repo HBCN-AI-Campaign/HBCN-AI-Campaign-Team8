@@ -99,7 +99,7 @@ export default function MainLayout() {
       </Content>
       {taskCode && <Drawer title="设置" placement="right" open={settingsOpen}
         onClose={() => setSettingsOpen(false)} mask={false} push={false}
-        destroyOnHidden autoFocus={false} width="min(92vw, 1100px)"
+        destroyOnHidden autoFocus={false} width="100%"
         rootClassName="settings-float-drawer" rootStyle={{ top: 48 }}
         styles={{ body: { padding: 20, overflow: 'auto' } }}>
         <SettingsLayout floating />

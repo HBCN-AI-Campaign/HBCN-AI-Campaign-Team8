@@ -5,7 +5,7 @@ import {ArrowLeftOutlined,FileTextOutlined,PlusOutlined,ReloadOutlined,UploadOut
 import {useAuthStore} from '@/stores/auth'
 import {ragApi,isRagLocator,ragScopeOptions,type PublicRagDocument,type PublicRagSubmission,type RagContent,type RagDocument,type RagScope,type RagSource} from './ragApi'
 import {documentName as nameOf,documentStatus,documentGuidance,eventTime,needsQualityCheck,processingDocument as processing,searchableDocument} from './knowledgeState'
-import {useKnowledgeDocuments} from './useKnowledgeDocuments'
+import {useKnowledgeDocuments,usePublicKnowledgeDocuments} from './useKnowledgeDocuments'
 import {KnowledgePdfPreview} from './KnowledgePdfPreview'
 export {documentStatus} from './knowledgeState'
 
@@ -79,7 +79,17 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const [uploadOpen,setUploadOpen]=useState(false),[uploadScope,setUploadScope]=useState<RagScope>('business_rules')
  const [source,setSource]=useState<RagSource|null>(null)
  const [submissions,setSubmissions]=useState<PublicRagSubmission[]>([]),[mySubmissions,setMySubmissions]=useState<PublicRagSubmission[]>([])
- const [publicDocs,setPublicDocs]=useState<PublicRagDocument[]>([]),[workflowLoading,setWorkflowLoading]=useState(false),[workflowError,setWorkflowError]=useState('')
+ const publicLibrary=usePublicKnowledgeDocuments(open&&library==='shared')
+ const [publicQuery,setPublicQuery]=useState('')
+ const publicTerms=publicQuery.trim().normalize('NFKC').toLocaleLowerCase().split(/\s+/).filter(Boolean)
+ const publicVisible=publicLibrary.docs.filter(doc=>{
+   const fields=doc as PublicRagDocument&Record<string,unknown>
+   const text=['title','document_id','name','filename','document_no','code','keywords','scope','origin']
+     .map(key=>typeof fields[key]==='string'?fields[key]:Array.isArray(fields[key])?fields[key].filter(item=>typeof item==='string').join(' '):'')
+     .join(' ').normalize('NFKC').toLocaleLowerCase()
+   return publicTerms.every(term=>text.includes(term))
+ })
+ const [workflowLoading,setWorkflowLoading]=useState(false),[workflowError,setWorkflowError]=useState('')
  const [workflowBusy,setWorkflowBusy]=useState(''),[rejecting,setRejecting]=useState<PublicRagSubmission|null>(null),[rejectReason,setRejectReason]=useState('')
  const [submitNotice,setSubmitNotice]=useState('')
  const workflowRequest=useRef(0)
@@ -91,13 +101,12 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
      const reads:Promise<void>[]=[]
      if(role==='reviewer')reads.push(ragApi.publicSubmissions().then(rows=>{if(request===workflowRequest.current)setSubmissions(rows)}))
      if(library==='personal'&&(role==='operator'||role==='reviewer'))reads.push(ragApi.myPublicSubmissions().then(rows=>{if(request===workflowRequest.current)setMySubmissions(rows)}))
-     if(library==='shared')reads.push(ragApi.publicDocuments().then(rows=>{if(request===workflowRequest.current)setPublicDocs(rows)}))
      await Promise.all(reads)
    }catch(cause){if(request===workflowRequest.current)setWorkflowError(failure(cause))}
    finally{if(request===workflowRequest.current)setWorkflowLoading(false)}
  }
  useEffect(()=>{void refreshWorkflow();return()=>{workflowRequest.current++}},[open,library,role,userId])
- useEffect(()=>{setSource(null);setMySubmissions([]);setSubmissions([]);setRejecting(null);setSubmitNotice('')},[userId])
+ useEffect(()=>{setSource(null);setMySubmissions([]);setSubmissions([]);setRejecting(null);setSubmitNotice('');setPublicQuery('')},[userId])
  useEffect(()=>{
    if(!open){setSource(null);setUploadOpen(false)}
  },[open])
@@ -126,8 +135,8 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  </Popconfirm>
  const deleteSharedButton=(doc:PublicRagDocument)=>role==='reviewer'?<Popconfirm key="delete" title="删除这份公共资料？" description={deletionDescription} okText="删除" cancelText="取消" onConfirm={async()=>{
    setWorkflowBusy(doc.document_id);setWorkflowError('')
-   try{await ragApi.deleteSharedDocument(doc);setPublicDocs(rows=>rows.filter(row=>row.document_id!==doc.document_id));setSubmitNotice('公共资料已删除；已有审核和引用保留，案件需显式重审。')}
-   catch(cause){setWorkflowError(failure(cause));await refreshWorkflow()}
+   try{await ragApi.deleteSharedDocument(doc);publicLibrary.remove(doc.document_id);setSubmitNotice('公共资料已删除；已有审核和引用保留，案件需显式重审。')}
+   catch(cause){setWorkflowError(failure(cause));await publicLibrary.refresh()}
    finally{setWorkflowBusy('')}
  }}><Button danger size="small" disabled={Boolean(workflowBusy)||!doc.content_sha256}>删除</Button></Popconfirm>:null
  const uploadFeedback=uploadNotice&&<Alert className="kl-upload-feedback" showIcon
@@ -162,8 +171,11 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
        <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'公共知识库已连接':sharedAvailable===false?'公共知识库暂不可用':'公共知识库连接状态待确认'}/>
        <p className="hy-muted">助手按当前会话权限查询资料，实际范围会在输入区显示。</p>
-       <div className="kl-search"><span>公共资料目录</span><Button aria-label="刷新公共资料" icon={<ReloadOutlined/>} loading={workflowLoading} onClick={()=>void refreshWorkflow()}>刷新</Button></div>
-       <List loading={workflowLoading} dataSource={publicDocs} locale={{emptyText:<Empty description="暂无公共资料"/>}} renderItem={item=><List.Item actions={[<Button key="source" disabled={item.state==='failed'||item.state==='withdrawn'} onClick={()=>setSource({document_id:item.document_id,document_name:item.title,reader_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/content`,source_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/source`})}>查看原文</Button>,deleteSharedButton(item)]}><List.Item.Meta title={item.title} description={<><Tag>{(item.source_kind||item.origin)==='system'?'系统初始化资料':item.source_kind==='published'?'已审批公共资料':(item.source_kind||item.origin)==='legacy'?'历史导入':'公共资料'}</Tag><Tag color={item.retrievable===true?'green':'orange'}>{item.retrievable===true?'可检索':item.state==='failed'?'入库失败':item.retrievable===false?'暂不可检索':'检索状态待确认'}</Tag>{item.origin&&<div>来源：{item.origin}</div>}<DocumentIdentifier id={item.document_id}/><div>版本 SHA-256：{item.content_sha256}</div></>}/></List.Item>}/>
+       <div className="kl-search"><Input.Search aria-label="搜索公共库文件" placeholder="文件名称、关键词或资料编号" allowClear value={publicQuery} onChange={event=>setPublicQuery(event.target.value)}/><Button aria-label="刷新公共资料" icon={<ReloadOutlined/>} loading={publicLibrary.loading} onClick={()=>void publicLibrary.refresh()}>刷新</Button></div>
+       {publicLibrary.error&&<Alert type="error" message={publicLibrary.error} description={publicLibrary.loaded?'以下为上次成功同步的目录。':'公共资料目录尚未加载成功。'} action={<Button size="small" onClick={()=>void publicLibrary.refresh()}>重新加载公共目录</Button>}/>}
+       <p role="status" aria-label="公共目录同步状态">{publicLibrary.loading?'正在读取完整公共目录…':publicLibrary.error?'目录同步失败，请重新加载。':publicLibrary.loaded?`当前显示 ${publicVisible.length} / ${publicLibrary.docs.length} 个公共文件`:'等待加载公共目录。'}{publicLibrary.lastSynced&&` 最近成功同步：${eventTime(publicLibrary.lastSynced)}`}</p>
+       <p className="hy-muted">搜索匹配完整目录中的文件名称、关键词与已有编号；正文内容请通过助手检索。</p>
+       <List loading={publicLibrary.loading} dataSource={publicVisible} locale={{emptyText:<Empty description={publicLibrary.error?'公共目录同步失败，请重新加载':!publicLibrary.loaded?'正在读取公共目录…':publicTerms.length?'没有符合当前搜索条件的公共文件':'暂无公共资料'}/>}} renderItem={item=><List.Item actions={[<Button key="source" disabled={item.state==='failed'||item.state==='withdrawn'} onClick={()=>setSource({document_id:item.document_id,document_name:item.title,reader_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/content`,source_url:`/api/assistant/v1/rag/library/documents/${item.document_id}/source`})}>查看原文</Button>,deleteSharedButton(item)]}><List.Item.Meta title={item.title} description={<><Tag>{(item.source_kind||item.origin)==='system'?'系统初始化资料':item.source_kind==='published'?'已审批公共资料':(item.source_kind||item.origin)==='legacy'?'历史导入':'公共资料'}</Tag><Tag color={item.retrievable===true?'green':'orange'}>{item.retrievable===true?'可检索':item.state==='failed'?'入库失败':item.retrievable===false?'暂不可检索':'检索状态待确认'}</Tag>{item.origin&&<div>来源：{item.origin}</div>}<DocumentIdentifier id={item.document_id}/><div>版本 SHA-256：{item.content_sha256}</div></>}/></List.Item>}/>
        {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询公共资料</Button>
          : <p className="hy-muted">公共资料请在关联任务或协作会话中查询。</p>}
      </section>:<>

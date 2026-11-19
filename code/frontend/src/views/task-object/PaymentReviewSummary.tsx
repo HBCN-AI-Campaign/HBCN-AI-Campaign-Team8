@@ -1,6 +1,8 @@
 import type { BusinessReviewFinding, BusinessReviewRun, CheckResult, DocumentOut, FieldSource } from '@/types'
 import { useRef } from 'react'
+import { fieldValueText, moneyText } from '@/parsing/fieldRowsText'
 import { findingReferencesDocument, highestRisk, riskLabels, riskRank, type RiskLevel } from './reviewRisk'
+import { typeLabel } from '@/utils'
 import './PaymentReviewSummary.css'
 
 type ScopedFinding = BusinessReviewFinding & {
@@ -30,10 +32,63 @@ interface SummaryItem { key: string; title: string; summary?: string; reason: st
 interface SummarySection { key: string; items: SummaryItem[]; technical_count: number; message: string; status_counts: Record<string, number> }
 interface SummaryProjection { schema: string; sections: SummarySection[] }
 
-function sectionDescription(sectionKey: string): string {
-  if (sectionKey.startsWith('payment:')) return '核对本笔支付与关联合同、发票等支持材料。'
-  if (sectionKey === 'compliance') return '结合全案材料核对合规要求，具体问题及依据见下方。'
-  return '结合提款指令与全案材料，核对提款条款及相关支持材料。'
+function fieldText(document: DocumentOut, key: string): string {
+  const decision = document.field_decisions?.[key]
+  const hasDecision = decision && Object.prototype.hasOwnProperty.call(decision, 'value')
+  const fields = document.fields ?? {}
+  const hasField = Object.prototype.hasOwnProperty.call(fields, key)
+  const parsed = (fields._parsing_current ?? fields._parsing)?.fields?.[key]
+  const parsedValue = parsed && Object.prototype.hasOwnProperty.call(parsed, 'final_value') ? parsed.final_value
+    : parsed && Object.prototype.hasOwnProperty.call(parsed, 'effective_value') ? parsed.effective_value
+      : parsed?.machine?.effective_value ?? parsed?.machine?.value
+  const value = hasDecision ? decision.value : hasField ? fields[key]
+    : parsedValue
+  const text = key === 'amount' && value != null && value !== '' ? moneyText(value) : fieldValueText(key, value)
+  return text.trim().replace(/\s+/g, ' ').replace(/^未识别$/, '')
+}
+
+function brief(text: string): string { return text.length > 100 ? `${text.slice(0, 100)}…` : text }
+
+function paymentDescription(document: DocumentOut, index: number): string {
+  const fact = (key: string, fallback: string) => fieldText(document, key) || fallback
+  const payer = fact('remitter_name', '付款人未识别')
+  const payee = fact('payee', '收款人未识别')
+  const amount = fact('amount', '金额未识别')
+  const currency = fact('currency', '币种未识别')
+  const purpose = fieldText(document, 'purpose')
+  return `第${index + 1}笔支付：${payer} → ${payee}，${currency} ${amount}${purpose ? `，用途：${brief(purpose)}` : '，用途未提供'}。`
+}
+
+function drawdownDescription(documents: DocumentOut[]): string {
+  const drawdowns = documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION')
+  if (!drawdowns.length) return '提款金额、币种及用途未提供。'
+  return drawdowns.map((doc, index) => {
+    const fact = (key: string, fallback: string) => fieldText(doc, key) || fallback
+    const borrower = fieldText(doc, 'borrower_name') || fieldText(doc, 'borrower') || '借款人未识别'
+    return `${drawdowns.length > 1 ? `第${index + 1}笔提款` : '本次提款'}：${borrower}，${fact('currency', '币种未识别')} ${fact('amount', '金额未识别')}，${fieldText(doc, 'purpose') ? `用途：${brief(fieldText(doc, 'purpose'))}` : '用途未提供'}。`
+  }).join('')
+}
+
+function selectedMaterialDescription(document: DocumentOut | undefined): string {
+  if (!document) return ''
+  const amount = fieldText(document, 'amount')
+  const subject = fieldText(document, 'borrower_name') || fieldText(document, 'borrower') || fieldText(document, 'seller') || fieldText(document, 'buyer')
+  const facts = [subject, fieldText(document, 'goods_or_service'), fieldText(document, 'purpose'), amount ? `${fieldText(document, 'currency') || '币种未识别'} ${amount}` : ''].filter(Boolean)
+  const detail = facts.length ? `：${facts.map(brief).join('；')}` : '，未识别到可展示的关键字段'
+  return `当前材料：${typeLabel(document.type_code)}${document.doc_code ? `（${document.doc_code}）` : ''}${detail}。`
+}
+
+function sectionDescription(sectionKey: string, payment: DocumentOut | undefined, paymentIndex: number, documents: DocumentOut[]): string {
+  if (sectionKey.startsWith('payment:') && payment) return paymentDescription(payment, paymentIndex)
+  const drawdown = drawdownDescription(documents)
+  if (sectionKey === 'compliance') {
+    const payments = documents.filter(doc => doc.type_code === 'PAYMENT_INSTRUCTION')
+    const amounts = documents.filter(doc => doc.type_code === 'DRAWDOWN_INSTRUCTION')
+      .map(doc => `${fieldText(doc, 'currency') || '币种未识别'} ${fieldText(doc, 'amount') || '金额未识别'}`)
+    const payees = [...new Set(payments.map(doc => fieldText(doc, 'payee') || '收款人未识别'))]
+    return `${amounts.length ? `本案提款为${amounts.join('、')}` : '本案提款信息未提供'}，${payments.length ? `涉及${payments.length}笔支付，收款方为${payees.join('、')}` : '支付指令未提供'}。`
+  }
+  return `${drawdown}结合全案材料核对提款条款及支持材料。`
 }
 
 /** Presentation only: explicit instance identity first; ambiguous legacy items remain case-wide. */
@@ -96,7 +151,7 @@ export default function PaymentReviewSummary({ taskCode, documents, review, sele
     const folded = (point: typeof points[number]) => review?.is_current && point.risk === 'low' && order!.get(point.key)!.initiallyFolded
     const visiblePoints = points.filter(point => !folded(point))
     const foldedPoints = points.filter(folded)
-    return { key: section.key, scope, description: sectionDescription(section.key), ids, points, visiblePoints, foldedPoints,
+    return { key: section.key, scope, description: sectionDescription(section.key, payments[paymentIndex], paymentIndex, documents), ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
@@ -125,6 +180,8 @@ export default function PaymentReviewSummary({ taskCode, documents, review, sele
           title="只读取最新结果，不重新审核">{refreshing ? '读取中…' : '刷新'}</button>}
       </span>
     </header>
+    {selected && !['PAYMENT_INSTRUCTION', 'DRAWDOWN_INSTRUCTION'].includes(selected.type_code) &&
+      <p className="prs-group-description">{selectedMaterialDescription(selected)}</p>}
     {!review || !findings.length ? <p className="prs-empty">{refreshing ? '正在读取审核结果…' : '尚无审核结果。'}</p> : <>
       {!review.is_current && <p className="prs-version" role="status">以下为上次审核结果{review.run_id != null ? `（批次 ${review.run_id}）` : ''}，材料或关联已变化，不能作为当前结论。</p>}
       <ol className="prs-brief-list">{groups.map(group => <li key={group.key}>

@@ -70,7 +70,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
         setSharedDocumentsError('')
       } catch (error) {
         setSharedDocuments([])
-        setSharedDocumentsError(apiErrorMessage(error, '公共资料目录读取失败'))
+        setSharedDocumentsError(apiErrorMessage(error, '数据目录读取失败'))
       }
     } catch (error) {
       if (request !== listRequest.current) return
@@ -259,14 +259,15 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                     onMouseDown={event => { event.preventDefault(); event.stopPropagation() }} onClick={onClose}>×</button>}
                 </Tag>} />
             </Form.Item>
-            <Typography.Title level={5}>资料依赖</Typography.Title>
+            <Typography.Title level={5}>数据依赖</Typography.Title>
             <Typography.Paragraph type="secondary" className="rule-settings-note">
-              搜索文件名或粘贴资料编号后选择，版本自动带入；用途沿用本条规则要求。资料不可用时，审核会提示缺少依据。
+              搜索文件名或粘贴编号后选择，库区和版本逐项保存。需要多份数据时点击“添加数据依赖”，已有项会保留；每项可单独移除。数据不可用时，审核会提示缺少依据。
             </Typography.Paragraph>
-            {sharedDocumentsError && <Alert type="warning" showIcon message="公共资料目录暂不可用"
+            {sharedDocumentsError && <Alert type="warning" showIcon message="数据目录暂不可用"
               description={sharedDocumentsError} />}
             <Form.List name="data_dependencies">
               {(items, { add, remove }) => <Space direction="vertical" className="rule-settings-data-dependencies" size="middle">
+                <Typography.Text type="secondary">已添加 {items.length} 项数据依赖</Typography.Text>
                 {items.map(item => {
                   const current = form.getFieldValue(['data_dependencies', item.name, 'document_id'])
                   const library = form.getFieldValue(['data_dependencies', item.name, 'library']) || 'shared'
@@ -278,10 +279,10 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                   }))
                   if (historical && !options.some(document => document.value === `${library}:${historical.document_id}`)) {
                     options.unshift({ value: `${library}:${historical.document_id}`,
-                      label: '已绑定资料（目录中暂不可用）', searchText: historical.document_id })
+                      label: '已绑定数据（目录中暂不可用）', searchText: historical.document_id })
                   }
                   return <div className="rule-settings-data-dependency" key={item.key}>
-                    <Form.Item name={[item.name, 'document_id']} label="资料（本人个人库与公共库）"
+                    <Form.Item name={[item.name, 'document_id']} label="数据（本人个人库与公共库）"
                       getValueProps={value => ({ value: value ? `${form.getFieldValue(['data_dependencies', item.name, 'library']) || 'shared'}:${value}` : undefined })}
                       getValueFromEvent={(value: string) => {
                         const [library, id] = value.split(':')
@@ -289,11 +290,11 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                         form.setFieldValue(['data_dependencies', item.name, 'owner_id'], undefined)
                         return id
                       }}
-                      rules={[{ required: true, message: '请选择可用资料' }]}>
+                      rules={[{ required: true, message: '请选择可用数据' }]}>
                       <Select showSearch options={options}
                         optionRender={option => <div><div>{option.label}</div><small>{option.value}</small></div>}
                         filterOption={(input, option) => (option?.searchText || '').toLocaleLowerCase().includes(input.trim().toLocaleLowerCase())}
-                        placeholder="搜索文件名或粘贴资料编号后选择" onChange={value => {
+                        placeholder="搜索文件名或粘贴编号后选择" onChange={value => {
                           const [library, id] = value.split(':')
                           const document = sharedDocuments.find(row => row.document_id === id && (row.library || 'shared') === library)
                           if (document) form.setFieldValue(['data_dependencies', item.name, 'content_sha256'], document.content_sha256)
@@ -311,16 +312,16 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
                     <Form.Item noStyle shouldUpdate>{() => {
                       const version = form.getFieldValue(['data_dependencies', item.name, 'content_sha256']) as string | undefined
                       const documentId = form.getFieldValue(['data_dependencies', item.name, 'document_id']) as string | undefined
-                      return <>{documentId && <Typography.Paragraph>资料编号：<Typography.Text copyable={{ text: documentId }}>{documentId}</Typography.Text></Typography.Paragraph>}{version && <Typography.Paragraph type="secondary">
+                      return <>{documentId && <Typography.Paragraph>数据编号：<Typography.Text copyable={{ text: documentId }}>{documentId}</Typography.Text></Typography.Paragraph>}{version && <Typography.Paragraph type="secondary">
                         已绑定版本：{version.slice(0, 12)} · 用途沿用本条规则要求<br/><Typography.Text copyable={{ text: version }}>{version}</Typography.Text>
                       </Typography.Paragraph>}</>
                     }}</Form.Item>
-                    <Button type="link" danger onClick={() => remove(item.name)}>移除这项资料依赖</Button>
+                    <Button type="link" danger onClick={() => remove(item.name)}>移除这项数据依赖</Button>
                   </div>
                 })}
                 {items.length < 20 && <Button type="dashed" onClick={() => add({
                   document_id: '', content_sha256: '',
-                })}>添加资料</Button>}
+                })}>添加数据依赖</Button>}
               </Space>}
             </Form.List>
             <Typography.Paragraph type="secondary" className="rule-settings-note">{selected.dependency_note}</Typography.Paragraph>

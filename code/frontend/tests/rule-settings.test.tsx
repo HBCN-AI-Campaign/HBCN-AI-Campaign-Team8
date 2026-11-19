@@ -116,8 +116,8 @@ describe('settings rule maintenance', () => {
     vi.mocked(ruleSettingsApi.save).mockResolvedValue(saved)
     mount()
     await openEditor()
-    fireEvent.click(screen.getByText('添加资料'))
-    const select = screen.getByRole('combobox', { name: '资料（本人个人库与公共库）' })
+    fireEvent.click(screen.getByText('添加数据依赖'))
+    const select = screen.getByRole('combobox', { name: '数据（本人个人库与公共库）' })
     fireEvent.mouseDown(select)
     fireEvent.change(select, { target: { value: '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc' } })
     fireEvent.click(await screen.findByText('公共 · 制裁名单'))
@@ -151,6 +151,51 @@ describe('settings rule maintenance', () => {
     expect(screen.getByText(/已绑定版本：eeeeeeeeeeee/)).toBeTruthy()
     fireEvent.click(screen.getByText('保存为新版本'))
     await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith('R17S01', expect.objectContaining({ data_dependencies: [bound] })))
+  })
+
+  it('appends both libraries without replacing a prior binding, reopens all versions and removes only one dependency', async () => {
+    const id = '7e27ef56-1b3c-4a6f-9e20-b00a2619b2cc'
+    const shared = { library: 'shared' as const, document_id: id, content_sha256: 'd'.repeat(64) }
+    const personal = { library: 'personal' as const, owner_id: 1, document_id: id, content_sha256: 'e'.repeat(64) }
+    vi.mocked(ruleSettingsApi.sharedDocuments).mockResolvedValue([
+      { ...shared, title: '公共日历', status: 'published' },
+      { ...personal, title: '本人名单', status: 'published' },
+    ])
+    const saved = { ...row, version: 2, data_dependencies: [shared, personal] }
+    vi.mocked(ruleSettingsApi.save).mockResolvedValue(saved)
+    mount()
+    await openEditor()
+    fireEvent.click(screen.getByText('添加数据依赖'))
+    fireEvent.mouseDown(screen.getAllByRole('combobox', { name: '数据（本人个人库与公共库）' })[0])
+    fireEvent.click(await screen.findByText('公共 · 公共日历'))
+    fireEvent.click(screen.getByText('添加数据依赖'))
+    fireEvent.mouseDown(screen.getAllByRole('combobox', { name: '数据（本人个人库与公共库）' })[1])
+    fireEvent.click((await screen.findAllByText('个人 · 本人名单'))
+      .find(node => !node.closest('.ant-select-dropdown-hidden'))!)
+    expect(screen.getByText(/已绑定版本：dddddddddddd/)).toBeTruthy()
+    expect(screen.getByText(/已绑定版本：eeeeeeeeeeee/)).toBeTruthy()
+    fireEvent.click(screen.getByText('保存为新版本'))
+    await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenCalledWith(row.rule_id, expect.objectContaining({
+      data_dependencies: [expect.objectContaining(shared), expect.objectContaining({
+        library: 'personal', document_id: id, content_sha256: personal.content_sha256,
+      })],
+    })))
+    vi.mocked(ruleSettingsApi.get).mockResolvedValue(saved)
+    vi.mocked(ruleSettingsApi.history).mockResolvedValue([saved, row])
+    fireEvent.click(screen.getByRole('button', { name: /关\s*闭/ }))
+    fireEvent.click(screen.getByText('编辑'))
+    await waitFor(() => expect(screen.getAllByRole('combobox', { name: '数据（本人个人库与公共库）' })).toHaveLength(2))
+    expect(screen.getByText(shared.content_sha256)).toBeTruthy()
+    expect(screen.getByText(personal.content_sha256)).toBeTruthy()
+    fireEvent.click(screen.getAllByText('移除这项数据依赖')[0])
+    expect(screen.queryByText(shared.content_sha256)).toBeNull()
+    expect(screen.getByText(personal.content_sha256)).toBeTruthy()
+    vi.mocked(ruleSettingsApi.save).mockResolvedValue({ ...saved, version: 3, data_dependencies: [personal] })
+    fireEvent.click(screen.getByText('保存为新版本'))
+    await waitFor(() => expect(ruleSettingsApi.save).toHaveBeenLastCalledWith(row.rule_id, expect.objectContaining({
+      expected_version: 2, data_dependencies: [personal],
+    })))
+    expect(saved.data_dependencies).toEqual([shared, personal])
   })
 
   it('retains edits on a conflict and offers explicit reload without reporting success', async () => {

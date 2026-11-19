@@ -1,0 +1,59 @@
+{
+  "work": "T13 full-width settings and right-side terminal actions",
+  "base_head": "cfde854ab954a14a6f7f2177b33f2c0ff12b1f51",
+  "files": [
+    {
+      "path": "code/frontend/src/layouts/MainLayout.tsx",
+      "bytes": 5505,
+      "sha256": "d62433f6f3918bd31ee5bdd7cc4b754fcfbd072d072d34c88520074ac46257e7",
+      "base_git_blob": "dc4c8c7ed6c9d4067830bd951cc2f8017b8f4b27"
+    },
+    {
+      "path": "code/frontend/src/layouts/MainLayout.css",
+      "bytes": 1071,
+      "sha256": "2726008b7ada273b85ce6f952142db5e847d43882445ae83470aae2f6b545348",
+      "base_git_blob": "9cdfd4c46a781cc009b62f00af96ed7bfbc95f6a"
+    },
+    {
+      "path": "code/frontend/src/views/TaskObjectView.tsx",
+      "bytes": 77575,
+      "sha256": "3d19088a1944b06de7d99dc0c7df69969541a2efef9eb178287f2127d931ec81",
+      "base_git_blob": "46c2c4a64539ba27ceb5f6d7a1a665b72b50d671",
+      "t13_base_sha256": "dd6a08947b43c2b6f85a306599c8d800566af132740ca852f5f50e8e633c2696",
+      "includes_preserved_T11": true
+    },
+    {
+      "path": "code/frontend/tests/main-layout-settings.test.tsx",
+      "bytes": 4717,
+      "sha256": "5eb006b7a282efe394b021546fdb5acf479cbd74a2b1e6c2474b2e003fbdd962",
+      "base_git_blob": "bf81edf293a419b5ab991c973532ba69a85ee564"
+    }
+  ],
+  "shared_file_base": "T11 frozen TaskObjectView SHA dd6a08947b43c2b6f85a306599c8d800566af132740ca852f5f50e8e633c2696; four association lines preserved",
+  "patches": [
+    {
+      "path": "docs/integration/evidence/t13-settings-toolbar-20261119/t13.patch",
+      "bytes": 3691,
+      "sha256": "4c47f61cca798b877072f4cec0b608181407879a655c3393fc85721e2f30d258"
+    },
+    {
+      "path": "docs/integration/evidence/t13-settings-toolbar-20261119/combined.patch",
+      "bytes": 5425,
+      "sha256": "ec77e05bf6d9502686712f98c53fdcb76055890cbbb79b803fa64e6a3b582632"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "docs/integration/evidence/t13-settings-toolbar-20261119/validation.json",
+      "bytes": 483,
+      "sha256": "8277cadfd578bd5f6c4c978844e5103efffc43a6636e6e357a5e8c4ad3012387"
+    },
+    {
+      "path": "docs/integration/T13-设置全宽与右侧操作-实施回执-20261119.md",
+      "bytes": 2765,
+      "sha256": "56dd47431e55a36329644507368165b6d866f64691cc4ddc298721931966612e"
+    }
+  ],
+  "scope": "T14 does not need parent props; no other product files edited by this task; T11 tests not rerun",
+  "live_validation": "pending unified review/deploy/browser; no claim of visual acceptance"
+}

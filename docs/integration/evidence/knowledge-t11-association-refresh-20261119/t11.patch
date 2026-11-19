@@ -1,0 +1,137 @@
+diff --git a/code/frontend/src/views/TaskObjectView.tsx b/code/frontend/src/views/TaskObjectView.tsx
+index 46c2c4a6..5653b412 100644
+--- a/code/frontend/src/views/TaskObjectView.tsx
++++ b/code/frontend/src/views/TaskObjectView.tsx
+@@ -183,6 +183,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
+           ? reviewFailureCount > 0 ? '审核已结束，部分检查未完成' : '审核已结束，待处理'
+           : null
+     : null
++  const associationMaterialIdentity = JSON.stringify((detail?.documents ?? [])
++    .map(document => [document.id, document.doc_code, document.type_code, document.pdf_file])
++    .sort((left, right) => Number(left[0]) - Number(right[0])))
+   useEffect(() => {
+     if (!code) return
+     const request = ++associationRequest.current
+@@ -193,7 +196,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
+       if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
+     }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
+     return () => { associationRequest.current += 1 }
+-  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status])
++  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status, associationMaterialIdentity])
+   const serverProcessing = waitingForRecovery || ['queued', 'running'].includes(reviewExecution?.status ?? '')
+ 
+   const pdf = usePdfLocator(detail, message)
+diff --git a/code/frontend/tests/material-sidebar-management.test.tsx b/code/frontend/tests/material-sidebar-management.test.tsx
+index c4a4de77..52778df0 100644
+--- a/code/frontend/tests/material-sidebar-management.test.tsx
++++ b/code/frontend/tests/material-sidebar-management.test.tsx
+@@ -17,6 +17,28 @@ const association: TaskAssociationOut = {
+ }
+ 
+ describe('材料栏集中管理', () => {
++  it('刷新增加支付指令行时保留已打开面板中未保存的材料选择', async () => {
++    const save = vi.fn(async () => {})
++    const panel = (value: TaskAssociationOut) => <ConfigProvider theme={{ token: { motion: false } }}><App>
++      <MaterialSidebar documents={documents} nodes={[]} supports={[]} selectedId={null} onSelect={vi.fn()}
++        association={value} canEditAssociation onSaveAssociation={save} />
++    </App></ConfigProvider>
++    const view = render(panel(association))
++    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
++    const remove = document.querySelector('.ant-select-selection-item-remove')!
++    expect(remove).toBeTruthy()
++    fireEvent.click(remove)
++    view.rerender(panel({ ...association, groups: [...association.groups,
++      { scope_id: 'new-payment', payment_doc_id: 4, payment_doc_code: 'PI-S01', material_doc_ids: [], relations: [] },
++    ] }))
++    expect(await screen.findByText('支付指令 · PI-S01')).toBeTruthy()
++    expect(document.querySelectorAll('.ant-select-selection-item-remove')).toHaveLength(0)
++    fireEvent.click(screen.getByRole('button', { name: '保存关联' }))
++    await waitFor(() => expect(save).toHaveBeenCalledWith({ groups: [
++      { payment_doc_id: 1, material_doc_ids: [] }, { payment_doc_id: 4, material_doc_ids: [] },
++    ], confirm: true, run_review: false }))
++  })
++
+   it('保持材料树用于查看，把替换和移出操作放进管理面板', async () => {
+     const replace = vi.fn()
+     const remove = vi.fn()
+diff --git a/code/frontend/tests/supplement-refresh-priority.test.tsx b/code/frontend/tests/supplement-refresh-priority.test.tsx
+index 7dff0db8..261eee83 100644
+--- a/code/frontend/tests/supplement-refresh-priority.test.tsx
++++ b/code/frontend/tests/supplement-refresh-priority.test.tsx
+@@ -9,7 +9,8 @@ import { syntheticRun } from './fixtures/synthetic-review'
+ const api = vi.hoisted(() => ({ taskDetail: vi.fn(), getResults: vi.fn(), businessReview: vi.fn(),
+   executionProgress: vi.fn(), parseFiles: vi.fn(), supplementTask: vi.fn(),
+   verifyDocumentFields: vi.fn(), updateDocFields: vi.fn(), runBusinessReview: vi.fn() }))
+-vi.mock('@/api', () => ({ api, http: { get: async () => ({ data: { groups: [], events: [] } }) },
++const http = vi.hoisted(() => ({ get: vi.fn() }))
++vi.mock('@/api', () => ({ api, http,
+   apiErrorMessage: (_: unknown, fallback: string) => fallback }))
+ vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (s: unknown) => unknown) =>
+   select({ role: 'operator', displayName: '隔离经办人' }) }))
+@@ -44,8 +45,13 @@ function page() {
+       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><TaskObjectView taskCode="SYNTHETIC" /></MemoryRouter>
+   </App></ConfigProvider>
+ }
+-async function submitMaterial() {
++async function openMaterialModal() {
++  fireEvent.click(await screen.findByRole('button', { name: /管理材料与关联/ }))
++  fireEvent.click(await screen.findByRole('tab', { name: '材料文件' }))
+   fireEvent.click(await screen.findByRole('button', { name: '新增材料', exact: true }))
++}
++async function submitMaterial() {
++  await openMaterialModal()
+   const dialog = await screen.findByRole('dialog', { name: '新增材料或补充说明' })
+   fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: {
+     files: [new File(['isolated receipt fixture'], '新增运单.pdf', { type: 'application/pdf' })],
+@@ -72,6 +78,8 @@ async function saveCurrentField() {
+ }
+ beforeEach(() => {
+   vi.clearAllMocks()
++  http.get.mockResolvedValue({ data: { task_code: 'SYNTHETIC', required: false, confirmed: true,
++    status: 'saved', groups: [], materials: [], events: [], unassigned_document_ids: [] } })
+   api.taskDetail.mockResolvedValue(detail())
+   api.getResults.mockResolvedValue([])
+   api.businessReview.mockResolvedValue({ ...syntheticRun, findings: [], current_supplement_digest: 'before' })
+@@ -85,6 +93,33 @@ beforeEach(() => {
+ })
+ 
+ describe('补件后读服从后续字段写回执（真实页面装配，隔离API）', () => {
++  it('补件只增加材料而run和关联状态不变时，重新读取分组并展示新增支付指令', async () => {
++    const old = deferred<TaskDetail>()
++    const initial = { task_code: 'SYNTHETIC', required: true, confirmed: true, status: 'confirmed',
++      groups: [], materials: [], events: [], unassigned_document_ids: [] }
++    let incoming = false
++    http.get.mockImplementation(async () => ({ data: incoming ? { ...initial, groups: [
++      { scope_id: 'payment:PAYMENT_INSTRUCTION-S01', payment_doc_id: 52,
++        payment_doc_code: 'PAYMENT_INSTRUCTION-S01', material_doc_ids: [], relations: [] },
++    ] } : initial }))
++    render(page())
++    await screen.findByText('隔离客户')
++    await waitFor(() => expect(http.get).toHaveBeenCalled())
++    const readsBefore = http.get.mock.calls.length
++    api.taskDetail.mockReturnValueOnce(old.promise)
++    await submitMaterial()
++    incoming = true
++    const fresh = detail('100', true)
++    fresh.documents[1] = { ...fresh.documents[1], doc_code: 'PAYMENT_INSTRUCTION-S01', type_code: 'PAYMENT_INSTRUCTION' }
++    await act(async () => old.resolve(fresh))
++    await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(readsBefore))
++    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
++    expect(await screen.findByText('支付指令 · PAYMENT_INSTRUCTION-S01')).toBeTruthy()
++    expect(api.runBusinessReview).not.toHaveBeenCalled()
++    expect(api.parseFiles).toHaveBeenCalledOnce()
++    expect(api.supplementTask).toHaveBeenCalledOnce()
++  }, 180000)
++
+   it('成功补件关闭模态后可正常更正字段，旧详情晚到不回退200', async () => {
+     const old = deferred<TaskDetail>()
+     render(page())
+@@ -113,7 +148,7 @@ describe('补件后读服从后续字段写回执（真实页面装配，隔离A
+     await saveCurrentField()
+     await act(async () => old.resolve(detail()))
+     expect((screen.getByLabelText('额度 当前值') as HTMLTextAreaElement).value).toBe('200')
+-    fireEvent.click(screen.getByRole('button', { name: '新增材料', exact: true }))
++    await openMaterialModal()
+     const reopened = await screen.findByRole('dialog', { name: '新增材料或补充说明' })
+     expect(within(reopened).getByDisplayValue('本次新增运单，保留未确认说明')).toBeTruthy()
+     expect(screen.queryByText('材料已保存，原审核结果待更新；可在审核页发起重审')).toBeNull()

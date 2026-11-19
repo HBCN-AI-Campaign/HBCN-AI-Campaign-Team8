@@ -17,6 +17,28 @@ const association: TaskAssociationOut = {
 }
 
 describe('材料栏集中管理', () => {
+  it('刷新增加支付指令行时保留已打开面板中未保存的材料选择', async () => {
+    const save = vi.fn(async () => {})
+    const panel = (value: TaskAssociationOut) => <ConfigProvider theme={{ token: { motion: false } }}><App>
+      <MaterialSidebar documents={documents} nodes={[]} supports={[]} selectedId={null} onSelect={vi.fn()}
+        association={value} canEditAssociation onSaveAssociation={save} />
+    </App></ConfigProvider>
+    const view = render(panel(association))
+    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    const remove = document.querySelector('.ant-select-selection-item-remove')!
+    expect(remove).toBeTruthy()
+    fireEvent.click(remove)
+    view.rerender(panel({ ...association, groups: [...association.groups,
+      { scope_id: 'new-payment', payment_doc_id: 4, payment_doc_code: 'PI-S01', material_doc_ids: [], relations: [] },
+    ] }))
+    expect(await screen.findByText('支付指令 · PI-S01')).toBeTruthy()
+    expect(document.querySelectorAll('.ant-select-selection-item-remove')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '保存关联' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ groups: [
+      { payment_doc_id: 1, material_doc_ids: [] }, { payment_doc_id: 4, material_doc_ids: [] },
+    ], confirm: true, run_review: false }))
+  })
+
   it('保持材料树用于查看，把替换和移出操作放进管理面板', async () => {
     const replace = vi.fn()
     const remove = vi.fn()

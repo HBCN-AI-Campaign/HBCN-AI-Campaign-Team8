@@ -183,6 +183,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           ? reviewFailureCount > 0 ? '审核已结束，部分检查未完成' : '审核已结束，待处理'
           : null
     : null
+  const associationMaterialIdentity = JSON.stringify((detail?.documents ?? [])
+    .map(document => [document.id, document.doc_code, document.type_code, document.pdf_file])
+    .sort((left, right) => Number(left[0]) - Number(right[0])))
   useEffect(() => {
     if (!code) return
     const request = ++associationRequest.current
@@ -193,7 +196,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       if (request === associationRequest.current) setAssociationError(apiErrorMessage(error, '材料关联读取失败，请重试。'))
     }).finally(() => { if (request === associationRequest.current) setAssociationLoading(false) })
     return () => { associationRequest.current += 1 }
-  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status])
+  }, [code, review?.run_id, detail?.association_status, reviewExecution?.status, associationMaterialIdentity])
   const serverProcessing = waitingForRecovery || ['queued', 'running'].includes(reviewExecution?.status ?? '')
 
   const pdf = usePdfLocator(detail, message)
@@ -1286,6 +1289,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               <Button loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
                 onClick={() => void rerunReview('all')}>全部重新审核</Button>
             </>}
+        </Space>
+        {taskReady && updatedRuleCount > 0 && <Typography.Text type="secondary" className="workbench-rule-notice">
+          有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
+        </Typography.Text>}
+        <Space wrap className="workbench-case-actions" style={{ marginInlineStart: 'auto', justifyContent: 'flex-end' }}>
             {canEdit && taskReady && detail?.status !== 'completed' && detail?.status !== 'to_recheck' &&
               <SubmitReviewAction key={code} code={code} disabled={serverProcessing || acting}
                 onSubmitted={task => setDetail(previous => previous?.task_code === task.task_code
@@ -1305,9 +1313,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               }}>关闭归档</Button></Tooltip>}
             {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
         </Space>
-        {taskReady && updatedRuleCount > 0 && <Typography.Text type="secondary" className="workbench-rule-notice">
-          有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
-        </Typography.Text>}
       </div>
 
       {reviewReadError && <Alert style={{ marginBottom: 12 }} type="error" showIcon
