@@ -1,0 +1,571 @@
+{
+  "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+  "mapping": {
+    "dev": "develop",
+    "main": "preview"
+  },
+  "scope": {
+    "files": [
+      "code/backend/app/routers/tasks.py",
+      "code/backend/app/business_review/execution.py",
+      "code/backend/app/business_review/parsing_refresh.py",
+      "code/backend/app/parsing/pipeline.py",
+      "code/backend/app/parsing/source_geometry.py",
+      "code/backend/tests/test_field_refresh_execution_wiring.py",
+      "code/backend/tests/test_parsing_supplement_receipt_identity.py",
+      "code/backend/tests/test_t12_actual_quote_binding.py",
+      "code/backend/app/assistant_business.py",
+      "docs/integration/TextIn单元格字符坐标贯通-T02-实现验收-20261119.md",
+      "docs/integration/evidence/field-only-refresh-20261119.json",
+      "docs/integration/T12-字段引文坐标绑定-独立实现复核-20261119.md"
+    ],
+    "unchanged_already_in_HEAD": [
+      "code/backend/tests/test_parsing_supplement_receipt_identity.py"
+    ],
+    "raw_sha256": {
+      "code/backend/app/routers/tasks.py": "a88c0b883787cd543faeb55f94d31db6c3293fc66baf278f8ef26da28954ecfa",
+      "code/backend/app/business_review/execution.py": "dcd177da9c6a2ec4cea9dd089d8a11108555aed2edfcae3bc88fe315536b3de3",
+      "code/backend/app/business_review/parsing_refresh.py": "2c4b62a58ab7371a9c21589bcff13a7769d448b68a74bcaf7a28c752a43970e1",
+      "code/backend/app/parsing/pipeline.py": "c9157eda6684a09702d09d834df40f4ed82be675f297952e2d852ddda357a590",
+      "code/backend/app/parsing/source_geometry.py": "6e9b32f4afcab4c3f26f3d961ae8c90c8896405330fb5325fd584f7111b7586b",
+      "code/backend/tests/test_field_refresh_execution_wiring.py": "9c323ab5319f1f8f1748fb20a6d25613461bc85cf612b702deb969965b3e2ae1",
+      "code/backend/tests/test_parsing_supplement_receipt_identity.py": "c3aac4ab50dffe1019db5c733e7fe5f8c38282aac706e758c8c82ac4d4541454",
+      "code/backend/tests/test_t12_actual_quote_binding.py": "c1051b4db2b2302d1a9d0c0e7c560424cbc0364c41f81c052fc4948fc3d2ee1b",
+      "code/backend/app/assistant_business.py": "7971f702d996fbc4f975010d99fb9427e35b136f283ef8faa396ba1ad27f5eb9",
+      "docs/integration/TextIn单元格字符坐标贯通-T02-实现验收-20261119.md": "a7556b60a8447a4c0e9e324a58b01e4d44f4ded8b183dac010f806a6739de37a",
+      "docs/integration/evidence/field-only-refresh-20261119.json": "2a98f5e63388a40a9ad073bcdec0f42ee737c8dee665710b649484e03d07ea73",
+      "docs/integration/T12-字段引文坐标绑定-独立实现复核-20261119.md": "4d14e96c0433ec4056eca3448936ebec9d952ffd4d400cdd063b4d27c42b40c9"
+    },
+    "products": [
+      "code/backend/app/assistant_business.py",
+      "code/backend/app/business_review/execution.py",
+      "code/backend/app/business_review/parsing_refresh.py",
+      "code/backend/app/parsing/pipeline.py",
+      "code/backend/app/parsing/source_geometry.py",
+      "code/backend/app/routers/tasks.py"
+    ],
+    "actually_changed_in_commit": [
+      "code/backend/app/assistant_business.py",
+      "code/backend/app/business_review/execution.py",
+      "code/backend/app/business_review/parsing_refresh.py",
+      "code/backend/app/parsing/pipeline.py",
+      "code/backend/app/parsing/source_geometry.py",
+      "code/backend/app/routers/tasks.py",
+      "code/backend/tests/test_field_refresh_execution_wiring.py",
+      "code/backend/tests/test_t12_actual_quote_binding.py",
+      "docs/integration/T12-字段引文坐标绑定-独立实现复核-20261119.md",
+      "docs/integration/TextIn单元格字符坐标贯通-T02-实现验收-20261119.md",
+      "docs/integration/evidence/field-only-refresh-20261119.json"
+    ],
+    "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77"
+  },
+  "verification": {
+    "preview": {
+      "current": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+      "business_preserved": "verified by separate ten-table fingerprint and persistent-file comparison",
+      "units": {
+        "api": {
+          "MainPID": "903125",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "903179",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "903076",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "903078",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "903080",
+          "WorkingDirectory": "/opt/hbcn/preview/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "preview",
+        "source_branch": "main",
+        "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "deployed_at_utc": "2026-11-19T03:16:41.507214+00:00",
+        "components": {
+          "frontend": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "backend": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "worker": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "runtime": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "rag": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "rag_personal": "c7147f01cc28631179219aa2dfe8a95a06e91a77"
+        },
+        "full_business_acceptance": false
+      },
+      "visible_tasks": [
+        "KB-P12-20261119",
+        "2026-0006",
+        "2026-0005",
+        "2026-0004",
+        "2026-0003",
+        "2026-0002"
+      ],
+      "role_logins": [
+        {
+          "label": "初审人 maker",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "复核人 checker",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "binding_matches": true,
+        "rules_pending": true,
+        "is_current": false
+      },
+      "runtime_budget_ms": 3600000,
+      "field_refresh_openapi_parameters": [
+        "task_code",
+        "document_id",
+        "field_keys",
+        "fields_only"
+      ],
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      },
+      "review_sources": {
+        "run_id": 31,
+        "citations": {
+          "rag_search": 31,
+          "pkulaw-law-search_search_law_articles": 9
+        }
+      }
+    },
+    "develop": {
+      "current": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+      "business_preserved": "verified by separate ten-table fingerprint and persistent-file comparison",
+      "units": {
+        "api": {
+          "MainPID": "903616",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/backend",
+          "ActiveState": "active"
+        },
+        "worker": {
+          "MainPID": "903625",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/backend",
+          "ActiveState": "active"
+        },
+        "runtime": {
+          "MainPID": "903586",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/assistant-runtime",
+          "ActiveState": "active"
+        },
+        "rag": {
+          "MainPID": "903588",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/rag-service",
+          "ActiveState": "active"
+        },
+        "rag-personal": {
+          "MainPID": "903590",
+          "WorkingDirectory": "/opt/hbcn/develop/releases/c7147f01cc28631179219aa2dfe8a95a06e91a77/code/rag-service",
+          "ActiveState": "active"
+        }
+      },
+      "release": {
+        "environment": "develop",
+        "source_branch": "dev",
+        "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "deployed_at_utc": "2026-11-19T03:20:10.327002+00:00",
+        "components": {
+          "frontend": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "backend": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "worker": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "runtime": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "rag": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+          "rag_personal": "c7147f01cc28631179219aa2dfe8a95a06e91a77"
+        },
+        "full_business_acceptance": false
+      },
+      "visible_tasks": [
+        "2026-0004",
+        "2026-0003",
+        "2026-0002",
+        "2026-0001"
+      ],
+      "role_logins": [
+        {
+          "label": "业务经办人",
+          "role": "operator",
+          "login": 200
+        },
+        {
+          "label": "审核人员",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家甲",
+          "role": "reviewer",
+          "login": 200
+        },
+        {
+          "label": "审核专家乙",
+          "role": "reviewer",
+          "login": 200
+        }
+      ],
+      "static_assets_verified": 2,
+      "api_health": {
+        "status": "ok",
+        "app": "境外贷款单据智能审核平台 · API"
+      },
+      "mail_read_only_check": {
+        "task_absent": true
+      },
+      "runtime_budget_ms": 3600000,
+      "field_refresh_openapi_parameters": [
+        "task_code",
+        "document_id",
+        "field_keys",
+        "fields_only"
+      ],
+      "assistant_contract_version": "1.4.0",
+      "assistant_contract_limits": {
+        "content_chars": 8000,
+        "knowledge_query_chars": 4000,
+        "event_page_size": 100,
+        "active_runs_per_session": 1,
+        "run_timeout_seconds": 3600,
+        "client_wait_seconds": 3640
+      }
+    }
+  },
+  "preservation_before_QA_window": {
+    "preview": {
+      "sha": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+      "activation_completed_at": "2026-11-19T11:16:48.325992+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 6,
+        "documents": 38,
+        "field_verifications": 4,
+        "business_review_runs": 14,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 11,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 87,
+        "rule_management_revisions": 119,
+        "assistant_rag_public_submissions": 2
+      },
+      "latest": [
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 7,
+          "latest_run": 22
+        },
+        {
+          "task_id": 8,
+          "latest_run": 31
+        },
+        {
+          "task_id": 9,
+          "latest_run": 32
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    },
+    "develop": {
+      "sha": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+      "activation_completed_at": "2026-11-19T11:20:17.093810+08:00",
+      "selected_business_rules_publication_rows_unchanged": true,
+      "tables": {
+        "review_tasks": 4,
+        "documents": 31,
+        "field_verifications": 22,
+        "business_review_runs": 19,
+        "workbench_mail_states": 4,
+        "workbench_mail_versions": 20,
+        "workbench_mail_reviews": 0,
+        "rule_management_heads": 86,
+        "rule_management_revisions": 112,
+        "assistant_rag_public_submissions": 3
+      },
+      "latest": [
+        {
+          "task_id": 3,
+          "latest_run": 18
+        },
+        {
+          "task_id": 4,
+          "latest_run": 21
+        },
+        {
+          "task_id": 5,
+          "latest_run": 28
+        },
+        {
+          "task_id": 6,
+          "latest_run": 27
+        }
+      ],
+      "persistent_files_unchanged": true,
+      "business_data_reset": false,
+      "deployment_model_ocr_embedding_calls": 0
+    }
+  },
+  "rag_preservation_before_QA_window": {
+    "preview_all_four_rag_tables_unchanged": true,
+    "develop_all_preexisting_four_rag_tables_unchanged": true,
+    "develop_nineteen_added_documents_and_indexes_match_source": true,
+    "develop_twenty_original_sha256_preserved": true,
+    "ocr_embedding_calls": 0
+  },
+  "resources": {
+    "preview": {
+      "stage": {
+        "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "phase": "stage_ready",
+        "changed_packaged_files": [
+          "code/backend/app/assistant_business.py",
+          "code/backend/app/business_review/execution.py",
+          "code/backend/app/business_review/parsing_refresh.py",
+          "code/backend/app/parsing/pipeline.py",
+          "code/backend/app/parsing/source_geometry.py",
+          "code/backend/app/routers/tasks.py"
+        ],
+        "build_strategy": "T12 backend delta; unchanged frontend and dependencies reused from same environment",
+        "dependency_origin_commit": "36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+        "frontend_build_provenance": {
+          "kind": "same-environment unchanged frontend artifact reuse",
+          "origin_release": "/opt/hbcn/preview/releases/36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+          "rebuilt": false,
+          "frontend_source_manifest_unchanged": true,
+          "environment_specific_prefill_and_release_metadata_copied": false
+        },
+        "runtime_bundle_provenance": {
+          "origin_release": "/opt/hbcn/preview/releases/36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+          "bundle_sha256": "c09987fc9cfd6545b85d76a33acfdbd81d040c669e76a6b84497287040b5ad73",
+          "same_environment": true,
+          "unchanged_runtime_source_manifest_verified": true,
+          "rebuilt": false
+        },
+        "resolved_python_sha256": "f491a8305fe958b9e663fa154a63ce279a30ad7322dbf6f1ced2c8efe148d138",
+        "frontend_index_sha256": "22d2466005417544abecb5070875c2a8663269a0c90dcbeecd242f6c76b23172",
+        "runtime_bundle_sha256": "c09987fc9cfd6545b85d76a33acfdbd81d040c669e76a6b84497287040b5ad73"
+      },
+      "activation": {
+        "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "phase": "services_ready",
+        "old_commit": "36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+        "active_jobs_before": 0,
+        "active_runs_before": 0,
+        "shared_rag_queue_before": {
+          "schemas_checked": 1,
+          "busy_by_schema": {
+            "hbcn_rag_preview": 0
+          }
+        },
+        "personal_rag_queue_before": {
+          "schemas_checked": 8,
+          "busy_by_schema": {
+            "ragp_0d9c14ad2dc525787c0bc7efa38536add0aeec7e": 0,
+            "ragp_225004e84e7d74ad514c38ce2e4e3a2f4b6087f3": 0,
+            "ragp_892f51ea16f0c0b1df6764de8c7997d10dadee28": 0,
+            "ragp_8c61f14418e26abeb8485613a89c93d230afa6f6": 0,
+            "ragp_9443d145a0d840c19379a4526d1cedc177503192": 0,
+            "ragp_d7dff7e8f4ab8b461c47b5b5f93f4612a640b2ad": 0,
+            "ragp_de782ec90b1b148703179210cfe163d2fe2c70ca": 0,
+            "ragp_e05e10fb84794fc948ac277f32331814661e4a04": 0
+          }
+        },
+        "counts_before": {
+          "review_tasks": 6,
+          "users": 4,
+          "assistant_rag_public_submissions": 2,
+          "assistant_skill_publications": 0
+        },
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0,
+        "backup_storage": "SSH directly to verified local private backup; remote metadata/logs only",
+        "pg_dump_sha256_quiesced": {
+          "business": "0db3e1e023c6e38412f85628c0f4a23249e6a17334a4cbee66a4e7cd4c4c0655",
+          "rag": "32320ab6cac132515e9b038a66eecc69b5abef7dbf466f2d8f4c9112b5b86b30",
+          "rag_personal": "1486eca92e30dcd28391a87c9b94b0bf4a493ec52f2a23ce48d27f425cb179a5"
+        }
+      }
+    },
+    "develop": {
+      "stage": {
+        "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "phase": "stage_ready",
+        "changed_packaged_files": [
+          "code/backend/app/assistant_business.py",
+          "code/backend/app/business_review/execution.py",
+          "code/backend/app/business_review/parsing_refresh.py",
+          "code/backend/app/parsing/pipeline.py",
+          "code/backend/app/parsing/source_geometry.py",
+          "code/backend/app/routers/tasks.py"
+        ],
+        "build_strategy": "T12 backend delta; unchanged frontend and dependencies reused from same environment",
+        "dependency_origin_commit": "36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+        "frontend_build_provenance": {
+          "kind": "same-environment unchanged frontend artifact reuse",
+          "origin_release": "/opt/hbcn/develop/releases/36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+          "rebuilt": false,
+          "frontend_source_manifest_unchanged": true,
+          "environment_specific_prefill_and_release_metadata_copied": false
+        },
+        "runtime_bundle_provenance": {
+          "origin_release": "/opt/hbcn/develop/releases/36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+          "bundle_sha256": "7ef6d70a057f69091cefeffec71304eeda552ad8bc71a5b8efa5f6a1a258ec70",
+          "same_environment": true,
+          "unchanged_runtime_source_manifest_verified": true,
+          "rebuilt": false
+        },
+        "resolved_python_sha256": "0a7970ea369cb2be501bf898bdd9c1e3cb1fccad19f4b48e64cd152b5d4640a2",
+        "frontend_index_sha256": "22d2466005417544abecb5070875c2a8663269a0c90dcbeecd242f6c76b23172",
+        "runtime_bundle_sha256": "7ef6d70a057f69091cefeffec71304eeda552ad8bc71a5b8efa5f6a1a258ec70"
+      },
+      "activation": {
+        "commit": "c7147f01cc28631179219aa2dfe8a95a06e91a77",
+        "phase": "services_ready",
+        "old_commit": "36ea2abefb65e0a9085e01ddcd7fa5d66540d6ec",
+        "active_jobs_before": 0,
+        "active_runs_before": 0,
+        "shared_rag_queue_before": {
+          "schemas_checked": 1,
+          "busy_by_schema": {
+            "hbcn_rag_develop": 0
+          }
+        },
+        "personal_rag_queue_before": {
+          "schemas_checked": 8,
+          "busy_by_schema": {
+            "ragp_0d9c14ad2dc525787c0bc7efa38536add0aeec7e": 0,
+            "ragp_225004e84e7d74ad514c38ce2e4e3a2f4b6087f3": 0,
+            "ragp_892f51ea16f0c0b1df6764de8c7997d10dadee28": 0,
+            "ragp_8c61f14418e26abeb8485613a89c93d230afa6f6": 0,
+            "ragp_9443d145a0d840c19379a4526d1cedc177503192": 0,
+            "ragp_d7dff7e8f4ab8b461c47b5b5f93f4612a640b2ad": 0,
+            "ragp_de782ec90b1b148703179210cfe163d2fe2c70ca": 0,
+            "ragp_e05e10fb84794fc948ac277f32331814661e4a04": 0
+          }
+        },
+        "counts_before": {
+          "review_tasks": 4,
+          "users": 4,
+          "assistant_rag_public_submissions": 3,
+          "assistant_skill_publications": 1
+        },
+        "business_data_reset": false,
+        "model_ocr_embedding_calls": 0,
+        "backup_storage": "SSH directly to verified local private backup; remote metadata/logs only",
+        "pg_dump_sha256_quiesced": {
+          "business": "4a2b032c0a610245c320ed70a6deb87ef6917deac3fba304ca5d88d8489ccf2d",
+          "rag": "02e704c133f1ed88a9c94fbf91dd8e865b192c9c5b053cdcf06f8e0d791cdf21",
+          "rag_personal": "b6cebb22e549c3c7c5b1131a0909b7a820bc1e63b755e94f128c7248d47bac5c"
+        }
+      }
+    },
+    "free_bytes": 32104161280
+  },
+  "local_streamed_backups": {
+    "preview": {
+      "directory_name": "20261119T031419Z-preview-c7147f01",
+      "artifacts": [
+        {
+          "name": "business-quiesced.dump",
+          "bytes": 40481122,
+          "sha256": "0db3e1e023c6e38412f85628c0f4a23249e6a17334a4cbee66a4e7cd4c4c0655",
+          "verified": true
+        },
+        {
+          "name": "configuration.tar.gz",
+          "bytes": 4245,
+          "sha256": "0558f89f01364d009df36813c28b0bdd6d75678f9963bbde49cd07853a14fb5d",
+          "verified": true
+        },
+        {
+          "name": "rag-quiesced.dump",
+          "bytes": 2412068,
+          "sha256": "32320ab6cac132515e9b038a66eecc69b5abef7dbf466f2d8f4c9112b5b86b30",
+          "verified": true
+        },
+        {
+          "name": "rag_personal-quiesced.dump",
+          "bytes": 14227386,
+          "sha256": "1486eca92e30dcd28391a87c9b94b0bf4a493ec52f2a23ce48d27f425cb179a5",
+          "verified": true
+        }
+      ],
+      "total_bytes": 57124821
+    },
+    "develop": {
+      "directory_name": "20261119T031728Z-develop-c7147f01",
+      "artifacts": [
+        {
+          "name": "business-quiesced.dump",
+          "bytes": 41681211,
+          "sha256": "4a2b032c0a610245c320ed70a6deb87ef6917deac3fba304ca5d88d8489ccf2d",
+          "verified": true
+        },
+        {
+          "name": "configuration.tar.gz",
+          "bytes": 4317,
+          "sha256": "b1dd731c6ee3bbdd426339a7c5ee9911cbaf95fa779bd506fb45e401920a0b32",
+          "verified": true
+        },
+        {
+          "name": "rag-quiesced.dump",
+          "bytes": 9342328,
+          "sha256": "02e704c133f1ed88a9c94fbf91dd8e865b192c9c5b053cdcf06f8e0d791cdf21",
+          "verified": true
+        },
+        {
+          "name": "rag_personal-quiesced.dump",
+          "bytes": 14227386,
+          "sha256": "b6cebb22e549c3c7c5b1131a0909b7a820bc1e63b755e94f128c7248d47bac5c",
+          "verified": true
+        }
+      ],
+      "total_bytes": 65255242
+    }
+  },
+  "QA_status": "Preview released to unique independent QA after this preservation checkpoint; precision boxes are not accepted by deployment alone",
+  "deployment_ocr_model_embedding_calls": 0,
+  "business_reset": false,
+  "frontend_build": false
+}
