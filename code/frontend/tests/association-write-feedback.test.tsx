@@ -42,12 +42,12 @@ function page(code = 'SYNTHETIC') {
   </MemoryRouter></App></ConfigProvider>
 }
 async function openPicker() {
-  fireEvent.click(await screen.findByRole('button', { name: '设置材料关联' }))
-  return within(await screen.findByRole('dialog', { name: '设置材料关联' }))
+  fireEvent.click(await screen.findByRole('button', { name: '调整材料关联' }))
+  return within(await screen.findByRole('dialog', { name: '材料关联' }))
 }
 async function saveWaiting() {
   const picker = await openPicker()
-  fireEvent.click(picker.getByRole('button', { name: '确认关联并继续审核' }))
+  fireEvent.click(picker.getByRole('button', { name: '确认关联并开始审核' }))
 }
 
 beforeEach(() => {
@@ -64,8 +64,8 @@ describe('关联写回执与后读反馈分离', () => {
     const first = render(page())
     expect(await screen.findByText('材料识别已完成，等待确认材料关联后继续审核')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '查看并确认关联' }))
-    const picker = within(await screen.findByRole('dialog', { name: '管理材料与关联' }))
-    expect(picker.getByRole('button', { name: '确认关联并继续审核' })).toBeTruthy()
+    const picker = within(await screen.findByRole('dialog', { name: '材料关联' }))
+    expect(picker.getByRole('button', { name: '确认关联并开始审核' })).toBeTruthy()
     expect(http.put).not.toHaveBeenCalled()
     expect(api.runBusinessReview).not.toHaveBeenCalled()
     first.unmount()
@@ -89,7 +89,7 @@ describe('关联写回执与后读反馈分离', () => {
     api.taskDetail.mockReturnValueOnce(read.promise)
     await saveWaiting()
     await screen.findByText('材料关联已确认，已提交审核。')
-    expect(screen.queryByRole('dialog', { name: '设置材料关联' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '材料关联' })).toBeNull()
     expect(http.put).toHaveBeenCalledExactlyOnceWith('/api/tasks/SYNTHETIC/associations', {
       groups: [{ payment_doc_id: 1, material_doc_ids: [3] }], confirm: true, run_review: true,
     })
@@ -113,7 +113,7 @@ describe('关联写回执与后读反馈分离', () => {
     render(page())
     http.put.mockRejectedValueOnce(new Error('write rejected'))
     await saveWaiting()
-    const picker = within(await screen.findByRole('dialog', { name: '设置材料关联' }))
+    const picker = within(await screen.findByRole('dialog', { name: '材料关联' }))
     expect(await picker.findByText('关联保存未完成，请重试；当前选择已保留。')).toBeTruthy()
     expect(picker.getByText('合同A')).toBeTruthy()
     expect(screen.queryByText('材料关联已确认，已提交审核。')).toBeNull()

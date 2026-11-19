@@ -32,7 +32,7 @@ describe('material candidate navigation (offline)', () => {
     expect(screen.queryByText(/商业合同 1/)).toBeNull()
   })
 
-  it('opens an explicit picker, shares material across payments, and saves only on confirmation', async () => {
+  it('shares a dragged material across payment groups and saves only on confirmation', async () => {
     const material = support({ ...doc(3), pdf_file: 'uploads/original.pdf' })
     const nodes = [payment(1, [material]), payment(2, [])]
     const association: TaskAssociationOut = { task_code: 'fixture', required: false, confirmed: false,
@@ -48,14 +48,18 @@ describe('material candidate navigation (offline)', () => {
     expect(screen.getByText(/商业合同/).closest('[role="treeitem"]')?.hasAttribute('draggable')).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: /打开原件：商业合同/ }))
     expect(open).toHaveBeenCalledWith(material.doc); expect(select).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
-    const boxes = screen.getAllByRole('combobox')
-    fireEvent.mouseDown(boxes[1])
-    const options = await screen.findAllByText('合同A')
-    fireEvent.click(options[options.length - 1])
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
+    const dialog = screen.getByRole('dialog', { name: '材料关联' })
+    const source = dialog.querySelector('.mt-association-material')!
+    const target = screen.getByRole('region', { name: '支付指令 fixture-2' })
+    const dataTransfer = { data: {} as Record<string, string>, effectAllowed: '', dropEffect: '',
+      setData(type: string, value: string) { this.data[type] = value },
+      getData(type: string) { return this.data[type] ?? '' } }
+    fireEvent.dragStart(source, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
     expect(save).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '保存关联' }))
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ confirm: true, run_review: false, groups: [
+    fireEvent.click(screen.getByRole('button', { name: '保存关联并开始审核' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ confirm: true, run_review: true, groups: [
       { payment_doc_id: 1, material_doc_ids: [3] }, { payment_doc_id: 2, material_doc_ids: [3] },
     ] }))
   })
@@ -68,12 +72,12 @@ describe('material candidate navigation (offline)', () => {
     const save = vi.fn().mockResolvedValue(undefined)
     render(<MaterialSidebar documents={[node.doc!, material.doc]} nodes={[node]} supports={[material]}
       association={association} canEditAssociation onSaveAssociation={save} selectedId={null} onSelect={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
     fireEvent.click(screen.getByRole('button', { name: /close/i }))
     expect(save).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
-    fireEvent.click(screen.getByRole('button', { name: '确认关联并继续审核' }))
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
+    fireEvent.click(screen.getByRole('button', { name: '确认关联并开始审核' }))
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ run_review: true, confirm: true })))
   })
 
@@ -81,11 +85,11 @@ describe('material candidate navigation (offline)', () => {
     const item = doc(3), add = vi.fn(), replace = vi.fn(), remove = vi.fn()
     render(<MaterialSidebar documents={[item]} nodes={[]} supports={[support(item)]} selectedId={null}
       onSelect={vi.fn()} canManageMaterials onAddMaterial={add} onReplaceMaterial={replace} onRemoveMaterial={remove} />)
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
     fireEvent.click(screen.getByRole('button', { name: '从本案移出' }))
     fireEvent.click(screen.getByRole('button', { name: '替换这份材料' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
     fireEvent.click(screen.getByRole('button', { name: '新增材料' }))
     expect(add).toHaveBeenCalledOnce(); expect(replace).toHaveBeenCalledWith(item); expect(remove).toHaveBeenCalledWith(item)
   })
@@ -101,7 +105,7 @@ describe('material candidate navigation (offline)', () => {
       onSelect: vi.fn(), association, onAssociationModeChange: mode }
     const { rerender } = render(<MaterialSidebar {...props} />)
     expect(screen.getByText(/商业合同/).closest('[role="treeitem"]')?.hasAttribute('draggable')).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
     expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(true)
     rerender(<MaterialSidebar {...props} canEditAssociation />)

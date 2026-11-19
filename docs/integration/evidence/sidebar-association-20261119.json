@@ -1,0 +1,59 @@
+{
+  "id": "SIDEBAR-ASSOCIATION-20261119",
+  "branch": "lfc",
+  "status": "implemented_code_level_verified",
+  "user_intent": [
+    "The workflow has one purpose: associate materials with the relevant payment instruction; remove the old picker-based association interaction.",
+    "Show unassigned materials and payment groups. Let the operator drag a material into one or more payment groups, and open the original file from the material row.",
+    "Require association confirmation by default. Provide an explicit persisted option to continue review automatically when the operator is satisfied with repeated association accuracy.",
+    "Preserve material add/replace/remove controls and current shared-material behavior; these are separate existing capabilities, not association gates."
+  ],
+  "behavior": {
+    "default_association_confirmation_required": true,
+    "auto_continue_toggle": "Persistently disables the confirmation pause; saving changed associations starts review.",
+    "manual_confirmation": "Saving changed associations or confirming a waiting association explicitly starts review.",
+    "shared_materials": true,
+    "review_is_automatically_started_on_open": false,
+    "live_model_or_business_calls": false,
+    "deployed": false,
+    "merged_with_t12": false
+  },
+  "verification": {
+    "material_sidebar_tests": "6 passed",
+    "dirty_association_refresh_test": "1 passed; preserves unsaved unlink while adding a new payment group",
+    "typecheck": "npx tsc --noEmit -p tsconfig.app.json --pretty false passed",
+    "diff_check": "passed",
+    "unverified": [
+      "The second material-sidebar-management test was skipped in the focused run.",
+      "association-write-feedback.test.tsx and supplement-refresh-priority.test.tsx were not rerun after selector updates.",
+      "No browser or deployed-site visual acceptance was performed."
+    ],
+    "resolved_test_failures": "An earlier management test run exposed a missing within import and an incorrect assertion after unlinking; both were corrected and the focused dirty-state test then passed. No known failing Sidebar test remains."
+  },
+  "files": [
+    {
+      "path": "code/frontend/src/views/task-object/MaterialSidebar.tsx",
+      "sha256": "1b6fe29fc5280f0f2439cebb58ae7b364030d1f9e851f794cdf49fbc99f99431"
+    },
+    {
+      "path": "code/frontend/src/views/task-object/MaterialSidebar.css",
+      "sha256": "d31954609fee4c2c964870793794551a1e2b36ff740b29c8770882f22f68ad09"
+    },
+    {
+      "path": "code/frontend/tests/material-sidebar.test.tsx",
+      "sha256": "25e3baa354e33d03c6f00701a04a722c461233f857c3e1829ebdc7ec7221e7b4"
+    },
+    {
+      "path": "code/frontend/tests/material-sidebar-management.test.tsx",
+      "sha256": "e01e393ea527b0408ddfa48ccf63f9ad94f3389c65d9805742311f0173777130"
+    },
+    {
+      "path": "code/frontend/tests/association-write-feedback.test.tsx",
+      "sha256": "c96759db8f010f808286e4c4153a91c5346dc190de38d8b78866efd256061b0e"
+    },
+    {
+      "path": "code/frontend/tests/supplement-refresh-priority.test.tsx",
+      "sha256": "8c53972929388d52503e1c50e4417231eb6271f45c59cfba4b586ce7aaaf7669"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
 import { describe, expect, it, vi } from 'vitest'
 import type { DocumentOut, TaskAssociationOut } from '@/types'
@@ -24,19 +24,18 @@ describe('材料栏集中管理', () => {
         association={value} canEditAssociation onSaveAssociation={save} />
     </App></ConfigProvider>
     const view = render(panel(association))
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
-    const remove = document.querySelector('.ant-select-selection-item-remove')!
-    expect(remove).toBeTruthy()
-    fireEvent.click(remove)
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: '材料关联' }))
+    fireEvent.click(await dialog.findByRole('button', { name: /取消关联：发票 · INV-01，PI-01/ }))
     view.rerender(panel({ ...association, groups: [...association.groups,
       { scope_id: 'new-payment', payment_doc_id: 4, payment_doc_code: 'PI-S01', material_doc_ids: [], relations: [] },
     ] }))
     expect(await screen.findByText('支付指令 · PI-S01')).toBeTruthy()
-    expect(document.querySelectorAll('.ant-select-selection-item-remove')).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: '保存关联' }))
+    expect(dialog.queryByRole('button', { name: /取消关联：发票 · INV-01，PI-01/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '保存关联并开始审核' }))
     await waitFor(() => expect(save).toHaveBeenCalledWith({ groups: [
       { payment_doc_id: 1, material_doc_ids: [] }, { payment_doc_id: 4, material_doc_ids: [] },
-    ], confirm: true, run_review: false }))
+    ], confirm: true, run_review: true }))
   })
 
   it('保持材料树用于查看，把替换和移出操作放进管理面板', async () => {
@@ -53,7 +52,7 @@ describe('材料栏集中管理', () => {
     expect(screen.queryByRole('button', { name: /替换/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /删除/ })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: /管理材料与关联/ }))
+    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
     fireEvent.click(await screen.findByRole('tab', { name: '材料文件' }))
     expect(await screen.findByText('当前关联：PI-01')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '替换这份材料' }))
