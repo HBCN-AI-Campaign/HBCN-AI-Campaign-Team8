@@ -26,4 +26,4 @@ ZIP旁的 `MANIFEST.sha256`、`EXCLUSIONS.txt` 是本次包的文件与排除清
 
 真实解析/审核可能依赖经批准的TextIn或Paddle OCR、百炼兼容模型API、Embedding API、PostgreSQL/pgvector及助手runtime。服务地址、密钥、数据用途授权和额度须由交付环境单独提供；示例占位符不可直接用于运行。公共规则/名单/日历等资料不随源码代替部署数据，需由获授权维护者导入并确认检索可用，再在规则依赖中配置资料编号与版本。私有索引不随包。
 
-本轮源码整理未运行全仓测试、真实OCR/模型调用或完整业务审核。实际打包检查及限制以 `MANIFEST.sha256`、`EXCLUSIONS.txt` 和启动指南为准。
+本交付包未执行全仓测试、真实OCR/模型调用或完整业务审核。实际打包检查及限制以 `MANIFEST.sha256`、`EXCLUSIONS.txt` 和启动指南为准。
