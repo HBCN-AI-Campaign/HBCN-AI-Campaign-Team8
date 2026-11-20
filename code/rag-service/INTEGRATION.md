@@ -2,7 +2,7 @@
 
 交付范围：独立知识库服务 `0.5.3`，HTTP 契约 `1.3.3`。代码在 `lfc` 分支；部署前固定经过评审的提交。只需要通过 HTTP 调用，不需要复制 RAG 内部代码或连接其数据库。
 
-模块流程见 [RAG模块架构](RAG模块架构.md)，实施与验收见 [RAG模块优化规划](RAG模块优化规划.md)。OCR待复核发生在Embedding之前；本机复核页面需要显式配置服务端操作员，不能用服务Token冒充复核权限。
+模块流程见 [RAG模块架构](RAG模块架构.md)，实施与验收见 RAG模块优化规划（历史参考或外部资料，未随包附带）。OCR待复核发生在Embedding之前；本机复核页面需要显式配置服务端操作员，不能用服务Token冒充复核权限。
 
 ## 1. 向部署方取得两个配置
 
@@ -90,7 +90,7 @@ flowchart LR
 
 ## 5. 汇丰服务器部署与验收
 
-部署清单见 [deploy/README.md](deploy/README.md)：独立 Python 3.12 环境、Node/UI 构建、PostgreSQL/pgvector、Embedding API、协议 2 模型 runtime、受控 Secret 与持久盘。生产部署使用获授权的模型和直接可达的服务地址；本机测试使用的 SSH 隧道不是生产依赖。不以现有机器资源降低模型或质量标准。
+部署清单见 deploy/README.md（历史参考或外部资料，未随包附带）：独立 Python 3.12 环境、Node/UI 构建、PostgreSQL/pgvector、Embedding API、协议 2 模型 runtime、受控 Secret 与持久盘。生产部署使用获授权的模型和直接可达的服务地址；本机测试使用的 SSH 隧道不是生产依赖。不以现有机器资源降低模型或质量标准。
 
 已有库缺当前质量报告时不能直接继续使用；先备份，再在独立 schema/原件目录重检，OCR 或结构疑点进入人工复核。本轮旧库保留，新验收库与原件目录隔离，不能只复制向量或将旧 ready 批量标成合格。
 
@@ -100,4 +100,4 @@ flowchart LR
 python scripts/verify-module.py --base-url http://127.0.0.1:8011 --write-fixture --report data/module-acceptance.json
 ```
 
-Token 由服务端环境或本模块 `.env` 读取，不通过命令行传递。报告不含密钥和业务正文。该链路验收不替代真实审核题集、扫描件 OCR、主站权限/UI、Linux 镜像及服务器负载验收。详见 [本轮测试记录](ACCEPTANCE-2026-10-22.md)。
+Token 由服务端环境或本模块 `.env` 读取，不通过命令行传递。报告不含密钥和业务正文。该链路验收不替代真实审核题集、扫描件 OCR、主站权限/UI、Linux 镜像及服务器负载验收。详见 本轮测试记录（历史参考或外部资料，未随包附带）。

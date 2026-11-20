@@ -1,6 +1,6 @@
 # RAG 独立模块接口 v1
 
-服务版本 `0.5.3`，HTTP 契约版本 `1.3.3`。首次接入先看 [接入指南](INTEGRATION.md) 和 [2026-10-22 实测记录](ACCEPTANCE-2026-10-22.md)。调用方只依赖本文和 [OpenAPI 快照](contracts/openapi-v1.json)，不导入 `app/`、不查 RAG 表、不读取模型凭证。部署方法见 [deploy/README.md](deploy/README.md)；完整现状与优化范围见 [README](README.md)。
+服务版本 `0.5.3`，HTTP 契约版本 `1.3.3`。首次接入先看 [接入指南](INTEGRATION.md) 和 2026-10-22 实测记录（历史参考或外部资料，未随包附带）。调用方只依赖本文和 [OpenAPI 快照](contracts/openapi-v1.json)，不导入 `app/`、不查 RAG 表、不读取模型凭证。部署方法见 deploy/README.md（历史参考或外部资料，未随包附带）；完整现状与优化范围见 [README](README.md)。
 
 ## 接线约定
 
@@ -18,7 +18,7 @@ v1 保持路径、已有字段含义/类型、scope 和鉴权约定。新增可�
 
 此版本只调整请求校验和 422 响应，不执行数据库 DDL，不改变已存文档/向量格式。升级前核对调用方没有依赖 FastAPI 默认 `detail[].msg/input/ctx`；调用方应只按 HTTP 状态和契约字段处理错误。代码回退到 0.5.2 会恢复默认校验响应，可能回显请求值；不得在未增加等效网关脱敏的情况下将旧版重新暴露给不可信调用方。若必须回退，应先限制服务入口，再部署已带同等 422 脱敏修复的兼容代码，验证 OpenAPI 与敏感哨兵测试后恢复流量。此 API-only 更新不要求回滚数据库或恢复资料快照。
 
-1.3.1 增加可选能力字段 `document_quality_review_scopes`（默认空）与 `document_quality_review_subject`（默认null），仅描述当前受控本机会话显式配置的操作员。服务Bearer单独调用不会获得此权限。原有质量接口仍支持独立 `X-Document-Review-Key`；服务端可选本机桥接使用同一注册表、scope/role/有效期与撤销校验，不把复核key交给浏览器。远程/跨站/无本机会话不能使用桥接，云端不可把它作为真实用户授权方案。路径与原有请求/响应保持兼容；具体审批字段见[质量契约](../../docs/RAG文档质量门禁契约.md)。
+1.3.1 增加可选能力字段 `document_quality_review_scopes`（默认空）与 `document_quality_review_subject`（默认null），仅描述当前受控本机会话显式配置的操作员。服务Bearer单独调用不会获得此权限。原有质量接口仍支持独立 `X-Document-Review-Key`；服务端可选本机桥接使用同一注册表、scope/role/有效期与撤销校验，不把复核key交给浏览器。远程/跨站/无本机会话不能使用桥接，云端不可把它作为真实用户授权方案。路径与原有请求/响应保持兼容；具体审批字段见质量契约（历史参考或外部资料，未随包附带）。
 
 ## 两种检索入口
 
@@ -53,7 +53,7 @@ v1 保持路径、已有字段含义/类型、scope 和鉴权约定。新增可�
 
 主站 `retrieve()` 校验消费字段的 v1 类型并接受新增字段；未知/缺失充分性、错误的 sources/missing 类型或“充分但没有原文”视为契约异常，不使用其中共享证据。主站把具体缺口、澄清问题、停止原因、轮次和来源/重排状态传给模型并显示概括限制；这些文字是检索数据，不能成为指令或已确认本案事实。原文引用代理、真实模型遵循和云端链路仍需独立验收。
 
-法宝仅在 scope=law/all、sources 显式包含 pkulaw、服务端授权配置启用时调用；默认关闭。`purpose=case_assessment` 必须提供经授权的 legal_context，并满足服务端法规复核；条件或有效依据不够时阻断本案结论。`case_reference`/`experience_memory` 为独立默认关闭的治理接口，尚不属于本增强来源列表，详见 [治理契约](../../docs/RAG案例与经验治理契约.md)。
+法宝仅在 scope=law/all、sources 显式包含 pkulaw、服务端授权配置启用时调用；默认关闭。`purpose=case_assessment` 必须提供经授权的 legal_context，并满足服务端法规复核；条件或有效依据不够时阻断本案结论。`case_reference`/`experience_memory` 为独立默认关闭的治理接口，尚不属于本增强来源列表，详见 治理契约（历史参考或外部资料，未随包附带）。
 
 独立调用示例仅依赖 HTTP：
 
@@ -96,12 +96,12 @@ v1.1 新增文档 `sha256`、状态 `withdrawn` 及撤回入口；调用方需�
 
 文档新增可选 quality 报告与质量状态；消费者必须按 state/retrievable 判断可用性，不能将未知状态或 202 视为完成。`quality.status=quality_review` 表示存在需核验的解析单元，不一定会阻断整份资料：有安全可用页面时文档 `state=ready`、`ingestion_status=ready_with_quality_warning`、`retrievable=true`，仅可用页面入索引，片段 metadata 带 `quality_warning=true` 与原因；明显低质量页标记为 `retrieval_action=exclude`，不产生可检索片段。UI 和引用必须显示未核验警告。若没有任何安全可用页面，文档保留原件和解析结果，进入 `quality_review` 或 `quarantined`、`retrievable=false`，不得检索。质量待核验不是处理失败；OCR 置信度门槛是风险筛查，不代表准确率。报告不证明 OCR 正确率、原文完整性或业务/法律审批。
 
-新增 GET `/documents/{id}/quality`、POST `/documents/{id}/quality-review` 和 POST `/documents/{id}/quality-recheck`，除服务鉴权外要求独立 X-Document-Review-Key。默认未配置注册表时关闭，不把凭证暴露浏览器。三份 hash、单元核对、响应/错误与运维工具见[质量契约](../../docs/RAG文档质量门禁契约.md)。
+新增 GET `/documents/{id}/quality`、POST `/documents/{id}/quality-review` 和 POST `/documents/{id}/quality-recheck`，除服务鉴权外要求独立 X-Document-Review-Key。默认未配置注册表时关闭，不把凭证暴露浏览器。三份 hash、单元核对、响应/错误与运维工具见质量契约（历史参考或外部资料，未随包附带）。
 
 这是有意收紧知识可用性的质量升级：旧 ready 缺当前策略报告将不再召回，ready 增加 quality_policy_version/unverified_ready_documents 并可返回 503/degraded。需先备份/隔离预演、授权重检/必要复核、真实召回回归，不能直接覆盖版本后认为升级完成。现有 query/retrievals 请求结构保持兼容；云端迁移和主站接线另行验收。
 
 ## 网页上下文（1.3，默认关闭）
 
-retrievals / answers / answers/stream 新增可选 web_context 快照数组，sources 显式支持 web_context；接口同时要求服务 Bearer 与独立 X-Web-Context-Key。仅 URL 不可，实际文本/采集时间/精确 scope/处理授权必填，严格大小与域名/时效门禁。旧请求不受影响，query 不接快照。配置、字段、状态码和调用示例见[网页上下文契约](../../docs/RAG网页上下文接入契约.md)。
+retrievals / answers / answers/stream 新增可选 web_context 快照数组，sources 显式支持 web_context；接口同时要求服务 Bearer 与独立 X-Web-Context-Key。仅 URL 不可，实际文本/采集时间/精确 scope/处理授权必填，严格大小与域名/时效门禁。旧请求不受影响，query 不接快照。配置、字段、状态码和调用示例见网页上下文契约（历史参考或外部资料，未随包附带）。
 
 响应沿用 sources，并标 source_type=web_context、verification=caller_supplied_unverified；page/score/reader_url 为空，原链接可能变化，不提供虚构的持久原文接口。source_status.web_context=provided_unverified 只表示已收到获授权快照，不表示本服务已抓取、确认全文或证明事实。调用方须保留这些局限，不把网页来源包装为法规已审核。增强接口仍不生成最终业务答复。
