@@ -16,7 +16,7 @@ backend/parser_data/
 # ---------- Node / frontend ----------
 node_modules/
 frontend/dist/
-frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
 npm-debug.log*
 yarn-error.log*
 
