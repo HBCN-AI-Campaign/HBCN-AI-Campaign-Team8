@@ -311,7 +311,6 @@
     "code/backend/business_migrations/versions/008_public_rag_submissions.py": "949134b5eef03a20a34112dc627d8a7fbefa1875cdcc6debbe98551e961243a4",
     "code/backend/business_migrations/versions/009_public_skill_publications.py": "1d07fdd2ccdb3b5b3a129093a47aee1c5e28ce2e1a76db5021a5eb17767cb3ed",
     "code/backend/docs/RULE_CHECK_API.md": "38cc2b46bf99757656f82fd774cfe593ec61fbf0f75790755790441057202d20",
-    "code/backend/parser_data/cache/normalized_ocr/1a2ea9f42ebc3c4d340f8ab05b4210a3ce9b8028c414b3b077d30e578f27def7.json": "176ba8de280eea6ba9493c8ccdfc9ad743fc97380d97a3c08e61d27ba0ab222c",
     "code/backend/requirements-assistant.txt": "f1a0db28a07657e3e0843dcab1795a83b1c31620ad87d283868c46f7ff556d7f",
     "code/backend/requirements-business-migrations.txt": "390d69f2248fe1e7a8d0e81650daf5779be93115fc09ddf1c2865523459dff68",
     "code/backend/requirements-parser.txt": "dd4a8a73adaa551313809a54976ea13aaa1635dbddd9052f40748a53555128a7",
@@ -2058,7 +2057,8 @@
     "team9-standalone/tsconfig.json": "4cce825059475886f4b5cc3815aa6e1c0ff5fc91b4cfc897473ec9fb6f7392ae"
   },
   "excluded_review": [
-    "code/backend/.env.example"
+    "code/backend/.env.example",
+    "code/backend/parser_data/cache/normalized_ocr/: runtime cache excluded"
   ],
   "absent_baseline_files_preserved": true
 }
