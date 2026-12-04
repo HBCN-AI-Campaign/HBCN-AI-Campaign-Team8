@@ -70,6 +70,8 @@ with engine.connect() as c:
 '''
     def counts():
         return json.loads(run([interpreter, '-c', probe], cwd=release / 'code/backend', env=env, timeout=90).stdout)
+    queue_probe = "from app.database import engine\nfrom sqlalchemy import text\nwith engine.connect() as c:\n print(c.execute(text(\"select count(*) from procrastinate_jobs where status in ('todo','doing')\")).scalar_one())"
+    assert int(run([interpreter, '-c', queue_probe], cwd=release / 'code/backend', env=env, timeout=60).stdout.strip()) == 0, 'QUEUE_NOT_IDLE'
     components = {'api': ('backend', interpreter + ' -m uvicorn app.main:app --host 127.0.0.1 --port 18302 --workers 1 --no-access-log'),
                   'worker': ('backend', interpreter + ' -m app.execution.worker'),
                   'runtime': ('assistant-runtime', '/opt/hbcn/tooling/bun run dist/index.js'),
