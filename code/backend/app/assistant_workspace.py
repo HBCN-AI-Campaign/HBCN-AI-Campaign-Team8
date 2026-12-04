@@ -130,7 +130,32 @@ def execute_operation(db, session, user, run_id: str, operation: dict) -> dict:
     if task is not None and read_config(task).get('privacy_enabled') is True:
         operation = load_projection(run_id, task.task_code).transform(operation, restore=True)
     result = _execute_operation_raw(db, session, user, run_id, operation)
+    sources = result.pop('_workspace_sources', [])
+    if sources:
+        result['workspace_evidence'] = _record_read_sources(db, session, user, run_id, task, sources)
     return project_workspace_result(db, session, user, run_id, result)
+
+
+
+def _record_read_sources(db, session, user, run_id, task, sources):
+    """Only the authorized reader can issue receipts; model input is never used."""
+    run = db.get(AssistantRun, run_id)
+    if (not run or run.session_id != session.id or run.user_id != user.id
+            or run.status != 'running' or task is None):
+        raise HTTPException(403, '读取回执不属于当前授权运行')
+    events = []
+    for source in sources:
+        payload = {'event': 'workspace_evidence', 'version': 1, 'user_id': user.id,
+                   'task_id': task.id, 'task_code': task.task_code, 'source': source}
+        event = AssistantEvent(session_id=session.id, run_id=run_id, payload=payload)
+        db.add(event)
+        events.append(event)
+    db.flush()
+    receipts = [{'reference_id': f'W{event.id}',
+                 **{key: event.payload['source'].get(key) for key in
+                    ('id', 'document_id', 'doc_code', 'page', 'source_range')}} for event in events]
+    db.commit()
+    return receipts
 
 
 def _execute_operation_raw(db, session, user, run_id: str, operation: dict) -> dict:

@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import models
 from .assistant_models import AssistantExpertProfile, AssistantMessageAuthor, AssistantRun
-from .assistant_evidence import cited_sources, prepare_evidence
+from .assistant_evidence import cited_sources, prepare_evidence, resolve_workspace_evidence
 from .assistant_execution import run_transport_timeout, runtime_failure_message, RUN_TRANSPORT_MARGIN_SECONDS
 from .assistant_contract import ASSISTANT_RUN_TIMEOUT_SECONDS
 from .assistant_readiness import ASSISTANT_PROTOCOL, runtime_readiness, runtime_problem
@@ -390,7 +390,7 @@ async def run_agent_events(
                     '用file_workspace的read_business从directory开始按需读取全部材料、审核发现、历史批次和处置记录，'
                     '按next_start/continuation/next_offset续读，不用预览代替全案。'
                     '问全案时遍历相关分页，没读完据实说明；区分当前与历史、待重核与已解决。'
-                    '业务工具资料按实际材料/页码/审核记录说明来源，不编造E编号。')
+                    '业务原文引用须使用工具实际返回的[W编号]，仅代表已返回的节选范围；不编造编号。')
             elif workspace and workspace.get('task_code') and not knowledge_only:
                 yield {'event': 'step', 'step': {'key': 'business-reader-unavailable', 'label': '全案读取工具尚未更新',
                        'detail': '当前助手服务仍使用旧版读取工具；本轮只能解释已提供片段，更新运行服务后可继续读取全部审核记录。', 'status': 'error'}}
@@ -476,12 +476,16 @@ async def run_agent_events(
                     if event.get("event") in {"assistant_result", "assistant_checkpoint"}:
                         checkpoint = event.get("event") == "assistant_checkpoint"
                         result_seen = result_seen or not checkpoint
-                        if config:
-                            evidence = knowledge_evidence(event.get('knowledge_evidence', []), config, base_evidence)
+                        # Rebuild on every checkpoint; never carry unvalidated runtime content.
+                        evidence = knowledge_evidence(event.get('knowledge_evidence', []), config, base_evidence) if config else list(base_evidence)
+                        workspace_sources = resolve_workspace_evidence(
+                            event.get('workspace_evidence', []), context.get('_workspace_scope')) if not knowledge_only else []
+                        evidence.extend(workspace_sources)
                         answer = _safe_final_answer(str(event.get("answer") or ""))
-                        citations, valid = cited_sources(answer or '', evidence, tool_used=tool_used)
+                        used_sources = tool_used or bool(workspace_sources)
+                        citations, valid = cited_sources(answer or '', evidence, tool_used=used_sources)
                         if checkpoint and not answer and tool_used:
-                            refs = [f"[{item['reference_id']}]" for item in evidence if item.get("reference_id")]
+                            refs = [f"[{item['reference_id']}]" for item in evidence if item.get("reference_id") and not item.get("workspace_reference_id")]
                             if refs:
                                 answer = "已取得以下来源，结论尚未整理完成：" + "、".join(refs)
                                 citations, valid = cited_sources(answer, evidence, tool_used=True)
@@ -489,7 +493,7 @@ async def run_agent_events(
                             answer = None
                             yield {"event": "step", "step": {"key": "citation-warning-invalid",
                                    "label": "依据校验未通过", "detail": "答复引用了本轮未读取或不存在的证据，已拦截，请重新提问。", "status": "error"}}
-                        elif tool_used and any(item.get('reference_id') for item in evidence) and not citations:
+                        elif used_sources and any(item.get('reference_id') for item in evidence) and not citations:
                             if knowledge_only:
                                 answer = '本轮检索到了资料，但未形成带有效原文引用的答复，请缩小问题范围后重试。'
                             yield {"event": "step", "step": {"key": "citation-warning-missing",
@@ -556,6 +560,8 @@ def _prepare_assistant_turn(
                                       task_code=task.task_code if task else None)
         if workspace:
             context['workspace'] = workspace
+            context['_workspace_scope'] = {'run_id': run_id, 'session_id': session.id,
+                                           'user_id': user.id, 'task_code': task.task_code if task else None}
     if task is not None and source_policy != 'knowledge_only':
         from .business_review.review_configuration import read_config
         from .privacy.projection import task_projection, save_projection

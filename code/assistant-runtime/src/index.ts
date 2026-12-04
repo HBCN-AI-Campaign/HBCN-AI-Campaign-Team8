@@ -42,6 +42,7 @@ type Evidence = {
 
 type RunInput = {
   workspace?: FileWorkspace
+  workspace_evidence?: string[]
   mode: "chat" | "business"
   request_timeout_ms?: number
   finalizing?: boolean
@@ -256,7 +257,9 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
           async execute(input, toolContext) {
             const run = activeRuns.get(toolContext.sessionID)
             if (!run?.workspace || run.source_policy !== 'auto' || run.mode !== 'chat') throw new Error('本轮没有已授权资料读取工作区')
-            return executeWorkspace(run.workspace, input)
+            const result = await executeWorkspace(run.workspace, input)
+            run.workspace_evidence = [...new Set([...(run.workspace_evidence || []), ...result.metadata.workspace_evidence])]
+            return result
           },
         })
         tools.add({
@@ -714,7 +717,7 @@ async function handleRun(request: Request) {
                   personal_accessed: input!.knowledge_state.personalAccessed === true } : {}),
                 ...(name === EVIDENCE_TOOL ? { result_count: input!.evidence.filter((item) => item.type !== "expert").length, ...(input!.mode === "business" ? { evidence_read: input!.evidence_reads?.at(-1) } : {}) } : {}) })
               if (input!.mode === 'chat') sendSse(controller, 'assistant_checkpoint', {
-                answer: chatCheckpoint, incomplete: true, knowledge_evidence: input!.knowledge_state.evidence,
+                answer: chatCheckpoint, incomplete: true, workspace_evidence: input!.workspace_evidence || [], knowledge_evidence: input!.knowledge_state.evidence,
               })
               if (input!.mode === 'business' && input!.operation === 'rule_review'
                   && name === BUSINESS_RESULT_TOOL && input!.business_result
@@ -732,14 +735,14 @@ async function handleRun(request: Request) {
               await recordBusinessToolFailure(event, toolNames.get(event.data.id) || "unknown", Bun.env.ASSISTANT_TOOL_DIAGNOSTICS_PATH, diagnosticContext)
               sendTool({ name: toolNames.get(event.data.id) || "unknown", status: "error" })
               if (input!.mode === 'chat') sendSse(controller, 'assistant_checkpoint', {
-                answer: chatCheckpoint, incomplete: true, knowledge_evidence: input!.knowledge_state.evidence,
+                answer: chatCheckpoint, incomplete: true, workspace_evidence: input!.workspace_evidence || [], knowledge_evidence: input!.knowledge_state.evidence,
               })
             } else if (event.type === "session.text.ended" && input!.mode === 'chat') {
               const completed = finalAnswer((await withinDeadline(opencode!.message.list({ sessionID: session.id }))).data)
               if (completed) {
                 chatCheckpoint = completed
                 sendSse(controller, 'assistant_checkpoint', { answer: completed, incomplete: true,
-                  knowledge_evidence: input!.knowledge_state.evidence })
+                  workspace_evidence: input!.workspace_evidence || [], knowledge_evidence: input!.knowledge_state.evidence })
               }
             } else if (event.type === "session.execution.succeeded") {
               const ruleReview = input!.mode === 'business' && input!.operation === 'rule_review'
@@ -763,7 +766,7 @@ async function handleRun(request: Request) {
               sendEvidenceTrace()
               sendSse(controller, "assistant_result", { answer: answer || null, structured,
                 ...(input!.mode === 'chat' ? {
-                  incomplete: input!.finalizing === true, knowledge_evidence: input!.knowledge_state.evidence, knowledge_failed: input!.knowledge_state.failed,
+                  incomplete: input!.finalizing === true, workspace_evidence: input!.workspace_evidence || [], knowledge_evidence: input!.knowledge_state.evidence, knowledge_failed: input!.knowledge_state.failed,
                   knowledge_directory_read: input!.knowledge_state.directoryRead === true,
                 } : {}) })
               terminalEventSent = true
@@ -775,7 +778,7 @@ async function handleRun(request: Request) {
               sendSse(controller, "step", { step: { key: "compose", label: "生成审核建议", status: "error" } })
               sendSse(controller, "warning", executionWarning(event))
               sendEvidenceTrace()
-              sendSse(controller, "assistant_result", { answer: input!.mode === "chat" ? chatCheckpoint || null : null, incomplete: input!.mode === "chat", knowledge_evidence: input!.knowledge_state.evidence, structured: input!.business_result ?? null,
+              sendSse(controller, "assistant_result", { answer: input!.mode === "chat" ? chatCheckpoint || null : null, incomplete: input!.mode === "chat", workspace_evidence: input!.workspace_evidence || [], knowledge_evidence: input!.knowledge_state.evidence, structured: input!.business_result ?? null,
                 ...(input!.source_policy === 'knowledge_only' ? { knowledge_failed: true } : {}) })
               terminalEventSent = true
               return
@@ -835,7 +838,7 @@ async function handleRun(request: Request) {
               message: lifetime?.expired ? "OpenCode agent run timed out" : "OpenCode runtime request failed",
             })
             sendEvidenceTrace()
-            sendSse(controller, "assistant_result", { answer: input!.mode === "chat" ? chatCheckpoint || null : null, incomplete: input!.mode === "chat", knowledge_evidence: input!.knowledge_state.evidence, structured: input!.business_result ?? null,
+            sendSse(controller, "assistant_result", { answer: input!.mode === "chat" ? chatCheckpoint || null : null, incomplete: input!.mode === "chat", workspace_evidence: input!.workspace_evidence || [], knowledge_evidence: input!.knowledge_state.evidence, structured: input!.business_result ?? null,
               ...(input!.source_policy === 'knowledge_only' ? { knowledge_failed: true } : {}) })
           }
         } finally {

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import hashlib
 
 from . import models
 from sqlalchemy import text as sql_text
@@ -348,13 +349,7 @@ def _pg_document_text(db,task,row,operation,meta,selector,page):
         if stored:execution=SimpleNamespace(**dict(stored[0]))
     data,notices,coverage,page_count,missing=_document_text(db,task,document,page,execution=execution,execution_loaded=True)
     meta={**meta,'notices':notices,'coverage':coverage,'page_count':page_count,'missing_pages':missing}
-    start=max(0,int(operation.get('start',0)))
-    if operation.get('field_key') is not None:
-        if start>=len(data):raise ValueError('读取游标超出范围')
-        key=operation['field_key'];value=data[start] if key=='*' else data[start][key]
-        return {**meta,**_characters(value,operation)}
-    return {**meta,'total':len(data),'data':[_window(item,{**selector,'start':i}) for i,item in enumerate(data[start:start+PAGE_SIZE],start)],
-            'next_start':start+PAGE_SIZE if start+PAGE_SIZE<len(data) else None}
+    return _document_text_response(meta, data, operation, selector)
 
 
 def _json(value):
@@ -383,6 +378,54 @@ def _characters(value, operation):
             'total_chars': len(text), 'next_offset': end if end < len(text) else None}
 
 
+
+def _document_text_response(meta, rows, operation, selector):
+    """Expose exact text excerpts; ranges are Unicode offsets within a source chunk."""
+    start = max(0, int(operation.get('start', 0)))
+    sources = []
+
+    def excerpt(row, offset=0, end=None):
+        text = row.get('text', '')
+        end = len(text) if end is None else min(end, len(text))
+        value = text[offset:end]
+        source_range = {'unit': 'unicode_codepoint', 'basis': 'source_chunk',
+                        'chunk_id': row['id'], 'start': offset, 'end': end,
+                        'total_chars': len(text), 'excerpt': True}
+        source = {**row, 'text': value, 'document_id': meta['document_id'],
+                  'source_range': source_range,
+                  'text_sha256': hashlib.sha256(value.encode('utf-8')).hexdigest()}
+        if value.strip() and row.get('source_sha256'):
+            sources.append(source)
+        return source
+
+    key = operation.get('field_key')
+    if key is not None:
+        if start >= len(rows):
+            raise ValueError('读取游标超出范围')
+        row = rows[start]
+        if key == 'text':
+            result = _characters(row['text'], operation)
+            source = excerpt(row, result['offset'], result['end'])
+            return {**meta, **result, 'source_range': source['source_range'],
+                    '_workspace_sources': sources}
+        result = _characters(row if key == '*' else row[key], operation)
+        # A partial JSON object is not a source text fragment. The caller may
+        # instead read field_key=text at this same row's exact text offset.
+        if key == '*' and result['offset'] == 0 and result['next_offset'] is None:
+            excerpt(row)
+        return {**meta, **result, '_workspace_sources': sources,
+                'text_continuation': {**selector, 'start': start, 'field_key': 'text', 'offset': 0}}
+    data = []
+    for index, row in enumerate(rows[start:start + PAGE_SIZE], start):
+        source = excerpt(row, 0, CHAR_SIZE)
+        item = {**row, 'text': source['text'], 'source_range': source['source_range']}
+        if len(row['text']) > CHAR_SIZE:
+            item['continuation'] = {**selector, 'start': index, 'field_key': 'text', 'offset': CHAR_SIZE}
+        data.append(item)
+    return {**meta, 'total': len(rows), 'data': data, '_workspace_sources': sources,
+            'next_start': start + PAGE_SIZE if start + PAGE_SIZE < len(rows) else None}
+
+
 def _document(doc):
     from .business_review.verifications import field_decisions
     decisions = field_decisions(doc)
@@ -399,10 +442,11 @@ def _document_text(db, task, document, page, *, execution=None, execution_loaded
     from .business_review.adapter import document_path
     from .parsing.cache import ResultCache, file_digest
 
+    path = document_path(document.get('pdf_file'))
+    initial_digest = file_digest(path) if path is not None else None
     rows, notices = _original_pages(document, page, None)
     # Only source text explicitly stored for this original, never model output.
     receipt = (document['fields'].get('_parsing') or {})
-    path = document_path(document.get('pdf_file'))
     page_count = None
     if path is not None and path.suffix.lower() == '.pdf':
         try:
@@ -464,6 +508,12 @@ def _document_text(db, task, document, page, *, execution=None, execution_loaded
                          'source_sha256':receipt['source_sha256'],
                          'source_cache_sha256':source.get('source_cache_sha256'),
                          'text': chunk})
+    # Native text and cached OCR are both bound to the current original bytes.
+    digest = file_digest(path) if path is not None else None
+    if digest != initial_digest:
+        raise ValueError('原件在读取期间发生变化，请重新读取')
+    rows = [{**row, 'document_id': str(document['id'] if 'id' in document else document['document_id']),
+             'source_sha256': digest} for row in rows]
     rows.sort(key=lambda row: row['page'])
     partial = any('部分' in row['source'] for row in rows)
     expected = ([page] if page is not None and page_count is not None and 1 <= page <= page_count
@@ -543,6 +593,7 @@ def read_business(db, session, user, operation):
                 page = int(operation['page']) if operation.get('page') is not None else None
                 data, notices, coverage, page_count, missing_pages = _document_text(db, task, document, page)
                 meta.update(notices=notices, coverage=coverage, page_count=page_count, missing_pages=missing_pages)
+                return _document_text_response(meta, data, operation, selector)
             else:
                 fields = document['fields']
                 key = operation.get('field_key')

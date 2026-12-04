@@ -139,9 +139,9 @@ function AssistantReply({ message, onUseText, onAdopt }: { message: AssistantMes
         items={[{
         key: 'sources', label: `参考依据 · ${message.citations.length} 条`,
         children: <ol ref={sourceList} aria-label={`本轮参考依据，共 ${message.citations.length} 条`}>{message.citations.map((citation, index) => <li key={`${citation.id}:${index}`}
-          id={citation.reference_id && /^E\d+$/.test(citation.reference_id) ? `assistant-citation-${messageKey}-${citation.reference_id}` : undefined}
-          data-reference-id={citation.reference_id && /^E\d+$/.test(citation.reference_id) ? citation.reference_id : undefined}
-          tabIndex={citation.reference_id && /^E\d+$/.test(citation.reference_id) ? -1 : undefined}
+          id={citation.reference_id && /^[EW]\d+$/.test(citation.reference_id) ? `assistant-citation-${messageKey}-${citation.reference_id}` : undefined}
+          data-reference-id={citation.reference_id && /^[EW]\d+$/.test(citation.reference_id) ? citation.reference_id : undefined}
+          tabIndex={citation.reference_id && /^[EW]\d+$/.test(citation.reference_id) ? -1 : undefined}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || !citationOrigin.current) return
             event.preventDefault()

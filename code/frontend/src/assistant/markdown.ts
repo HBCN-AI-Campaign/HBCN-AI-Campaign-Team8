@@ -33,7 +33,7 @@ export function renderMarkdown(source: string): string {
 
 export function renderMarkdownWithEvidence(source: string, citations: AssistantCitation[], messageId: string | number): string {
   const citationsByReference = new Map(citations
-    .filter((citation) => citation.reference_id && /^E\d+$/.test(citation.reference_id))
+    .filter((citation) => citation.reference_id && /^[EW]\d+$/.test(citation.reference_id))
     .map((citation) => [citation.reference_id!, citation]))
   const references = new Set(citationsByReference.keys())
   const html = renderMarkdown(source)
@@ -51,7 +51,7 @@ export function renderMarkdownWithEvidence(source: string, citations: AssistantC
 
   for (const node of textNodes) {
     const content = node.textContent || ''
-    const pattern = /\[(E\d+)\]/g
+    const pattern = /\[([EW]\d+)\]/g
     let match: RegExpExecArray | null
     let start = 0
     const fragment = document.createDocumentFragment()

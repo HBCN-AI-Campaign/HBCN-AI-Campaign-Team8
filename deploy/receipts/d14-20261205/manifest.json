@@ -1,0 +1,78 @@
+{
+  "baseline_archive": "E:\\2026_AgentStudy\\HBCN-AI-Campaign-Team8\\.tmp\\release-20261205\\preview-next-f034a8b2.tar.gz",
+  "baseline_archive_sha256": "768081d9e905257b315fdeb093a1cc2589b15c9bcd1c11ab19abe297019b10d5",
+  "files": [
+    {
+      "path": "code/assistant-runtime/src/file-workspace.ts",
+      "mode": "0o644",
+      "baseline_sha256": "550f6227720fe83cc23d5a8716535bae913b7e41bcf4a2103a064c7e1ba45517",
+      "overlay_sha256": "01d0db949fc141891820b5730d5933f4e3111f7c502ec8654a17058a31f71ce4",
+      "baseline_bytes": 6624,
+      "overlay_bytes": 7217,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/assistant-runtime/src/index.ts",
+      "mode": "0o644",
+      "baseline_sha256": "bc27b872e533730ca13c8e2bd86988929092b489fd2b1bccab11c8baa1e03f85",
+      "overlay_sha256": "4937feb04fb4f25e2c759d0c23fce37248321316cbb0ac8308ad712c514a9492",
+      "baseline_bytes": 58417,
+      "overlay_bytes": 58936,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/backend/app/assistant_business_reader.py",
+      "mode": "0o644",
+      "baseline_sha256": "e2c067e757a155ade3a3a856904cc83afe0d2844618e1cd21d243166c75c5740",
+      "overlay_sha256": "dfe82a7368399f72567989c2ec5c11830eef200eaba7bcb629f3e153de794851",
+      "baseline_bytes": 42668,
+      "overlay_bytes": 45286,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/backend/app/assistant_evidence.py",
+      "mode": "0o644",
+      "baseline_sha256": "5649fe73c93bb71426fcee73ecbaff26db2269d55fc4ca2f891f048b06b273bc",
+      "overlay_sha256": "777c23c7ec4b018403357e45f4b92e84e311086e1a135ccd96956b1ad29bd8bb",
+      "baseline_bytes": 2344,
+      "overlay_bytes": 6298,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/backend/app/assistant_service.py",
+      "mode": "0o644",
+      "baseline_sha256": "7943d28b2b018b3719b9ca641710352ad2f01d3807d7dae77be4a168ba7fb8c9",
+      "overlay_sha256": "e78e6a45ac094c1b9dfb86ba6758655d996da555fcd037e43d7caca77aa98476",
+      "baseline_bytes": 51206,
+      "overlay_bytes": 51940,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/backend/app/assistant_workspace.py",
+      "mode": "0o644",
+      "baseline_sha256": "6147dfc87fefcb4227c6dff66fe7ebfaab12e46261f928706a134d43f2f2dc5d",
+      "overlay_sha256": "c6b0fee23a78d33c42e1f09382d32cafcdc09075ae2c32e0279b83f8002c0368",
+      "baseline_bytes": 13800,
+      "overlay_bytes": 15015,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/frontend/src/assistant/markdown.ts",
+      "mode": "0o644",
+      "baseline_sha256": "ad4bb11848d4f5c8bfaba9b6edb2fd2ba16584bc085410e8fb35040b18ee7e74",
+      "overlay_sha256": "a9e2c752fbaacc82bc8a99681d4548ad840e15d3c7f594eefbcd03a56742cbdc",
+      "baseline_bytes": 3133,
+      "overlay_bytes": 3139,
+      "newline": "CRLF"
+    },
+    {
+      "path": "code/frontend/src/views/AssistantView.tsx",
+      "mode": "0o644",
+      "baseline_sha256": "cb549889d0201de9e549528888e8832b7f0be6e4b4e352cde2a6597033dc3d9f",
+      "overlay_sha256": "3c0ae517cb0ae6e4a7cc2eb5c018a0b969700fb722ce08b74f9de806674319cc",
+      "baseline_bytes": 53541,
+      "overlay_bytes": 53550,
+      "newline": "CRLF"
+    }
+  ]
+}
