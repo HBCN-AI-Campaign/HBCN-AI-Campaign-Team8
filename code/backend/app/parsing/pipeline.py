@@ -1,7 +1,7 @@
 """OCR -> field semantics -> targeted pixel verification -> validated evidence DTO."""
 from collections import defaultdict
 from copy import deepcopy
-from dataclasses import replace, asdict
+from dataclasses import replace
 from pathlib import Path
 from html.parser import HTMLParser
 import hashlib
@@ -14,7 +14,7 @@ import uuid
 
 from .config import ParserSettings, get_settings
 from .cache import ResultCache, file_digest, context_version
-from .contracts import Block, InlineObject, ParseError
+from .contracts import Block, ParseError
 from .field_policy import AUTO_ADOPTION_BASIS, auto_accept, is_auto_field
 from .normalization import compact, equivalent, field_equivalent, identifier_source_check, normalize, normalize_source, normalize_choice, selection_label, _source_without_label
 from .preprocess import prepare
@@ -1608,7 +1608,6 @@ class ParsingPipeline:
         self._parallel_documents=ocr is None and semantic is None
         self._parallel_semantic=semantic is None
         self._page_timings=[]
-        self._cached_ocr_only=False
 
     def _provider_factory(self):
         return OpenAICompatibleVisionProvider(self.cfg.model_copy(deep=True))
@@ -1744,7 +1743,7 @@ class ParsingPipeline:
             attempts.append(attempt)
             new_blocks=[]
             try:
-                if not region.get('pixels_only') and not self._cached_ocr_only:
+                if not region.get('pixels_only'):
                     self.progress(stage='ocr_region',page=number,total_pages=len(pages))
                     new_blocks=remap_blocks(self.ocr.analyze(crop),page,box,len(attempts))
                     page.blocks.extend(new_blocks)
@@ -1772,7 +1771,7 @@ class ParsingPipeline:
                     views=[replace(view,blocks=[],inline_objects=[]) for view in [crop,*adjacent]]
                 attempt.update(image_sha256=hashlib.sha256(crop.image).hexdigest(),
                                image_width=crop.width,image_height=crop.height,
-                               context_pages=[p.number for p in views],ocr_attempted=not region.get('pixels_only',False) and not self._cached_ocr_only)
+                               context_pages=[p.number for p in views],ocr_attempted=not region.get('pixels_only',False))
                 raw=(extract_pixel_candidates(self.semantic,views,tcode,region['specs'],pages)
                      if region.get('pixels_only') else self.semantic.extract(views,tcode,region['specs'],visual=True))
                 for candidate in raw:
@@ -1835,18 +1834,6 @@ class ParsingPipeline:
         start=time.monotonic()
         self._page_timings=[]
         pages=prepare(path,self.cfg)
-        ocr_cache=ResultCache(root_dir=self.cfg.result_cache_dir or None)
-        digest=file_digest(path)
-        cached=ocr_cache.load_ocr_pages(digest,len(pages))
-        if self._cached_ocr_only and cached is None:
-            raise ParseError('OCR_CACHE_REQUIRED_MISSING_OR_INCOMPLETE')
-        if cached:
-            for page,stored in zip(pages,cached['pages']):
-                page.blocks=[Block(**deepcopy(b)) for b in stored['blocks']]
-                page.inline_objects=[InlineObject(**deepcopy(b)) for b in stored.get('inline_objects') or []]
-                page.inline_object_warnings=deepcopy(stored.get('inline_object_warnings') or [])
-                page.needs_ocr=False
-            self.progress(stage='ocr_cache',filename=filename,total_pages=len(pages))
         tcode=type_code or guess_type(filename)
         classification=None
         candidates=defaultdict(list)
@@ -1855,9 +1842,7 @@ class ParsingPipeline:
         if ocr_pages:
             # 先报一页"开工"，之后的真实页码由 on_page 逐页推进。
             self.progress(stage="ocr",filename=filename,page=ocr_pages[0].number,total_pages=len(pages))
-        if cached:
-            pass
-        elif hasattr(self.ocr,"analyze_pages"):
+        if hasattr(self.ocr,"analyze_pages"):
             on_page=None
             if getattr(self.ocr,"supports_page_progress",False):
                 def on_page(done,total,number,_filename=filename,_total=len(pages)):
@@ -1877,22 +1862,11 @@ class ParsingPipeline:
                     try: page.blocks=self.ocr.analyze(page)
                     except ParseError as exc:
                         page.errors.append(str(exc)); errors.append(dict(page=page.number,code=str(exc)))
-        if not cached and all(p.blocks and not p.errors for p in pages):
-            try:
-                ocr_cache.store_ocr_pages(dict(schema='normalized-ocr-pages/1',source_sha256=digest,
-                    page_map={str(p.number):p.number for p in pages},pages=[dict(number=p.number,
-                    width=p.width,height=p.height,blocks=[asdict(b) for b in p.blocks],errors=[],
-                    inline_objects=[asdict(b) for b in p.inline_objects],
-                    inline_object_warnings=p.inline_object_warnings) for p in pages]),
-                    provenance={'kind':'pipeline_ocr_or_native','ocr_provider':self.cfg.ocr_provider})
-            except (OSError,ValueError):pass
-        self._ocr_cache_audit=dict(reused=bool(cached),source_sha256=digest,page_count=len(pages),
-            **({'cache_sha256':cached['cache_sha256'],'provenance':cached['provenance']} if cached else {}))
         # Retain the original text before regional/model work. Later task chat
         # must also be able to read clauses that no extracted field referenced.
         ocr_text_pages=[dict(page=page.number,text='\n'.join(block.text for block in page.blocks),
             blocks=[block_source(block,page.number) for block in page.blocks],
-            method='stored_ocr' if cached or page.needs_ocr else 'native_text',
+            method='stored_ocr' if page.needs_ocr else 'native_text',
             issues=list(page.errors)) for page in pages]
         if tcode not in FIELDS and not type_code:
             # Native text / the ordinary OCR pass runs first, even for an unknown
@@ -2123,10 +2097,7 @@ class ParsingPipeline:
             from .rule_fields import RULE_FIELD_SCHEMA_VERSION
             cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
                 item.get('type_code') or guess_type(item['filename']))
-            options=item.get('parsing_options') or {}
-            self._cached_ocr_only=bool(options.get('require_cached_ocr'))
-            fresh_ai=bool(options.get('fresh_ai') or self._cached_ocr_only)
-            record=None if fresh_ai else cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
+            record=cache.load(digest,self.cfg.ocr_provider,self.cfg.vision_model,cache_version)
             # Older/imported incomplete receipts must not lock out the new
             # fallback; valid document caches retain their original keys.
             if record is not None and record.get('document',{}).get('type_code') not in FIELDS:
@@ -2137,8 +2108,6 @@ class ParsingPipeline:
                 _project_document_fields(doc)
             else:
                 doc=self.parse_document(path,item['filename'],item.get('pdf_url'),type_code=item.get('type_code'))
-                doc['ocr_cache']=deepcopy(getattr(self,'_ocr_cache_audit',{}))
-                doc['ai_cache_policy']='fresh' if fresh_ai else 'normal'
                 blocking=[issue for issue in (doc.get('issues') or [])
                           if not (isinstance(issue,dict) and issue.get('code') in _NONFATAL_ERROR_CODES)]
                 if not blocking:
@@ -2188,9 +2157,6 @@ class ParsingPipeline:
                 dict(code='CACHED_VISUAL_REFRESH_FAILED',exception_type=type(exc).__name__))
 
     def parse(self,uploads:list[dict],run_id=None):
-        for item in uploads:
-            if (item.get('parsing_options') or {}).get('require_cached_ocr'):
-                ResultCache(root_dir=self.cfg.result_cache_dir or None).require_ocr_pages(item['path'])
         documents=[];type_seq=defaultdict(int)
         timing=None
         if self._parallel_documents and len(uploads)>1:
