@@ -31,6 +31,7 @@ def run(command, **kwargs):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--commit', required=True)
+    parser.add_argument('--backend-only', action='store_true', help='Switch only API and worker for a backend-only delta')
     parser.add_argument('--preflight-only', action='store_true', help='Validate staged files without migration or service changes')
     args = parser.parse_args()
     assert os.geteuid() == 0, 'ROOT_REQUIRED'
@@ -73,6 +74,8 @@ with engine.connect() as c:
                   'worker': ('backend', interpreter + ' -m app.execution.worker'),
                   'runtime': ('assistant-runtime', '/opt/hbcn/tooling/bun run dist/index.js'),
                   'rag': ('rag-service', str(release / '.venvs/rag-service/bin/python') + ' -m uvicorn app.main:app --host 127.0.0.1 --port 18322 --workers 1 --no-access-log')}
+    if args.backend_only:
+        components = {name: value for name, value in components.items() if name in {'api', 'worker'}}
     units = ['hbcn-' + name + '@preview.service' for name in components]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     backup = Path('/var/backups/hbcn-preview') / (stamp + '-activation-' + args.commit[:12])
@@ -117,6 +120,8 @@ with engine.connect() as c:
         next_link.symlink_to(release, target_is_directory=True)
         os.replace(next_link, current)
         for name in ['runtime', 'rag', 'api', 'worker']:
+            if name not in components:
+                continue
             run(['systemctl', 'start', 'hbcn-' + name + '@preview.service'], timeout=240)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         for url, token in [('http://127.0.0.1:18312/readyz', runtime.get('ASSISTANT_RUNTIME_TOKEN')),
