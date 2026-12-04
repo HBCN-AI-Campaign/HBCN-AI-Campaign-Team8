@@ -106,8 +106,12 @@ def workspace_context(db, session_id: int, user_id: int, run_id: str | None, *, 
     capability = jwt.encode({'aud': 'assistant-workspace', 'session_id': session_id,
                              'user_id': user_id, 'run_id': run.id, 'exp': run.expires_at},
                             settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    from .business_review.review_configuration import read_config
+    config = read_config(task) if task else {}
     return {'url': settings.ASSISTANT_WORKSPACE_URL.rstrip('/') + '/execute', 'token': capability,
             'task_code': task.task_code if task else None, 'business_reader_protocol': 1,
+            'assistant_fill_enabled': config.get('assistant_fill_enabled') is True and task is not None
+                and user.role == models.Role.OPERATOR and task.submitted_by == user.id,
             'files': [{key: item[key] for key in ('id', 'name', 'kind', 'size')} for item in files]}
 
 
@@ -116,7 +120,24 @@ def json_value(value):
 
 
 def execute_operation(db, session, user, run_id: str, operation: dict) -> dict:
+    # The trusted callback is the only place that restores aliases for a write.
+    # Reads leave this boundary as the same case's privacy projection.
+    from .assistant_collaboration import run_task_code
+    from .assistant_service import task_for_user
+    from .business_review.review_configuration import read_config
+    from .privacy.projection import load_projection, project_workspace_result
+    task = task_for_user(db, user, run_task_code(db, run_id, session))
+    if task is not None and read_config(task).get('privacy_enabled') is True:
+        operation = load_projection(run_id, task.task_code).transform(operation, restore=True)
+    result = _execute_operation_raw(db, session, user, run_id, operation)
+    return project_workspace_result(db, session, user, run_id, result)
+
+
+def _execute_operation_raw(db, session, user, run_id: str, operation: dict) -> dict:
     action = operation.get('action')
+    if action in {'fill_case_fields', 'undo_case_fields'}:
+        from .assistant_field_writes import execute_field_write
+        return execute_field_write(db, session, user, run_id, operation)
     if action == 'list_files':
         return {'files': [{key: item[key] for key in ('id', 'name', 'kind', 'size')}
                           for item in file_list(db, session.id)]}

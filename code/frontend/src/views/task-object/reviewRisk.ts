@@ -61,7 +61,9 @@ function evidenceReferencesField(value: unknown, docId: number, fieldKey: string
 }
 
 export function findingReferencesDocument(finding: BusinessReviewFinding, docId: number): boolean {
-  return finding.related_fields?.some(field => field.doc_id === docId)
+  return finding.document_ids?.includes(docId)
+    || finding.subject_scope?.document_ids?.includes(docId)
+    || finding.related_fields?.some(field => field.doc_id === docId)
     || evidenceReferencesDocument(finding.evidence, docId)
     || evidenceReferencesDocument(finding.evidence_refs, docId)
 }

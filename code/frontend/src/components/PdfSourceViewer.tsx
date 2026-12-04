@@ -36,6 +36,7 @@ export interface ViewerDocument {
 }
 
 interface Props {
+  embedded?: boolean
   visible: boolean
   source: FieldSource | null
   title?: string
@@ -62,6 +63,7 @@ function detachDocument(engine: PDFViewer) {
 
 export default function PdfSourceViewer({
   visible,
+  embedded = false,
   source,
   title,
   documents,
@@ -98,7 +100,8 @@ export default function PdfSourceViewer({
   const bbox = !boundBox && textBox && textBox.doc === doc && textBox.page === hitPage && textBox.quote === quote
     ? textBox.bbox : sourceBox
   const validLocator = hasPage && hitPage <= numPages && validBox(bbox)
-  const sourceKey = JSON.stringify([pdfFile, source?.doc_code, hitPage, quote, sourceBox])
+  const sourceKey = JSON.stringify([pdfFile, source?.doc_id, source?.doc_code, source?.field_key,
+    hitPage, quote, sourceBox, anchor?.cell_id, anchor?.text_range])
 
   // The Modal mounts its body when first opened. Initialize only after the
   // absolute scroll container exists, and release the viewer's observers on close.
@@ -174,7 +177,10 @@ export default function PdfSourceViewer({
     const { engine, events } = viewer
     let active = true
     positionedRef.current = null
-    const onPagesInit = () => setReadyDoc(doc)
+    const onPagesInit = () => {
+      engine.currentScaleValue = 'page-width'
+      setReadyDoc(doc)
+    }
     const onPageChanging = ({ pageNumber }: { pageNumber: number }) => setCurPage(pageNumber)
     events.on('pagesinit', onPagesInit)
     events.on('pagechanging', onPageChanging)
@@ -291,18 +297,11 @@ export default function PdfSourceViewer({
     onSelectDocument?.(index)
   }
 
-  return (
-    <Modal
-      open={visible}
-      title={title || '查看原文'}
-      width={sidePanel ? 'min(1400px, 96vw)' : 820}
-      style={{ top: '4vh' }}
-      footer={null}
-      onCancel={onClose}
-      destroyOnHidden
-    >
+  const content = <>
       {!validLocator && <div style={{ marginBottom: 10, color: '#64748b' }}>
-        {Number.isInteger(source?.page) && (source?.page ?? 0) > 0
+        {hasPage && doc && hitPage > numPages
+          ? `引用页码 ${hitPage} 超出原件 ${numPages} 页，已打开第 ${target} 页，未显示引用框。`
+          : hasPage
           ? `已打开原文第 ${hitPage} 页，当前引用暂无精确框选位置。`
           : '已打开原件，当前引用未记录具体页码。'}
       </div>}
@@ -362,6 +361,11 @@ export default function PdfSourceViewer({
         </div>
       </div>
 
+      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }} aria-label="原件缩放">
+        <Button size="small" aria-label="缩小" disabled={!ready} onClick={() => { if (viewer) viewer.engine.currentScale = Math.max(0.25, viewer.engine.currentScale / 1.2) }}>缩小</Button>
+        <Button size="small" disabled={!ready} onClick={() => { if (viewer) viewer.engine.currentScaleValue = 'page-width' }}>适合宽度</Button>
+        <Button size="small" aria-label="放大" disabled={!ready} onClick={() => { if (viewer) viewer.engine.currentScale = Math.min(4, viewer.engine.currentScale * 1.2) }}>放大</Button>
+      </div>
       <div className={sidePanel ? 'pdf-evidence-comparison' : undefined}>
       <Spin spinning={loading}>
         {error || !pdfFile ? (
@@ -390,6 +394,8 @@ export default function PdfSourceViewer({
       </Spin>
       {sidePanel && <aside className="pdf-evidence-text" aria-label="原文识别值与候选">{sidePanel}</aside>}
       </div>
-    </Modal>
-  )
+    </>
+  if (embedded) return visible ? <section className="pdf-source-embedded" aria-label="原文与识别同屏核对">{content}</section> : null
+  return <Modal open={visible} title={title || '查看原文'} width={sidePanel ? 'min(1400px, 96vw)' : 820}
+    style={{ top: '4vh' }} footer={null} onCancel={onClose} destroyOnHidden>{content}</Modal>
 }

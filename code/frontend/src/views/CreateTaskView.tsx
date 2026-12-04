@@ -41,6 +41,10 @@ import { ValueText } from '@/parsing/ValueText'
 import { createUploadId } from '@/parsing/uploadId'
 import { DocumentTypeChoices, typeSelectionPayload, typeSelectionsValid, type TypeSelections } from '@/parsing/DocumentTypeChoices'
 import './CreateTaskView.css'
+import RuleSetSelector from '@/review-config/RuleSetSelector'
+import ReviewOptions from '@/review-config/ReviewOptions'
+import { defaultReviewConfig, isGuaranteeSet } from '@/review-config/types'
+import type { RuleSet } from '@/review-config/types'
 
 interface TaskForm {
   customer_no: string | null
@@ -51,6 +55,7 @@ interface TaskForm {
 }
 
 const emptyCaseInput = {
+  ...defaultReviewConfig,
   customer_no: '', customer_name_zh: '', customer_name_en: '', association_confirmation_required: true,
 }
 
@@ -216,6 +221,10 @@ export default function CreateTaskView() {
   const activeRequest = useRef<AbortSignal | null>(null)
   const sessionIsCurrent = (startedToken: string) => mounted.current && useAuthStore.getState().token === startedToken
 
+  const createParams = new URLSearchParams(window.location.search)
+  const restoringRun = isParseRunId(createParams.get('run') ?? '')
+  const selectedGuarantee = !restoringRun && createParams.get('business') === 'guarantee'
+  const initialInput = () => ({ ...emptyCaseInput, rule_set_id: restoringRun || selectedGuarantee ? '' : emptyCaseInput.rule_set_id })
   const [step, setStep] = useState<0 | 1>(0)
   const [fileList, setFileList] = useState<UploadFile[]>([])
   const [typeSelections, setTypeSelections] = useState<TypeSelections>(new Map())
@@ -225,8 +234,12 @@ export default function CreateTaskView() {
   const [parseError, setParseError] = useState('')
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
-  const [caseInput, setCaseInput] = useState(emptyCaseInput)
-  const caseReady = Boolean(caseInput.customer_no.trim() && caseInput.customer_name_zh.trim() && caseInput.customer_name_en.trim())
+  const [caseInput, setCaseInput] = useState(initialInput)
+  const [ruleSets, setRuleSets] = useState<RuleSet[]>([])
+  const isGuarantee = isGuaranteeSet(caseInput.rule_set_id, caseInput.review_kind)
+  // Enable only when the matching backend change is actually loaded.
+  const optionalGuaranteeCustomer = isGuarantee
+  const caseReady = optionalGuaranteeCustomer || Boolean(caseInput.customer_no.trim() && caseInput.customer_name_zh.trim() && caseInput.customer_name_en.trim())
   const currentCaseInput = () => ({ ...caseInput, customer_no: caseInput.customer_no.trim(),
     customer_name_zh: caseInput.customer_name_zh.trim(), customer_name_en: caseInput.customer_name_en.trim() })
 
@@ -264,7 +277,7 @@ export default function CreateTaskView() {
     setParsing(false)
     setCreating(false)
     setParseError('')
-    setCaseInput(emptyCaseInput)
+    setCaseInput(initialInput())
     customerSearch.current += 1
     setCustOptions([])
     setCustSearching(false)
@@ -328,6 +341,9 @@ export default function CreateTaskView() {
         } else {
           const restored = { ...result, parse_run_id: result.parse_run_id ?? runId }
           ensureParsedDocuments(restored)
+          const config = restored.review_config
+          setCaseInput(previous => ({ ...previous, rule_set_id: config?.rule_set_id ?? '',
+            assistant_fill_enabled: config?.assistant_fill_enabled ?? false, privacy_enabled: config?.privacy_enabled ?? false }))
           openFieldReview(restored)
         }
       } catch (error) {
@@ -418,6 +434,7 @@ export default function CreateTaskView() {
     if (!sessionIsCurrent(token) || !files.length || creating || parsing
       || activeRequest.current === waiting.current.signal) return
     if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
+    if (!ruleSets.some(item => item.id === caseInput.rule_set_id)) { message.info('请先选择可用的审核业务'); return }
     if (!typeSelectionsValid(typeSelections)) { message.info('请补充已选文件类别的依据，或改为自动识别'); return }
     const signal = waiting.current.signal
     activeRequest.current = signal
@@ -427,7 +444,7 @@ export default function CreateTaskView() {
     setParsing(true)
     try {
       const documentTypes = typeSelections.size ? typeSelectionPayload(files, typeSelections) : undefined
-      const types = JSON.stringify(documentTypes ?? [])
+      const types = JSON.stringify([documentTypes ?? [], currentCaseInput()])
       if (!uploadSubmission.current || files.length !== uploadSubmission.current.files.length
         || files.some((file, index) => file !== uploadSubmission.current!.files[index])
         || types !== uploadSubmission.current.types) {
@@ -457,6 +474,7 @@ export default function CreateTaskView() {
     if (!sessionIsCurrent(token) || !parsed || creating || parsing
       || activeRequest.current === waiting.current.signal) return
     if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
+    if (!ruleSets.some(item => item.id === caseInput.rule_set_id)) { message.info('请先选择可用的审核业务'); return }
     if (!parsed.parse_run_id) {
       message.error('解析结果缺少服务端凭据，请重新上传并解析')
       setStep(0)
@@ -471,8 +489,8 @@ export default function CreateTaskView() {
         submission_run_id: parsed.parse_run_id,
         ...currentCaseInput(),
         borrower: taskForm.borrower,
-        drawdown_currency: taskForm.drawdown_currency,
-        drawdown_amount: taskForm.drawdown_amount,
+        drawdown_currency: isGuarantee ? '' : taskForm.drawdown_currency,
+        drawdown_amount: isGuarantee ? null : taskForm.drawdown_amount,
         documents,
       })
       if (signal.aborted || !sessionIsCurrent(token)) return
@@ -639,7 +657,6 @@ export default function CreateTaskView() {
       >
         <div>
           <h2>发起审核任务</h2>
-          <p>填写本次客户信息 → 上传材料 → 自动识别与审核 → 进入审核工作台</p>
         </div>
         <Button icon={<ArrowLeftOutlined />} onClick={goBack}>
           返回工作台
@@ -677,17 +694,30 @@ export default function CreateTaskView() {
         />
       )}
 
+      <Card title="审核业务" className="create-task-business" style={{ marginBottom: 12 }}>
+        <div className="create-task-business-controls">
+          <RuleSetSelector value={caseInput.rule_set_id} business={selectedGuarantee ? 'guarantee' : undefined}
+            disabled={parsing || creating || (step !== 0 && !!caseInput.rule_set_id)}
+            onLoaded={items => { setRuleSets(items); if (selectedGuarantee && !caseInput.rule_set_id && items.length)
+              setCaseInput(previous => previous.rule_set_id ? previous : { ...previous, rule_set_id: items[0].id }) }} onChange={rule_set_id => { setCaseInput(previous => ({ ...previous, rule_set_id })); setTypeSelections(new Map()) }} />
+          {restoringRun && step === 1 && !caseInput.rule_set_id && <Alert type="warning" showIcon message="原解析记录未保存业务类别，请选择本次业务后继续。" />}
+          <Collapse size="small" items={[{ key: 'settings', label: '审核设置', children: <Space direction="vertical">
+          <ReviewOptions value={caseInput} disabled={parsing || creating || step !== 0}
+            onChange={patch => setCaseInput(previous => ({ ...previous, ...patch }))} />
+          <Typography.Text type="secondary">脱敏作用于解析后的审核；当前 OCR 与多模态解析按已配置服务运行。</Typography.Text></Space> }]} />
+        </div>
+      </Card>
       <Card title="本次客户信息" className="create-task-customer" style={{ marginBottom: 16 }}>
         <Form layout="vertical" className="create-task-customer-fields">
-          <Form.Item label="客户号" required>
+          <Form.Item label="客户号" required={!optionalGuaranteeCustomer}>
             <Input aria-label="本次客户号" maxLength={32} value={caseInput.customer_no} disabled={parsing || creating}
               onChange={event => setCaseInput(previous => ({ ...previous, customer_no: event.target.value }))} />
           </Form.Item>
-          <Form.Item label="客户中文名称" required>
+          <Form.Item label="客户中文名称" required={!optionalGuaranteeCustomer}>
             <Input aria-label="本次客户中文名称" maxLength={256} value={caseInput.customer_name_zh} disabled={parsing || creating}
               onChange={event => setCaseInput(previous => ({ ...previous, customer_name_zh: event.target.value }))} />
           </Form.Item>
-          <Form.Item label="客户英文名称" required>
+          <Form.Item label="客户英文名称" required={!optionalGuaranteeCustomer}>
             <Input aria-label="本次客户英文名称" maxLength={256} value={caseInput.customer_name_en} disabled={parsing || creating}
               onChange={event => setCaseInput(previous => ({ ...previous, customer_name_en: event.target.value }))} />
           </Form.Item>
@@ -698,7 +728,9 @@ export default function CreateTaskView() {
           <span>关联完成后自动继续审核</span>
           <Typography.Text type="secondary">默认先查看材料树，确认关联后继续；开启则自动继续。</Typography.Text>
         </Space>
-        <p className="muted">本次输入随任务保存，并与授信函借款人独立核对；识别结果不会覆盖这里的名称。</p>
+        <p className="muted">{isGuarantee
+          ? '本次输入随任务保存，并与材料中的相关主体信息核对；识别结果不会覆盖这里的名称。'
+          : '本次输入随任务保存，并与授信函借款人独立核对；识别结果不会覆盖这里的名称。'}</p>
       </Card>
 
       {/* 步骤 1：上传 */}
@@ -724,7 +756,9 @@ export default function CreateTaskView() {
 
           {!!files.length && <details className="create-task-processing-note">
             <summary>文件类别（可选，默认自动识别）</summary>
-            <DocumentTypeChoices files={files} choices={typeSelections} onChange={setTypeSelections} disabled={parsing || creating} />
+            <DocumentTypeChoices files={files} choices={typeSelections} onChange={setTypeSelections} disabled={parsing || creating}
+              types={ruleSets.find(item => item.id === caseInput.rule_set_id)?.definition.document_types?.length
+                ? ruleSets.find(item => item.id === caseInput.rule_set_id)?.definition.document_types : undefined} />
           </details>}
 
           <details className="create-task-processing-note"><summary>材料处理说明</summary>
@@ -816,6 +850,7 @@ export default function CreateTaskView() {
                 />
               </Form.Item>
               </>}
+              {!!caseInput.rule_set_id && !isGuarantee && <>
               <Form.Item label="提款币种">
                 <Input
                   style={{ width: 110 }}
@@ -837,6 +872,7 @@ export default function CreateTaskView() {
                   onChange={(v) => setTaskForm((s) => ({ ...s, drawdown_amount: v }))}
                 />
               </Form.Item>
+              </>}
             </Form>
           </Card>
 

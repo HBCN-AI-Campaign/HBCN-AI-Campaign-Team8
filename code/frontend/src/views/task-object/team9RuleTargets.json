@@ -1,0 +1,1067 @@
+{
+  "guarantee_corporate|cgt_guarantee_required|1|aff34789baa83569a41e4c144927fe4666bdfad6f7599f12cd553d4e0ab67894": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_resolution_required|1|efdb3e5f174f72c96f50c490ed670184406495daed9dbe66b9d227d76ca0a704": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_articles_required|1|503d6b453c60210e0b16626773e7936907b029dcad4cfe1a6a361e6f17c56478": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_incorporation_required|1|1dff380fe3e255dd6ee6f7b19b9cd3e6dab986cd1d57bc0064bfcd40d34a97bd": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_rm_required|1|2c00293b3a5881e3b1a32b03be627419027bb07fcbc7280cd431e7523a50ce03": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_legal_required|1|e1556b4c42ea3cfba1386684cb7fd4a8112deb663f0fb35329f581246383b768": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_waiver_required|1|f0df59b5615e09ab6418e685f4a11ed29ae258843b04bb0cd2f978d1268f329f": {
+    "id": "cgt_waiver",
+    "taxonomyId": "cgt_waiver",
+    "label": "法律意见豁免批准"
+  },
+  "guarantee_corporate|cgt_lawyer_confirmation_required|1|665a080e172a0c735b4f7865edd89a3e393868239ae089f822e05d0713d563da": {
+    "id": "cgt_lawyer_confirmation",
+    "taxonomyId": "cgt_lawyer_confirmation",
+    "label": "律师意见／邮件确认"
+  },
+  "guarantee_corporate|cgt_translation_required|1|c3a96444c075c0d7641d7ad3171bb5fc6ba27f4397c9a52632e2b638f9e40554": {
+    "id": "cgt_translation",
+    "taxonomyId": "cgt_translation",
+    "label": "中文版本／翻译"
+  },
+  "guarantee_corporate|cgt_field_4_required|1|9de7fd9a7cf5a55468e44be0639b4e6269d3cec90a8ce613a90b1cabb20cc4de": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_5_required|1|c3ddea85490200d6f5478da28fa7cfaaedb49b406d216a69f9a7f2e731c146d6": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_6_required|1|1da027bfbe4c6b0f0098ac221af52c82d2df5856d5de216c7eae08bd83909322": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_7_required|1|9c8a945f9afb6b7d95c5e009b7b56ecb718e009aa606659ecbd4f60a02d3596a": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_8_required|1|72c1c1d053e046ac23841a5484fcc768e10a8938691048ca45ea983dac5cba77": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_9_required|1|4535c4a0df1bae21748ce2de6cc92c91e33f07b19eff8fd72a3bf7d18141ae1f": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_10_required|1|c7efe29f8b07e81242375a30f65a06c7e2fa889a883a6baf9c0e46a194e0f881": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_11_required|1|d92701a722437a1152c2e279fe5c7f1e4d0eded272c57e26c019e7f49ff609fe": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_13_required|1|00a40cf85c4c34b8a556084789cf31d739ad2ce9231b25c4be74ad2cc8e8ea6a": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_14_required|1|657ee582f7fd29d0cbbfb96ef45ccb359780e7468935c791a479360bd8a90ab3": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_16_required|1|c8d613292d4c5ef24c262c1498d2f1a10e33a80ee69149780ecb81a716eb1b56": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_17_required|1|a09a6b041aed9f45e734a20267c13a8dd8b04ebdf363e48804adee933c825601": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_18_required|1|4073863fb8d93ff114ed8e0848fc4a3a1a244e761346fdb82325583e85939510": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_19_required|1|6ee98424d4196957921fd5c4ed6372797afde041a444e18f08c80f000613fefd": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_21_required|1|cd2e70556b0d1bf0927cb223d69425f9eb563f8748d48ce3a59caab36eebd3b9": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_22_required|1|99850430ea61796c0d009a4c878b71c32abfc6f315d0ff5127dd38229b6a42aa": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_23_required|1|b3a6d65f720ac0deea0089f81cd1f8d6241ddaf35e7c69c05cc8261097dc6c58": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_field_24_required|1|a56217dde9ee7a4f673ad26cee387da7561c4f21d4770dd506c68113489b2f66": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_field_25_required|1|f9e92dbe54483acfc63d6be42900c35d53d3c7ccd6332789b382f974d77c1970": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_field_26_required|1|b7aeb71dcf0dd2ee02895aae23d1e562e3126c999c79ab4fc52021129a07426d": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_field_27_required|1|2678159df421bfd04bac67293c6d24030dc352b1aebf3e08275e1f8ea22dce01": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_field_28_required|1|0ed6551d61c505c4799a07cdf7a2e7a640a1d833edd6e4b1aedd38dd185ee0f7": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_field_29_required|1|14ffb50ba80790e98c4c345b91f3d53452d4f5cbb9d02917d0defdcacb7e624a": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_field_32_required|1|ff0cf11a16423cdfa5720cce33daae421a5e8f3503535d637a06fa0196d8d99b": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_33_required|1|1d686915547ba9909ca05dc7ee1b0a442ed0e4af36de78715e0f2de9327dcfdc": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_34_required|1|1807f780372f354d02cd6953527a159de89fb706205b267d9e5125b3c8063dcc": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_35_required|1|2a6e8b628ab91dc9a513d424606b4328bf1b2eefe524538385415422f68c5a55": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_36_required|1|7fa8e882e9d818508806aa351aa0cd60645ab6af96c5f138f5a3e705475bd294": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_37_required|1|43327361467f1b0e8a21a72b9e04c9a3ed8f84ec5065e7b2612879acca93b607": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_38_required|1|83a4fda3b95ea4f508920a0f46e038dd91fcf41b4ca3134acb30341ae0445101": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_field_41_required|1|29cadefe1a9bd351dd3fd24d33efee5f15bd9e5d3e0af2e7f7b49a87c0729bcb": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_42_required|1|6fdfded574556feaaed864561d7096b7ba5e2525643782e3a42569838e1d05c7": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_43_required|1|424264d329f80c2633cd4b3bec0a33a75b9678b52d1fa35d7221a2c8652025b1": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_44_required|1|1fb86b79e19472c48beeb6efc388283e643be2f28bbe391bcebf72f7b7836380": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_45_required|1|5613229876885d6866267e928c0d46fb1b3b3d44844d1d750bdfed38ce9eb291": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_46_required|1|baca111e79194eb999233cd4da3aaa6c3e13798bc3b5325273c67f26d6a397d6": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_47_required|1|a3d7975942a443c590e49224b128de770f94e0ca80fc42e8e7bea4908c5191af": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_48_required|1|2025efe786c2e7e54a8ea746c024ce882314dfde5c48f79da6d9458398bb8717": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_field_49_required|1|70ddcbdeb702eda95e371c8a70a3528bf2ddd63ff4513c9e151caa995eba244c": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_50_required|1|a7e31c4556dd6f074155e9ab73ac959585be6a04cfb9552e0526fdbca9c48663": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_52_required|1|e911de7290458cf3ebd7676c956ff7b1213f7463dd1080896af7abae422e4abc": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_53_required|1|da6cc550a8683ca441defe8c2ac70ecab4307419de2ff697e907a7e1964b0979": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_54_required|1|bfbf19a02171ffeecb6fedff08eb51ea3f5fbafd0f8cca14d30776eef12f46fb": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_55_required|1|ef83841f044b69146b00e5ed0de4a2de63aca273c14890892707ad61df6151e6": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_57_required|1|22ada564e174bb8f271dda457e6286dbe9005451e030066ebbfe69cbf07b377a": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_58_required|1|f22379571ed88ddd85768a74da53b6d6c9306ca0b4d2e0b0064d96a8fd8d3f5e": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_59_required|1|43a081f68789909448c12d0f70dc9c6527eb67f81f192b7b40d715018f648bd0": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_field_60_required|1|2f17edbc15e8cd9bd8433ef562cf5e8d3f116ea5f4f64a2569b7a07fbb006eea": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_field_61_required|1|47857a9426ede37205ee22322a7a97b81643d0db25c992332c5abec61b6f4018": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_field_62_required|1|ab82a789f528887d88ed95505c6da8c75d4bfe712bb21bf866e0b32f549c2953": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_field_63_required|1|3c6fd1b625c5dc2fddfc7cabcddb9821039716a8e7883a238311c97fe496a894": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_field_64_required|1|19078951a12c466b8d6780b72ff7725fcf19a8c1bbee99e1243c4ab748c4825d": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_bank_4|1|c1012bd12be1742dbdbc7c39a5ac3b90d280918c079369aacafc229062f09425": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_5|1|45cb29800673001ca7c174dd809911f87ded62ca931364138255b1923b4fb872": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_6|1|09adf2a5f9a9336240e714135bb0dc8539d1e3785364b08d1e3b9f02be35d813": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_7|1|787995910fcb0e50d37045fe747bb5957539ad844db921208a9b56749ab60b81": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_8|1|7ed770e46245d3fb464a280cb568830658e543320c8c27e68874f69a54cf32c4": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_9|1|b58edbd27edcb6dca7f05979e87cb8d271830ba24446561107680619cb311299": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_10|1|97a4ce76c0654b3b348dcd9bf9d304260f3179d13a09ce96c280e21dedb3e497": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_11|1|47b12904a15c75029f0c602ae950cb178484f8cd3d9ba8b6f4310732598a745d": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_12|1|34093f280b65e0de67048a86475f48d247fe5c3995e309d5cd6d6298d0a2a667": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_13|1|58058c72c15ccb84c9195c0e0f2594d0970ac89b5b25e6fc3a218dd16c370714": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_14|1|8aeba37e29c4ee8211479e742a44a5ac82a1e32b738177dbc761f8f8de87b98d": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_15|1|6c8be425c048d196450d2122418c22079ce750842916b34f1bbf5861b9ecb8ad": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_16|1|00120ca299e379d66b11b683d5b4bc19b25fa68b850bb9856b635a72950caa01": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_17|1|c4364b2b84a39891b0e0fb4b4e230eb4b3af06dc1c338ab4e7451218ee3710d6": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_18|1|8c1130f5a366eb7ce75eb9c537922b7bbe0fd7a2c27aa0b3e7f02a61bf343e11": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_19|1|494fdfae292e8eb23c085dd5409b359e0d0838ace906025ae1ae74b3c22e8cfb": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_20|1|c9a6fdf8cf42167357eb165d1acea5c0db0006061c92a2becc51d07f3d16cba8": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_21|1|6ac146d5db27e182dca931f7af8c1487cef70f629cac5b930caa02b85f821320": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_22|1|a07b71e9d168f123cb896ce5a6c7d93c923a29b7850aaca18849c868b2c633f5": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_23|1|9dcf1b338db07372a9bf86d7588a9b6f5bcaf2ed5f67b3422075afe943d6db67": {
+    "id": "cgt_guarantee",
+    "taxonomyId": "cgt_guarantee",
+    "label": "公司保证书"
+  },
+  "guarantee_corporate|cgt_bank_27|1|e0ac3302d4a7f81c84fa7cccca7a4f5ef2198c837affc346331d91e191adafa2": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_28|1|8f6e069e3c982df2f81ac6ca86a9c0093a249daba58758761893741f8f4d73cc": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_29|1|0f2cd6933b6d961dca83ff17185191a207e9e7a647b280ca8bd9f7cbcb714ddc": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_30|1|122ca7d1017448d01ec3f8b0a20c6fe9046c6adb38486e52a5fa46c5677e0beb": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_31|1|c9a2575e4aeb36142a039367c65e2138d97b1b56d58e32929ee1fc7342c0836a": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_32|1|d4b6876bb32dc13f0c84e21f6a13476ac3523c486ea944a911bd870af032c443": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_33|1|ffec5fea5a77dd7d47a6cb5377a2c8c65dc7679b6b0280fad661285a85bce26d": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_34|1|fd248004a9aea6be065fcc7213bfa285be1e13fdac8b3c7cb2565f0572011dba": {
+    "id": "cgt_resolution",
+    "taxonomyId": "cgt_resolution",
+    "label": "董事会／股东会决议"
+  },
+  "guarantee_corporate|cgt_bank_37|1|5b3ec73b680fddaea0d485ac469ef845fd54fb1f701da3fde63c1ecee3844f42": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_bank_38|1|269e433898911b02df3ccff7eac760dfe4cac33f2251a1533fa62537f33e57bd": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_bank_39|1|558d695dc731137a4cae9ce8136f7c9a0cc8ce10477df3f82707edd258ada130": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_bank_42|1|d95e72d26ea9122b5cd7f0a7a093571967f19f000feb2dffb7e99f240d32e4fe": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_43|1|7accc61befffd36a5838d04e367edd617def047f7cae3f0a68456afd023c0cf4": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_44|1|768258c780859c4794485d1cb1ac2d9ee81f484251b17bfb9e8468b5e3c79a64": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_45|1|4edc43e5fae2292cf81faf5ddfc79e5737a7f64b98adc69b10c1337caf04559c": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_46|1|66c19d91f8a9dedd5b56fc5ba4c1835a6c6ee6cceb12b1c74c2a1bd00c89e5c4": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_47|1|9c592e02d947060e324586f65bd69b74a701359d9a54e511170a11ade9a2b31a": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_48|1|e414b250da0ea76f77237d35c5eb121edc547989141e0971c904814fcee56125": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_49|1|87641da2d18fe08956aafa4031af3bace0ba80d6c6054418ea994b330611a9a1": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_bank_52|1|321c25165b6526c9e88c1c5eeb13c6123d9f9ca26a8ed8d662a296e2870e919c": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_bank_53|1|aa73c33d5d27399f2a4e593aa4406c65955dff3714a75df327ad0f525197c6f2": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_bank_54|1|08a9fd0da2db522d2c9d867836ac101dea81c09c66212b27b1e740731362de4c": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_bank_55|1|b4280e63469614ab1fd9151fd974bd283bd2bb88b2a390ea5132f4ab5ad30377": {
+    "id": "cgt_annual",
+    "taxonomyId": "cgt_annual",
+    "label": "周年申报表"
+  },
+  "guarantee_corporate|cgt_bank_59|1|39c3d5b708e0d991dac6009f1b9fd4d5c15c4ba953a3b7a38ec0401558e06d3e": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_bank_60|1|31321af447abc3dfb313935f238261a010e994cc63586aa3b4ba3ebf6ec22757": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_bank_61|1|b8568ee4602cd02f604f550bf7ff5085f7d370df5a935defaeb5b0c0aa87df4f": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_bank_62|1|21b851d38b5d97b1939a7eab424ada367e7fe1a80ee67df2f5dc531539cfe016": {
+    "id": "cgt_change",
+    "taxonomyId": "cgt_change",
+    "label": "董事及秘书变更通知"
+  },
+  "guarantee_corporate|cgt_bank_65|1|ebd781197cbed6f46fda12d5e370f41f1d94edc23660f1e0fa4f893ebb46f237": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_bank_66|1|68569ee3094a7b387df7867db3e378bab769edbe032c0319a10010072009dd8f": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_bank_67|1|eb196ca18397f83b79a2ccf90910eed3217fd5d1ce2e593c0e6e75bd5b4ec63d": {
+    "id": "cgt_incorporation",
+    "taxonomyId": "cgt_incorporation",
+    "label": "公司注册证明书"
+  },
+  "guarantee_corporate|cgt_bank_70|1|1c380d839dabfe48ae06aa6835f03da91da9dc67dd322aca6637de1e444ba8c2": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_bank_71|1|e4457da4212343673e492042678a62137bae78f10598c8d40b993147c610f422": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_bank_72|1|d9bbb54bc97c912dc5fc44e1c7e478b7af7f78baada1941214206a3ca1fe2707": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_articles_resolution_review|1|aa3820db7053e71b51beb7efac1a4527abcd10bb0e71c515c0e8f842db2577d2": {
+    "id": "cgt_articles",
+    "taxonomyId": "cgt_articles",
+    "label": "公司章程及修正案"
+  },
+  "guarantee_corporate|cgt_rm_date|1|e3477b23ac84f619d39d236f9b4ebbd691bc1de32a2c05102f9ea7b99204eaee": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_rm_option_single|1|0a4a4e3b4d4e1a341440d02eb72f47c8bd3ed92e67e27268292f4bca7262c056": {
+    "id": "cgt_rm",
+    "taxonomyId": "cgt_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_corporate|cgt_legal_checklist_1_review|1|7860b24ad262ba02a633698bee7b9a56cab9a93f49517e581e2fe0fee85c65f2": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_2_review|1|be4c4a01ec909bef745a66ab6ab093e8298ec1d367858df0c4152b1e05aedbf0": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_3_review|1|1442a695c3445165ec3be871de7556c9778be12214e3528cbf2dc588a61e3bcd": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_4_review|1|c6758e71a8a12c83109f235f6c8428dd5742c18d67560ebc105578ff5916a03d": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_5_review|1|6cfb61a45b69b021db3a24bca1e08eab57215d6051dca31f7dcff280aa5f41dc": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_6_review|1|b71835c82af1161681e5d3ccc091c63ac140edb5e7e93fa7d25cce28aa233228": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_7_review|1|853dfe44a5da5923f5448f0beb16f89f6e9afbb6f109515201eacd74faa45ac2": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_8_review|1|d75ee6024244fd7a5b81a60652c5a86c6b21ff223136c91fc2582d6f4cffddf0": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_9_review|1|b12de9e75b7924a8cda4481c5d35e58584a6d663724ad2d1172f1f2d1fc93cbd": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_10_review|1|f5f99ba17d9aac6c122b4d3445ad59cd151f4b03051e8228dd0dd39c9ef95fc4": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_11_review|1|297c3bae7478edfd3473569c3e0e46175dd6fd172d5fafdb6d653be9aa189bae": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_12_review|1|b0421a469061483ad7bb7feb17406cf5d7e7982670c46053de61ae4628fd4108": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_13_review|1|b6be2fd52536ec4dfe685d5bcdb4568170f13978108b011901c17e1c76c4dbb1": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_14_review|1|302447542b2171a44c34e592b784c42c1527246644680e21a278f59f664b2d7b": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_15_review|1|7989dc6279b568edc5f09dbc21e807e50308211370e299b990ed1454554e294c": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_16_review|1|74b46f77ff63d58d1f32487075cb17cf06460f521fbe2f94d5645a6f17748d6d": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_17_review|1|89f77e01bba89bdbdc4efc82094d876b1cad43d4cd13d4746269510d696883db": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_18_review|1|59c614e1ad95299e2b4bc8b8b3fa70c9ce660d63dfd68eb493b5baa79cb4ada4": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_19_review|1|be8acb825dda85966a926f6f64dd938443fc16bd7ceb0a65a29bd9d66364cc9d": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_20_review|1|1253dd8a25b61b39afdc49c62b76a28e452c84168e518f7dcac360ae5d9edaad": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_21_review|1|5fe51b674bb33f83107045618d36e9136958c6d9f44bb1b0d4eff502713316f2": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_22_review|1|6bccf4c8199f081e0df463311653f204d62a3dd0caef3681d8c15f3adf2426ea": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_corporate|cgt_legal_checklist_23_review|1|1b35ed0c8bc03ff3e2166f82a8a2e47dce693cf4651122bfc24525f15b1f15b8": {
+    "id": "cgt_legal",
+    "taxonomyId": "cgt_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_guarantee_required|1|89b7285391658afea37886cf8fd593edb12f434a0f1ea623d13768ea57687edc": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_note_required|1|a87b379ebd4513a37dbba35550932d395e53084b7fa45385d98241798c525976": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_authorization_required|1|a2f6cfa08778a6db903197e1557a7d1eae243c2c5e7639730f467a4388b8ce0b": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_identity_required|1|69a398378ed63d32f836e9574aea1e0e53a61dcea2b76bf9a2dbcb925ca4656b": {
+    "id": "pg_identity",
+    "taxonomyId": "pg_identity",
+    "label": "担保人身份证明"
+  },
+  "guarantee_personal|pg_translation_required|1|ca229c5ce33918aaba6653bec90ea235298222bb1d025059145773de90575497": {
+    "id": "pg_translation",
+    "taxonomyId": "pg_translation",
+    "label": "中文版本"
+  },
+  "guarantee_personal|pg_legal_required|1|dcd95250079c8d0308697d393fa0dda307bf57d68e0ce15a42c0fe86f4f7315f": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_rm_required|1|68b32bfab5708ece24ce6a21746d169af119f36f981c06437756679b50baf350": {
+    "id": "pg_rm",
+    "taxonomyId": "pg_rm",
+    "label": "环球客户经理证明"
+  },
+  "guarantee_personal|pg_waiver_required|1|d904f3df73335022ef481350d165e77d40367d4928ea93b58f8eb036c0db11db": {
+    "id": "pg_waiver",
+    "taxonomyId": "pg_waiver",
+    "label": "法律意见豁免批准"
+  },
+  "guarantee_personal|pg_field_4_required|1|e0df024dc750fa42ae9a389cc7a14b7d588bab165b1297c79d70fe0b249f3e26": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_5_required|1|a5bea347e09ec1c756774ed23b82d6b854d4cbc675c667794ca5c68f8d1722fa": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_6_required|1|c7a4d3d830bfdccc3d781f3ac17bfb9222b6c4e399de4ffd53a379a9ce6f3473": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_8_required|1|33f799a5b77bbc93b8be9df6b2244f8904f994f1e615ab01445f5eba9536b4c5": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_9_required|1|a57896ede232134dd89b0d14fae1c1220867866c3052bea7fc0ff3f841fbf809": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_10_required|1|2c2863b5297a6cb2419912434f0292e816740adf9e86a46e88c395c2d33018ac": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_13_required|1|374a588c1c7b5bf4eb33bddf1d7ac36b5db772f665acbf06853010da13708958": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_14_required|1|8382b1922b12578a17574cfa4225a9c55b402ebbe35ee3d8deb003bc308a1273": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_15_required|1|8f0b25502768e4ee8d9d1f7171470d9a328e7abdbb4aad60ea93f240e054fd98": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_field_17_required|1|447176f53f43191106354dcc66bdc00dcef67dc5beca79a6a8ef5c6d579675e1": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_field_18_required|1|b3abc9f01784cebc025c97061780719b71ea5cd5bead001be3a5fc39593ff682": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_field_21_required|1|5e0670fdeaac034287b049a86984ca83c99aa04d60f6c56ade8fde47269f70a0": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_field_23_required|1|6cc9404f131fb21476ed539fe6eb47e33c16793852539686520ed3311760d89d": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_field_24_required|1|84c79f82577f3fe5891c3c636c97982cae097498fcfa51793fb944a5cca6f758": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_field_26_required|1|3a094fdd232545669c50aa7542f47a608f468bc8048101b1395bea26ddb3515e": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_27_required|1|0645366b9d02b5fe59762bde69651dcc0ffad8a474f8fde5ebd018edeb29ddf4": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_28_required|1|fd52d87e6b9baa98294d5671a705c9916710ef8f6d39f98c26e700d43b9a811e": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_29_required|1|6e0d751d7159a1997bbb9c18d07f2bc42a02799a7ad04113a85c6f5d40578e53": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_31_required|1|0a2a18d954b322e95b9457d8f104ffd0c4b956c7c92c2540dfbf437d254428d2": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_32_required|1|43afabf519bf210f47268fabfd497b045c869bd9f33b8c41f1fba28ba273ffc0": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_33_required|1|83f6d7164b91b5014da764fed97e657426dd517cd1fd1d1c53d41094114c37cf": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_34_required|1|a6ad10a00d99722f9c6a572d7fc6dd30265ad4caa4d5e5b06c6d4d24287e78a8": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_field_39_required|1|954eec8a653c3954114dcc4c81b83971b22cd0bd3b0500a37d1d8a125ecdee28": {
+    "id": "pg_identity",
+    "taxonomyId": "pg_identity",
+    "label": "担保人身份证明"
+  },
+  "guarantee_personal|pg_field_40_required|1|56d5faa15844d0ebb55c90812e6dc73f0ab540193dba50b42971f513b4cd60a4": {
+    "id": "pg_identity",
+    "taxonomyId": "pg_identity",
+    "label": "担保人身份证明"
+  },
+  "guarantee_personal|pg_bank_4|1|4000e1fab1372aaa259e89cd71588b57a50eae0802d6e66513fcac4804a4564b": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_5|1|815a2dbbafed95495ca6980af7bc14e95a085f2820a2cdac820fd09716ddc213": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_6|1|4599f3ad1dfa3449fc48b3b554fafda2cb2232a3f5a34d5e0bbf562a2bf1dcc3": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_8|1|92a968416e603d267878c2ba7e08d1cff981e48a4b4e637cf5e68d171532f8b7": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_9|1|56fe1558f8db043dc961548ba859d108de99fb67d92198d5f2f4d2df27bfdfa8": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_10|1|7ab6fa00135da6e8b7b2ee5a9315893287f5ee6e531dfc6462559271b957e41a": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_12|1|1593035606dadf2e5a84ce794178f8536c5f2c4a2aae69786fbb309c9540a304": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_13|1|ddc7994dcb66d939ef08b717ebd72a71b1f81580451ceb7bc06d6d982e27b0c4": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_14|1|a475899624d7cf244de0b9efa434ec96fa04f58267cf91f0dffe2107522f1f08": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_15|1|7fad379361319f74780c1ab31803718b9dbbda4d4a2c79a0be73d0dd45b645a8": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_16|1|cce58bfbe0f9aa529d56fd2b1e428f9078828018945bb0175bfa98c61755dcdd": {
+    "id": "pg_guarantee",
+    "taxonomyId": "pg_guarantee",
+    "label": "个人保证书"
+  },
+  "guarantee_personal|pg_bank_19|1|9a5cd7fffc14c77865f13361eb17bf81d2db47977ad4c63ab13497154c9cd903": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_20|1|cab4d5bf2fc067aa05b08a66524d76a476f446920a3dc3c8e55b90e01d415dee": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_21|1|78be07db589f0fe8d19f0eac64054d07d5740a53f1c58c0402ab85ec0e7f3f99": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_22|1|45c18220c7d098d5de8da707bb917958368032f03e0b7704f9d58ffbb838fc83": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_23|1|4f812155db824cd4d8ae481b7a33a9d1f7c0c2c3604bea538eac52513a6793a6": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_24|1|cfdeddb4156b640178186781fdd9943407e7af3ceda306063e7b44d95b84163d": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_25|1|a25bfa459a14bd4d17d00b93c434298a084d883586b5b4052666c78a7a64de34": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_26|1|4eb47b890a6f5993eb9caf0f293f78acfc0e562cb5e18a19c3df5dc8b83109d0": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_bank_29|1|d0e0bd54a489787b0b81bd328b747e8c328e61694302e636f87e39e748c108c0": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_30|1|4ad788d72d268bc6482a9da2a28a122ac4850a616bbd10047a40b990574fff2a": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_31|1|8a5b74385db478ab31e717ee8ce14ee992e93ee4b360f55db9ad8cd9456510f3": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_32|1|24e7a81095132e37dbceb4881e4a5436e79738423252d4a3bd7ffbb6ca31aa25": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_33|1|9cc0a1875d13e5bb1ba3047e594c764f6c3047e6d09402bba97a04789eb528e2": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_34|1|8093a94a2bb2d10e5517719c0d0b166a8c9a5d46c53c26fe475b53aabd71ae21": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_35|1|679567e3635ff2c74b96fbdb823fe82fe585498573b1ee647782f35e2d30f4b2": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_36|1|ee1e2a0e4965acac97718279c4927e24a3dc3d63e0930a22f1711bb956de4672": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_37|1|86cd7120fdc4c0bcbea6436cc35733a7693bcd991a9e1b139fe1f55dbb54ca04": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_38|1|759a8c44f4f1a8b8e6d63ffc0ebe2f2cf76c8d1d8a4e8d87e00b44e81b04f893": {
+    "id": "pg_authorization",
+    "taxonomyId": "pg_authorization",
+    "label": "授权补全本票"
+  },
+  "guarantee_personal|pg_bank_41|1|9d3487a22b726fe59143f227c622acdd51a86316173f1c27ab0ca6884e9676f8": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_bank_42|1|321204b0ce6105aeb90ab00ab06f256afd90b3acb34461fccd98534d5d68f26f": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_bank_43|1|598b35262a3ad3cbb27778c1068ec5cd7c14db4fcb735886b2de340b59444ee2": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_bank_47|1|172d589d9132d79b532306ae712f7c8a7ede024de02968b77ddc61f450d8603a": {
+    "id": "pg_identity",
+    "taxonomyId": "pg_identity",
+    "label": "担保人身份证明"
+  },
+  "guarantee_personal|pg_bank_48|1|26a6297da05690fde73aecb30b9855c1df1d9740369145223dd908adaa3adffa": {
+    "id": "pg_identity",
+    "taxonomyId": "pg_identity",
+    "label": "担保人身份证明"
+  },
+  "guarantee_personal|pg_note_amount_ceiling|1|b03f0d93362ed9e3c269a5e9f51f3b3fb72c805150e2285013cc84a395399849": {
+    "id": "pg_note",
+    "taxonomyId": "pg_note",
+    "label": "本票"
+  },
+  "guarantee_personal|pg_legal_intro_1_review|1|b179e41f330ccaa109d590ac4efe03c3953bb51b14dc50c1a4d1d398809d85a2": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_legal_intro_2_review|1|7e9a387d3c4562ac949be2921ab6e9a7c624ac3d322fdb542061a75dcaaa531b": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_legal_intro_3_review|1|536244fba4c28e2e02037d3a67882c044666126fdbc4942498256e2538e46713": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_legal_intro_4_review|1|647ef853bd1db8847c2611facaf52e4dd12e06dc0e022d04b5d0fc6e7d979237": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_legal_intro_5_review|1|4ff09d8106f84b6257cbd5e87570e374ce3477278cf5b7d218d21efdbe21cc9c": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  },
+  "guarantee_personal|pg_legal_intro_6_review|1|f7fa04229b1efecd9229f08fdb45039cd6e05ed65318acee486a13932c48fa59": {
+    "id": "pg_legal",
+    "taxonomyId": "pg_legal",
+    "label": "法律意见书"
+  }
+}

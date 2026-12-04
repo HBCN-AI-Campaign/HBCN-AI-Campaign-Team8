@@ -20,7 +20,7 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: localStorage.getItem(authStorageKey('token')) || '',
   role: (localStorage.getItem(authStorageKey('role')) as Role) || '',
-  displayName: accountDisplayName(localStorage.getItem(authStorageKey('displayName')) || ''),
+  displayName: accountDisplayName(localStorage.getItem(authStorageKey('displayName')) || '', localStorage.getItem(authStorageKey('role')) || ''),
   userId: Number(localStorage.getItem(authStorageKey('userId')) || 0),
 
   isAuthenticated: () => !!get().token,
@@ -28,7 +28,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   canCreate: () => get().role === 'operator',
 
   setAuth: (token, role, displayName, userId = 0) => {
-    const name = accountDisplayName(displayName)
+    const name = accountDisplayName(displayName, role)
     localStorage.setItem(authStorageKey('token'), token)
     localStorage.setItem(authStorageKey('role'), role)
     localStorage.setItem(authStorageKey('displayName'), name)

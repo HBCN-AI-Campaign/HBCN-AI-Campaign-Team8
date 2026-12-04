@@ -1,0 +1,109 @@
+{
+  "task_code": "C6-ASSISTANT-20261202",
+  "session_id": 1,
+  "source_task": "2026-0002",
+  "source_docs": [
+    "CGT_ANNUAL-01",
+    "CGT_ARTICLES-01"
+  ],
+  "creation": "authorized isolated PG clone; no queue/model review",
+  "test_schema_fix": "create missing existing assistant_* tables only",
+  "privacy_probe": {
+    "actual_http_request": true,
+    "visible_sha256": "cc7cc0cc7a388f06b2fef86e8cb3d494f9e76b37a361ed559c683a3e7614f787",
+    "payload_sha256": "9d5be16256cac0dbb85214d426d6e7813a6e33f9bb1ca6c66220ae4af03338cd",
+    "raw_party_present": false,
+    "alias_present": true,
+    "scope": "C6-ASSISTANT-20261202",
+    "elapsed_seconds": 6.08,
+    "error": null,
+    "restored_party_matches": true,
+    "projection_receipts": [
+      {
+        "operation": "field_resolution",
+        "runtime_event": "privacy_projection",
+        "version": "case-privacy/1",
+        "enabled": true,
+        "entity_count": 1,
+        "mapping_sha256": "8d100cfbd602a1c7a7aa3a32f471a6232cf9e794e079fa018c8746f6becd9a15",
+        "coverage": "structured_identity_fields_and_recognisable_spans",
+        "coverage_status": "partial",
+        "known_value_residual_check": "passed",
+        "processed_fields": [
+          "documents[0].fields.borrower",
+          "items[0].definition"
+        ],
+        "limitation": "未配置本地NER，未标记自由文本实体不保证全部识别"
+      }
+    ],
+    "runtime_traces": [
+      {
+        "operation": "field_resolution",
+        "route": "opencode-sdk",
+        "model": "deepseek-v4.1-flash",
+        "finish_reason": "stop",
+        "tokens": {
+          "input": 318,
+          "output": 99,
+          "reasoning": 502,
+          "cache": {
+            "read": 4352,
+            "write": 0
+          }
+        },
+        "cost_usd": 0
+      },
+      {
+        "operation": "field_resolution",
+        "model": "deepseek-v4.1-flash",
+        "route": "opencode-sdk",
+        "evidence_reads": [],
+        "input_chars": 427,
+        "input_sha256": "9d5be16256cac0dbb85214d426d6e7813a6e33f9bb1ca6c66220ae4af03338cd",
+        "input_delivery": "inline",
+        "required_slices": 0,
+        "model_input_chars": 427,
+        "model_input_sha256": "9d5be16256cac0dbb85214d426d6e7813a6e33f9bb1ca6c66220ae4af03338cd",
+        "evidence_scope": "whole_authorized_task",
+        "model_input_delivery": "inline",
+        "referenced_sources": 0,
+        "available_sources": 0,
+        "evidence_query_receipts": []
+      }
+    ],
+    "observation_boundary": "实际backend→runtime HTTP请求只读观测，摘要与runtime model_input_sha256一致；未抓取上游TLS报文。",
+    "runtime_input_hash_matches_observed_payload": true
+  },
+  "on": {
+    "elapsed_seconds": 35.51,
+    "batches": 1,
+    "last_batch_size": 2,
+    "last_batch_request_id": "call_d8fa43b240284161967cd311",
+    "values_unchanged": true,
+    "verification_before": 0,
+    "verification_after": 0,
+    "expectation_passed": true
+  },
+  "off": {
+    "batches": 1,
+    "values_unchanged": true,
+    "verification_after": 0,
+    "assistant_declined": true,
+    "expectation_passed": true
+  },
+  "limits": [
+    "OFF对话由助手按开关明确拒写；本次真实API未强制伪造被禁止的工具调用，实时后端拒写已有隔离callback测试。",
+    "privacy probe是现有business adapter的一个字段同值小请求，无整案审核或OCR；主体来自真实已完成公司案，不写入字段。",
+    "未知自由文本身份仍为partial，无本地NER全量识别声明。",
+    "仅修复独立测试schema缺失的既有assistant_*表，无重启或修改其他schema。"
+  ],
+  "privacy_restoration_evidence": {
+    "private_mapping_file": "d4addc272446410091be2c9548565c29.json",
+    "original_sha256": "a8cf22c7a81df1ed6804636df9c105d31f5c61af73af831d45ac49f06fc18336",
+    "alias": "⟦ENTITY_b7447ea02b6bc8d4⟧",
+    "restored_alias_sha256": "a8cf22c7a81df1ed6804636df9c105d31f5c61af73af831d45ac49f06fc18336",
+    "same_hash": true,
+    "actual_previous_model_response_equals_original": true,
+    "note": "真实小请求返回值的精确比较已在C6执行时记录；此处复核该请求持久化映射及还原哈希，不是重新调用模型。"
+  }
+}

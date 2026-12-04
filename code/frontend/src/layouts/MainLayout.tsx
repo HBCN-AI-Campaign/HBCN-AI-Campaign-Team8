@@ -7,13 +7,15 @@ import { RobotOutlined } from '@ant-design/icons'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth'
 import './MainLayout.css'
+import { appPath } from '@/deployment'
+import { accountDisplayName } from '@/accountLabels'
 
 const { Header, Content } = Layout
 
 function roleTag(role: string): { label: string; color: string } {
   const map: Record<string, { label: string; color: string }> = {
-    reviewer: { label: '复核人 checker', color: 'success' },
-    operator: { label: '初审人 maker', color: 'warning' },
+    reviewer: { label: '复核人 Checker', color: 'success' },
+    operator: { label: '经办人 Maker', color: 'warning' },
   }
   return map[role] || { label: '未知', color: 'default' }
 }
@@ -32,6 +34,7 @@ export default function MainLayout() {
   const logout = useAuthStore((s) => s.logout)
 
   const tag = roleTag(role)
+  const visibleName = accountDisplayName(displayName, role)
 
   const menuItems: MenuProps['items'] = [{ key: 'logout', label: '退出登录' }]
   const onMenuClick: MenuProps['onClick'] = ({ key }) => {
@@ -50,7 +53,7 @@ export default function MainLayout() {
           alignItems: 'center',
           justifyContent: 'space-between',
           background: '#fff',
-          borderBottom: '1px solid #e2e8f0',
+          borderBottom: '1px solid var(--border)',
         }}
       >
         {/* 无侧边栏：顶栏左侧显示品牌，点击回工作台 */}
@@ -59,24 +62,8 @@ export default function MainLayout() {
           className="main-header-brand"
           style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
         >
-          <span
-            className="main-header-logo"
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 7,
-              background: 'var(--blue)',
-              color: '#fff',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: 14,
-            }}
-          >
-            贷
-          </span>
-          <span className="platform-name">境外贷款单据审核平台</span>
+          <img className="main-header-logo" src={appPath('/brand/hsbc-masterbrand.svg')} width={111} height={30} alt="HSBC" />
+          <span className="platform-name">跨境汇通——信贷服务智审平台</span>
         </Link>
 
         <div className="main-header-user" style={{ display: 'flex', alignItems: 'center' }}>
@@ -85,10 +72,10 @@ export default function MainLayout() {
             onClick={() => taskCode ? setSettingsOpen(value => !value) : navigate('/settings/rules')}>设置</Button>
           {!taskCode && (role === 'reviewer' || role === 'operator') && <Button type={isAssistant || assistantOpen ? 'primary' : 'text'} icon={<RobotOutlined />} aria-label="慧眼助手" aria-expanded={assistantOpen} onClick={() => { if (!isAssistant) setAssistantOpen(value=>!value) }}>慧眼助手</Button>}
           <Tag color={tag.color}>{tag.label}</Tag>
-          <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{displayName}</span>
+          <span className="main-header-display-name" style={{ fontSize: 13, color: 'var(--muted)' }}>{visibleName}</span>
           <Dropdown menu={{ items: menuItems, onClick: onMenuClick }} placement="bottomRight">
-            <Avatar size={32} style={{ cursor: 'pointer', background: 'var(--blue)' }}>
-              {displayName?.slice(0, 1)}
+            <Avatar size={32} style={{ cursor: 'pointer', background: 'var(--bg)', color: 'var(--text)', border: '1px solid var(--border)' }}>
+              {visibleName?.slice(0, 1)}
             </Avatar>
           </Dropdown>
         </div>

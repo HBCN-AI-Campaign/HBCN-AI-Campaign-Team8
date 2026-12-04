@@ -76,6 +76,9 @@ def snapshot_receipt(snapshot):
                 deleted_versions={key: dict(version=row['version'], content_hash=row['content_hash'])
                                   for key, row in snapshot.get('deleted_rules', {}).items()},
                 review_model=snapshot.get('review_model', 'deepseek-v4.1-flash'),
+                rule_set_id=snapshot.get('rule_set_id','disbursement'),
+                definition_hash=snapshot.get('definition_hash'),
+                **({'system_context': deepcopy(snapshot['system_context'])} if 'system_context' in snapshot else {}),
                 versions={key: dict(version=row['version'], content_hash=row['content_hash'])
                           for key, row in snapshot['rules'].items()})
 
@@ -84,7 +87,14 @@ def current_configuration_findings(db, findings):
     """Read-only current settings for mail/closure, retaining execution history."""
     from ..rule_management.service import CatalogUnavailable, capture_snapshot
     try:
-        snapshot = capture_snapshot(db)
+        sets = {(item.get('rule_revision') or {}).get('rule_set_id', 'disbursement') for item in (findings or [])
+                if item.get('tier') != 'parse_quality'} or {'disbursement'}
+        snapshots = [capture_snapshot(db) if identity == 'disbursement' else capture_snapshot(db, identity)
+                     for identity in sorted(sets)]
+        snapshot = {'rules': {}, 'deleted_rules': {}}
+        for part in snapshots:
+            snapshot['rules'].update(part.get('rules', {}))
+            snapshot['deleted_rules'].update(part.get('deleted_rules', {}))
     except CatalogUnavailable:
         return deepcopy(findings or [])  # Historical installations without a catalog.
     return annotate_current_rule_configuration(findings or [], snapshot)

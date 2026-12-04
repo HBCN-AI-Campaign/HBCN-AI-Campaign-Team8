@@ -8,6 +8,8 @@ def sdk_binding(snapshot, rule_id, finding_id, documents, *, document_ids=None):
     """Resolve by definition ID, never collapse repeated material finding IDs."""
     if snapshot.get("format") != "rule-settings-snapshot/1":
         raise ValueError("Unsupported rule settings snapshot")
+    if 'definition_hash' in snapshot and snapshot['definition_hash'] != digest(snapshot.get('definition') or {}):
+        raise ValueError('Rule set definition hash mismatch')
     rows = snapshot.get("rules") or {}
     if snapshot.get("snapshot_hash") != digest({key: [row["version"], row["content_hash"]]
                                                for key, row in sorted({**rows, **snapshot.get('deleted_rules', {})}.items())}):
@@ -15,11 +17,16 @@ def sdk_binding(snapshot, rule_id, finding_id, documents, *, document_ids=None):
     row = rows.get(rule_id)
     if row is None:
         raise LookupError("No numbered rule revision for this business rule ID")
+    if row.get('rule_set_id','disbursement') != snapshot.get('rule_set_id','disbursement'):
+        raise ValueError('Rule set binding mismatch')
     definition = {key: value for key, value in row.items() if key not in {"version", "content_hash", "audit"}}
     if row.get("rule_id") != rule_id or digest(definition) != row["content_hash"]:
         raise ValueError("Rule revision content hash mismatch")
     refs, seen = [], set()
+    from .system_fields import SYSTEM_FIELDS
     for dependency in row["dependencies"]:
+        if dependency['field_key'] in SYSTEM_FIELDS:
+            continue
         for doc in documents:
             if isinstance(doc, dict):
                 identity, code, fields = doc.get("doc_id"), doc.get("type_code"), doc.get("fields") or {}
@@ -38,7 +45,7 @@ def sdk_binding(snapshot, rule_id, finding_id, documents, *, document_ids=None):
         rule_content_hash=row["content_hash"], snapshot_hash=snapshot["snapshot_hash"],
         enabled=row["enabled"], skip_ai=not row["enabled"],
         description=row["description"], ai_prompt=row["ai_prompt"], importance=row["importance"],
-        dependencies=deepcopy(row["dependencies"]),
+        dependencies=deepcopy([d for d in row["dependencies"] if d['field_key'] not in SYSTEM_FIELDS]),
         data_dependencies=deepcopy(row.get("data_dependencies") or []),
         related_fields=refs, rule_revision=deepcopy(row),
         deterministic_policy="execute" if row["enabled"] else "skip_entire_check",

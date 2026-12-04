@@ -1,7 +1,7 @@
 .task-review-page {
   height: calc(100dvh - 64px);
   min-height: 0;
-  --blue: #1677ff;
+  --blue: #db0011;
   color: #1f2733;
   font-size: 13px;
 }
@@ -99,7 +99,7 @@
 }
 
 /* A single material tree and a persistent assistant surround the central views. */
-.workbench-frame { height: 100%; min-height: 0; background: #fff; border: 1px solid #e3e9f0; border-radius: 10px; overflow: hidden; }
+.workbench-frame { height: 100%; min-height: 0; background: #fff; border: 1px solid #d7d8d6; border-radius: 0; overflow: hidden; }
 .workbench-frame > .ant-splitter-panel { min-width: 0; overflow: hidden; }
 .workbench-main { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .workbench-case-header { flex: 0 0 auto; padding: 6px 12px; background: #fafbfd; border-bottom: 1px solid #e8edf4; }
@@ -137,7 +137,7 @@
 .workbench-association-list section { padding: 10px 0; border-bottom: 1px solid #edf0f5; }
 .workbench-assistant-shell { height: 100%; min-height: 0; background: #fbfcfe; }
 .workbench-assistant-backdrop { position: fixed; inset: 0; z-index: 989; border: 0; background: #152d4b33; cursor: default; }
-.workbench-assistant-shell.is-expanded { position: fixed; top: 60px; bottom: 24px; left: 50%; transform: translateX(-50%); width: min(1100px, calc(100vw - 48px)); height: auto; z-index: 990; border: 1px solid #d6e1ee; border-radius: 12px; box-shadow: 0 12px 70px #152d4b40; overflow: hidden; }
+.workbench-assistant-shell.is-expanded { position: fixed; top: 60px; bottom: 24px; left: 50%; transform: translateX(-50%); width: min(1100px, calc(100vw - 48px)); height: auto; z-index: 990; border: 1px solid #d7d8d6; border-radius: 0; box-shadow: 0 12px 70px #152d4b40; overflow: hidden; }
 .pdf-evidence-comparison { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
 .pdf-evidence-comparison > * { min-width: 0; }
 .pdf-evidence-text { max-height: 72vh; overflow: auto; border-left: 1px solid #e5eaf1; padding-left: 14px; }
@@ -163,3 +163,28 @@
 .field-evidence-summary details { color: #718095; font-size: 12px; }
 .field-evidence-summary summary, .create-task-processing-note summary { cursor: pointer; }
 .field-evidence-summary p { max-width: 600px; line-height: 1.7; }
+
+.pdf-source-embedded { padding: 12px; min-width: 0; background: #fff; border: 1px solid #d7d8d6; }
+.pdf-source-embedded .pdf-evidence-comparison { grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr); gap: 12px; }
+.pdf-source-embedded .pdf-evidence-text { padding-left: 12px; }
+.pdf-source-embedded .pe-plain-row { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .pdf-source-embedded .pdf-evidence-comparison { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The common Preview material tree scrolls independently of its bottom action. */
+.task-reference-materials { min-width: 0; overflow: hidden; }
+.task-reference-materials > .ant-card { height: min(76vh, 960px); display: flex; flex-direction: column; }
+.task-reference-materials > .ant-card > .ant-card-head { flex: 0 0 auto; }
+.task-reference-materials > .ant-card > .ant-card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.task-reference-materials .material-sidebar { flex: 1; min-height: 0; }
+
+
+.execution-progress-compact { margin: 4px 0; border: 1px solid #dce6ef; background: #f5f8fb; }
+.execution-progress-compact > summary { cursor: pointer; padding: 6px 10px; }
+.execution-progress-compact > summary span { margin-right: 14px; }
+.execution-progress-detail { max-height: 140px; overflow: auto; padding: 4px 10px 8px; overflow-wrap: anywhere; }
+
+.review-evidence-table .review-evidence-quote { white-space: normal; }
+
+.review-view-switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }

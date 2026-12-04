@@ -14,6 +14,7 @@ type PdfMode = 'locate' | 'browse'
 export function usePdfLocator(
   detail: TaskDetail | null,
   message: MessageInstance,
+  scopeKey?: string,
 ) {
   const [pdfVisible, setPdfVisible] = useState(false)
   const [pdfSource, setPdfSource] = useState<FieldSource | null>(null)
@@ -22,7 +23,7 @@ export function usePdfLocator(
     setPdfVisible(false)
     setPdfSource(null)
     setPdfMode('locate')
-  }, [detail?.task_code])
+  }, [detail?.task_code, scopeKey])
 
   const openWith = useCallback((src: FieldSource, mode: PdfMode) => {
     setPdfSource(src)

@@ -50,6 +50,7 @@ import { useObjectGraph } from './task-object/hooks/useObjectGraph'
 import MaterialSidebar, { materialDisplayName } from './task-object/MaterialSidebar'
 import { savedFieldLabel } from '@/parsing/FieldEvidenceEditor'
 import TaskBusinessOverview from './task-object/TaskBusinessOverview'
+import Team9ReportView from './task-object/Team9ReportView'
 import WorkbenchAssistant from './task-object/WorkbenchAssistant'
 import TaskMailPanel from './task-object/TaskMailPanel'
 import SubmitReviewAction from './task-object/SubmitReviewAction'
@@ -58,7 +59,7 @@ import SupplementDocuments from '@/business-review/SupplementDocuments'
 import BusinessReviewPanel from './task-object/BusinessReviewPanel'
 import { ReviewCollapse, ReviewDisclosure } from './task-object/ReviewDisclosure'
 import CaseBusinessIntro from './task-object/CaseBusinessIntro'
-import ParsingEvidencePanel, { type FieldRow } from './task-object/ParsingEvidencePanel'
+import ParsingEvidencePanel, { getRows, type FieldRow } from './task-object/ParsingEvidencePanel'
 import { summarizeFieldResolution, type FieldResolutionSummary } from './task-object/fieldResolution'
 import FieldResolutionNotice from './task-object/FieldResolutionNotice'
 import { findingNeedsAction, summarizeReview } from './task-object/reviewSnapshot'
@@ -66,6 +67,11 @@ import { countRisks, findingNotApplicable, findingRisk, findingsForRisk, finding
 import { reviewDisplayText } from './task-object/reviewEvidence'
 import GlossaryText from './task-object/glossary/GlossaryText'
 import { useGlossary } from './task-object/glossary/useGlossary'
+import TaskReviewConfig from '@/review-config/TaskReviewConfig'
+import GuaranteeSubjects from '@/review-config/GuaranteeSubjects'
+import GuaranteeReviewSummary from '@/review-config/GuaranteeReviewSummary'
+import { isGuaranteeSet, type ReviewConfig } from '@/review-config/types'
+import { reviewConfigApi } from '@/review-config/api'
 
 export default function TaskObjectView({ taskCode }: { taskCode?: string } = {}) {
   const { code: routeCode = '' } = useParams<{ code: string }>()
@@ -79,6 +85,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const requestedTab = searchParams.get('tab')
   const { message } = AntdApp.useApp()
   const role = useAuthStore((s) => s.role)
+  const userId = useAuthStore((s) => s.userId)
   const { review, loading: reviewLoading, error: reviewReadError, load: loadReview, applyReview, progressError } = useBusinessReview(code, false)
   const reviewLoaded = review !== null
   const reviewVerified = reviewLoaded && review.is_current
@@ -111,6 +118,14 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   useEffect(() => { setReviewNoteDrafts({ code, notes: {} }) }, [code])
   const [linkedFindingIds, setLinkedFindingIds] = useState<string[]>([])
   const [detailsModalOpen, setDetailsModalOpen] = useState(false)
+  const [adoption, setAdoption] = useState<{ sessionId: number; messageId: number; content: string; citations: { label?: string; source?: string; page?: number | null }[] } | null>(null)
+  const [adoptionDoc, setAdoptionDoc] = useState<number | null>(null)
+  const [adoptionField, setAdoptionField] = useState<string | null>(null)
+  const [adoptionValue, setAdoptionValue] = useState('')
+  const [adoptionSaving, setAdoptionSaving] = useState(false)
+  const [adoptionTouched, setAdoptionTouched] = useState(false)
+  const [reviewView, setReviewView] = useState<'team8' | 'team9'>('team8')
+  const [reportSection, setReportSection] = useState<'report' | 'rules' | 'mail' | 'actions'>('report')
   const [supplementModalOpen, setSupplementModalOpen] = useState(false)
   const [replacementTarget, setReplacementTarget] = useState<DocumentOut | null>(null)
   const [supplementKey, setSupplementKey] = useState(0)
@@ -121,6 +136,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [assistantExpanded, setAssistantExpanded] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
   useEffect(() => { setExportingExcel(false) }, [code])
+  const [reviewDocumentTypes, setReviewDocumentTypes] = useState<ReviewConfig['document_types']>([])
   const [association, setAssociation] = useState<TaskAssociationOut | null>(null)
   const [associationLoading, setAssociationLoading] = useState(false)
   const [associationError, setAssociationError] = useState('')
@@ -134,7 +150,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   useEffect(() => {
     if (!assistantExpanded) return
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAssistantExpanded(false)
+      if (event.key === 'Escape') { if (window.matchMedia('(max-width: 760px)').matches) setAssistantCollapsed(true); setAssistantExpanded(false) }
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
@@ -168,7 +184,19 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     doComplete,
   } = checks
   const taskReady = detail?.task_code === code && !loadError
+  useEffect(() => {
+    let active = true
+    setReviewDocumentTypes([])
+    if (detail?.task_code === code) void reviewConfigApi.get(code).then(config => {
+      if (active) setReviewDocumentTypes(config.document_types ?? [])
+    }).catch(() => { /* Saved raw text remains visible if its label catalogue is unavailable. */ })
+    return () => { active = false }
+  }, [code, detail?.task_code, detail?.rule_set_id])
   const canEditFields = canEdit && detail?.status !== 'completed'
+  // Only the assigned checker of a guarantee awaiting review may correct values.
+  const canCheckerCorrect = role === 'reviewer' && !!userId && detail?.assigned_reviewer_id === userId
+    && detail?.status === 'to_recheck' && isGuaranteeSet(detail?.rule_set_id, detail?.review_kind)
+  const canCorrectFields = canEditFields || canCheckerCorrect
   const setLoadingInert = (node: HTMLDivElement | null) => { node?.toggleAttribute('inert', loading) }
   const reviewExecution = review?.execution ?? (detail?.task_code === code ? detail.execution : null) ?? null
   const waitingForRecovery = reviewExecution?.recovery_pending === true
@@ -200,6 +228,10 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const serverProcessing = waitingForRecovery || ['queued', 'running'].includes(reviewExecution?.status ?? '')
 
   const pdf = usePdfLocator(detail, message)
+  const selectedMaterial = detail?.documents?.find((doc) => doc.id === selectedDocumentId)
+  const recognitionDocument = selectedMaterial ?? detail?.documents?.[0]
+  const recognitionPdf = usePdfLocator(detail, message,
+    JSON.stringify([recognitionDocument?.id, recognitionDocument?.pdf_file]))
   const viewedDocument = pdf.pdfSource?.pdf_file
     ? detail?.documents.find(document => document.doc_code === pdf.pdfSource?.doc_code
       && document.pdf_file === pdf.pdfSource?.pdf_file)
@@ -495,7 +527,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       title: '值',
       dataIndex: 'value',
       render: (v: string, row) => {
-        const editable = canEditFields && !!(row.source?.doc_id && row.source?.field_key)
+        const editable = canCorrectFields && !!(row.source?.doc_id && row.source?.field_key)
         return (
           <span className="rule-value-cell">
             <span className={row.flag === 'bad' ? 'badvalue' : undefined} style={{ whiteSpace: 'pre-wrap' }}>{reviewDisplayText(v)}</span>
@@ -530,7 +562,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   ]
 
   // 各类核对集中展示；按材料筛选时保留缺少关联元数据的全案规则。
-  const selectedMaterial = detail?.documents?.find((doc) => doc.id === selectedDocumentId)
   useEffect(() => {
     if (!taskReady || !detail) return
     if (selectedDocumentId != null && !detail.documents.some(document => document.id === selectedDocumentId)) {
@@ -626,7 +657,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const businessChecks = fieldRelatedChecks.filter(check => !isParsingDiagnostic({ tier: '', rule_id: check.rule_id }))
   const riskCounts = countRisks(currentRiskFindings)
   const visibleRiskFindings = findingsForRisk(findingsInScope.filter(finding => !isParsingDiagnostic(finding)), riskFilter, reviewVerified)
-  const riskFilteredChecks = riskFilter === 'all' ? businessChecks
+  // Guarantee results are identified by finding_id (rule + subject), not the legacy rule rows.
+  const riskFilteredChecks = isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? [] : riskFilter === 'all' ? businessChecks
     : businessChecks.filter(check => {
       const findings = currentRiskFindings.filter(finding => finding.rule_id === check.rule_id)
       return riskFilter === 'unrated' ? !findings.length || findings.some(finding => !findingRisk(finding))
@@ -736,7 +768,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         loading={reviewLoading}
         onRefresh={loadReview}
         documents={detail?.documents ?? []}
-        canReview={canEdit && taskReady && detail?.status !== 'completed'}
+        canReview={(canEdit || canCheckerCorrect) && taskReady && detail?.status !== 'completed'} canResolveFindings={canEdit}
         onLocate={pdf.locateRow}
         onReviewChanged={applyReview}
         onProcessingFinished={async () => { await load() }}
@@ -894,7 +926,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <h3>{detail?.customer_name_zh || detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
             {detail?.customer_name_en && <p className="muted">{detail.customer_name_en}</p>}
             <p className="muted">客户号：{detail?.customer_no || '未提供'}</p>
-            <MaterialSidebar key={code} documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
+            {isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? <>
+              <GuaranteeSubjects selectedId={selectedDocumentId} onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }} code={code} documents={detail?.documents ?? []} canEdit={canEditFields && !serverProcessing}
+                canManageMaterials={canSupplement && taskReady && !serverProcessing}
+                onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
+                onSelect={id => selectMaterial(detail?.documents.find(doc => doc.id === id) ?? null)} onOpenOriginal={pdf.viewDoc} onUpdated={() => { void load() }} />
+            </> : <MaterialSidebar key={code} documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               canManageMaterials={canSupplement && taskReady && !serverProcessing}
               onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
               association={association} associationError={associationError} associationOpenRequest={associationOpenRequest}
@@ -906,20 +943,26 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               onOpenOriginal={(document: DocumentOut) => pdf.viewDoc(document.id)}
               findings={reviewVerified ? reviewFindings : []} current={reviewVerified}
               checks={currentChecks}
-              onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }} />
+              onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }} />}
           </Card>
         </aside>
   )
 
   const rulesTab = (
     <>
-      <CaseBusinessIntro detail={detail} />
+      {!isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) && <CaseBusinessIntro detail={detail} />}
       <BusinessReviewPanel glossary={glossary} compact hideExecution statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
         supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
-        onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
+        onRefresh={loadReview} canReview={(canEdit || canCheckerCorrect) && taskReady && detail?.status !== 'completed'} canResolveFindings={canEdit}
         onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }}
         retrySlotId="review-retry-slot" />
-      <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId} selectedField={selectedField}
+      {isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? <GuaranteeReviewSummary review={review} documentTypes={reviewDocumentTypes}
+        selectedId={selectedDocumentId} documents={detail?.documents ?? []} onFinding={showReview}
+        onFindings={ids => {
+          setLinkedFindingIds(ids)
+          if (ids.length) showReview(reviewFindings.find(item => item.finding_id === ids[0]))
+          else setDetailsModalOpen(true)
+        }} onDetails={() => setDetailsModalOpen(true)} /> : <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId} selectedField={selectedField}
         review={review} checks={currentChecks} loading={loading}
         onSelectField={selectField} onSelectDocument={selectMaterial} onViewDocument={pdf.viewDoc}
         onLocateEvidence={pdf.locateRow} onSelectFinding={findingId => showReview(reviewFindings.find(item => item.finding_id === findingId))}
@@ -932,16 +975,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           .map(node => [node.doc!.id, (node.matchedSupports ?? []).map(support => support.doc.id)]))}
         onRefresh={() => { void loadReview() }} refreshing={reviewLoading}
         retrySlotId="review-retry-slot"
-        onExport={() => {
-          const generation = pageGeneration.current
-          setExportingExcel(true)
-          void downloadSupportingMaterialsExcel(code)
-            .catch(error => {
-              if (isCurrentPage(generation)) return message.error(apiErrorMessage(error, '材料明细导出失败，请重试。'))
-            })
-            .finally(() => { if (isCurrentPage(generation)) setExportingExcel(false) })
-        }} exporting={exportingExcel} exportDisabled={!taskReady}
-      />
+      />}
     </>
   )
 
@@ -973,11 +1007,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               : ` ${reviewVerified ? riskCounts[option.key] ?? 0 : '—'}`}
           </Button>
         ))}
-        <span className="review-rule-count">显示 {countedGroups.length} 组 · {countedGroups.reduce((count, group) => count + group.items.length, 0)} 条
+        {isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? <span className="review-rule-count">显示 {relatedFindings.length} 项主体审核</span> : <span className="review-rule-count">显示 {countedGroups.length} 组 · {countedGroups.reduce((count, group) => count + group.items.length, 0)} 条
           {ruleGroups.length > numberedGroups.length && ` · ${ruleGroups.length - numberedGroups.length} 项提示`}
-        </span>
+        </span>}
       </div>
-      {!comparisonGroups.size && !orphanGroups.length && <Empty description="暂无交叉核对结果" />}
+      {!comparisonGroups.size && !orphanGroups.length && !relatedFindings.length && <Empty description="暂无交叉核对结果" />}
       {[...comparisonGroups]
         .sort(([, left], [, right]) => (left[0]?.no ?? 999) - (right[0]?.no ?? 999))
         .map(([label, groups]) => (
@@ -1002,7 +1036,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         loading={reviewLoading}
         onRefresh={loadReview}
         documents={detail?.documents ?? []}
-        canReview={canEdit && taskReady && detail?.status !== 'completed'}
+        canReview={(canEdit || canCheckerCorrect) && taskReady && detail?.status !== 'completed'} canResolveFindings={canEdit}
         onProcessingFinished={async () => { await load() }}
         onLocate={pdf.locateRow}
         onReviewChanged={applyReview}
@@ -1148,13 +1182,31 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
   const reviewTab = (
     <section className="review-rules-column" aria-label="规则核对">
-      {rulesTab}
+      <div className="review-view-switch" role="group" aria-label="审核展示方式">
+        <Button type={reviewView === 'team8' ? 'primary' : 'default'} aria-pressed={reviewView === 'team8'} onClick={() => setReviewView('team8')}>Team8审核</Button>
+        <Button type={reviewView === 'team9' ? 'primary' : 'default'} aria-pressed={reviewView === 'team9'} onClick={() => setReviewView('team9')}>Team9报告</Button>
+        {detail && !isGuaranteeSet(detail.rule_set_id, detail.review_kind) && <Button icon={<DownloadOutlined />}
+          loading={exportingExcel} disabled={!taskReady} onClick={() => {
+            const generation = pageGeneration.current
+            setExportingExcel(true)
+            void downloadSupportingMaterialsExcel(code)
+              .catch(error => { if (isCurrentPage(generation)) return message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')) })
+              .finally(() => { if (isCurrentPage(generation)) setExportingExcel(false) })
+          }}>导出贷款明细 Excel</Button>}
+      </div>
+      <div hidden={reviewView !== 'team8'}>{rulesTab}</div>
+      <div hidden={reviewView !== 'team9'}><Team9ReportView review={review} documents={detail?.documents ?? []}
+        documentTypes={reviewDocumentTypes ?? []} guarantee={isGuaranteeSet(detail?.rule_set_id, detail?.review_kind)}
+        section={reportSection} onSectionChange={setReportSection}
+        statusLabel={detail ? statusText(detail.status, role) : '暂不可用'} onLocate={pdf.locateRow}
+        onReturnToFields={() => setActiveTab('parsing-evidence')}
+        onFinding={ids => { setLinkedFindingIds(ids); const finding = reviewFindings.find(item => item.finding_id === ids[0]); if (finding) showReview(finding) }} /></div>
       <Modal title="审核明细" open={detailsModalOpen} onCancel={() => setDetailsModalOpen(false)}
         footer={null} width="min(1100px, 92vw)" styles={{ body: { maxHeight: '72vh', overflow: 'auto' } }}
         destroyOnHidden={false}>
         <div ref={setLoadingInert} aria-busy={loading}>{detailsContent}</div>
       </Modal>
-      <section className="review-mail-footer" aria-label="回复邮件" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
+      <section hidden={reviewView === 'team9' && reportSection !== 'mail'} className="review-mail-footer" aria-label="回复邮件" style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
         <header className="workbench-section-heading review-mail-heading">
           <h3>回复邮件</h3>
           {mailHeaderActions}
@@ -1210,12 +1262,21 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>
         </div>}
-        <ParsingEvidencePanel key={`${code}:${selectedDocumentId ?? 'all'}`} documents={(detail?.documents ?? []).filter(
-          (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
-        onBrowseDocument={pdf.browseDocument}
-        onRelatedReview={(document, row) => selectField(document, row.key, row.label)}
-        onSaveField={canEditFields ? (document, row, value) => saveFieldAndConfirm(document, row, value) : undefined}
-        onConfirmField={canEditFields ? (document, row) => confirmParsedField(document, row) : undefined} />
+        {(() => {
+          const documents = detail?.documents ?? []
+          const document = selectedMaterial ?? documents[0]
+          if (!document) return <Empty description="暂无材料" />
+          const source = recognitionPdf.pdfSource?.doc_code === document.doc_code && recognitionPdf.pdfSource?.pdf_file === document.pdf_file
+            ? recognitionPdf.pdfSource : { doc_code: document.doc_code, type_code: document.type_code, pdf_file: document.pdf_file ?? null, page: 1, bbox: [] }
+          return <PdfSourceViewer key={`${code}:${document.id}`} embedded visible source={source} onClose={() => {}}
+            documents={documents.map(doc => ({ doc_code: doc.doc_code, pdf_file: doc.pdf_file ?? null, label: `${materialDisplayName(doc, documents)} · ${doc.doc_code}` }))}
+            onSelectDocument={index => selectMaterial(documents[index])}
+            sidePanel={<ParsingEvidencePanel key={`${code}:${document.id}`} documents={[document]} locateOnSelect
+              onLocate={recognitionPdf.locateRow} onBrowseDocument={recognitionPdf.browseDocument}
+              onRelatedReview={(doc, row) => selectField(doc, row.key, row.label)}
+              onSaveField={canCorrectFields ? (doc, row, value) => saveFieldAndConfirm(doc, row, value) : undefined}
+              onConfirmField={canCorrectFields ? (doc, row) => confirmParsedField(doc, row) : undefined} />} />
+        })()}
         </div>
       </div>,
     },
@@ -1258,7 +1319,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/dashboard')}>
               返回我的待办
             </Button>
-            <h2>{code}</h2><span className="task-heading-label">智能审核</span>
+            <h2>{code}</h2>
             {detail && (detail.customer_name_zh || detail.customer_name || detail.customer_no) && (
               <span className="hdr-customer workbench-customer-identity">
                 <span>{detail.customer_name_zh || detail.customer_name}</span>
@@ -1274,7 +1335,6 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               {graph.headerFacts.contractNo && (
                 <span className="hf">贷款合同号 <b>{graph.headerFacts.contractNo}</b></span>
               )}
-              <span className="hf">客户号 <b>{detail.customer_no || '未提供'}</b></span>
               <span className="hf muted">单据 {detail.documents.length} 份</span>
             </span>
           )}
@@ -1283,7 +1343,9 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </div>
       <div className="workbench-case-toolbar">
         <Space wrap className="workbench-case-actions">
-            {canEdit && taskReady && detail?.status !== 'completed' && <>
+            {taskReady && <TaskReviewConfig key={code} code={code} canEdit={canEditFields && !serverProcessing}
+              onChanged={value => { if (detail) setDetail({ ...detail, ...value }) }} />}
+            {(canEdit || canCheckerCorrect) && taskReady && detail?.status !== 'completed' && <>
               <Button type="primary" loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
                 onClick={() => void rerunReview('affected')}>{review?.run_id ? '重审受影响项' : '开始审核'}</Button>
               <Button loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
@@ -1294,6 +1356,23 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           有{updatedRuleCount}项规则已更新，重审后应用；历史结论保持原版本。
         </Typography.Text>}
         <Space wrap className="workbench-case-actions" style={{ marginInlineStart: 'auto', justifyContent: 'flex-end' }}>
+            {canCheckerCorrect && taskReady && <Button disabled={acting || serverProcessing} onClick={() => {
+              const generation = pageGeneration.current
+              let comment = ''
+              Modal.confirm({
+                title: '退回经办人', content: <Input.TextArea placeholder="填写退回说明（选填）" onChange={event => { comment = event.target.value }} />,
+                okText: '确认退回', cancelText: '取消', async onOk() {
+                  if (!isCurrentPage(generation)) return
+                  try {
+                    const task = await api.returnTask(code, comment.trim())
+                    if (isCurrentPage(generation)) setDetail(previous => previous ? { ...previous, ...task } : previous)
+                  } catch (error) {
+                    message.error(apiErrorMessage(error, '退回失败，请重试。'))
+                    throw error
+                  }
+                },
+              })
+            }}>退回经办人</Button>}
             {canEdit && taskReady && detail?.status !== 'completed' && detail?.status !== 'to_recheck' &&
               <SubmitReviewAction key={code} code={code} disabled={serverProcessing || acting}
                 onSubmitted={task => setDetail(previous => previous?.task_code === task.task_code
@@ -1311,7 +1390,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
                   },
                 })
               }}>关闭归档</Button></Tooltip>}
-            {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => setAssistantCollapsed(false)}>慧眼助手</Button>}
+            {assistantCollapsed && <Button aria-label="恢复慧眼助手" icon={<RobotOutlined />} onClick={() => { setAssistantCollapsed(false); if (window.matchMedia('(max-width: 760px)').matches) setAssistantExpanded(true) }}>慧眼助手</Button>}
         </Space>
       </div>
 
@@ -1325,7 +1404,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         action={<Button type="primary" disabled={associationLoading}
           onClick={() => setAssociationOpenRequest(value => value + 1)}>查看并确认关联</Button>} />}
       {!reviewReadError && reviewExecution && serverProcessing &&
-        <ExecutionProgress execution={reviewExecution} readError={progressError} materialLabel={name => {
+        <ExecutionProgress compact execution={reviewExecution} readError={progressError} materialLabel={name => {
           const documents = detail?.documents ?? []
           const doc = documents.find(item => item.doc_code === name || item.pdf_file?.split(/[\\/]/).pop() === name)
           return doc ? materialDisplayName(doc, documents) : name
@@ -1363,18 +1442,49 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </Splitter>
         </div>
         </Splitter.Panel>
-        <Splitter.Panel size={assistantCollapsed ? 0 : assistantWidth} min={assistantCollapsed ? 0 : 260}
-          max="48%" resizable={!assistantCollapsed}>
+        <Splitter.Panel size={assistantCollapsed || assistantExpanded ? 0 : assistantWidth} min={assistantCollapsed || assistantExpanded ? 0 : 260}
+          max="48%" resizable={!assistantCollapsed && !assistantExpanded}>
           <div hidden={assistantCollapsed} className={`workbench-assistant-shell${assistantExpanded ? ' is-expanded' : ''}`}>
             <WorkbenchAssistant taskCode={code} context={assistantContext}
+              onAdoptSuggestion={import.meta.env.VITE_ASSISTANT_ADOPTION_AUDIT_ENABLED === 'true' && canCorrectFields && taskReady && !serverProcessing ? suggestion => {
+                setAdoption(suggestion); setAdoptionDoc(null); setAdoptionField(null); setAdoptionValue(''); setAdoptionTouched(false)
+              } : undefined}
               onCollapse={() => { setAssistantCollapsed(true); setAssistantExpanded(false) }}
-              onExpand={() => setAssistantExpanded(value => !value)} expanded={assistantExpanded} />
+              onExpand={() => { if (assistantExpanded && window.matchMedia('(max-width: 760px)').matches) setAssistantCollapsed(true); setAssistantExpanded(value => !value) }} expanded={assistantExpanded} />
           </div>
         </Splitter.Panel>
       </Splitter>
       {assistantExpanded && <button type="button" className="workbench-assistant-backdrop"
-        aria-label="收回慧眼助手" onClick={() => setAssistantExpanded(false)} />}
+        aria-label="收回慧眼助手" onClick={() => { if (window.matchMedia('(max-width: 760px)').matches) setAssistantCollapsed(true); setAssistantExpanded(false) }} />}
 
+      <Modal title="采纳慧眼建议到本案字段" open={!!adoption} onCancel={() => { if (!adoptionSaving) setAdoption(null) }}
+        okText="确认保存" cancelText="取消" confirmLoading={adoptionSaving}
+        okButtonProps={{ disabled: !canCorrectFields || serverProcessing || adoptionDoc == null || !adoptionField || !adoptionTouched }}
+        onOk={async () => {
+          if (!adoption || adoptionDoc == null || !adoptionField || adoptionSaving || !canCorrectFields || serverProcessing) return
+          const generation = pageGeneration.current
+          setAdoptionSaving(true)
+          try {
+            const updated = await api.updateDocFields(code, adoptionDoc, [{ field_key: adoptionField, value: adoptionValue,
+              assistant_session_id: adoption.sessionId, assistant_message_id: adoption.messageId }])
+            if (!isCurrentPage(generation)) return
+            setDetail(updated); setAdoption(null); message.success('字段已保存；请按需要显式重审受影响项。')
+          } catch (error) { if (isCurrentPage(generation)) message.error(apiErrorMessage(error, '保存未确认，请先刷新核对，勿重复提交。')) }
+          finally { if (isCurrentPage(generation)) setAdoptionSaving(false) }
+        }}>
+        <p>请核对建议与引用，自行选择本案字段并填写要保存的值。</p>
+        <details><summary>查看原建议与参考依据</summary><p style={{ whiteSpace: 'pre-wrap' }}>{adoption?.content}</p>
+          <ul>{adoption?.citations.map((citation, index) => <li key={index}>{citation.label || citation.source || '参考依据'}{citation.page ? ` · 第 ${citation.page} 页` : ''}</li>)}</ul></details>
+        <p>材料</p><Select aria-label="采纳目标材料" style={{ width: '100%' }} value={adoptionDoc ?? undefined}
+          options={(detail?.documents ?? []).map(doc => ({ value: doc.id, label: materialDisplayName(doc, detail?.documents ?? []) }))}
+          onChange={id => { setAdoptionDoc(id); setAdoptionField(null); setAdoptionValue(''); setAdoptionTouched(false) }} />
+        <p>已有字段</p><Select aria-label="采纳目标字段" style={{ width: '100%' }} value={adoptionField ?? undefined}
+          options={getRows(detail?.documents.find(doc => doc.id === adoptionDoc) ?? { fields: {}, field_decisions: {} } as DocumentOut)
+            .filter(row => row.value == null || typeof row.value === 'string').map(row => ({ value: row.key, label: row.label }))}
+          onChange={key => { setAdoptionField(key); setAdoptionTouched(false); const doc = detail?.documents.find(item => item.id === adoptionDoc)
+            const row = doc && getRows(doc).find(item => item.key === key); setAdoptionValue(typeof row?.value === 'string' ? row.value : '') }} />
+        <p>确认后的字段值</p><Input.TextArea aria-label="确认后的字段值" value={adoptionValue} onChange={event => { setAdoptionValue(event.target.value); setAdoptionTouched(true) }} rows={3} />
+      </Modal>
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}
         mode={pdf.pdfMode} documents={pdf.pdfDocuments.map(item => {
           const document = detail?.documents?.find(doc => doc.doc_code === item.doc_code)
@@ -1385,8 +1495,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
         }) : undefined}
         sidePanel={viewedDocument ? <ParsingEvidencePanel key={`${viewedDocument.doc_code}:${viewedDocument.pdf_file}`} documents={[viewedDocument]}
           onLocate={pdf.locateRow} onBrowseDocument={pdf.browseDocument}
-          onSaveField={canEditFields ? saveFieldAndConfirm : undefined}
-          onConfirmField={canEditFields ? (document, row) => confirmParsedField(document, row) : undefined} />
+          onSaveField={canCorrectFields ? saveFieldAndConfirm : undefined}
+          onConfirmField={canCorrectFields ? (document, row) => confirmParsedField(document, row) : undefined} />
           : <Alert type="info" showIcon message="当前查看的原件不对应当前材料的识别字段。可继续查看或下载；如需核对当前材料，请关闭此窗口后从材料栏打开。" />} />
 
 

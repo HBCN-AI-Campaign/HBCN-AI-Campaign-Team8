@@ -107,7 +107,8 @@ async def rag_connection(client: httpx.AsyncClient, base_url: str, token: str) -
     if not base_url or not token:
         return {"ready": False, "code": "unconfigured"}
     try:
-        response = await client.get(f"{base_url.rstrip('/')}/health")
+        response = await client.get(f"{base_url.rstrip('/')}/health",
+                                    headers={"Authorization": f"Bearer {token}"})
         if response.status_code in (401, 403):
             return {"ready": False, "code": "token_rejected", "http_status": response.status_code}
         version, version_problem = rag_contract_version_status(response.headers)

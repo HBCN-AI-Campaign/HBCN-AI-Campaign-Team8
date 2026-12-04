@@ -10,8 +10,8 @@ function elapsedTime(start: string, now: number) {
 }
 
 /** Timers measure elapsed time only. Work counts and descriptions come from the server. */
-export default function ExecutionProgress({ execution, readError = false, materialLabel = name => name }: {
-  execution: ExecutionInfo; readError?: boolean; materialLabel?: (name: string) => string
+export default function ExecutionProgress({ execution, readError = false, materialLabel = name => name, compact = false }: {
+  execution: ExecutionInfo; readError?: boolean; materialLabel?: (name: string) => string; compact?: boolean
 }) {
   const [now, setNow] = useState(Date.now())
   const progress = execution.progress
@@ -30,6 +30,16 @@ export default function ExecutionProgress({ execution, readError = false, materi
   const showCount = progress?.total != null && progress.total > 0 && progress.completed != null
   const label = recovering ? '等待后台恢复，无需重复提交' : execution.status === 'queued' ? '已排队，等待后台处理'
     : progress?.label || ({ parse: '正在解析材料', submit: '正在保存解析结果', review: '正在审核材料', refresh: '正在更新解析' }[execution.stage])
+  if (compact) return <details className="execution-progress-compact">
+    <summary><span>{recovering ? '等待后台恢复' : execution.status === 'queued' ? '已排队' : ({ parse: '正在解析材料', submit: '正在保存任务', review: '正在审核材料', refresh: '正在更新解析' }[execution.stage])}</span>
+      {showCount && <span>已完成 {progress.completed}／{progress.total} {unit}</span>}
+      {elapsed && <span>已用时 {elapsed}</span>}{readError && <span>进度暂未更新</span>}</summary>
+    <div className="execution-progress-detail">
+      {!!progress?.active?.length && progress.active.map(item => <div key={item.id}>正在处理：{item.label}{!!item.materials?.length && ` · ${item.materials.map(materialLabel).join('、')}`}</div>)}
+      {progress?.last_completed && <div>最近完成：{progress.last_completed.label}</div>}
+      {progress?.label && <div>{progress.label}</div>}
+    </div>
+  </details>
   return <Alert type="info" showIcon style={{ marginBottom: 12 }} message={label}
     description={<div aria-label="执行进度" style={{ fontSize: 13 }}>
       {showCount && <div>{execution.stage === 'parse' && !fieldGroups ? '已处理' : '已完成'} {progress.completed}／{progress.total} {unit}</div>}

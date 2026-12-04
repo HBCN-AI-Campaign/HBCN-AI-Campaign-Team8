@@ -1,0 +1,23 @@
+.team9-report-layout { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); gap: 20px; }
+.team9-report-navigation { border-right: 1px solid #d7d8d6; padding: 8px 14px 8px 0; min-width: 0; }
+.team9-report-navigation p, .team9-report-note { color: #57677d; margin: 6px 0 12px; }
+.team9-report-navigation nav { display: grid; gap: 4px; }
+.team9-report-navigation button { text-align: left; border: 0; padding: 8px; background: transparent; cursor: pointer; overflow-wrap: anywhere; }
+.team9-report-navigation button.active { background: #f4edef; border-left: 3px solid #db0011; }
+.team9-report-navigation button span { float: right; }
+.team9-report-main { min-width: 0; }
+.team9-report-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.team9-report-main h3 { margin: 0 0 8px; }
+.team9-report-table-wrap { overflow-x: auto; }
+.team9-report-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.team9-report-table th, .team9-report-table td { padding: 10px; text-align: left; vertical-align: top; border-bottom: 1px solid #e0e3e6; overflow-wrap: anywhere; white-space: normal; }
+.team9-report-table th:first-child { width: 27%; } .team9-report-table th:last-child { width: 20%; }
+.team9-report-rule { border-bottom: 1px solid #e0e3e6; padding: 10px 0; }
+.team9-report-rule > summary { cursor: pointer; font-weight: 600; }
+.team9-report-rule p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 850px) { .team9-report-layout { grid-template-columns: 1fr; } .team9-report-navigation { border-right: 0; border-bottom: 1px solid #d7d8d6; } .team9-report-navigation nav { display: flex; flex-wrap: wrap; } }
+.team9-report-counts { margin: 12px 0; }
+.team9-report-counts div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 0; border-bottom: 1px solid #d7d8d6; }
+.team9-report-counts dd { margin: 0; font-weight: 600; }
+.team9-report-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.team9-report-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }

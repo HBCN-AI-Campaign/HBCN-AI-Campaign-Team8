@@ -15,10 +15,30 @@ from ..execution.service import (_SUMMARY_COLUMNS, _job, _project_facts, accept_
 from .service import eager_load_verifications, input_fingerprint, lock_task_inputs, persist_working_values
 
 
+def _checker_recheck_requested(db, task, actor_id, fields_only):
+    from .review_configuration import is_guarantee
+    if (fields_only or task.status != models.TaskStatus.TO_RECHECK
+            or task.assigned_reviewer_id != actor_id or not is_guarantee(task)):
+        return False
+    actor = db.get(models.User, actor_id)
+    return bool(actor and actor.is_active and actor.role == models.Role.REVIEWER)
+
+
+def _restore_checker_recheck(task, payload):
+    from .review_configuration import is_guarantee
+    if (payload.get('checker_recheck') is True
+            and task.status == models.TaskStatus.AI_REVIEWING
+            and task.assigned_reviewer_id == payload.get('actor_id')
+            and is_guarantee(task)):
+        task.status = models.TaskStatus.TO_RECHECK
+
+
 def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None,
                    change_scope=None, fields_only=False, field_keys=None):
     association = task.association_data or {}
-    if not fields_only and task.association_confirmation_required and not association.get('confirmed'):
+    from .review_configuration import is_guarantee
+    checker_recheck = _checker_recheck_requested(db, task, actor_id, fields_only)
+    if not fields_only and not is_guarantee(task) and task.association_confirmation_required and not association.get('confirmed'):
         from fastapi import HTTPException
         raise HTTPException(409, detail='请先确认支付指令与支持材料的关联')
     db.flush()
@@ -30,9 +50,18 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     else:
         eager_load_verifications(db, task)
         persist_working_values(task, actor_id)
-        from ..rule_management.service import capture_snapshot, CatalogUnavailable
+        from ..rule_management.service import CatalogUnavailable
         try:
-            rule_snapshot = capture_snapshot(db)
+            from .review_configuration import snapshot_for_task
+            context = None
+            if (change_scope or {}).get('kind') == 'resume_failed':
+                from .service import latest_review_run
+                previous = latest_review_run(db, task.id)
+                receipt = ((previous.decision_model or {}).get('rule_settings_snapshot') or {}) if previous else {}
+                # An old receipt without context stays unknown, never invent a new
+                # date for a continuation of that historical review.
+                context = receipt.get('system_context', {})
+            rule_snapshot = snapshot_for_task(db, task, system_context=context)
         except CatalogUnavailable as exc:
             from fastapi import HTTPException
             raise HTTPException(503, detail={'code': 'RULE_SETTINGS_UNAVAILABLE',
@@ -44,12 +73,17 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     if fields_only:
         batch += ':fields:' + ','.join(field_keys)
     elif (change_scope or {}).get('kind') == 'resume_failed':
-        if rule_snapshot['snapshot_hash'] != change_scope.get('rule_snapshot_hash'):
+        if (rule_snapshot['snapshot_hash'] != change_scope.get('rule_snapshot_hash')
+                or any(key in change_scope and change_scope[key]!=rule_snapshot.get(key)
+                       for key in ('rule_set_id','definition_hash'))):
             from .service import latest_review_run
             from .scoped_review import review_scope
             change_scope = review_scope(latest_review_run(db, task.id), task, rule_snapshot)
         else:
             batch += f':resume:{change_scope["source_run_id"]}'
+    if not fields_only and rule_snapshot.get('system_context'):
+        import json
+        batch += ':system:' + json.dumps(rule_snapshot['system_context'], sort_keys=True)
     if not fields_only and (change_scope or {}).get('kind') in {'rules', 'full'}:
         import json
         batch += ':partial:' + json.dumps(change_scope, sort_keys=True)
@@ -59,8 +93,9 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     else:
         # execution_requests.batch_id is VARCHAR(64); hash the full identity rather
         # than appending a 64-character version to an already nonempty task key.
-        batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}:knowledge:{review_knowledge["snapshot_hash"]}'.encode()).hexdigest()
+        batch = hashlib.sha256(f'{batch}:rules:{code_version()}:settings:{rule_snapshot["snapshot_hash"]}:definition:{rule_snapshot.get("definition_hash", "")}:model:{rule_snapshot.get("review_model", "deepseek-v4.1-flash")}:knowledge:{review_knowledge["snapshot_hash"]}'.encode()).hexdigest()
     payload = {'actor_id': actor_id, 'advance_stage': advance_stage, 'document_id': document_id,
+        'checker_recheck': checker_recheck,
         'change_scope': change_scope}
     if fields_only:
         payload.update(fields_only=True, field_keys=field_keys)
@@ -89,7 +124,7 @@ def enqueue_association(db, task, actor_id):
     row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage='review',
         task_id=task.id, batch_id=batch, input_version=version,
         payload={'actor_id': actor_id, 'association_only': True})
-    task.association_data = {'status': 'queued', 'required': True, 'confirmed': False}
+    task.association_data = {**(task.association_data or {}), 'status': 'queued', 'required': True, 'confirmed': False}
     task.needs_recheck = False
     return row
 
@@ -176,10 +211,11 @@ def _committed_review_result(db, task, request):
             or review.input_hash != result['input_hash'] or receipt.get('status') != 'recorded'
             or not frozen.get('snapshot_hash')
             or receipt.get('snapshot_hash') != frozen['snapshot_hash']
-            or supplied_snapshot.get('snapshot_hash') != frozen['snapshot_hash']):
+            or not _same_snapshot(frozen,receipt)
+            or not _same_snapshot(frozen,supplied_snapshot)):
         raise ValueError('INPUT_VERSION_CHANGED')
     from ..rule_management.service import capture_snapshot
-    if capture_snapshot(db)['snapshot_hash'] != frozen['snapshot_hash']:
+    if not _same_snapshot(frozen,capture_snapshot(db, (getattr(task,'association_data',None) or {}).get('_review_config', {}).get('rule_set_id', 'disbursement')),compare_context=False):
         raise ValueError('INPUT_VERSION_CHANGED')
     return deepcopy(result)
 
@@ -204,15 +240,24 @@ def _assert_save_retry(db, task, request):
     assert_current_execution(db)
     frozen = request['payload'].get('rule_settings_snapshot') or {}
     recorded = (saved.payload or {}).get('rule_settings_snapshot') or {}
-    current = capture_snapshot(db)
+    current = capture_snapshot(db, (getattr(task,'association_data',None) or {}).get('_review_config', {}).get('rule_set_id', 'disbursement'))
     if (saved.task_id != task.id or saved.stage != request['stage']
             or saved.input_version != request['input_version']
             or not frozen.get('snapshot_hash')
-            or recorded.get('snapshot_hash') != frozen['snapshot_hash']
-            or current.get('snapshot_hash') != frozen['snapshot_hash']
+            or not _same_snapshot(frozen,recorded)
+            or not _same_snapshot(frozen,current,compare_context=False)
             or any(row.get('review_model', 'deepseek-v4.1-flash') !=
                    frozen.get('review_model', 'deepseek-v4.1-flash') for row in (recorded, current))):
         raise ValueError('INPUT_VERSION_CHANGED')
+
+
+def _same_snapshot(expected,actual,*,compare_context=True):
+    """Old snapshots keep their contract; new definitions cannot share receipts."""
+    return (expected.get('snapshot_hash')==actual.get('snapshot_hash')
+            and expected.get('rule_set_id','disbursement')==actual.get('rule_set_id','disbursement')
+            and ('definition_hash' not in expected or expected['definition_hash']==actual.get('definition_hash'))
+            and (not compare_context or 'system_context' not in expected
+                 or expected['system_context']==actual.get('system_context')))
 
 
 def _execute_field_refresh(request):
@@ -301,7 +346,9 @@ def _execute(request):
                 if association.get('status') == 'reviewing':
                     task.association_data = {**association, 'status':
                         'confirmed' if task.association_confirmation_required and association.get('confirmed') else 'saved'}
-                # Keep AI_REVIEWING until the maker explicitly submits review.
+                # An assigned guarantee checker may continue reviewing the new result.
+                # Other runs keep AI_REVIEWING until the maker submits review.
+                _restore_checker_recheck(task, request['payload'])
                 result = dict(task_id=task.id, task_code=task.task_code, review_run_id=review.id,
                               input_hash=review.input_hash)
                 if refreshed:
@@ -356,7 +403,7 @@ def _execute_association(request):
             raise ValueError('INPUT_VERSION_CHANGED')
         assert_current_execution(db)
         task.association_data = {
-            'status': 'awaiting_confirmation', 'required': True, 'confirmed': False,
+            **(task.association_data or {}), 'status': 'awaiting_confirmation', 'required': True, 'confirmed': False,
             'input_basis': receipt['input_basis'], 'receipt': receipt,
             'events': [],
         }

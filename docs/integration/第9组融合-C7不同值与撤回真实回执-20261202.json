@@ -1,0 +1,194 @@
+{
+  "task_code": "C6-ASSISTANT-20261202",
+  "document": "CGT_ANNUAL-01",
+  "field": "cgt_field_41",
+  "before": {
+    "value_sha256": "d5e82eff0d79f21474e396522537497d18e159c97c77b6c792d7a7b3ff92cc71",
+    "source_present": true,
+    "human_verification_count": 0
+  },
+  "change": {
+    "seconds": 49.19,
+    "tools": [
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "fill_case_fields",
+        "status": "running",
+        "personal_accessed": false,
+        "result_count": 1
+      },
+      {
+        "name": "fill_case_fields",
+        "status": "completed",
+        "personal_accessed": false,
+        "result_count": 1
+      }
+    ],
+    "terminal": [],
+    "value_sha256": "a6a3673b8a7f618f7a092e43ae75797eec0643bbb1a5c4df1036c6b91df30a4a",
+    "source_present": false,
+    "needs_recheck": true,
+    "human_verification_count": 0,
+    "batch_count": 2,
+    "batch_id": "a1246c0f209b419da7b4a5241a6fc234",
+    "undo_of": null,
+    "last_edit_origin": "assistant"
+  },
+  "undo": {
+    "seconds": 37.67,
+    "tools": [
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "fill_case_fields",
+        "status": "running",
+        "personal_accessed": false,
+        "result_count": 1
+      },
+      {
+        "name": "fill_case_fields",
+        "status": "completed",
+        "personal_accessed": false,
+        "result_count": 1
+      },
+      {
+        "name": "file_workspace",
+        "status": "running",
+        "personal_accessed": false
+      },
+      {
+        "name": "file_workspace",
+        "status": "completed",
+        "personal_accessed": false
+      },
+      {
+        "name": "read_authorized_evidence",
+        "status": "running",
+        "personal_accessed": false,
+        "result_count": 1
+      },
+      {
+        "name": "read_authorized_evidence",
+        "status": "completed",
+        "personal_accessed": false,
+        "result_count": 1
+      }
+    ],
+    "terminal": [
+      {
+        "event": "run_end",
+        "run_id": "8e04ccfa-776e-4615-9e6f-ea56a421dc4d",
+        "status": "completed"
+      }
+    ],
+    "value_sha256": "d5e82eff0d79f21474e396522537497d18e159c97c77b6c792d7a7b3ff92cc71",
+    "source_present": false,
+    "needs_recheck": true,
+    "human_verification_count": 0,
+    "batch_count": 3,
+    "batch_id": "2057baa89424459380d8a7c4ec3aaa8d",
+    "undo_of": "a1246c0f209b419da7b4a5241a6fc234",
+    "last_edit_origin": "assistant"
+  },
+  "restored": true,
+  "test_marker": "仅测试-C7-可撤回值",
+  "limitation": "本批次产生于来源快照修复前，撤回值成功但没有恢复已丢旧来源；新批次快照恢复在隔离测试验证，尚未重启部署。",
+  "change_final_error": "最终回答失败，但真实工具已成功落库；undo正常完成。"
+}

@@ -7,6 +7,7 @@ import { ruleSettingsApi, type RuleRevision } from '@/views/settings/ruleSetting
 vi.mock('@/views/settings/ruleSettingsApi', () => ({
   ruleSettingsApi: { list: vi.fn(), fields: vi.fn(), sharedDocuments: vi.fn(), get: vi.fn(), history: vi.fn(), save: vi.fn(), delete: vi.fn() },
 }))
+vi.mock('@/review-config/RuleSetManager', () => ({ default: () => null }))
 vi.mock('@/api', () => ({ apiErrorMessage: (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback }))
 

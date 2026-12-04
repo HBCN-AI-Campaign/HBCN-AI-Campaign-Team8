@@ -14,10 +14,12 @@
 }
 
 .main-header-settings { flex-shrink: 0; }
-.main-header-brand { color: inherit; }
-.main-header-brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+.main-header-brand { color: var(--text); font-size: 18px; letter-spacing: 0; }
+.main-header-brand:hover { color: var(--text); text-decoration: none; }
+.main-header-logo { flex-shrink: 0; }
+.main-header-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 
-@media (max-width: 600px) {
+@media (max-width: 760px) {
   .main-header {
     padding: 0 12px;
     gap: 8px;

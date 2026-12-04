@@ -1,3 +1,4 @@
+import type { AssistantCitation } from '@/assistant/types'
 import AssistantView, { type WorkbenchAssistantContext } from '../AssistantView'
 
 export type { WorkbenchAssistantContext }
@@ -7,6 +8,7 @@ export interface WorkbenchAssistantProps {
   onCollapse?: () => void
   onExpand?: () => void
   expanded?: boolean
+  onAdoptSuggestion?: (value: { sessionId: number; messageId: number; content: string; citations: AssistantCitation[] }) => void
 }
 
 export default function WorkbenchAssistant(props: WorkbenchAssistantProps) {

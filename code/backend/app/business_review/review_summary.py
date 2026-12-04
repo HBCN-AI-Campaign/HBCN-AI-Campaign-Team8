@@ -67,6 +67,9 @@ def summary_section(findings):
         missing_cause = status == 'needs_review' and (
             finding.get('review_issue') or review.get('review_issue')) == 'missing_evidence'
         scope = (finding.get('transaction_scope') or {}).get('payment_doc_id')
+        subject_id = finding.get('subject_id') or (finding.get('subject_scope') or {}).get('id')
+        if subject_id is not None:
+            scope = ('subject', str(subject_id), scope)
         fid = finding.get('finding_id') or finding.get('rule_id')
         subrules = finding.get('subrule_results') or review.get('subrule_results') or []
         independent_risk = (status == 'fail' or finding.get('hard_rule_difference') or finding.get('automation_blocked')
@@ -86,7 +89,8 @@ def summary_section(findings):
         if fid not in item['finding_ids']:
             item['finding_ids'].append(fid)
             item['affected_checks'].append({'finding_id': fid,
-                'name': finding.get('rule_name') or finding.get('rule_id') or '检查项'})
+                'name': finding.get('rule_name') or finding.get('rule_id') or '检查项',
+                **({'subject_label': finding['subject_label']} if finding.get('subject_label') else {})})
         if RISK_RANK.get(risk, 0) > RISK_RANK.get(item['risk_level'], 0):
             item['risk_level'] = risk
         if status == 'fail':

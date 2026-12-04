@@ -13,8 +13,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.clear
 
 describe('explicitly shared trial login preset', () => {
   it.each([
-    ['maker', '初审人 maker', 'VITE_DEV_MAKER_PASSWORD', 'configured-maker-only'],
-    ['checker', '复核人 checker', 'VITE_DEV_CHECKER_PASSWORD', 'configured-checker-only'],
+    ['maker', '经办人 Maker', 'VITE_DEV_MAKER_PASSWORD', 'configured-maker-only'],
+    ['checker', '复核人 Checker', 'VITE_DEV_CHECKER_PASSWORD', 'configured-checker-only'],
   ])('uses the local development password for the %s shortcut', async (username, label, setting, password) => {
     deployment.base = '/'
     vi.stubEnv(setting, password)
@@ -25,8 +25,8 @@ describe('explicitly shared trial login preset', () => {
   })
 
   it.each([
-    ['maker', '初审人 maker', 'maker123'],
-    ['checker', '复核人 checker', 'checker123'],
+    ['maker', '经办人 Maker', 'maker123'],
+    ['checker', '复核人 Checker', 'checker123'],
   ])('keeps the new-database default for an unconfigured %s shortcut', async (username, label, password) => {
     deployment.base = '/'
     vi.stubEnv('VITE_DEV_MAKER_PASSWORD', '')
@@ -36,6 +36,38 @@ describe('explicitly shared trial login preset', () => {
     fireEvent.click(screen.getByRole('button', { name: label }))
     await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith(username, password, expect.any(AbortSignal)))
   })
+
+  it.each([
+    ['maker', '经办人 Maker', 'operator', '经办人'],
+    ['checker', '复核人 Checker', 'reviewer', '复核人'],
+  ])('keeps configured %s credentials behind business role labels', async (kind, label, role, alias) => {
+    deployment.base = '/'
+    const username = `team9-${kind}`
+    vi.stubEnv(`VITE_DEV_${kind.toUpperCase()}_USERNAME`, username)
+    vi.stubEnv(`VITE_DEV_${kind.toUpperCase()}_PASSWORD`, 'configured-only')
+    login.mockResolvedValue({ access_token: 'fixture-token', role, display_name: username, user_id: 1 })
+    render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+    expect(screen.queryByText(/team9/i)).toBeNull()
+    expect(screen.getByAltText('HSBC').getAttribute('src')).toBe('/brand/hsbc-masterbrand.svg')
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith(username, 'configured-only', expect.any(AbortSignal)))
+    expect((screen.getByPlaceholderText(/^用户名/) as HTMLInputElement).value).toBe(alias)
+    expect(await screen.findByText(`欢迎，${alias}`)).toBeTruthy()
+  })
+
+  it.each(['maker', 'Maker', '经办人', '初审人', 'checker', 'Checker', '复核人', '审核人'])(
+    'resolves typed role %s to the configured station account', async alias => {
+      deployment.base = '/'
+      vi.stubEnv('VITE_DEV_MAKER_USERNAME', 'team9-maker')
+      vi.stubEnv('VITE_DEV_CHECKER_USERNAME', 'team9-checker')
+      const maker = ['maker', 'Maker', '经办人', '初审人'].includes(alias)
+      login.mockResolvedValue({ access_token: 'fixture-token', role: maker ? 'operator' : 'reviewer', display_name: '已分配人员', user_id: 1 })
+      render(<MemoryRouter><App><LoginView /></App></MemoryRouter>)
+      fireEvent.change(screen.getByPlaceholderText(/^用户名/), { target: { value: alias } })
+      fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: 'typed-password' } })
+      fireEvent.click(screen.getByRole('button', { name: /登\s*录/ }))
+      await waitFor(() => expect(login).toHaveBeenCalledExactlyOnceWith(maker ? 'team9-maker' : 'team9-checker', 'typed-password', expect.any(AbortSignal)))
+    })
 
   it('loads configured role shortcuts at a root deployment when explicitly enabled', async () => {
     deployment.base = '/'

@@ -35,6 +35,44 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
+it('A2 distinguishes business metadata without loan placeholders for guarantees', async () => {
+  vi.mocked(api.listTasks).mockResolvedValue([
+    { ...task, task_code: 'LOAN-A2', rule_set_id: 'disbursement', review_kind: 'general',
+      loan_contract_numbers: ['LOAN-CONTRACT-A2'], drawdown_currency: 'USD', drawdown_amount: '1200' },
+    { ...task, id: 2, task_code: 'CORP-A2', rule_set_id: 'guarantee_corporate', review_kind: 'guarantee',
+      borrower: 'LEGACY-BORROWER', customer_name_zh: '真实公司客户', loan_contract_numbers: ['LEGACY-CONTRACT'],
+      drawdown_currency: 'USD', drawdown_amount: '999999' },
+    { ...task, id: 3, task_code: 'PERSON-A2', rule_set_id: 'guarantee_personal',
+      customer_name_en: 'Actual Customer', status: 'completed' },
+  ])
+  mount()
+  const corp = (await screen.findByText('CORP-A2')).closest('tr')!
+  expect(within(corp).getByText('公司担保')).toBeTruthy()
+  expect(within(corp).getByText('真实公司客户')).toBeTruthy()
+  for (const text of ['LEGACY-BORROWER', 'LEGACY-CONTRACT', '待核实', '未提取到合同号']) {
+    expect(within(corp).queryByText(text)).toBeNull()
+  }
+  expect(corp.textContent).not.toContain('999,999')
+  const business = within(screen.getByRole('group', { name: '业务筛选' }))
+  fireEvent.click(business.getByRole('button', { name: /^担\s*保$/ }))
+  expect(screen.queryByText('LOAN-A2')).toBeNull()
+  expect(screen.getByText('PERSON-A2')).toBeTruthy()
+  fireEvent.click(screen.getByText('发起审核').closest('button')!)
+  expect(screen.getByTestId('dashboard-location').textContent).toBe('/create?business=guarantee')
+  expect(screen.queryByRole('columnheader', { name: '提款金额' })).toBeNull()
+  expect(screen.queryByRole('columnheader', { name: '贷款合同' })).toBeNull()
+  const counts = within(screen.getByLabelText('流程数量总览'))
+  expect(counts.getByText('待处理').closest('button')!.textContent).toContain('1')
+  expect(counts.getByText('已完成').closest('button')!.textContent).toContain('1')
+  fireEvent.click(business.getByRole('button', { name: /^贷\s*款$/ }))
+  expect(screen.queryByText('CORP-A2')).toBeNull()
+  expect(screen.getByText('LOAN-CONTRACT-A2')).toBeTruthy()
+  expect(screen.getByText(/USD 1,200/)).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: '借款人（客户名）' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '查看详情' }))
+  expect(screen.getByTestId('dashboard-location').textContent).toBe('/tasks/LOAN-A2')
+})
+
 describe('dashboard independent reads and command boundaries (isolated)', () => {
   it.each([false, true])('FE-001 reviewer has no create action (hasTasks=%s)', async (hasTasks) => {
     useAuthStore.setState({ role: 'reviewer' })

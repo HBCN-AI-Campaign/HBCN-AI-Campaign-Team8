@@ -78,15 +78,29 @@ async def create_run(
     association_confirmation_required: bool = Form(default=True),
     fresh_ai: bool = Form(default=False),
     require_cached_ocr: bool = Form(default=False),
+    rule_set_id: str = Form(default='disbursement'),
+    assistant_fill_enabled: bool = Form(default=False),
+    privacy_enabled: bool = Form(default=False),
     user: User = Depends(require_role(Role.OPERATOR)),
+    db: Session = Depends(get_db),
 ):
     # Direct Python callers omit FastAPI Form dependency resolution.
     fresh_ai = fresh_ai is True
     require_cached_ocr = require_cached_ocr is True
+    rule_set_id = rule_set_id if isinstance(rule_set_id, str) else 'disbursement'
+    from ..business_review.review_configuration import freeze_config
+    try:
+        review_config = freeze_config(db, rule_set_id, assistant_fill_enabled is True, privacy_enabled is True)
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(400, str(exc)) from None
     from ..parsing.classification import parse_selections
-    try:selections=parse_selections(document_types,len(files))
+    from ..parsing.review_registry import use_definition
+    try:
+        with use_definition(review_config.get('definition')):
+            selections=parse_selections(document_types,len(files))
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
-    if create_task and not all(value and value.strip() for value in
+    is_guarantee = rule_set_id in {'guarantee_corporate', 'guarantee_personal'}
+    if create_task and not is_guarantee and not all(value and value.strip() for value in
             (customer_no, customer_name_zh, customer_name_en)):
         raise HTTPException(400, '上传前请完整填写本次客户号和中英文名称')
     saved=await save_uploads(files,user.id)
@@ -123,14 +137,18 @@ async def create_run(
     # their manifest for reconciliation; never delete an accepted worker's input.
     try:
         kwargs={'create_task':create_task}
+        if rule_set_id != 'disbursement' or assistant_fill_enabled is True or privacy_enabled is True:
+            kwargs['review_config'] = review_config
         if upload_id is not None:kwargs['upload_id']=upload_id
         if create_task:
             kwargs['task_input'] = {
-                'customer_no': customer_no.strip(),
-                'customer_name_zh': customer_name_zh.strip(),
-                'customer_name_en': customer_name_en.strip(),
+                'customer_no': (customer_no or '').strip() or None,
+                'customer_name_zh': (customer_name_zh or '').strip() or None,
+                'customer_name_en': (customer_name_en or '').strip() or None,
                 'association_confirmation_required': association_confirmation_required,
             }
+            if 'review_config' in kwargs:
+                kwargs['task_input']['review_config'] = review_config
         run_id=await run_in_threadpool(jobs.submit,saved,user.id,**kwargs)
     except (OSError,jobs.ParseError):
         raise HTTPException(503,detail={'code':'ORIGINAL_STORAGE_UNAVAILABLE',

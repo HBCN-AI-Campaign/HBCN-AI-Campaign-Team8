@@ -54,6 +54,53 @@ class ResultCache:
             return None
         return record
 
+    def load_source(self, digest, ocr_provider, vision_model, schema_version, cfg):
+        """Find complete parser evidence without reusing another business's decisions.
+
+        Keep the exact business key above. For older entries, reconstruct their
+        own context key using the recorded type/definition fingerprint: this
+        permits a different business definition, never different parser settings.
+        No cache is imported, rewritten or refreshed by this lookup.
+        """
+        if not self.enabled or not digest:
+            return None
+        compatible = []
+        for path in self.root.glob('*.json'):
+            try:
+                record = json.loads(path.read_text(encoding='utf-8'))
+                if not isinstance(record, dict):
+                    continue
+                document = record.get('document')
+                if not isinstance(document, dict):
+                    continue
+                version = record.get('schema_version', '')
+                source_schema, marker, _ = version.partition(':context-v1:')
+                suffix = source_schema.removeprefix(schema_version)
+                # The only permitted suffix is the frozen definition hash.
+                if (not marker or not source_schema.startswith(schema_version)
+                        or (suffix and (len(suffix) != 65 or suffix[0] != ':'
+                            or any(c not in '0123456789abcdef' for c in suffix[1:])))):
+                    continue
+                if (record.get('digest') != digest or document.get('source_sha256') != digest
+                        or record.get('ocr_provider') != ocr_provider
+                        or record.get('vision_model') != vision_model
+                        or path != entry_path(self.root,digest,ocr_provider,vision_model,version)
+                        or context_version(cfg, source_schema, document.get('type_code')) != version):
+                    continue
+                count = document.get('page_count')
+                pages = document.get('ocr_text_pages')
+                if (type(count) is not int or count < 1 or not isinstance(pages, list)
+                        or len(pages) != count
+                        or [p.get('page') for p in pages if isinstance(p, dict)] != list(range(1, count + 1))
+                        or any(not isinstance(p.get('text'), str) or not isinstance(p.get('blocks'), list)
+                               or p.get('issues') for p in pages)
+                        or not document.get('fields') or document.get('parse_error') or document.get('issues')):
+                    continue
+                compatible.append(record)
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+        return max(compatible, key=lambda r: (str(r.get('stored_at', '')), r['schema_version']), default=None)
+
     def load_original_text(self, digest):
         """Read archived literal OCR for this original, independently of AI fields.
 

@@ -4,14 +4,16 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import MainLayout from '@/layouts/MainLayout'
 import { useEffect, useState } from 'react'
 
+const { identity } = vi.hoisted(() => ({ identity: { role: 'operator', displayName: 'Offline', logout: vi.fn() } }))
+
 vi.mock('@/views/AssistantView', () => ({ default: () => null }))
 vi.mock('@/views/settings/RuleSettings', () => ({ default: ({ reviewBindingConnected }: { reviewBindingConnected: boolean }) =>
   <div>原规则组件{reviewBindingConnected ? '已接线' : ''}</div> }))
 vi.mock('@/views/settings/GlossarySettings', () => ({ default: () => <div>原术语组件</div> }))
 vi.mock('@/views/settings/ReviewModelSettings', () => ({ default: () => <div>原模型组件</div> }))
 vi.mock('@/api', () => ({ http: { get: () => Promise.resolve({ data: {} }) } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (value: unknown) => unknown) => selector({ role: 'operator', displayName: 'Offline', logout: vi.fn() }) }))
-afterEach(cleanup)
+vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (value: unknown) => unknown) => selector(identity) }))
+afterEach(() => { cleanup(); identity.role = 'operator'; identity.displayName = 'Offline' })
 function Location() { return <div data-testid="location">{useLocation().pathname}</div> }
 function setup(path: string) {
   render(<MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Routes><Route element={<MainLayout />}><Route path="*" element={<Location />} /></Route></Routes></MemoryRouter>)
@@ -28,6 +30,16 @@ it('keeps settings selected on the glossary route', () => {
   setup('/settings/glossary')
   expect(screen.getByRole('button', { name: '设置' }).getAttribute('aria-current')).toBe('page')
 })
+
+it.each([['operator', 'team9-maker', '经办人'], ['reviewer', 'Team9 复核人', '复核人']])(
+  'uses the original HSBC logo and business display name for %s', (role, legacyName, label) => {
+    identity.role = role; identity.displayName = legacyName
+    setup('/dashboard')
+    expect(screen.getByAltText('HSBC').getAttribute('src')).toBe('/brand/hsbc-masterbrand.svg')
+    expect(screen.getByText('跨境汇通——信贷服务智审平台')).toBeTruthy()
+    expect(screen.getByText(label, { selector: '.main-header-display-name' })).toBeTruthy()
+    expect(screen.queryByText(/team9/i)).toBeNull()
+  })
 
 it('keeps the same review instance, reading state and URL through settings tabs and both close controls', async () => {
   const loadCase = vi.fn()

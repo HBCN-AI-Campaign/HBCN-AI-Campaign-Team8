@@ -26,7 +26,7 @@
 
 /* Ant Design Drawer: keep the business page mounted and interactive. */
 .assistant-float-drawer .ant-drawer-content-wrapper{max-width:100%;box-shadow:-10px 6px 30px #172c5226}
-.assistant-float-shell{border-left:1px solid #dce4f1;border-top:1px solid #e8edf5;border-radius:12px 0 0 0;overflow:hidden}
+.assistant-float-shell{border-left:1px solid #d7d8d6;border-top:1px solid #d7d8d6;border-radius:0;overflow:hidden}
 .assistant-float-shell .hy-assistant{height:100%}
 .assistant-float-shell .hy-rail{width:174px;padding:18px 12px}
 .assistant-float-shell .hy-toolbar{padding:10px 14px;min-height:58px;flex-wrap:wrap;gap:8px}

@@ -10,6 +10,8 @@ type ScopedFinding = BusinessReviewFinding & {
   document_ids?: number[]
 }
 interface Props {
+  summaryBusinessKind?: 'loan' | 'guarantee'
+  documentTypes?: SummaryDocumentType[]
   taskCode?: string
   documents: DocumentOut[]
   review: BusinessReviewRun | null
@@ -31,6 +33,48 @@ interface Props {
 interface SummaryItem { key: string; title: string; summary?: string; reason: string; actions: string[]; finding_ids: string[]; affected_checks?: { finding_id: string; name: string }[]; status: string; risk_level: RiskLevel | null }
 interface SummarySection { key: string; items: SummaryItem[]; technical_count: number; message: string; status_counts: Record<string, number> }
 interface SummaryProjection { schema: string; sections: SummarySection[] }
+export interface SummaryDocumentType { code: string; label: string; fields?: Array<{ key: string; label: string }> }
+type DisplaySection = SummarySection & { scope?: string; description?: string }
+
+/** Render catalog identifiers as labels; the saved model text remains untouched. */
+export function summaryDisplayText(text: string, documentTypes: SummaryDocumentType[], findings: BusinessReviewFinding[]) {
+  const labels = new Map<string, string>()
+  const candidates = new Map<string, Set<string>>()
+  const add = (key: string, label: string) => {
+    if (!key || !label) return
+    const values = candidates.get(key) ?? new Set<string>(); values.add(label); candidates.set(key, values)
+  }
+  for (const type of documentTypes) {
+    add(type.code, type.label)
+    for (const field of type.fields ?? []) { add(field.key, field.label); add(`${type.code}.${field.key}`, field.label) }
+  }
+  // A rule and a field can share an identifier; explicit business field labels
+  // describe model prose more accurately than the encompassing check's title.
+  for (const finding of findings) if (!candidates.has(finding.rule_id)) add(finding.rule_id, finding.rule_name)
+  for (const [key, values] of candidates) if (values.size === 1) labels.set(key, [...values][0])
+  return text.replace(/[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)?/g, token => labels.get(token) ?? token)
+}
+
+/** Assign whole stored summary items, never duplicate or regenerate their text. */
+export function summaryBySubject(sections: SummarySection[], findings: BusinessReviewFinding[], selectedDocumentId: number | null): DisplaySection[] {
+  const byId = new Map(findings.map(finding => [finding.finding_id, finding]))
+  const groups = new Map<string, DisplaySection>()
+  for (const section of sections) for (const item of section.items) {
+    const related = item.finding_ids.map(id => byId.get(id))
+    if (selectedDocumentId != null && !related.some(finding => finding && findingReferencesDocument(finding, selectedDocumentId))) continue
+    const identities = related.map(finding => finding?.subject_id || finding?.subject_scope?.id)
+    const unique = new Set(identities)
+    const subjectId = identities.length > 0 && unique.size === 1 && identities[0] ? identities[0] : null
+    const key = subjectId ? `subject:${subjectId}` : 'case'
+    const first = related[0]
+    const scope = subjectId ? first?.subject_label || first?.subject_scope?.name || first?.subject_scope?.label || '担保主体' : '全案审核'
+    const group = groups.get(key) ?? { ...section, key, scope,
+      description: subjectId ? '本担保主体的审核要点；共享材料仍按本次实际依据核对。' : '涉及多个主体或未明确主体的全案审核要点。',
+      items: [], technical_count: 0 }
+    group.items.push(item); groups.set(key, group)
+  }
+  return [...groups.values()]
+}
 
 function fieldText(document: DocumentOut, key: string): string {
   const decision = document.field_decisions?.[key]
@@ -111,7 +155,7 @@ export function partitionReview(findings: BusinessReviewFinding[], documents: Do
   return { byPayment, general, compliance }
 }
 
-export default function PaymentReviewSummary({ taskCode, documents, review, selectedDocumentId, onSelectFinding, onSelectFindings, paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId }: Props) {
+export default function PaymentReviewSummary({ taskCode, documents, review, selectedDocumentId, onSelectFinding, onSelectFindings, paymentMaterialIds, onRefresh, refreshing, onExport, exporting, exportDisabled, retrySlotId, summaryBusinessKind = 'loan', documentTypes = [] }: Props) {
   const identity = taskCode ?? documents.map(doc => doc.id).join(',')
   const readingOrder = useRef({ identity, sections: new Map<string, Map<string, { rank: number; initiallyFolded: boolean }>>() })
   if (readingOrder.current.identity !== identity) readingOrder.current = { identity, sections: new Map() }
@@ -125,15 +169,17 @@ export default function PaymentReviewSummary({ taskCode, documents, review, sele
       (finding as ScopedFinding).document_ids?.includes(selected.id)
       || (finding as ScopedFinding).transaction_scope?.document_ids?.includes(selected.id)
       || findingReferencesDocument(finding, selected.id)))).map(doc => doc.id))
-  const sections = (projection?.sections ?? []).filter(section => !section.key.startsWith('payment:') || visiblePaymentIds.has(Number(section.key.split(':')[1])))
-  const incomplete = sections.reduce((count, section) => count + (section.technical_count ?? 0), 0)
+  const originalSections = (projection?.sections ?? []).filter(section => !section.key.startsWith('payment:') || visiblePaymentIds.has(Number(section.key.split(':')[1])))
+  const sections: DisplaySection[] = summaryBusinessKind === 'guarantee' ? summaryBySubject(originalSections, findings, selectedDocumentId) : originalSections
+  const incomplete = originalSections.reduce((count, section) => count + (section.technical_count ?? 0), 0)
+  const display = (text: string) => summaryDisplayText(text, documentTypes, findings)
   const groups = sections.map(section => {
     const paymentId = section.key.startsWith('payment:') ? Number(section.key.split(':')[1]) : null
     const paymentIndex = paymentId != null ? payments.findIndex(doc => doc.id === paymentId) : -1
-    const scope = paymentId != null ? paymentIndex >= 0 ? `第${paymentIndex + 1}笔支付` : '支付' : section.key === 'compliance' ? '全案合规' : '提款与全案'
+    const scope = section.scope ?? (paymentId != null ? paymentIndex >= 0 ? `第${paymentIndex + 1}笔支付` : '支付' : section.key === 'compliance' ? '全案合规' : '提款与全案')
     const ids = [...new Set(section.items.flatMap(item => item.finding_ids))]
     const points = section.items.map(item => ({ ...item,
-      text: (item.summary || item.reason || item.title).trim().replace(/[；;。\s]+$/u, ''),
+      text: display((item.summary || item.reason || item.title).trim().replace(/[；;。\s]+$/u, '')),
       affectedChecks: [...new Set(item.finding_ids)].map(id => ({ finding_id: id,
         name: item.affected_checks?.find(check => check.finding_id === id)?.name
           || findings.find(finding => finding.finding_id === id)?.rule_name || id })),
@@ -151,7 +197,7 @@ export default function PaymentReviewSummary({ taskCode, documents, review, sele
     const folded = (point: typeof points[number]) => review?.is_current && point.risk === 'low' && order!.get(point.key)!.initiallyFolded
     const visiblePoints = points.filter(point => !folded(point))
     const foldedPoints = points.filter(folded)
-    return { key: section.key, scope, description: sectionDescription(section.key, payments[paymentIndex], paymentIndex, documents), ids, points, visiblePoints, foldedPoints,
+    return { key: section.key, scope, description: section.description ?? sectionDescription(section.key, payments[paymentIndex], paymentIndex, documents), ids, points, visiblePoints, foldedPoints,
       risk: review?.is_current ? highestRisk(findings.filter(finding => ids.includes(finding.finding_id))) : null }
   }).filter(group => group.points.length)
   const navigate = (ids: string[]) => onSelectFindings ? onSelectFindings(ids) : onSelectFinding?.(ids[0])
@@ -163,7 +209,7 @@ export default function PaymentReviewSummary({ taskCode, documents, review, sele
     {point.affectedChecks.length > 1 && <p className="prs-affected-checks">
       影响 {point.affectedChecks.length} 项检查：{point.affectedChecks.map((check, index) =>
         <span key={check.finding_id}>{index > 0 && '、'}<button type="button" className="prs-more"
-          onClick={() => navigate([check.finding_id])}>{check.name}</button></span>)}
+          onClick={() => navigate([check.finding_id])}>{display(check.name)}</button></span>)}
     </p>}
   </div>
   return <section className="prs prs-compact" aria-label="审核要点">
@@ -180,7 +226,7 @@ export default function PaymentReviewSummary({ taskCode, documents, review, sele
           title="只读取最新结果，不重新审核">{refreshing ? '读取中…' : '刷新'}</button>}
       </span>
     </header>
-    {selected && !['PAYMENT_INSTRUCTION', 'DRAWDOWN_INSTRUCTION'].includes(selected.type_code) &&
+    {summaryBusinessKind !== 'guarantee' && selected && !['PAYMENT_INSTRUCTION', 'DRAWDOWN_INSTRUCTION'].includes(selected.type_code) &&
       <p className="prs-group-description">{selectedMaterialDescription(selected)}</p>}
     {!review || !findings.length ? <p className="prs-empty">{refreshing ? '正在读取审核结果…' : '尚无审核结果。'}</p> : <>
       {!review.is_current && <p className="prs-version" role="status">以下为上次审核结果{review.run_id != null ? `（批次 ${review.run_id}）` : ''}，材料或关联已变化，不能作为当前结论。</p>}

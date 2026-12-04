@@ -70,6 +70,9 @@ class DocumentOut(DocumentIn):
 
 # --- tasks ---
 class TaskCreate(BaseModel):
+    rule_set_id: str = 'disbursement'
+    assistant_fill_enabled: bool = False
+    privacy_enabled: bool = False
     submission_run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     # 任务编号由后端自增生成（2026-0001），前端不再传入
     customer_no: str | None = None   # 关联客户号（经办人识别/搜索选定）
@@ -110,6 +113,10 @@ class FacilityContextIn(BaseModel):
 
 
 class TaskOut(BaseModel):
+    review_kind: Literal['guarantee', 'general'] = 'general'
+    rule_set_id: str = 'disbursement'
+    assistant_fill_enabled: bool = False
+    privacy_enabled: bool = False
     model_config = ConfigDict(from_attributes=True)
     id: int
     task_code: str
@@ -210,6 +217,8 @@ class DocFieldUpdate(BaseModel):
     value: object = None    # 新值（字符串 / 数字 / 列表等）
     source: dict | None = None
     source_sha256: str | None = None
+    assistant_session_id: int | None = None
+    assistant_message_id: int | None = None
 
 
 class DocFieldsUpdateIn(BaseModel):

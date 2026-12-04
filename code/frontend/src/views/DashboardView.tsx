@@ -26,6 +26,7 @@ import { fmt, statusText, statusType } from '@/utils'
 import UploadRunsPanel from '@/components/UploadRunsPanel'
 import { uploadExecutionState } from '@/parsing/progress'
 import { downloadFilteredTaskList } from '@/supportingExport'
+import { isGuaranteeSet } from '@/review-config/types'
 
 // ---- 搜索条件下拉（底层状态值，label 在组件内按角色渲染）----
 const STATUS_VALUES = ['pending', 'ai_reviewing', 'to_recheck', 'completed']
@@ -78,6 +79,9 @@ export default function DashboardView() {
   const taskCodes = new Set(tasks.map(task => task.task_code))
   const runs = snapshot.token === token ? snapshot.runs.filter(run => !run.task_code || !taskCodes.has(run.task_code)
     || uploadExecutionState(run) !== 'completed') : []
+  const [business, setBusiness] = useState<'all' | 'loan' | 'guarantee'>('all')
+  const businessTasks = tasks.filter(task => business === 'all'
+    || isGuaranteeSet(task.rule_set_id, task.review_kind) === (business === 'guarantee'))
   const [moreFilters, setMoreFilters] = useState(false)
   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH)
   const [appliedSearch, setAppliedSearch] = useState<SearchState>(EMPTY_SEARCH)
@@ -101,7 +105,7 @@ export default function DashboardView() {
     setContinueError('')
   }, [token])
 
-  const tabCount = (status: string) => tasks.filter(task => task.status === status).length
+  const tabCount = (status: string) => businessTasks.filter(task => task.status === status).length
 
   // 单条任务是否命中搜索条件
   const matchSearch = (x: TaskOut): boolean => {
@@ -112,7 +116,7 @@ export default function DashboardView() {
     if (appliedSearch.borrower) {
       const k = appliedSearch.borrower.toLowerCase()
       const inBorrower = (x.borrower ?? '').toLowerCase().includes(k)
-      const inCustName = (x.customer_name ?? '').toLowerCase().includes(k)
+      const inCustName = [x.customer_name, x.customer_name_zh, x.customer_name_en].some(name => name?.toLowerCase().includes(k))
       if (!inBorrower && !inCustName) return false
     }
     if (appliedSearch.taskCode && !x.task_code.toLowerCase().includes(appliedSearch.taskCode.toLowerCase()))
@@ -132,11 +136,11 @@ export default function DashboardView() {
 
   // 列表 = 状态 tab + 搜索条件 叠加
   const filteredTasks = useMemo(
-    () => tasks.filter(matchSearch),
+    () => businessTasks.filter(matchSearch),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, appliedSearch],
+    [tasks, appliedSearch, business],
   )
-  const hasFilters = !!(appliedSearch.status || appliedSearch.customerNo
+  const hasFilters = !!(business !== 'all' || appliedSearch.status || appliedSearch.customerNo
     || appliedSearch.borrower || appliedSearch.taskCode || appliedSearch.loanContract || appliedSearch.dateRange)
 
   const goTask = (code: string) => navigate(`/tasks/${encodeURIComponent(code)}`)
@@ -162,6 +166,7 @@ export default function DashboardView() {
     })
   }
   const resetSearch = () => {
+    setBusiness('all')
     setSearch(EMPTY_SEARCH)
     setAppliedSearch(EMPTY_SEARCH)
   }
@@ -271,7 +276,11 @@ export default function DashboardView() {
 
   const columns: TableColumnsType<TaskOut> = [
     { title: '任务编号', dataIndex: 'task_code', width: 130 },
-    { title: '贷款合同', width: 180, render: (_, row) => row.loan_contract_numbers?.join('、') || '未提取到合同号' },
+    { title: '业务类别', width: 120, render: (_, row) => <Tag>{isGuaranteeSet(row.rule_set_id, row.review_kind)
+      ? row.rule_set_id === 'guarantee_corporate' ? '公司担保' : row.rule_set_id === 'guarantee_personal' ? '个人担保' : '担保'
+      : '贷款'}</Tag> },
+    ...(business === 'guarantee' ? [] : [{ title: '贷款合同', width: 180, render: (_: unknown, row: TaskOut) =>
+      isGuaranteeSet(row.rule_set_id, row.review_kind) ? '—' : row.loan_contract_numbers?.join('、') || '未提取到合同号' }]),
     {
       title: '客户号',
       dataIndex: 'customer_no',
@@ -283,20 +292,16 @@ export default function DashboardView() {
           <span style={{ color: 'var(--muted)' }}>—</span>
         ),
     },
-    { title: '借款人（客户名）', dataIndex: 'borrower', width: 180,
-      render: (_, row) =>
-        row.borrower ? row.borrower : <span style={{ color: 'var(--muted)' }}>待核实</span> },
-    {
-      title: '金额',
-      width: 170,
-      // 金额未识别到时是 null：给用户看"待核实"，不要露出 null，也不要当成 0
-      render: (_, row) =>
-        row.drawdown_amount == null ? (
-          <span style={{ color: 'var(--muted)' }}>待核实</span>
-        ) : (
-          `${row.drawdown_currency ? `${row.drawdown_currency} ` : ''}${fmt(row.drawdown_amount)}`
-        ),
-    },
+    { title: business === 'loan' ? '借款人（客户名）' : '客户名称', width: 180,
+      render: (_, row) => isGuaranteeSet(row.rule_set_id, row.review_kind)
+        ? row.customer_name_zh || row.customer_name_en || row.customer_name || '—'
+        : row.borrower || <span style={{ color: 'var(--muted)' }}>待核实</span> },
+    ...(business === 'guarantee' ? [] : [{
+      title: '提款金额', width: 170,
+      render: (_: unknown, row: TaskOut) => isGuaranteeSet(row.rule_set_id, row.review_kind) ? '—'
+        : row.drawdown_amount == null ? <span style={{ color: 'var(--muted)' }}>待核实</span>
+          : `${row.drawdown_currency ? `${row.drawdown_currency} ` : ''}${fmt(row.drawdown_amount)}`,
+    }]),
     {
       title: '提交时间',
       width: 160,
@@ -363,10 +368,21 @@ export default function DashboardView() {
             title="导出当前筛选的全部任务行（跨分页），不包含材料明细或原件"
             onClick={() => downloadFilteredTaskList(filteredTasks)}>导出清单</Button>
           <Button icon={<ReloadOutlined />} loading={loading || runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新任务</Button>
-          {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/create')}>发起审核</Button>}
+          {isOperator && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(business === 'guarantee' ? '/create?business=guarantee' : '/create')}>发起审核</Button>}
         </Space>
       </div>
 
+      <Space wrap role="group" aria-label="业务筛选" style={{ marginBottom: 16 }}>
+        {(['all', 'loan', 'guarantee'] as const).map(value => <Button key={value}
+          type={business === value ? 'primary' : 'default'} aria-pressed={business === value}
+          onClick={() => {
+            setBusiness(value)
+            if (value === 'guarantee') {
+              setSearch(current => ({ ...current, loanContract: '' }))
+              setAppliedSearch(current => ({ ...current, loanContract: '' }))
+            }
+          }}>{value === 'all' ? '全部业务' : value === 'loan' ? '贷款' : '担保'}</Button>)}
+      </Space>
       <div className="todo-overview" aria-label="流程数量总览">
         {[
           { value: 'pending', label: '待处理' },
@@ -391,10 +407,18 @@ export default function DashboardView() {
       {continueError && <Alert type="warning" showIcon closable onClose={() => setContinueError('')}
         message="继续处理请求未取得正常回执" description={continueError} style={{ marginBottom: 12 }}
         action={<Button size="small" loading={runsLoading} onClick={() => setRefreshKey(value => value + 1)}>刷新处理记录</Button>} />}
-      <UploadRunsPanel runs={runs} isOperator={isOperator} loading={runsLoading} failed={runsError}
-        resuming={resuming} onRefresh={() => setRefreshKey(value => value + 1)}
-        onContinue={id => void continueUpload(id)} onOpen={goTask}
-        onInspect={id => navigate(`/create?run=${encodeURIComponent(id)}`)} />
+      {(runs.length > 0 || runsLoading || runsError) && <details className="dashboard-processing">
+        <summary>材料处理进度 · {runsLoading && !runs.length ? '正在读取' : `${runs.length} 项`}
+          {runs.some(run => ['queued', 'running'].includes(uploadExecutionState(run))) && <span> · {runs.filter(run => ['queued', 'running'].includes(uploadExecutionState(run))).length} 项处理中</span>}
+          {runsError && <span className="dashboard-processing-error"> · 读取失败，请展开重试</span>}
+          {runs.some(run => ['failed', 'interrupted'].includes(uploadExecutionState(run))) &&
+            <span className="dashboard-processing-error"> · 有失败或中断，请查看</span>}
+        </summary>
+        <UploadRunsPanel runs={runs} isOperator={isOperator} loading={runsLoading} failed={runsError}
+          resuming={resuming} onRefresh={() => setRefreshKey(value => value + 1)}
+          onContinue={id => void continueUpload(id)} onOpen={goTask}
+          onInspect={id => navigate(`/create?run=${encodeURIComponent(id)}`)} />
+      </details>}
       {/* 搜索 / 筛选栏 */}
       <Card size="small" styles={{ body: { padding: '16px 16px 4px' } }}>
         <Form layout="inline" style={{ rowGap: 12 }} onFinish={() => setAppliedSearch(search)}>
@@ -420,7 +444,7 @@ export default function DashboardView() {
           <Form.Item label="客户名" style={{ marginBottom: 12 }}>
             <Input
               value={search.borrower}
-              placeholder="借款人/客户名称"
+              placeholder="客户名称"
               allowClear
               style={{ width: 180 }}
               onChange={(e) => setSearch((s) => ({ ...s, borrower: e.target.value }))}
@@ -435,7 +459,7 @@ export default function DashboardView() {
               onChange={(e) => setSearch((s) => ({ ...s, taskCode: e.target.value }))}
             />
           </Form.Item>
-          {(moreFilters || !!search.loanContract) && <Form.Item label="贷款合同" tooltip="仅检索授信函中实际提取的合同号" style={{ marginBottom: 12 }}>
+          {business !== 'guarantee' && (moreFilters || !!search.loanContract) && <Form.Item label="贷款合同" tooltip="仅检索授信函中实际提取的合同号" style={{ marginBottom: 12 }}>
             <Input value={search.loanContract} placeholder="贷款合同号" allowClear style={{ width: 220 }}
               onChange={(e) => setSearch((s) => ({ ...s, loanContract: e.target.value }))} />
           </Form.Item>}

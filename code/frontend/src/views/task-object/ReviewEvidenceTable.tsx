@@ -62,7 +62,7 @@ export default function ReviewEvidenceTable({ rows, onLocate }: { rows: Row[]; o
             <Tag color={receipt?.source_type === 'pkulaw' ? 'purple' : 'blue'}>{label}</Tag>
             <Typography.Text type="secondary">{string(receipt?.document)}
               {typeof receipt?.page === 'number' && receipt.page > 0 ? ` · 第 ${receipt.page} 页` : ''}</Typography.Text>
-          </div>}{row.text}</>
+          </div>}<span className="review-evidence-quote">{row.text}</span></>
         } },
         { title: '看原文', width: 110, render: (_, row: Row) => {
           if (row.source?.pdf_file) return <Button type="link" size="small"

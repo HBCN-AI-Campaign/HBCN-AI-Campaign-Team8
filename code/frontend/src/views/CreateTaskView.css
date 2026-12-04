@@ -67,3 +67,12 @@
 }
 
 .create-task-processing-note { color: #718095; font-size: 12px; margin-top: 12px; }
+
+.create-task-business .ant-card-head { min-height: 40px; padding-inline: 20px; }
+.create-task-business .ant-card-body { padding: 10px 20px; }
+.create-task-business-controls { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; }
+.create-task-business-controls > .ant-space { flex: 1 1 280px; min-width: 0; }
+.create-task-business-controls > .ant-collapse { flex: 1 1 260px; }
+.create-task-customer .ant-card-head { min-height: 40px; }
+.create-task-customer .ant-card-body { padding-block: 10px; }
+.create-task-customer .ant-form-item { margin-bottom: 8px; }

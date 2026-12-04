@@ -43,7 +43,7 @@ function externalSource(url?: string): string | undefined {
   } catch { return undefined }
 }
 
-function AssistantReply({ message, onUseText }: { message: AssistantMessage; onUseText?: (text: string) => void }) {
+function AssistantReply({ message, onUseText, onAdopt }: { message: AssistantMessage; onUseText?: (text: string) => void; onAdopt?: () => void }) {
   const [expanded, setExpanded] = useState(Boolean(message.streaming))
   const [sourcesExpanded, setSourcesExpanded] = useState(false)
   const [ragCitation,setRagCitation]=useState<RagSource|null>(null)
@@ -173,7 +173,7 @@ function AssistantReply({ message, onUseText }: { message: AssistantMessage; onU
         title={`${previewCitation.doc_code || previewCitation.label || '任务材料'}原件`}
         onClose={() => setPreviewCitation(null)}
       />}
-      {message.content && !message.streaming && <div className="hy-reply-actions"><Typography.Paragraph className="hy-copy" copyable={{ text: message.content }}>复制答复</Typography.Paragraph>{onUseText && <Button type="text" size="small" onClick={() => onUseText(message.content)}>带入输入框</Button>}</div>}
+      {message.content && !message.streaming && <div className="hy-reply-actions"><Typography.Paragraph className="hy-copy" copyable={{ text: message.content }}>复制答复</Typography.Paragraph>{onUseText && <Button type="text" size="small" onClick={() => onUseText(message.content)}>带入输入框</Button>}{onAdopt && <Button type="text" size="small" onClick={onAdopt}>采纳到字段</Button>}</div>}
     </div>
   )
 }
@@ -208,6 +208,7 @@ interface AssistantViewProps {
   context?: WorkbenchAssistantContext
   onExpand?: () => void
   expanded?: boolean
+  onAdoptSuggestion?: (value: { sessionId: number; messageId: number; content: string; citations: AssistantCitation[] }) => void
 }
 
 function AssistantNotice({ type, title, detail, onClose, action }: { type: 'error' | 'warning' | 'info'; title: string; detail: string; onClose?: () => void; action?: React.ReactNode }) {
@@ -255,7 +256,7 @@ export function ConsultationUserMessage({ content }: { content: string }) {
   return <div className="hy-user-text">{content}</div>
 }
 
-export default function AssistantView({floating=false,taskCode='',onCollapse,workbench=false,context,onExpand,expanded=false}:AssistantViewProps={}) {
+export default function AssistantView({floating=false,taskCode='',onCollapse,workbench=false,context,onExpand,expanded=false,onAdoptSuggestion}:AssistantViewProps={}) {
   const [query, setQuery] = useSearchParams()
   // A session link adopts its server task only after the existing switch confirmation.
   const assistant = useAssistant(floating ? taskCode : query.get('task_code') || query.get('task') || '', floating || !query.get('session_id'))
@@ -568,7 +569,10 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
                 variant={message.role === 'user' ? 'filled' : 'borderless'}
                 avatar={{ src:message.role==='user'&&message.author_id?avatarFor(message.author_id):undefined, icon: message.role === 'user' ? <UserOutlined /> : <ThunderboltOutlined />, style: { background: message.role === 'user' ? '#edf1f8' : '#315fc4', color: message.role === 'user' ? '#58657d' : '#fff' } }}
                 header={`${message.role === 'user' ? accountDisplayName(message.author_name || '') || (assistant.shared ? '审核成员' : '你') : '慧眼助手'}${message.task_code ? ' · ' + message.task_code : ''}`}
-                content={message.role === 'user' ? <ConsultationUserMessage content={message.content} /> : <AssistantReply message={message} onUseText={workbench ? setDraft : undefined} />}
+                content={message.role === 'user' ? <ConsultationUserMessage content={message.content} /> : <AssistantReply message={message} onUseText={workbench ? setDraft : undefined}
+                  onAdopt={onAdoptSuggestion && assistant.activeId != null && activeSession?.task_code === taskCode
+                    && typeof message.id === 'number' && message.status === 'completed' && !message.streaming && message.citations.length
+                    ? () => onAdoptSuggestion({ sessionId: assistant.activeId!, messageId: message.id as number, content: message.content, citations: message.citations }) : undefined} />}
               />)(entry.message))}
             </div></>}
             {knowledgeHistory.records.length > 0 && <section className="hy-knowledge-history" aria-label="个人知识库查询记录">

@@ -11,8 +11,11 @@ def resume_scope(previous, task):
     receipt = (previous.decision_model or {}).get('rule_settings_snapshot') or {}
     if receipt.get('status') != 'recorded':
         return None
-    return {'kind': 'resume_failed', 'source_run_id': previous.id,
+    scope={'kind': 'resume_failed', 'source_run_id': previous.id,
             'rule_snapshot_hash': receipt['snapshot_hash'], 'parse_document_ids': []}
+    for key in ('rule_set_id','definition_hash'):
+        if key in receipt:scope[key]=receipt[key]
+    return scope
 
 
 def evaluate_failed(task, previous, scope, rule_snapshot):
@@ -25,6 +28,10 @@ def evaluate_failed(task, previous, scope, rule_snapshot):
             or not rule_snapshot or rule_snapshot['snapshot_hash'] != scope.get('rule_snapshot_hash')
             or receipt.get('snapshot_hash') != rule_snapshot['snapshot_hash']):
         raise ValueError('材料或规则已更新，不能沿用该次审核补跑。')
+    for key in ('rule_set_id','definition_hash'):
+        if ((key in receipt and receipt[key]!=rule_snapshot.get(key))
+                or (key in scope and scope[key]!=rule_snapshot.get(key))):
+            raise ValueError('材料或规则已更新，不能沿用该次审核补跑。')
     findings = deepcopy(previous.findings)
     pending, retained, selected = [], [], []
     for finding in findings:

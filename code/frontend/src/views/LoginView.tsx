@@ -74,13 +74,13 @@ export default function LoginView() {
 
   const fill = (a: { u: string; p: string }) => {
     if (loading || submitting.current === lifecycle.current?.signal) return
-    form.setFieldsValue({ username: a.u, password: a.p })
+    form.setFieldsValue({ username: a.u === devAccounts[0]?.u ? '经办人' : a.u === devAccounts[1]?.u ? '复核人' : a.u, password: a.p })
     form.submit()
   }
 
   const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
-    { u: 'maker', p: import.meta.env.VITE_DEV_MAKER_PASSWORD || 'maker123', label: '初审人 maker' },
-    { u: 'checker', p: import.meta.env.VITE_DEV_CHECKER_PASSWORD || 'checker123', label: '复核人 checker' },
+    { u: import.meta.env.VITE_DEV_MAKER_USERNAME || 'maker', p: import.meta.env.VITE_DEV_MAKER_PASSWORD || 'maker123', label: '经办人 Maker' },
+    { u: import.meta.env.VITE_DEV_CHECKER_USERNAME || 'checker', p: import.meta.env.VITE_DEV_CHECKER_PASSWORD || 'checker123', label: '复核人 Checker' },
   ] : []
   const accounts: PresetAccount[] = publicPresets.length ? publicPresets : devAccounts
 
@@ -95,10 +95,10 @@ export default function LoginView() {
         return
       }
       const expert = expertAccountForLogin(values.username)
-      const resp = await api.login(loginUsername(values.username), values.password, signal)
+      const resp = await api.login(loginUsername(values.username, { maker: devAccounts[0]?.u, checker: devAccounts[1]?.u }), values.password, signal)
       if (signal.aborted) return
       setAuth(resp.access_token, resp.role, resp.display_name, resp.user_id)
-      message.success(`欢迎，${accountDisplayName(resp.display_name)}`)
+      message.success(`欢迎，${accountDisplayName(resp.display_name, resp.role)}`)
       const redirect = (location.state as LocationState)?.redirect || (expert ? '/assistant' : '/dashboard')
       navigate(redirect, { replace: true })
     } catch {
@@ -116,38 +116,24 @@ export default function LoginView() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(135deg, #1a2b4a 0%, #3b6fd4 100%)',
+        background: 'var(--bg)',
+        padding: 24,
       }}
     >
-      <Card style={{ width: 420, padding: '12px 8px' }}>
+      <Card style={{ width: 440, maxWidth: '100%', padding: '12px 8px', borderTop: '3px solid var(--primary)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 24 }}>
-          <div
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 12,
-              background: 'var(--navy)',
-              color: '#fff',
-              fontSize: 24,
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            贷
-          </div>
+          <img src={appPath('/brand/hsbc-masterbrand.svg')} width={111} height={30} alt="HSBC" style={{ flexShrink: 0 }} />
           <div>
-            <h1 style={{ margin: 0, fontSize: 18 }}>境外贷款单据智能审核平台</h1>
+            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 500 }}>跨境汇通——信贷服务智审平台</h1>
             <p style={{ margin: '2px 0 0', color: 'var(--muted)', fontSize: 12 }}>
-              Overseas Loan Document Review
+              贷款与担保 · 单据智能审核
             </p>
           </div>
         </div>
 
         <Form form={form} onFinish={onSubmit} disabled={loading}>
           <Form.Item name="username">
-            <Input size="large" placeholder="用户名 / 初审人 / 复核人 / 审核专家甲、乙" autoComplete="username" prefix={<UserOutlined />} />
+            <Input size="large" placeholder="用户名 / 经办人 / 复核人 / 审核专家甲、乙" autoComplete="username" prefix={<UserOutlined />} />
           </Form.Item>
           <Form.Item name="password">
             <Input.Password size="large" placeholder="密码" autoComplete="current-password" prefix={<LockOutlined />} />
@@ -169,7 +155,7 @@ export default function LoginView() {
             ))}
           </Space>
         </div>
-        {import.meta.env.DEV && <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid #e8edf4', fontSize: 12, color: 'var(--muted)' }}>
+        {import.meta.env.DEV && <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border)', fontSize: 12, color: 'var(--muted)' }}>
           <p style={{ margin: '0 0 8px' }}>专家协作登录</p>
           <Space wrap>{expertAccounts.map(account => <Button key={account.username} disabled={loading} onClick={() => {
             form.setFieldsValue({ username: account.name, password: '' })

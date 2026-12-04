@@ -10,6 +10,7 @@ from copy import deepcopy
 
 from .registry import FIELDS
 from .current import current_parsing
+from .review_registry import scoped_fields
 
 RULE_FIELD_SCHEMA_VERSION = "rule-fields/1.0"
 
@@ -180,6 +181,7 @@ def rule_field_catalog(type_code: str | None = None) -> dict | list[dict]:
     return {code: deepcopy(_catalog(code)) for code in FIELDS}
 
 
+@scoped_fields
 def project_rule_fields(type_code: str, fields: dict) -> dict:
     """Build a server-owned rule projection without rejecting the whole document."""
     raw = {key: value for key, value in (fields or {}).items() if not str(key).startswith("_")}

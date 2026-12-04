@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     # 未配置时助手回退本地证据。
     RAG_BASE_URL: str = ""          # 例如 http://127.0.0.1:8011
     RAG_SERVICE_TOKEN: str = ""     # 与 rag-service/.env 的 SERVICE_TOKEN 保持一致
+    RAG_SHARED_READ_ONLY: bool = False  # local comparison may read shared sources without publishing changes
     RAG_DOCUMENT_REVIEW_KEY: str = ""  # optional server-side key for quality review endpoints
     # Enhanced RAG has a bounded 240s internal budget; allow transport headroom.
     RAG_REQUEST_TIMEOUT: float = 300.0

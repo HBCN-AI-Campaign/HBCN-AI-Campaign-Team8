@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ExecutionProgress from '@/components/ExecutionProgress'
 import { useBusinessReview } from '@/views/task-object/hooks/useBusinessReview'
@@ -15,6 +15,18 @@ const snapshot: BusinessReviewRun = { run_id: 1, status: 'needs_review', is_curr
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 
 describe('真实执行进度（隔离数据）', () => {
+  it('紧凑进度保留真实批次，默认收起并在更新后保留展开状态', () => {
+    const { container, rerender } = render(<ExecutionProgress compact execution={execution} />)
+    const details = container.querySelector('details')!
+    expect(details.open).toBe(false)
+    expect(screen.getByText('已完成 4／9 个审核批次')).toBeTruthy()
+    fireEvent.click(details.querySelector('summary')!)
+    expect(details.open).toBe(true)
+    rerender(<ExecutionProgress compact execution={{ ...execution, progress: { ...execution.progress!, completed: 5 } }} />)
+    expect(details.open).toBe(true)
+    expect(screen.getByText('已完成 5／9 个审核批次')).toBeTruthy()
+  })
+
   it('时间流逝只改变已用时，不改变服务端批次和材料', () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-05T23:02:00+08:00'))
     render(<ExecutionProgress execution={execution} />)

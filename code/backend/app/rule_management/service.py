@@ -35,6 +35,8 @@ def require_ready(db):
 
 def initialize(db):
     """Explicit provisioning only. Caller owns transaction and schema."""
+    from .rule_sets import initialize_sets
+    initialize_sets(db)
     definitions = initial_catalog()
     existing = set(db.scalars(select(RuleHead.rule_id)))
     for definition in definitions:
@@ -76,22 +78,24 @@ def get_revision(db, rule_id, version=None):
     return serialize(row)
 
 
-def _current_rows(db):
+def _current_rows(db, rule_set_id=None):
     # Read the actual revisions once; no schema/existence probes on this path.
     try:
-        rows = db.scalars(select(RuleRevision).join(RuleHead,
-            (RuleRevision.rule_id == RuleHead.rule_id) & (RuleRevision.version == RuleHead.current_version))).all()
+        query = select(RuleRevision).join(RuleHead,
+            (RuleRevision.rule_id == RuleHead.rule_id) & (RuleRevision.version == RuleHead.current_version))
+        if rule_set_id is not None:query=query.where(RuleHead.rule_set_id==rule_set_id)
+        rows = db.scalars(query).all()
     except DBAPIError as exc:
         if getattr(exc.orig, 'sqlstate', None) == '42P01' or 'no such table' in str(exc.orig):
             raise CatalogUnavailable("规则维护尚未迁移；请由 QA 执行显式模块迁移，保存未发生") from exc
         raise
-    if not rows:
+    if not rows and rule_set_id is None:
         raise CatalogUnavailable("规则目录尚未初始化；请由 QA 执行显式模块迁移，保存未发生")
     return rows
 
 
-def list_rules(db):
-    return sorted([serialize(row) for row in _current_rows(db) if not row.definition.get("deleted")],
+def list_rules(db, rule_set_id=None):
+    return sorted([serialize(row) for row in _current_rows(db,rule_set_id) if not row.definition.get("deleted")],
                   key=lambda row: (row["rule_no"], row["sub_no"]))
 
 
@@ -135,7 +139,9 @@ def save_revision(db, rule_id, edit: RuleEdit, actor):
     if current["version"] != edit.expected_version:
         raise VersionConflict("规则已被其他人更新；请重新读取后再保存，原编辑尚未保存")
     refs = [(item.document_type, item.field_key) for item in edit.dependencies]
-    known = {(row["document_type"], row["field_key"]) for row in field_catalog()}
+    from .rule_sets import set_field_catalog
+    rule_set_id=db.get(RuleHead,rule_id).rule_set_id
+    known = {(row["document_type"], row["field_key"]) for row in set_field_catalog(db,rule_set_id)}
     if len(refs) != len(set(refs)) or any(ref not in known for ref in refs):
         raise ValueError("关联字段必须唯一且属于固定材料/字段目录")
     data_ids = [(item.library, str(item.document_id)) for item in edit.data_dependencies]
@@ -173,13 +179,18 @@ def save_revision(db, rule_id, edit: RuleEdit, actor):
     return serialize(row)
 
 
-def capture_snapshot(db):
+def capture_snapshot(db, rule_set_id='disbursement'):
     """Call once at explicit review submission, then persist in execution payload."""
-    rows = _current_rows(db)  # one SQL query freezes active and deleted revisions together
+    from .rule_sets import get_rule_set
+    selected=get_rule_set(db,rule_set_id)
+    if not selected['enabled']:raise ValueError('规则集尚未启用，请先导入或启用')
+    rows = _current_rows(db,rule_set_id)  # one SQL query freezes active and deleted revisions together
     rules = {row.rule_id: serialize(row) for row in rows if not row.definition.get("deleted")}
     deleted = {row.rule_id: serialize(row) for row in rows if row.definition.get("deleted")}
     from ..review_model_settings import selected_model
     return {"format": "rule-settings-snapshot/1", "rules": rules, "deleted_rules": deleted,
+            'rule_set_id':rule_set_id,'definition':deepcopy(selected['definition']),
+            'definition_hash':digest(selected['definition']), 'rule_set_version':selected['version'],
             "review_model": selected_model(db),
             "snapshot_hash": digest({key: [row["version"], row["content_hash"]]
                                      for key, row in sorted({**rules, **deleted}.items())})}

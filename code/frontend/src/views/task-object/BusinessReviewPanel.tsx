@@ -20,6 +20,7 @@ import { aiExecutionError, currentRuleConfiguration, findingNotApplicable, findi
 import GlossaryText from './glossary/GlossaryText'
 import type { GlossaryIndex } from './glossary/glossaryData'
 import RuleDataSources from './RuleDataSources'
+import SavedRuleBasis from '@/review-config/SavedRuleBasis'
 import ReviewEvidenceTable from './ReviewEvidenceTable'
 import { ReviewCollapse } from './ReviewDisclosure'
 
@@ -40,6 +41,7 @@ interface Props {
   loading: boolean
   onRefresh: (silent?: boolean, afterChange?: boolean) => Promise<BusinessReviewRun | null>
   canReview: boolean
+  canResolveFindings?: boolean
   glossary?: GlossaryIndex
   documents?: EvidenceDocument[]
   onLocate?: (source?: FieldSource | null) => void
@@ -50,7 +52,7 @@ interface Props {
   onSupplementalNoteChange?: (findingId: string, value: string) => void
 }
 
-export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, focusFindingId, focusRequest, review, loading, onRefresh, canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId, supplementalNotes: controlledNotes, onSupplementalNoteChange }: Props) {
+export default function BusinessReviewPanel({ code, findingIds, compact = false, hideExecution = false, statusHandledByParent = false, inline = false, focusFindingId, focusRequest, review, loading, onRefresh, canReview, canResolveFindings = canReview, glossary, documents = [], onLocate, onReviewChanged, onProcessingFinished, retrySlotId, supplementalNotes: controlledNotes, onSupplementalNoteChange }: Props) {
   const { message } = App.useApp()
   const [acting, setActing] = useState(false)
   const [resolving, setResolving] = useState<BusinessReviewFinding | null>(null)
@@ -137,7 +139,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
 
   const resolutionFinding = review?.findings.find(finding => finding.finding_id === resolving?.finding_id)
   const canSaveResolution = Boolean(resolving && resolutionRunId != null && review?.run_id === resolutionRunId
-    && review.is_current && canReview && resolutionFinding?.requires_resolution
+    && review.is_current && canResolveFindings && resolutionFinding?.requires_resolution
     && currentRuleConfiguration(resolutionFinding)?.enabled !== false
     && !resolutionFinding.resolution_blocked_reason && resolutionFinding.status === resolving.status)
 
@@ -206,7 +208,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
       ...(Array.isArray(finding.reminder) ? finding.reminder : [finding.reminder]), finding.suggestion]
       .map(value => value?.trim()).filter((value): value is string => Boolean(value && value !== conclusion)))]
     const diagnostics = finding.c1_review?.analysis_diagnostics ?? []
-    const canResolve = canReview && current && !disabled && finding.requires_resolution
+    const canResolve = canResolveFindings && current && !disabled && finding.requires_resolution
       && !finding.resolution_blocked_reason
     const renderEvidence = (rows: ReturnType<typeof reviewEvidenceRows>) => <ReviewEvidenceTable key={`evidence:${review.run_id ?? "legacy"}:${finding.finding_id}`} rows={rows} onLocate={onLocate} />
     return {
@@ -236,6 +238,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
           {evidenceRows.length > 0 && renderEvidence(evidenceRows)}
           {!evidenceRows.length && <Typography.Text type="secondary">本项未提供可定位的字段依据。</Typography.Text>}
         </>}
+        {!isParsingDiagnostic(finding) && <SavedRuleBasis finding={finding} />}
         <RuleDataSources key={`${review.run_id}:${finding.finding_id}`} finding={finding} />
         {finding.completion_blocked_reason && <div className="review-blocking-note">{finding.completion_blocked_reason}</div>}
         {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason

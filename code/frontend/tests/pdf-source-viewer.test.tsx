@@ -9,6 +9,9 @@ const destroyMock = vi.fn()
 const pdfDocument = { numPages: 3, getPage: vi.fn(), destroy: destroyMock }
 const attachments = vi.fn()
 const viewerOptions = vi.fn()
+const scaleChanges = vi.fn()
+const scaleModes = vi.fn()
+const modalRenders = vi.fn()
 
 vi.mock('pdfjs-dist', () => ({
   AnnotationMode: { DISABLE: 0, ENABLE: 1, ENABLE_FORMS: 2 },
@@ -31,6 +34,10 @@ vi.mock('pdfjs-dist/web/pdf_viewer.mjs', () => {
     pdfDocument: { numPages: number } | null = null
     pagesPromise: Promise<void> | null = null
     private root: HTMLElement
+    private scale = 1
+    get currentScale() { return this.scale }
+    set currentScale(value: number) { this.scale = value; scaleChanges(value) }
+    set currentScaleValue(value: string) { scaleModes(value); if (value === 'page-width') this.scale = 1 }
     constructor(private options: { container: HTMLElement; eventBus: EventBus }) {
       viewerOptions(options)
       this.root = options.container.firstElementChild as HTMLElement
@@ -73,6 +80,7 @@ vi.mock('antd', async (importOriginal) => {
     children?: React.ReactNode
     afterOpenChange?: (open: boolean) => void
   }) => {
+    modalRenders()
     const { open, children } = props
     const [mounted, setMounted] = React.useState(false)
     React.useEffect(() => {
@@ -117,6 +125,9 @@ describe('PdfSourceViewer', () => {
     destroyMock.mockClear()
     attachments.mockClear()
     viewerOptions.mockClear()
+    scaleChanges.mockClear()
+    scaleModes.mockClear()
+    modalRenders.mockClear()
   })
 
   it('renders saved annotation and form appearances while keeping form filling and annotation editing disabled', async () => {
@@ -167,7 +178,7 @@ describe('PdfSourceViewer', () => {
     pdfDocument.numPages = 18
     renderViewer({ mode: 'browse', source: { ...located, page: 1, bbox: null } })
     const renderedPage = async (page: number) => {
-      await waitFor(() => expect((screen.getByRole('button', { name: '回到命中页' }) as HTMLButtonElement).disabled).toBe(false))
+      await waitFor(() => expect((screen.getByRole('button', { name: '回到命中页' }) as HTMLButtonElement).disabled).toBe(false), { timeout: 5000 })
       expect(document.querySelectorAll('.page')).toHaveLength(18)
       expect(document.querySelector(`.page[data-page-number="${page}"]`)).toBeTruthy()
       expect(screen.getByText(`第 ${page} 页`, { selector: '.ant-select-selection-item' })).toBeTruthy()
@@ -234,6 +245,55 @@ describe('PdfSourceViewer', () => {
     expect(screen.queryByLabelText('原文位置')).toBeNull()
     expect(attachments).toHaveBeenCalledTimes(1)
     expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(1)
+  })
+
+  it('embeds the same viewer beside fields, zooms without reloading, and selects another field by its real source', async () => {
+    const { rerender } = renderViewer({ embedded: true, source: { ...located, field_key: 'amount' }, sidePanel: <p>金额与完整条款</p> })
+    expect(await screen.findByLabelText('原文位置')).toBeTruthy()
+    expect(screen.getByLabelText('原文与识别同屏核对')).toBeTruthy()
+    expect(screen.getByLabelText('原文识别值与候选').textContent).toBe('金额与完整条款')
+    expect(modalRenders).not.toHaveBeenCalled()
+    expect(scaleModes).toHaveBeenCalledWith('page-width')
+    fireEvent.click(screen.getByRole('button', { name: '放大' }))
+    expect(scaleChanges).toHaveBeenLastCalledWith(1.2)
+    fireEvent.click(screen.getByRole('button', { name: '缩小' }))
+    expect(scaleChanges).toHaveBeenLastCalledWith(1)
+    fireEvent.click(screen.getByRole('button', { name: '适合宽度' }))
+    expect(scaleModes).toHaveBeenLastCalledWith('page-width')
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    await waitFor(() => expect(screen.getByText('第 3 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
+    // A different field may share the same source region: it must still return
+    // the reader from manual page navigation to that field's saved page.
+    rerender(<PdfSourceViewer embedded visible source={{ ...located, field_key: 'currency' }} onClose={() => {}} sidePanel={<p>币种字段</p>} />)
+    await waitFor(() => expect(screen.getByText('第 2 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
+    expect(document.querySelector('.page[data-page-number="2"] [aria-label="原文位置"]')).toBeTruthy()
+    expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(1)
+    expect(attachments).toHaveBeenCalledTimes(1)
+    rerender(<PdfSourceViewer embedded visible source={{ ...located, field_key: 'manual_value', bbox: null, page: undefined }} onClose={() => {}} sidePanel={<p>人工更正无位置</p>} />)
+    await waitFor(() => expect(screen.getByText('第 1 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
+    expect(screen.queryByLabelText('原文位置')).toBeNull()
+    expect(screen.getByText('已打开原件，当前引用未记录具体页码。')).toBeTruthy()
+  })
+
+  it('clears an embedded original on material switch and releases it when hidden', async () => {
+    const { rerender } = renderViewer({ embedded: true })
+    expect(await screen.findByLabelText('原文位置')).toBeTruthy()
+    const next = { ...documents[2], page: 1, bbox: null }
+    rerender(<PdfSourceViewer embedded visible source={next} onClose={() => {}} />)
+    await waitFor(() => expect(pdfjsLib.getDocument).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByText('第 1 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
+    expect(screen.queryByLabelText('原文位置')).toBeNull()
+    rerender(<PdfSourceViewer embedded visible={false} source={next} onClose={() => {}} />)
+    expect(screen.queryByLabelText('原文与识别同屏核对')).toBeNull()
+    expect(document.querySelector('.pdfViewer')).toBeNull()
+    await waitFor(() => expect(destroyMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('reports an out-of-range citation page rather than claiming to open it or drawing a false box', async () => {
+    renderViewer({ embedded: true, source: { ...located, page: 9 } })
+    expect(await screen.findByText('引用页码 9 超出原件 3 页，已打开第 3 页，未显示引用框。')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('第 3 页', { selector: '.ant-select-selection-item' })).toBeTruthy())
+    expect(screen.queryByLabelText('原文位置')).toBeNull()
   })
 
   it('releases the document on close and restores the saved page after reopening', async () => {

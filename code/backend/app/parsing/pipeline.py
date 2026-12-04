@@ -20,6 +20,7 @@ from .normalization import compact, equivalent, field_equivalent, identifier_sou
 from .preprocess import prepare
 from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
 from .registry import FIELDS, SCHEMA_VERSION, TYPE_LABELS, guess_type
+from .review_registry import scoped_pipeline, scoped_result, definition_version
 from .regional import crop_page,remap_blocks,upscale_page
 from .visual_correction import correction_crop,validate_transcription
 from .structured import extract_structures
@@ -859,6 +860,7 @@ def _source_evidence_boxes(document):
         visit(field.get('row_results') or [])
         if field.get('method')=='code_mapping':
             visit(field.get('source'))
+    visit((document.get('source_artifact') or {}).get('fields') or [])
     visit(page_sources(document.get('ocr_text_pages')))
     return boxes
 
@@ -902,6 +904,7 @@ def _citation_source_spans(document):
     for field in document.get('fields') or []:
         visit(field.get('candidates') or [])
         visit(field.get('row_results') or [])
+    visit((document.get('source_artifact') or {}).get('fields') or [])
     for source in page_sources(document.get('ocr_text_pages'),document):
         add(source)
         for cell in (source.get('source_geometry') or {}).get('cells') or []:
@@ -1025,6 +1028,9 @@ def field_resolution_definitions(type_code):
     catalog=rule_field_catalog(type_code)
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
+    from .review_registry import SYSTEM_FIELDS
+    for key in SYSTEM_FIELDS:
+        definitions.pop(key, None)
     if type_code=='DRAWDOWN_INSTRUCTION':
         definitions['interest_rate']['semantic_revision']='selection-group-mark-meaning-and-literal-source-20261113-v8'
         definitions['facility']['semantic_revision']='facility-name-with-qualifiers-20261111'
@@ -1131,6 +1137,9 @@ def _field_resolution_basis(document,field,definition):
                 type_code=document.get('type_code'),key=field['key'],
                 source_text_pages=native_pages,
                 source_context=document.get('source_context'),field_source_context=context,sources=sources)
+    if document.get('source_artifact'):
+        source['source_artifact']=document['source_artifact']
+        source['ocr_text_pages']=without_character_geometry(document.get('ocr_text_pages'))
     return dict(definition_sha256=field_definition_hash(definition),input_sha256=digest(source),
                 source_sha256=document.get('source_sha256'))
 
@@ -1162,6 +1171,38 @@ def _field_source_input(field):
     source.update(value=None,effective_value=None,suggested_value=None,
                   value_origin='unknown')
     return source
+
+
+def _document_from_source(cache, record, filename, pdf_file, type_code, original_path=None):
+    """Retain complete source evidence; instantiate only this business's fields later."""
+    original=cache.reused(record,filename,pdf_file)
+    # Enrich only this returned source copy from the current digest-checked PDF.
+    # Archived business values and on-disk receipts remain untouched.
+    if original_path is not None and file_digest(original_path) == original.get('source_sha256'):
+        from .native_source import restore_native_page
+        for page in original.get('ocr_text_pages') or []:
+            blocks=page.get('blocks') or []
+            if not blocks or any(b.get('method') != 'pdf_text' for b in blocks):
+                continue
+            native=restore_native_page(original_path,page['page'],
+                [{**b,'id':b.get('block_id')} for b in blocks])
+            if native:
+                for block,restored in zip(blocks,native['blocks']):
+                    block['source_geometry']=restored['source_geometry']
+    document={key:deepcopy(original[key]) for key in (
+        'source_filename','pdf_file','source_sha256','schema_version','page_count',
+        'ocr_text_pages','source_text_pages','visual_observations','regional_attempts',
+        'structure_attempts','page_diagnostics','page_parallelism','goods_table_scope') if key in original}
+    evidence=[_field_source_input(field) for field in original.get('fields') or []
+              if isinstance(field,dict) and field.get('value_origin')!='human']
+    document.update(doc_code='',type_code=type_code,type_label=TYPE_LABELS[type_code],
+        fields=[],issues=[],status='needs_review',
+        source_artifact=dict(source_type_code=original.get('type_code'),
+            schema_version=record.get('schema_version'),from_run_id=record.get('run_id'),fields=evidence,
+            **({'visual_observations':deepcopy(original['visual_observations'])}
+               if original.get('visual_observations') else {})),
+        cache={**original['cache'],'scope':'source_artifact','business_fields_reused':False})
+    return document
 
 
 def _prefill_unresolved_candidates(document, prior_fields=None, field_keys=None):
@@ -1321,6 +1362,7 @@ def resolve_parse_fields(result, runner=None, *, progress=None, field_keys=None,
     return base
 
 
+@scoped_result
 def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
                                  force_field_keys=None, allow_visual=True):
     """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
@@ -1394,6 +1436,7 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
             errors.append({'doc_code':document['doc_code'],'code':'FIELD_SOURCE_CONTEXT_UNAVAILABLE',
                            'exception_type':type(exc).__name__})
         request_document=deepcopy(document)
+        request_document.pop('review_definition',None)
         request_document=without_character_geometry(request_document)
         from .source_geometry import cell_source_catalog
         request_document['ocr_cell_sources']=cell_source_catalog(document)
@@ -1410,7 +1453,7 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
                 else f for f in request_document.get('fields') or []]
         bases={identity:_field_resolution_basis(document,field,definition)
                for identity,(field,definition) in pending.items()}
-        payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
+        payload={**{k:output[k] for k in ('task_id','task_version','privacy_enabled','rule_set_id') if k in output},
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
                  'field_source_context':source_context,
@@ -1421,6 +1464,14 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
                                + [issue['code'] for issue in (field.get('selective_visual_attempt') or {}).get('issues') or []]}
                           for identity,(field,definition) in pending.items()],
                  'documents':[request_document]}
+        if document.get('source_artifact'):
+            payload['field_evidence_instruction'] += (
+                ' documents[].source_artifact retains source extractions from the same original under another '
+                'business definition. Read its full candidates/rows/clauses/visual observations together with '
+                'ocr_text_pages for the current items[].definition; its field names are source labels, '
+                'not current business field values or decisions. Do not copy former field meanings or '
+                'infer absence because the former extraction did not request a current field. Candidates '
+                'and visual transcriptions remain unverified extraction reports, not confirmed original facts.')
         def failed(identity,field,code):
             error={'id':identity,'code':code}
             errors.append(error)
@@ -1525,6 +1576,7 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
     return output
 
 
+@scoped_result
 def refresh_parse_result(result, *, resolve_with_ai=False, runner=None):
     """Return an offline decision-refresh DTO for an existing parse receipt.
 
@@ -1597,7 +1649,8 @@ def extract_pixel_candidates(semantic,views,tcode,specs,ocr_pages):
 
 
 class ParsingPipeline:
-    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None):
+    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None,review_definition=None):
+        self.review_definition=deepcopy(review_definition)
         self.cfg=cfg or get_settings()
         self.ocr=ocr or RoutedOcrProvider(self.cfg)
         self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
@@ -1831,6 +1884,7 @@ class ParsingPipeline:
                 break
         return attempts
 
+    @scoped_pipeline
     def parse_document(self,path:Path,filename:str,pdf_url:str|None=None,*,type_code=None):
         start=time.monotonic()
         self._page_timings=[]
@@ -2113,6 +2167,7 @@ class ParsingPipeline:
             schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[],
             parse_error={'code':code,'exception_type':type(exc).__name__})
 
+    @scoped_pipeline
     def _parse_upload(self,item,run_id):
         cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
         digest=None
@@ -2121,7 +2176,7 @@ class ParsingPipeline:
             path=Path(item['path'])
             digest=file_digest(path)
             from .rule_fields import RULE_FIELD_SCHEMA_VERSION
-            cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
+            cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION+definition_version(self.review_definition),
                 item.get('type_code') or guess_type(item['filename']))
             options=item.get('parsing_options') or {}
             self._cached_ocr_only=bool(options.get('require_cached_ocr'))
@@ -2136,6 +2191,12 @@ class ParsingPipeline:
                 refresh_cached_decisions(doc)
                 _project_document_fields(doc)
             else:
+                selected=item.get('type_code') or guess_type(item['filename'])
+                source=(cache.load_source(digest,self.cfg.ocr_provider,self.cfg.vision_model,
+                    SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,self.cfg)
+                    if not fresh_ai and selected in FIELDS else None)
+                if source is not None:
+                    return _document_from_source(cache,source,item['filename'],item.get('pdf_url'),selected,original_path=path)
                 doc=self.parse_document(path,item['filename'],item.get('pdf_url'),type_code=item.get('type_code'))
                 doc['ocr_cache']=deepcopy(getattr(self,'_ocr_cache_audit',{}))
                 doc['ai_cache_policy']='fresh' if fresh_ai else 'normal'
@@ -2158,6 +2219,7 @@ class ParsingPipeline:
         targets={'DRAWDOWN_INSTRUCTION':{'interest_rate'},
                  'PAYMENT_INSTRUCTION':{'payment_account','amount_in_words','payee_bank_code'}}
         keys=targets.get(document.get('type_code'))
+        if (document.get('cache') or {}).get('scope')=='source_artifact':return
         if not keys or not (document.get('cache') or {}).get('reused'):return
         from types import SimpleNamespace
         from .selective_visual import refresh_visual_sources
@@ -2175,7 +2237,7 @@ class ParsingPipeline:
                         for field in document.get('fields') or [])
             if updated:
                 from .rule_fields import RULE_FIELD_SCHEMA_VERSION
-                version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
+                version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION+definition_version(self.review_definition),
                     item.get('type_code') or guess_type(item['filename']))
                 cached=deepcopy(document)
                 origin=cached.pop('cache',{}).get('from_run_id')
@@ -2187,6 +2249,7 @@ class ParsingPipeline:
             document.setdefault('cleanup_diagnostics',[]).append(
                 dict(code='CACHED_VISUAL_REFRESH_FAILED',exception_type=type(exc).__name__))
 
+    @scoped_pipeline
     def parse(self,uploads:list[dict],run_id=None):
         for item in uploads:
             if (item.get('parsing_options') or {}).get('require_cached_ocr'):
@@ -2208,7 +2271,7 @@ class ParsingPipeline:
                 child=None
                 try:
                     child=ParsingPipeline(self.cfg.model_copy(deep=True),progress=emit,
-                                          business_runner=self.business_runner)
+                                          business_runner=self.business_runner,review_definition=self.review_definition)
                     identity=(item.get('source_sha256') or str(Path(item['path']).resolve()),
                               item.get('type_code') or guess_type(item['filename']))
                     with cache_locks[identity]:
@@ -2252,10 +2315,14 @@ class ParsingPipeline:
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             from .classification import routing_metadata
+            if self.review_definition:
+                doc['review_definition'] = deepcopy(self.review_definition)
             doc['classification']=routing_metadata(item, doc)
             self._refresh_cached_upload_visual(item,doc)
         self.progress(stage='field_resolution',total_documents=len(uploads),completed_documents=len(documents))
-        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner,
+        review_config=(uploads[0].get('review_config') or {}) if uploads else {}
+        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id,
+                                      **{k:review_config[k] for k in ('privacy_enabled','rule_set_id') if k in review_config}},runner=self.business_runner,
                                       progress=self.progress)
         documents=resolved['documents']
         def find(tcode,key):
