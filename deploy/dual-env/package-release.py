@@ -24,6 +24,7 @@ def allowed(name):
     p=PurePosixPath(name)
     blocked={'node_modules','.venv','.venvs','__pycache__','.git','uploads','sample_pdfs',
         'parser_data','runs','cache','data','dist','ui-build','.pytest_cache','.mypy_cache'}
+    if name=='code/backend/app/rule_management/data/team9.json':return True
     if p.is_absolute() or '..' in p.parts or any(x in blocked for x in p.parts):return False
     if p.name=='.env' or p.name.startswith('.env.') and p.name!='.env.example':return False
     if p.name.endswith(('.db','.sqlite','.sqlite3','.pem','.key','.tsbuildinfo','.pyc')):return False
