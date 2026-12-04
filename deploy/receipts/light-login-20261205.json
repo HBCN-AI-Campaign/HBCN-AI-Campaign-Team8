@@ -1,0 +1,9 @@
+{
+  "source_zip_sha256": "ea379f7609caf85eaf71bb1576077dac3924e655f986e9c0f01bb69d4bec0e5d",
+  "preserved": "L04 environment parameters and proxy implementation",
+  "files": {
+    "light-portal\\server.py": "6739537e36991504146dd0db1e3148f3dab56bc09f76939c6757ef9bef1dfe72",
+    "light-portal\\app.js": "26f04bfec03c78484b88a395fd4c9e58eee79a933a67b75605751d7f9c46eb17",
+    "light-portal\\test_login_prefill.py": "df9f16cf77e21f75157324511a1de0a46c5edc96c82ce6ed0d44ecd7ce9c485c"
+  }
+}

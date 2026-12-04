@@ -84,6 +84,21 @@ def login_identity(payload):
         raise
 
 
+def prefill_loan_identity(payload):
+    """Expose only the requested loan demo identity for visible form prefill."""
+    role = payload.get('shortcut') if isinstance(payload, dict) else None
+    expected_role = {'maker':'operator','checker':'reviewer'}.get(role)
+    if not expected_role: raise ValueError('shortcut_not_allowed')
+    mappings = json.loads((PRIVATE / 'identity-map.private.json').read_text(encoding='utf-8-sig'))
+    row = next((item for item in mappings if item.get('shortcut') == role
+                and item.get('loan',{}).get('role') == expected_role), None)
+    loan = row.get('loan',{}) if row else {}
+    username, password = loan.get('username'), loan.get('password')
+    if not username or not password: raise ValueError('identity_not_mapped')
+    return {'username':username,'password':password}
+
+
+
 def close_session(session):
     try:
         session['native'].post(GUARANTEE_API_BASE + '/api/auth/logout',json={},
@@ -138,6 +153,15 @@ class Handler(BaseHTTPRequestHandler):
                     {'Set-Cookie':f'{COOKIE}={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=7200'})
             except Exception:
                 self.respond(401,{'detail':'登录未完成，请核对账号或稍后重试。'})
+            return
+        if path == '/api/login/prefill' and self.command == 'POST':
+            try:
+                length=int(self.headers.get('Content-Length','0'))
+                if not 0 < length <= 256: raise ValueError('size')
+                credentials=prefill_loan_identity(json.loads(self.rfile.read(length)))
+                self.respond(200,credentials,{'Vary':'Origin'})
+            except Exception:
+                self.respond(400,{'detail':'该演示角色暂不可用。'},{'Vary':'Origin'})
             return
         sid,session=self.session()
         if path == '/api/session':

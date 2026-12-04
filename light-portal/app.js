@@ -38,7 +38,13 @@ async function refresh(){
 }
 async function login(payload){message('login-message','正在登录…');try{await request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});node('login-form').reset();message('login-message','');await refresh();}catch(error){message('login-message',error.message);}}
 node('login-form').addEventListener('submit',event=>{event.preventDefault();const form=new FormData(event.currentTarget);void login({username:form.get('username'),password:form.get('password')});});
-document.querySelectorAll('[data-role]').forEach(button=>button.addEventListener('click',()=>void login({shortcut:button.dataset.role})));
+document.querySelectorAll('[data-role]').forEach(button=>button.addEventListener('click',async()=>{
+ try {
+  const account=await request('/api/login/prefill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({shortcut:button.dataset.role})});
+  const form=node('login-form');form.elements.namedItem('username').value=account.username;form.elements.namedItem('password').value=account.password;
+  void login({username:account.username,password:account.password});
+ } catch(error){message('login-message',error.message);}
+}));
 node('logout').addEventListener('click',async()=>{await request('/api/logout',{method:'POST'});location.replace('/');});
 node('refresh').addEventListener('click',()=>void refresh());
 node('business-filter').addEventListener('change',render);
