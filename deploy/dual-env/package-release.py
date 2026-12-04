@@ -29,7 +29,7 @@ def allowed(name):
     if p.name.endswith(('.db','.sqlite','.sqlite3','.pem','.key','.tsbuildinfo','.pyc')):return False
     if p.suffix.lower() in {'.pdf','.doc','.docx','.xls','.xlsx','.ppt','.pptx'}:return False
     if p.parts[:2]==('code','backend'):
-        return len(p.parts)>2 and (p.parts[2] in {'app','assistant-skills','assistant_migrations','business_migrations'} or len(p.parts)==3 and (p.name.startswith('requirements') or p.suffix=='.ini'))
+        return len(p.parts)>2 and (p.parts[2]=='app' or p.parts[2] in {'assistant-skills','assistant_migrations','business_migrations'} or len(p.parts)==3 and (p.name.startswith('requirements') or p.suffix=='.ini'))
     if p.parts[:2]==('code','frontend'):
         return len(p.parts)>2 and p.parts[2] not in {'tests','test-results','playwright-report'}
     if p.parts[:2]==('code','assistant-runtime'):
