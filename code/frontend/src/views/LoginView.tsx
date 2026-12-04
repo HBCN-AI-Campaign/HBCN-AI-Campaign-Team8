@@ -78,6 +78,23 @@ export default function LoginView() {
     form.submit()
   }
 
+  const fillDemoRole = async (role: 'operator' | 'reviewer') => {
+    if (loading || submitting.current === lifecycle.current?.signal) return
+    try {
+      const response = await fetch(appPath('/api/auth/demo-prefill'), {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }),
+      })
+      if (!response.ok) throw new Error('该演示角色暂不可用，请使用分配的账号登录。')
+      const account = await response.json() as { username?: string; password?: string }
+      if (!account.username || !account.password) throw new Error('该演示角色暂不可用，请使用分配的账号登录。')
+      form.setFieldsValue({ username: account.username, password: account.password })
+      form.submit()
+    } catch (error) {
+      message.warning(error instanceof Error ? error.message : '演示登录暂不可用，请使用分配的账号登录。')
+    }
+  }
+
   const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
     { u: import.meta.env.VITE_DEV_MAKER_USERNAME || 'maker', p: import.meta.env.VITE_DEV_MAKER_PASSWORD || 'maker123', label: '经办人 Maker' },
     { u: import.meta.env.VITE_DEV_CHECKER_USERNAME || 'checker', p: import.meta.env.VITE_DEV_CHECKER_PASSWORD || 'checker123', label: '复核人 Checker' },
@@ -130,6 +147,13 @@ export default function LoginView() {
             </p>
           </div>
         </div>
+
+        {import.meta.env.VITE_DEMO_LOGIN_SHORTCUTS === 'true' && <div style={{ margin: '0 0 12px' }} aria-label="演示角色快捷登录">
+          <Space wrap>
+            <Button disabled={loading} onClick={() => void fillDemoRole('operator')}>经办人 Maker</Button>
+            <Button disabled={loading} onClick={() => void fillDemoRole('reviewer')}>复核人 Checker</Button>
+          </Space>
+        </div>}
 
         <Form form={form} onFinish={onSubmit} disabled={loading}>
           <Form.Item name="username">

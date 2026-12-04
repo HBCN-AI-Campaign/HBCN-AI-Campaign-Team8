@@ -1,0 +1,46 @@
+{
+  "schema": "codex-exact-file-overlay/1",
+  "created": "2026-12-05",
+  "line": "deep-preview",
+  "baseline_release": {
+    "sha": "e1f9a17b3ffe4edba66b735b3f30fc1c541a8357",
+    "baseline_source": "publisher-confirmed e1f9a17b commit; SHA resolved in E main repository read-only"
+  },
+  "apply_policy": "Replace an existing file only if its SHA256 matches base_sha256; add the new test only if absent. Stop on mismatch.",
+  "files": [
+    {
+      "path": "code/backend/app/routers/auth.py",
+      "base_sha256": "373BE8D03BF9D2D1FE8B22056F8B983701635308A01EB79A1DED218A9B43655D",
+      "sha256": "16745DB5C7B4BEB2EB59DF8F5B0E6409935C8FC4FC32318F1301400DAECB7908",
+      "bytes": 2863
+    },
+    {
+      "path": "code/frontend/src/views/LoginView.tsx",
+      "base_sha256": "34343D5BF84F77400565D63DF761D8961CCD12F83BEED536777C7B4C67AEEC5A",
+      "sha256": "13DC3B3EE779E3AED13E955720C330125067A23AB5174844C03131F8E854B204",
+      "bytes": 9629
+    },
+    {
+      "path": "code/frontend/tests/login-demo-shortcut.test.tsx",
+      "base_sha256": null,
+      "sha256": "C636D71BE5A980550934F159B4BE17A174F684A8D2B763441AF54D4E77E6050D",
+      "bytes": 1930
+    }
+  ],
+  "private_environment_keys": [
+    "DEMO_LOGIN_PREFILL_ENABLED",
+    "DEMO_LOGIN_PREFILL_ORIGIN",
+    "DEMO_LOGIN_MAKER_USERNAME",
+    "DEMO_LOGIN_MAKER_PASSWORD",
+    "DEMO_LOGIN_CHECKER_USERNAME",
+    "DEMO_LOGIN_CHECKER_PASSWORD"
+  ],
+  "frontend_flag": "VITE_DEMO_LOGIN_SHORTCUTS=true (boolean only; no credential values)",
+  "validation": {
+    "frontend_component_test": "tests/login-demo-shortcut.test.tsx — 2 passed",
+    "backend": "python -m py_compile code/backend/app/routers/auth.py — passed",
+    "frontend_build": "npm run build — tsc and Vite completed; 3455 modules transformed; 41.39s; existing chunk/dynamic-import warnings",
+    "live_login": "not run; publisher config activation and QA login remain",
+    "deployment": "not performed by this package author"
+  }
+}
