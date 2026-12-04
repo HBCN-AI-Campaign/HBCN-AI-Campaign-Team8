@@ -1216,6 +1216,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </div>
       <div hidden={reviewView !== 'team8'}>{rulesTab}</div>
       <div hidden={reviewView !== 'team9'}><Team9ReportView review={review} documents={detail?.documents ?? []}
+        code={code} canWriteOperations={role === 'operator' && detail?.submitted_by === userId}
         documentTypes={reviewDocumentTypes ?? []} guarantee={isGuaranteeSet(detail?.rule_set_id, detail?.review_kind)} historyRuns={historyRuns} historyCompare={historyCompare} onCompareHistory={(before,after)=>{ setHistoryCompare(null); void api.compareReviewHistory(code,before,after).then(setHistoryCompare).catch(error=>message.error(apiErrorMessage(error,'审核轮次比较读取失败。'))) }}
         section={reportSection} onSectionChange={setReportSection}
         statusLabel={detail ? statusText(detail.status, role) : '暂不可用'} onLocate={pdf.locateRow}

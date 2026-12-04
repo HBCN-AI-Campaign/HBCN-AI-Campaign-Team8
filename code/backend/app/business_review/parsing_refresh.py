@@ -382,6 +382,17 @@ def apply_document(doc, refreshed, *, actor_id, resolution=None, resolve_with_ai
                           if name not in {'page', 'bbox'}}
                 source.update(machine['source'] or {})
                 machine['source'] = source or None
+                if machine['source'] is None:
+                    # Cached-only refresh can repair a dropped locator from the
+                    # same immutable parse receipt without re-running OCR/AI.
+                    from ..parsing.pipeline import _matching_candidate_source
+                    candidate_source = _matching_candidate_source(
+                        {'candidates': machine.get('candidates') or []},
+                        {'data_type': machine.get('data_type')},
+                        {'doc_code': source_code, 'source_sha256': original.get('source_sha256'),
+                         'page_count': original.get('page_count')}, value)
+                    if candidate_source is not None:
+                        machine['source'] = candidate_source
                 if isinstance(machine.get('ai_resolution'), dict):
                     machine['ai_resolution']['evidence_refs'] = deepcopy(machine['evidence_refs'])
                 if machine['source'] is None:

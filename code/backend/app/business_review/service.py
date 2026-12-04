@@ -87,6 +87,25 @@ def _has_complete_source_location(source) -> bool:
     return all(math.isfinite(value) for value in (x0, y0, x1, y1)) and x1 > x0 and y1 > y0
 
 
+def _has_page_quote_without_bbox(source, decision, doc_code) -> bool:
+    """A saved page and quote remain usable evidence when precise geometry is absent."""
+    page = source.get('page') if isinstance(source, dict) else None
+    if type(page) is not int or page < 1:
+        return False
+    if source.get('doc_code') not in (None, doc_code):
+        return False
+    if _has_complete_source_location(source):
+        return False
+    quote = source.get('quote') or source.get('text')
+    if isinstance(quote, str) and quote.strip():
+        return True
+    return any(isinstance(ref, dict) and ref.get('citation_status') == 'verified'
+        and ref.get('doc_code', doc_code) == doc_code and ref.get('page') == page
+        and isinstance(ref.get('text') or ref.get('quote'), str)
+        and (ref.get('text') or ref.get('quote')).strip()
+        for ref in (decision.get('evidence_refs') or []))
+
+
 def _pdf_content_fingerprint(pdf_file: str | None) -> str | None:
     if not pdf_file:
         return None
@@ -255,6 +274,7 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             if verified.get(field_key) == "confirmed" and not is_missing_location:
                 is_vision_candidate = False
             decision = decisions.get(field_key) or {}
+            bbox_only = is_missing_location and _has_page_quote_without_bbox(source, decision, doc.doc_code)
             machine = (audits.get(field_key) or {}).get('machine') or {}
             # An explicit current verification state survives a valid location.
             # Do not turn field_decisions' default status for legacy plain values
@@ -269,7 +289,7 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             finding_id = f"OCR_QUALITY__{doc.doc_code}__{field_key}"[:96]
             reasons = []
             if is_missing_location:
-                reasons.append("缺少可核验的页码或有效坐标框")
+                reasons.append("原文已有页码与引文，但缺少精确坐标框" if bbox_only else "缺少可核验的页码或有效坐标框")
             elif is_vision_candidate:
                 reasons.append("来自多模态 OCR 候选识别，需要人工核验")
             if is_field_pending:
@@ -281,7 +301,8 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
             reminder = [reminder] if isinstance(reminder, str) else list(reminder or [])
             if is_field_pending:
                 reminder.append("对照原件及跨页同字段写法核实差异；保留工作值，核实前不标为已核实。")
-            field_only = is_field_pending and not is_missing_location and not is_vision_candidate
+            field_only = ((is_field_pending and not is_missing_location and not is_vision_candidate)
+                          or (bbox_only and not is_field_pending and not is_vision_candidate))
             findings.append({
                 "finding_id": finding_id,
                 "tier": "parse_quality",
@@ -304,6 +325,7 @@ def _parse_quality_findings(task: models.ReviewTask) -> list[dict]:
                     'reminder', 'issues', 'scope', 'evidence_refs')} if is_field_pending else None),
                 "evidence_refs": deepcopy(decision.get('evidence_refs') or []) if is_field_pending else [],
                 "suggestion": ("；".join(reminder) if is_field_pending else
+                               "可按已保存页码与引文查看原文；当前没有精确坐标框。" if bbox_only else
                                "请对照原始 PDF 核实字段；完成核实前不得作为自动通过依据。"),
                 "evidence": [
                     ["单据", doc.doc_code, ""],

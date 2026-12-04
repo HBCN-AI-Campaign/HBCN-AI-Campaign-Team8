@@ -51,7 +51,12 @@ def export_guarantee_review(task_code: str, db: Session=Depends(get_db),
     digest=input_digest_for_display(db,task)
     run=latest_review_run(db,task.id)
     try:
-        content,version=build_guarantee_workbook(task,run,digest)
+        from ..report_operations import list_operations
+        operations = []
+        if run is not None:
+            operations = [type('Operation', (), {'detail': record}) for record in
+                          list_operations(db, task.id, run.id).get('records', [])]
+        content,version=build_guarantee_workbook(task,run,digest,operations=operations)
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from None
     if input_digest_for_display(db,task)!=digest:

@@ -1,0 +1,34 @@
+{
+  "schema": "codex-exact-file-overlay/1",
+  "created": "2026-12-05",
+  "line": "deep-preview",
+  "baseline_release": {
+    "sha": "0b1d69be11e75e1a8163a4996c96334535cb3a62",
+    "baseline_source": "frozen deep release assembly .tmp/deep-release-git-v2; release SHA confirmed by publisher"
+  },
+  "apply_policy": "For an existing file, replace only when the current file SHA256 equals base_sha256. For a new file, add only when absent. Stop on any mismatch; do not overlay the whole dirty tree.",
+  "files": [
+    {"path":"code/backend/app/business_review/execution.py","base_sha256":"D58DDAAC3BB61ECF10CEC6504CAEC32192220428CC05C505EEBF30244E937E58","sha256":"B1F53B08047C58B9BC7BD64DFCA05A04EE0BDB7E1793D9C2B3D441E8E4712E64","bytes":23586},
+    {"path":"code/backend/app/business_review/parsing_refresh.py","base_sha256":"4FA03EA0C9A1196FE77E3D18E9EAAF337CF04DAC94AD5BDF627341AA1297FDCB","sha256":"FADC08B8409F2E60FDD44E5F15FA20C825D7BB82E01077DD15A9973B90DE1B2B","bytes":39185},
+    {"path":"code/backend/app/business_review/service.py","base_sha256":"FCD54701253D2F00076303E73B7A93DA0348C2E32A7D5FE8DB90DB2136A6D17F","sha256":"01F484C82EBAEDF5B338A1B217970B96D4A881553FDD7401EC2BC87BD6DEB4E7","bytes":37744},
+    {"path":"code/backend/app/parsing/pipeline.py","base_sha256":"B634437D677400DE4CAA4FCB242CBB66098FF6F3BE8789779B5B0A19A7AE5E6A","sha256":"F89B18CCE0C5C109F07ED398712DA1C4BEB54074B940C9872283A4E57EDE43D8","bytes":149539},
+    {"path":"code/backend/app/routers/tasks.py","base_sha256":"3C128E3D02CBAAC17360C5326A5A924674D1C863B66F1A4A589E8C65D56B98DD","sha256":"BE2FF7D688DF9D41BB6AA0CB5574F62C8D967C1D9A64B70E4D0B9F8C1B8C5FD4","bytes":77676},
+    {"path":"code/backend/app/report_operations.py","base_sha256":null,"sha256":"CBCB579528DFFF9F9663BD3BAAB595DDFA9D6AB03262C5EF2C958C6DE60CF1BA","bytes":5048},
+    {"path":"code/backend/app/guarantee_export.py","base_sha256":"B3C5EDF290E339D007F4CBDC536688035044BAE466CF6084A2CD3DE9D40D65B0","sha256":"AF1F73CE9C1A82E440136D40A54B3CEBE4694F455B3B0AF18162C165C8410706","bytes":3691},
+    {"path":"code/backend/app/routers/supporting_export.py","base_sha256":"11C35CEC5473E81BDBAFF440310FE9E31A318F8BB9185D8993CB8E71E8BFDE92","sha256":"B755E6AC7943CB6F5A4363000067660627D67F7745B3301944A0CDB9C0B2FE08","bytes":3651},
+    {"path":"code/frontend/src/views/TaskObjectView.tsx","base_sha256":"7CD0179623CBCB63D55978A423EBA71ADE901E4C1E57D44143626748CA637E65","sha256":"4B3255E849F48CDE29447C8BC31AB08B70DB047EE5D408867D02B3329CEFB2E8","bytes":89405},
+    {"path":"code/frontend/src/views/task-object/Team9ReportView.tsx","base_sha256":"37A254C1BBED820AEFF9EBB1B9BC071E83D6B149DCC2A5141CF5087F95E54F09","sha256":"B7509185B4181B4093221E1F16193402035E41F0719EA5E593B8E20C20E72E35","bytes":16370},
+    {"path":"code/frontend/src/views/task-object/reportOperationsApi.ts","base_sha256":null,"sha256":"D279C7662BA8ECCE40ADF36C653B4AD3CD235CF096F4B83287F2868B97A86FEC","bytes":1245},
+    {"path":"code/backend/tests/test_report_operations.py","base_sha256":null,"sha256":"6DDCE331439B332167888F51E2E3FE95166515B5A235AB7A9DB1DF3C3AECB16D","bytes":5066},
+    {"path":"code/backend/tests/test_page_quote_without_bbox.py","base_sha256":null,"sha256":"8024174A76150A8D85730DC25F962CB099401EEEF6D61E7D0FF98402682642EB","bytes":2871}
+  ],
+  "excluded": ["D13 verifications.py", "D13 c1_rule_review.py", "loan export", "unrelated dirty files", "runtime configuration", "database data"],
+  "validation": {
+    "frontend_build": "passed; existing chunk/import warnings",
+    "backend_py_compile": "passed",
+    "isolated_pytest": "7 passed, 1 skipped; skip reason in README",
+    "cached_source_smoke": "passed under Python 3.13 with Pillow",
+    "live_qa_refresh": "not run",
+    "deployment": "not run"
+  }
+}

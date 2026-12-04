@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
@@ -56,6 +57,19 @@ from ..task_visibility import visible_clause
 
 # 用于区分「未传 execution 参数」与「显式传 None」，便于列表/看板批量预查后注入。
 _UNSET = object()
+
+
+class ReportOperationIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    expected_run_id: int = Field(gt=0)
+    expected_input_hash: str = Field(min_length=64, max_length=64)
+    expected_event_id: int | None = Field(default=None, gt=0)
+    finding_ids: list[str] = Field(min_length=1, max_length=200)
+    subject_id: str | None = None
+    payment_id: str | None = None
+    response_text: str = Field(default='', max_length=20000)
+    needs_follow_up: bool | None = None
+    follow_up_text: str = Field(default='', max_length=20000)
 
 
 def _loan_contract_numbers(task: "models.ReviewTask", documents=None) -> list[str]:
@@ -482,11 +496,14 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
                          document_id: int | None = Query(default=None, gt=0),
                          field_keys: Annotated[list[str] | None, Query()] = None,
                          fields_only: bool = False,
+                         cached_only: bool = False,
                          user: User = Depends(get_current_user)):
     """Refresh cached fields, or explicitly refresh selected fields without review."""
     from ..business_review import parsing_refresh
     task = _get_task(db, task_code)
     _require_maker_owner(task, user)
+    if cached_only and not fields_only:
+        raise HTTPException(400, detail='cached_only 仅适用于指定单据字段的字段整理')
     if user.role != Role.REVIEWER and task.submitted_by != user.id:
         raise HTTPException(403, detail="无权修改其他经办人提交的任务")
     if document_id is not None and not any(doc.id == document_id for doc in task.documents):
@@ -506,15 +523,17 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
             from ..business_review.execution import enqueue_review
             from ..execution.service import get_execution
             request = enqueue_review(db, task, user.id, stage='refresh', document_id=document_id,
-                                     fields_only=True, field_keys=selected)
+                                     fields_only=True, field_keys=selected, cached_only=cached_only)
             db.commit()
             return {'status': 'queued', 'fields_only': True, 'field_keys': selected,
+                'cached_only': cached_only,
                 'task_code': task.task_code, 'task_id': task.id,
                 'execution': get_execution(db, request.id, request.owner_id)['execution'],
                 'task': get_task_detail(task_code, db=db, user=user, include_audit=True)}
         try:
             snapshot, digest, previous = parsing_refresh.prepare_field_refresh_snapshot(db, task)
-            refreshed = parsing_refresh.refresh_task_documents(snapshot, actor_id=user.id, resolve_with_ai=True,
+            refreshed = parsing_refresh.refresh_task_documents(snapshot, actor_id=user.id,
+                resolve_with_ai=not cached_only,
                 document_id=document_id, field_keys=selected)
             parsing_refresh.persist_field_refresh(db, snapshot, digest, previous, user.id, refreshed)
         except (FileNotFoundError, ValueError) as exc:
@@ -525,7 +544,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
         return {'status': 'changed' if refreshed['changed_documents'] else 'noop', 'fields_only': True,
             'field_keys': selected, 'task_code': task.task_code, 'task_id': task.id,
             'review_run_id': current.id if current else None,
-            'field_resolution': refreshed['field_resolution'],
+                'cached_only': cached_only, 'field_resolution': refreshed['field_resolution'],
             'task': get_task_detail(task_code, db=db, user=user, include_audit=True)}
     if field_keys:
         raise HTTPException(400, detail='指定字段范围时必须同时设置fields_only=true')
@@ -1066,6 +1085,47 @@ def _current_business_run(db: Session, task: models.ReviewTask):
     if not is_current(review_run, task):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="材料字段已变化，请重新运行业务审核")
     return review_run
+
+
+@router.get("/{task_code}/business-review/operations")
+def get_business_review_operations(
+    task_code: str,
+    run_id: int = Query(gt=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Read human-entered report replies/follow-up notes for one saved run."""
+    task = _get_task(db, task_code)
+    _require_task_read(task, user)
+    from ..report_operations import list_operations
+    return list_operations(db, task.id, run_id)
+
+
+@router.post("/{task_code}/business-review/operations")
+def save_business_review_operation(
+    task_code: str,
+    payload: ReportOperationIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Append a manual Team9 report note without editing findings or triggering review."""
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    if task.status == TaskStatus.COMPLETED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="已归档任务只读")
+    run = db.query(models.BusinessReviewRun).filter_by(
+        task_id=task.id, id=payload.expected_run_id).first()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="本案审核版本不存在")
+    from ..report_operations import append_operation, list_operations
+    append_operation(db, task, run, user,
+        finding_ids=payload.finding_ids, subject_id=payload.subject_id,
+        payment_id=payload.payment_id, response_text=payload.response_text,
+        needs_follow_up=payload.needs_follow_up, follow_up_text=payload.follow_up_text,
+        expected_input_hash=payload.expected_input_hash, expected_event_id=payload.expected_event_id)
+    db.commit()
+    return list_operations(db, task.id, run.id)
 
 
 @router.get("/{task_code}/execution-progress")

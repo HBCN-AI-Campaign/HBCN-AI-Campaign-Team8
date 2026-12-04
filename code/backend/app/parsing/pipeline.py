@@ -722,6 +722,16 @@ def refresh_cached_decisions(document):
     specs={s["key"]:s for s in FIELDS.get(type_code, [])}
     for field in document.get("fields") or []:
         if field.get('value_origin') in {'ai','human'}:
+            # A previous SDK value can be sound while its evidence_refs omitted
+            # a locator that is still present on an exact same-value parser
+            # candidate. Repair only this missing source projection; never
+            # revise the selected value or human-authored fields.
+            if field.get('value_origin') == 'ai' and not _valid_bbox((field.get('source') or {}).get('bbox')):
+                source = _matching_candidate_source(field, {'data_type': field.get('data_type')}, document,
+                    field.get('effective_value', field.get('value')))
+                if source is not None:
+                    field['source'] = source
+                    field['location_status'] = 'available'
             continue
         spec=specs.get(field.get("key"))
         candidates=field.get("candidates") or []
@@ -1008,6 +1018,40 @@ def _set_field_evidence_locations(field, refs, document):
     field['location_status']='available' if located else 'unavailable'
     field['scope']={'pages':sorted({ref['page'] for ref in refs
                                    if type(ref.get('page')) is int and ref['page']>=1})}
+
+
+def _matching_candidate_source(field, definition, document, value):
+    """Return an actual same-document candidate locator for the exact working value.
+
+    The SDK may correctly settle a value while returning only an unlocated quote.
+    Preserve a locator from the parser receipt only when that receipt contains an
+    active candidate with the same normalized value and a valid page/BBox.
+    Candidate geometry is copied verbatim; no location is inferred from text.
+    """
+    if value in (None, '', [], {}):
+        return None
+    doc_code = document.get('doc_code')
+    source_sha = document.get('source_sha256')
+    for candidate in field.get('candidates') or []:
+        if (not isinstance(candidate, dict) or candidate.get('superseded')
+                or candidate.get('issues')
+                or not _candidate_matches_value(definition, candidate.get('normalized_value'), value)):
+            continue
+        source = candidate.get('source')
+        if not isinstance(source, dict):
+            continue
+        if source.get('doc_code') not in (None, doc_code):
+            continue
+        if source.get('source_sha256') not in (None, source_sha):
+            continue
+        page = source.get('page')
+        if (type(page) is not int or page < 1 or
+                (type(document.get('page_count')) is int and page > document['page_count']) or
+                not _valid_bbox(source.get('bbox'))):
+            continue
+        return {**deepcopy(source), 'doc_code': doc_code, 'source_sha256': source_sha,
+                'method': candidate.get('method') or source.get('method')}
+    return None
 
 
 def has_field_resolution(field, definition=None, document=None):
@@ -1567,6 +1611,17 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
             if decision['value'] is not None:
                 field['absence_kind']=None
             _set_field_evidence_locations(field,decision['evidence_refs'],document)
+            # SDK value resolution and source selection are separate outputs.
+            # When the returned quote has no verified geometry, retain a
+            # same-value source already recorded in this exact parse receipt.
+            # This does not alter the SDK decision or human verification state.
+            if (decision['value'] is not None and
+                    not _valid_bbox((field.get('source') or {}).get('bbox'))):
+                candidate_source = _matching_candidate_source(
+                    field, definition, document, decision['value'])
+                if candidate_source is not None:
+                    field['source'] = candidate_source
+                    field['location_status'] = 'available'
         _project_document_fields(document)
     # Final pass: whatever AI could not confirm but still has a usable candidate is
     # prefilled as an unverified working value so review can continue downstream.

@@ -34,7 +34,7 @@ def _restore_checker_recheck(task, payload):
 
 
 def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', document_id=None,
-                   change_scope=None, fields_only=False, field_keys=None):
+                   change_scope=None, fields_only=False, field_keys=None, cached_only=False):
     association = task.association_data or {}
     from .review_configuration import is_guarantee
     checker_recheck = _checker_recheck_requested(db, task, actor_id, fields_only)
@@ -71,7 +71,7 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
     version = input_fingerprint(task)
     batch = f'task:{task.id}' + (f':doc:{document_id or "all"}' if stage == 'refresh' else '')
     if fields_only:
-        batch += ':fields:' + ','.join(field_keys)
+        batch += ':fields:' + ','.join(field_keys) + (':cached' if cached_only else ':resolve')
     elif (change_scope or {}).get('kind') == 'resume_failed':
         if (rule_snapshot['snapshot_hash'] != change_scope.get('rule_snapshot_hash')
                 or any(key in change_scope and change_scope[key]!=rule_snapshot.get(key)
@@ -98,7 +98,7 @@ def enqueue_review(db, task, actor_id, *, advance_stage=False, stage='review', d
         'checker_recheck': checker_recheck,
         'change_scope': change_scope}
     if fields_only:
-        payload.update(fields_only=True, field_keys=field_keys)
+        payload.update(fields_only=True, field_keys=field_keys, cached_only=bool(cached_only))
     else:
         payload.update(review_knowledge=review_knowledge, rule_settings_snapshot=deepcopy(rule_snapshot))
     row = accept_execution(db, owner_id=task.submitted_by or actor_id, stage=stage,
@@ -277,7 +277,8 @@ def _execute_field_refresh(request):
         if digest != expected:
             raise ValueError('INPUT_VERSION_CHANGED')
 
-    refreshed = refresh_task_documents(snapshot, actor_id=actor_id, resolve_with_ai=True,
+    refreshed = refresh_task_documents(snapshot, actor_id=actor_id,
+        resolve_with_ai=not request['payload'].get('cached_only'),
         document_id=document_id, field_keys=field_keys)
     with SessionLocal() as db:
         task, _ = persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed,
