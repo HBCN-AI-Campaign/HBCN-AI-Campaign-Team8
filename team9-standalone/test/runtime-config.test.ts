@@ -27,3 +27,9 @@ test('local database URLs must all target the explicitly selected database', () 
   assert.throws(() => loadConfig({ ...base, P1_DATABASE_NAME: 'hsbc_team9_adapt' }), /local_database_isolation_required/);
   assert.throws(() => loadConfig({ ...base, P1_DATABASE_NAME: 'hsbc_team9_adapt', P1_MIGRATION_DATABASE_URL: base.P1_MIGRATION_DATABASE_URL!.replace('/hsbc_p1', '/other') }), /local_database_isolation_required/);
 });
+
+test('local object root enables uploads without an OSS bucket', () => {
+  assert.equal(loadConfig({...base, P1_LOCAL_OBJECT_ROOT: '/tmp/team9-objects'}).upload.enabled, true);
+  assert.equal(loadConfig(base).upload.enabled, false);
+  assert.equal(loadConfig({...base, P1_OSS_BUCKET: 'logical-local'}).upload.enabled, true);
+});

@@ -32,7 +32,7 @@ export class OcrInferenceClient {
   }
 }
 const NerEntitySchema=z.object({text:z.string(),confidence:z.number().min(0).max(1),start:z.number().int().nonnegative().optional(),end:z.number().int().nonnegative().optional()});
-const NerSchema = z.object({ entities: z.record(z.string(), z.array(NerEntitySchema)),offset_unit:z.literal('unicode_code_point').optional() });
+const NerSchema = z.object({ entities: z.record(z.string(), z.array(NerEntitySchema)),offset_unit:z.literal('unicode_code_point').optional(),coverage:z.object({requested:z.array(z.string()),supported:z.array(z.string()),unsupported:z.array(z.string())}).optional() });
 export class NerClient {
   private http: BoundedHttpClient;
   constructor(config: ServiceConfig) { this.http = new BoundedHttpClient(config, 'ner'); }
@@ -45,10 +45,11 @@ export class NerClient {
     if(!labels.includes(result.label.label))throw new ServiceError('ner_invalid_response');
     return result;
   }
-  async entities(text: string, labels: string[], options: { wordSplitter?: 'whitespace' | 'char'; includeSpans?:boolean; signal?: AbortSignal } = {}) {
+  async entities(text: string, labels: string[], options: { wordSplitter?: 'whitespace' | 'char'; includeSpans?:boolean; allowPartialCoverage?:boolean; signal?: AbortSignal } = {}) {
     if (!text || text.length > 20_000 || !labels.length || labels.length > 64 || labels.some(label => !label.trim() || label.length > 128)) throw new ServiceError('ner_invalid_input');
     const result = await this.http.request('/v1/entities', NerSchema, { body: { text, labels, word_splitter: options.wordSplitter ?? 'whitespace',...(options.includeSpans?{include_spans:true}:{}) }, signal: options.signal });
     if (Object.keys(result.entities).some(label => !labels.includes(label))) throw new ServiceError('ner_invalid_response');
+    if (result.coverage?.unsupported.length && !options.allowPartialCoverage) throw new ServiceError('ner_coverage_incomplete');
     if(options.includeSpans){
       if(result.offset_unit!=='unicode_code_point')throw new ServiceError('ner_span_invalid');
       const points=[...text];

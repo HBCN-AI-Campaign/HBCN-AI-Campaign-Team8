@@ -1,0 +1,22 @@
+[
+  {
+    "path": "ba9fc96-ner-prereq.patch",
+    "bytes": 2466,
+    "sha256": "cc581d161e1e1ca9edd507f0ea5e10339f1aa14f83371117f600bc3d83ca348e"
+  },
+  {
+    "path": "overlay/packages/server/src/infrastructure/integrations/inference.ts",
+    "bytes": 12635,
+    "sha256": "7436c20151a1fb26f081681774cab4a377e6407031467d9bc109ef1e7ae23ec3"
+  },
+  {
+    "path": "overlay/test/ner-client-coverage.test.ts",
+    "bytes": 1621,
+    "sha256": "95f9808714a1a68b973e097583f26f41c2f03031f389da8d239301f1dda4eecf"
+  },
+  {
+    "path": "README.md",
+    "bytes": 2755,
+    "sha256": "2ff53b656d09731b660e4c5f36197923c91be9ae3e2e80419e17aba7a7cb70c1"
+  }
+]

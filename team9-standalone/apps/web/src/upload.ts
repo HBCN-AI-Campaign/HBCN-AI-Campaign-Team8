@@ -1,3 +1,4 @@
+import {isLocalUploadTicket} from './upload-host.ts';
 import {DRAFT_ATTACHMENT_LIMITS} from '@hsbc/contracts/draft-attachment';
 import {appPath,unifiedMount} from './mount.ts';
 import type {UploadTicket} from './features/materials/types.ts';
@@ -31,7 +32,7 @@ export function validateMaterial(file: Pick<File, 'name' | 'size' | 'type'>, doc
 export function uploadToOss(ticket: UploadTicket, file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<{versionId?: string; requestId?: string}> {
   return new Promise((resolve, reject) => {
     let host = new URL(ticket.host);
-    if(unifiedMount&&host.origin==='http://127.0.0.1:8022'&&host.pathname==='/api/local-object-upload'&&!host.search&&!host.hash)host=new URL(appPath('/api/local-object-upload'),window.location.origin);
+    if(unifiedMount&&isLocalUploadTicket(host))host=new URL(appPath('/api/local-object-upload'),window.location.origin);
     const localUpload = (import.meta.env.DEV && host.origin === 'http://127.0.0.1:8022' && host.pathname === '/api/local-object-upload'
       || unifiedMount && host.origin===window.location.origin && host.pathname===appPath('/api/local-object-upload')) && !host.search && !host.hash;
     if ((!localUpload && host.protocol !== 'https:') || host.username || host.password) {reject(new Error('上传地址无效')); return;}

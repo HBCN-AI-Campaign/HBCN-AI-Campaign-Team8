@@ -46,7 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, role: 'api'|'wo
     origin: origin.origin, host: env.P1_HOST ?? '127.0.0.1', port,
     trustProxy: (env.P1_TRUST_PROXY ?? '').split(',').map(s => s.trim()).filter(Boolean),
     queuePrefix: `p1-${required('P1_INSTANCE_ID').replace(/[^a-zA-Z0-9_-]/g, '')}`,
-    upload: { enabled: Boolean(env.P1_OSS_BUCKET), bucket: env.P1_OSS_BUCKET ?? '', region: env.P1_OSS_REGION ?? 'cn-wulanchabu',
+    upload: { enabled: Boolean(env.P1_OSS_BUCKET || (mode === 'local' && env.P1_LOCAL_OBJECT_ROOT)), bucket: env.P1_OSS_BUCKET ?? '', region: env.P1_OSS_REGION ?? 'cn-wulanchabu',
       endpoint: env.P1_OSS_ENDPOINT, publicEndpoint: env.P1_OSS_PUBLIC_ENDPOINT, prefix,
       maxBytes: 50 * 1024 * 1024, maxPages: DOCUMENT_PAGE_LIMIT, ttlSeconds: 300, orphanGraceSeconds: 3600,
       docxEnabled:env.P2_DOCX_ENABLED==='true',maxDocxBytes:25*1024*1024,
