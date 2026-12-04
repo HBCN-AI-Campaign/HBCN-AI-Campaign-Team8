@@ -118,12 +118,23 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   useEffect(() => { setReviewNoteDrafts({ code, notes: {} }) }, [code])
   const [linkedFindingIds, setLinkedFindingIds] = useState<string[]>([])
   const [detailsModalOpen, setDetailsModalOpen] = useState(false)
+  const [adoptionCapability, setAdoptionCapability] = useState<{ code: string; supported: boolean }>({ code: '', supported: false })
+  useEffect(() => {
+    let active = true
+    setAdoptionCapability({ code, supported: false })
+    if (code) void api.assistantAdoptionCapability(code).then(supported => {
+      if (active) setAdoptionCapability({ code, supported })
+    }).catch(() => { if (active) setAdoptionCapability({ code, supported: false }) })
+    return () => { active = false }
+  }, [code])
+  const canAdoptWithAudit = adoptionCapability.code === code && adoptionCapability.supported
   const [adoption, setAdoption] = useState<{ sessionId: number; messageId: number; content: string; citations: { label?: string; source?: string; page?: number | null }[] } | null>(null)
   const [adoptionDoc, setAdoptionDoc] = useState<number | null>(null)
   const [adoptionField, setAdoptionField] = useState<string | null>(null)
   const [adoptionValue, setAdoptionValue] = useState('')
   const [adoptionSaving, setAdoptionSaving] = useState(false)
   const [adoptionTouched, setAdoptionTouched] = useState(false)
+  const [adoptionExpected, setAdoptionExpected] = useState<{ present: boolean; value: unknown } | null>(null)
   const [reviewView, setReviewView] = useState<'team8' | 'team9'>('team8')
   const [reportSection, setReportSection] = useState<'report' | 'rules' | 'mail' | 'actions'>('report')
   const [supplementModalOpen, setSupplementModalOpen] = useState(false)
@@ -135,6 +146,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const [assistantCollapsed, setAssistantCollapsed] = useState(true)
   const [assistantExpanded, setAssistantExpanded] = useState(false)
   const [exportingExcel, setExportingExcel] = useState(false)
+  const [historyRuns, setHistoryRuns] = useState<{id:number;created_at:string;status:string;input_hash:string}[]>([])
+  const [historyCompare, setHistoryCompare] = useState<Awaited<ReturnType<typeof api.compareReviewHistory>> | null>(null)
   useEffect(() => { setExportingExcel(false) }, [code])
   const [reviewDocumentTypes, setReviewDocumentTypes] = useState<ReviewConfig['document_types']>([])
   const [association, setAssociation] = useState<TaskAssociationOut | null>(null)
@@ -192,6 +205,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
     }).catch(() => { /* Saved raw text remains visible if its label catalogue is unavailable. */ })
     return () => { active = false }
   }, [code, detail?.task_code, detail?.rule_set_id])
+  useEffect(() => {
+    let active = true
+    setHistoryRuns([]); setHistoryCompare(null)
+    if (taskReady) void api.reviewHistory(code).then(result => { if (active) setHistoryRuns(result.runs) }).catch(() => {})
+    return () => { active = false }
+  }, [code, taskReady])
   const canEditFields = canEdit && detail?.status !== 'completed'
   // Only the assigned checker of a guarantee awaiting review may correct values.
   const canCheckerCorrect = role === 'reviewer' && !!userId && detail?.assigned_reviewer_id === userId
@@ -1185,7 +1204,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       <div className="review-view-switch" role="group" aria-label="审核展示方式">
         <Button type={reviewView === 'team8' ? 'primary' : 'default'} aria-pressed={reviewView === 'team8'} onClick={() => setReviewView('team8')}>Team8审核</Button>
         <Button type={reviewView === 'team9' ? 'primary' : 'default'} aria-pressed={reviewView === 'team9'} onClick={() => setReviewView('team9')}>Team9报告</Button>
-        {detail && !isGuaranteeSet(detail.rule_set_id, detail.review_kind) && <Button icon={<DownloadOutlined />}
+        {detail && <Button icon={<DownloadOutlined />}
           loading={exportingExcel} disabled={!taskReady} onClick={() => {
             const generation = pageGeneration.current
             setExportingExcel(true)
@@ -1193,10 +1212,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               .catch(error => { if (isCurrentPage(generation)) return message.error(apiErrorMessage(error, '材料明细导出失败，请重试。')) })
               .finally(() => { if (isCurrentPage(generation)) setExportingExcel(false) })
           }}>导出贷款明细 Excel</Button>}
+        {detail && isGuaranteeSet(detail.rule_set_id, detail.review_kind) && <Button icon={<DownloadOutlined />} loading={exportingExcel} disabled={!taskReady} onClick={() => { setExportingExcel(true); void api.downloadGuaranteeReviewExcel(code).catch(error => message.error(apiErrorMessage(error, '担保清单导出失败，请重试。'))).finally(() => setExportingExcel(false)) }}>导出担保审核清单</Button>}
       </div>
       <div hidden={reviewView !== 'team8'}>{rulesTab}</div>
       <div hidden={reviewView !== 'team9'}><Team9ReportView review={review} documents={detail?.documents ?? []}
-        documentTypes={reviewDocumentTypes ?? []} guarantee={isGuaranteeSet(detail?.rule_set_id, detail?.review_kind)}
+        documentTypes={reviewDocumentTypes ?? []} guarantee={isGuaranteeSet(detail?.rule_set_id, detail?.review_kind)} historyRuns={historyRuns} historyCompare={historyCompare} onCompareHistory={(before,after)=>{ setHistoryCompare(null); void api.compareReviewHistory(code,before,after).then(setHistoryCompare).catch(error=>message.error(apiErrorMessage(error,'审核轮次比较读取失败。'))) }}
         section={reportSection} onSectionChange={setReportSection}
         statusLabel={detail ? statusText(detail.status, role) : '暂不可用'} onLocate={pdf.locateRow}
         onReturnToFields={() => setActiveTab('parsing-evidence')}
@@ -1446,8 +1466,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           max="48%" resizable={!assistantCollapsed && !assistantExpanded}>
           <div hidden={assistantCollapsed} className={`workbench-assistant-shell${assistantExpanded ? ' is-expanded' : ''}`}>
             <WorkbenchAssistant taskCode={code} context={assistantContext}
-              onAdoptSuggestion={import.meta.env.VITE_ASSISTANT_ADOPTION_AUDIT_ENABLED === 'true' && canCorrectFields && taskReady && !serverProcessing ? suggestion => {
-                setAdoption(suggestion); setAdoptionDoc(null); setAdoptionField(null); setAdoptionValue(''); setAdoptionTouched(false)
+              onAdoptSuggestion={canAdoptWithAudit && canCorrectFields && taskReady && !serverProcessing ? suggestion => {
+                setAdoption(suggestion); setAdoptionDoc(null); setAdoptionField(null); setAdoptionValue(''); setAdoptionTouched(false); setAdoptionExpected(null)
               } : undefined}
               onCollapse={() => { setAssistantCollapsed(true); setAssistantExpanded(false) }}
               onExpand={() => { if (assistantExpanded && window.matchMedia('(max-width: 760px)').matches) setAssistantCollapsed(true); setAssistantExpanded(value => !value) }} expanded={assistantExpanded} />
@@ -1459,14 +1479,15 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
 
       <Modal title="采纳慧眼建议到本案字段" open={!!adoption} onCancel={() => { if (!adoptionSaving) setAdoption(null) }}
         okText="确认保存" cancelText="取消" confirmLoading={adoptionSaving}
-        okButtonProps={{ disabled: !canCorrectFields || serverProcessing || adoptionDoc == null || !adoptionField || !adoptionTouched }}
+        okButtonProps={{ disabled: !canAdoptWithAudit || !canCorrectFields || serverProcessing || adoptionDoc == null || !adoptionField || !adoptionTouched || !adoptionExpected }}
         onOk={async () => {
-          if (!adoption || adoptionDoc == null || !adoptionField || adoptionSaving || !canCorrectFields || serverProcessing) return
+          if (!adoption || adoptionDoc == null || !adoptionField || adoptionSaving || !adoptionExpected || !canAdoptWithAudit || !canCorrectFields || serverProcessing) return
           const generation = pageGeneration.current
           setAdoptionSaving(true)
           try {
             const updated = await api.updateDocFields(code, adoptionDoc, [{ field_key: adoptionField, value: adoptionValue,
-              assistant_session_id: adoption.sessionId, assistant_message_id: adoption.messageId }])
+              assistant_session_id: adoption.sessionId, assistant_message_id: adoption.messageId,
+              assistant_expected_present: adoptionExpected.present, assistant_expected_value: adoptionExpected.value }])
             if (!isCurrentPage(generation)) return
             setDetail(updated); setAdoption(null); message.success('字段已保存；请按需要显式重审受影响项。')
           } catch (error) { if (isCurrentPage(generation)) message.error(apiErrorMessage(error, '保存未确认，请先刷新核对，勿重复提交。')) }
@@ -1477,12 +1498,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <ul>{adoption?.citations.map((citation, index) => <li key={index}>{citation.label || citation.source || '参考依据'}{citation.page ? ` · 第 ${citation.page} 页` : ''}</li>)}</ul></details>
         <p>材料</p><Select aria-label="采纳目标材料" style={{ width: '100%' }} value={adoptionDoc ?? undefined}
           options={(detail?.documents ?? []).map(doc => ({ value: doc.id, label: materialDisplayName(doc, detail?.documents ?? []) }))}
-          onChange={id => { setAdoptionDoc(id); setAdoptionField(null); setAdoptionValue(''); setAdoptionTouched(false) }} />
+          onChange={id => { setAdoptionDoc(id); setAdoptionField(null); setAdoptionValue(''); setAdoptionTouched(false); setAdoptionExpected(null) }} />
         <p>已有字段</p><Select aria-label="采纳目标字段" style={{ width: '100%' }} value={adoptionField ?? undefined}
           options={getRows(detail?.documents.find(doc => doc.id === adoptionDoc) ?? { fields: {}, field_decisions: {} } as DocumentOut)
             .filter(row => row.value == null || typeof row.value === 'string').map(row => ({ value: row.key, label: row.label }))}
           onChange={key => { setAdoptionField(key); setAdoptionTouched(false); const doc = detail?.documents.find(item => item.id === adoptionDoc)
-            const row = doc && getRows(doc).find(item => item.key === key); setAdoptionValue(typeof row?.value === 'string' ? row.value : '') }} />
+            const row = doc && getRows(doc).find(item => item.key === key); setAdoptionExpected(doc ? { present: Object.prototype.hasOwnProperty.call(doc.fields ?? {}, key), value: doc.fields?.[key] ?? null } : null); setAdoptionValue(typeof row?.value === 'string' ? row.value : '') }} />
         <p>确认后的字段值</p><Input.TextArea aria-label="确认后的字段值" value={adoptionValue} onChange={event => { setAdoptionValue(event.target.value); setAdoptionTouched(true) }} rows={3} />
       </Modal>
       <PdfSourceViewer visible={pdf.pdfVisible} source={pdf.pdfSource} onClose={pdf.close}

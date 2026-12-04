@@ -337,6 +337,14 @@ def get_task_detail(
     )
 
 
+@router.get("/{task_code}/assistant-adoption-capability")
+def assistant_adoption_capability(task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Versioned signal that this API validates and records assistant-origin field edits."""
+    task = _get_task(db, task_code)
+    _require_task_read(task, user)
+    return {"assistant_field_audit": "1"}
+
+
 @router.get("/{task_code}/associations")
 def get_task_associations(
     task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user),
@@ -613,6 +621,8 @@ def update_document_fields(
 
     assistant_origins = [_assistant_field_origin(db, user, task_code, item) for item in payload.updates]
     old_fields = dict(doc.fields or {})
+    for item in payload.updates:
+        _check_assistant_expected_value(old_fields, item)
     old_sources = dict(doc.field_sources or {})
     eager_load_verifications(db, task)
     old_digest = input_fingerprint(task)
@@ -641,6 +651,18 @@ def update_document_fields(
     # 保存字段是高频轻量动作，前端用 _parsing_current 渲染即可；不回传整份审计快照
     # （include_audit=True 会把每份单据完整 _parsing JSON 从 PG 拉回 Python，是"确认/保存慢"的主因）。
     return get_task_detail(task_code, db=db, user=user, include_audit=False)
+
+
+def _check_assistant_expected_value(fields, update):
+    """Compare against the locked task value for explicit assistant adoption only."""
+    if update.assistant_session_id is None and update.assistant_message_id is None:
+        return
+    if (update.assistant_expected_present is None or
+            "assistant_expected_value" not in update.model_fields_set):
+        raise HTTPException(400, detail="采纳建议需要字段原值，请刷新后重试")
+    present = update.field_key in fields
+    if present != update.assistant_expected_present or (present and fields[update.field_key] != update.assistant_expected_value):
+        raise HTTPException(409, detail="字段已被更新，请刷新并重新核对后采纳")
 
 
 def _assistant_field_origin(db, user, task_code, update):

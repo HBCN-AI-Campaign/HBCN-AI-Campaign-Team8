@@ -11,8 +11,8 @@ import './Team9ReportView.css'
 
 type ReportSection = 'report' | 'rules' | 'mail' | 'actions'
 const labels: Record<ReportStatus, string> = { issue: '发现问题', pending: '待核', incomplete: '检查未完成', complete: '检查已完成' }
-export default function Team9ReportView({ review, documents, documentTypes, section, onSectionChange, onFinding, onLocate, onReturnToFields, statusLabel }: {
-  review: BusinessReviewRun | null; documents: DocumentOut[]; documentTypes: SummaryDocumentType[]; guarantee: boolean
+export default function Team9ReportView({ review, documents, documentTypes, historyRuns = [], historyCompare = null, onCompareHistory = () => {}, section, onSectionChange, onFinding, onLocate, onReturnToFields, statusLabel }: {
+  review: BusinessReviewRun | null; documents: DocumentOut[]; documentTypes: SummaryDocumentType[]; guarantee: boolean; historyRuns: {id:number;created_at:string;status:string;input_hash:string}[]; historyCompare: Awaited<ReturnType<typeof import('@/api').api.compareReviewHistory>> | null; onCompareHistory: (before:number,after:number)=>void
   section: ReportSection; onSectionChange: (section: ReportSection) => void
   onFinding: (ids: string[]) => void; onLocate: (source: FieldSource) => void; onReturnToFields: () => void; statusLabel: string
 }) {
@@ -73,7 +73,9 @@ export default function Team9ReportView({ review, documents, documentTypes, sect
       </div>
       <div hidden={section !== 'actions'}><h3>本轮操作</h3><p>当前任务状态：{statusLabel}</p>
         <p>返回信息核对后，保存的修改会标记待更新；审核需由有权限人员显式触发。</p>
-        <p>历史邮件版本可回看；完整历史审核与原件快照不足，暂不提供跨轮比较。担保清单导出暂不可用。</p>
+        <p>跨轮只比较已保存的状态、理由和风险；不含原件快照或变化原因。</p>
+        <label>比较轮次 <select aria-label="较早审核轮次" onChange={event => { const before=Number(event.target.value); const after=review?.run_id; if(before && after && before!==after) onCompareHistory(before,after) }} defaultValue=""><option value="" disabled>选择较早版本</option>{historyRuns.filter(run=>run.id!==review?.run_id).map(run=><option key={run.id} value={run.id}>第 {run.id} 版 · {run.created_at}</option>)}</select></label>
+        {historyCompare && <div><p>审核版本 {historyCompare.before_run_id} → {historyCompare.after_run_id}；无法可靠对齐 {historyCompare.unmatched_before + historyCompare.unmatched_after} 项。</p>{historyCompare.changes.map(change=><p key={`${change.finding_id}:${change.subject_id ?? ''}`}>{change.kind} · {change.rule_id} · {change.subject_id ?? '主体未明确'}{Object.entries(change.fields ?? {}).map(([key,value])=>` · ${key}: ${String(value.before ?? '无')} → ${String(value.after ?? '无')}`)}</p>)}</div>}
         <Button onClick={onReturnToFields}>返回信息核对</Button>{' '}
         <Button onClick={() => document.querySelector('.workbench-case-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}>查看本轮操作</Button>
       </div>

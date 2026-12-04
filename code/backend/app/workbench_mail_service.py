@@ -219,10 +219,20 @@ def _review_record(db, version, binding):
         findings_hash=binding['findings_hash']).order_by(WorkbenchMailReview.id.desc()).first()
 
 
+def guarantee_checker_allowed(task, user):
+    """Keep guarantee final decisions within the explicitly assigned reviewer."""
+    from .business_review.review_configuration import is_guarantee
+    return (not is_guarantee(task) or
+            (user.role == models.Role.REVIEWER and task.assigned_reviewer_id == user.id
+             and task.status == models.TaskStatus.TO_RECHECK))
+
+
 def review_mail(db, task, user, payload):
     if user.role != models.Role.REVIEWER:
         raise HTTPException(403, '仅checker可明确复核邮件。')
     task = mutable_task(db, task)
+    if not guarantee_checker_allowed(task, user):
+        raise HTTPException(403, '仅指定复核人可在待复核时复核担保邮件。')
     _, version, _ = _assert_expected(db, task, payload.expected_version_id, payload.expected_review_run_id)
     _, binding = current_binding(db, task)
     if not version_matches(version, binding) or payload.findings_hash != binding['findings_hash']:
@@ -299,4 +309,5 @@ def mail_response(db, task, user):
                        state.sync_error if state and not current else None),
         'reviewed': bool(reviewed), 'review_record': record,
         'can_edit': user.role == models.Role.OPERATOR and task.status != models.TaskStatus.COMPLETED,
-        'can_review': user.role == models.Role.REVIEWER and task.status != models.TaskStatus.COMPLETED}
+        'can_review': (user.role == models.Role.REVIEWER and task.status != models.TaskStatus.COMPLETED
+                       and guarantee_checker_allowed(task, user))}

@@ -37,3 +37,27 @@ def export_supporting_materials(task_code: str, db: Session=Depends(get_db),
         headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe=''),
                  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
                  'X-Review-Is-Current':str(version['is_current']).lower()})
+
+@router.get('/{task_code}/guarantee-review.xlsx')
+def export_guarantee_review(task_code: str, db: Session=Depends(get_db),
+    user: models.User=Depends(require_role(models.Role.OPERATOR,models.Role.REVIEWER))):
+    from ..guarantee_export import build_guarantee_workbook
+    from ..business_review.review_configuration import is_guarantee
+    task=task_for_user(db,user,task_code)
+    if task is None:
+        raise HTTPException(404,'任务不存在或无权访问')
+    if not is_guarantee(task):
+        raise HTTPException(422,'此导出仅适用于担保审核任务')
+    digest=input_digest_for_display(db,task)
+    run=latest_review_run(db,task.id)
+    try:
+        content,version=build_guarantee_workbook(task,run,digest)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+    if input_digest_for_display(db,task)!=digest:
+        raise HTTPException(409,'材料在导出期间发生变化，请刷新后重试')
+    name=f'担保审核清单-{task.task_code}-{run.id}.xlsx'
+    return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe=''),
+                 'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+                 'X-Review-Is-Current':str(version['is_current']).lower()})

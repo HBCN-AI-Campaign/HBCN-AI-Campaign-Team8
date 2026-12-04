@@ -750,6 +750,9 @@ def archive_review_task(
 ) -> None:
     from types import SimpleNamespace
     run = _lock_current_run(db, task, run)
+    from ..workbench_mail_service import guarantee_checker_allowed
+    if not guarantee_checker_allowed(task, actor):
+        raise ValueError('仅指定复核人可在待复核时归档担保任务')
     if task.status != models.TaskStatus.TO_RECHECK:
         raise ValueError("任务尚未进入审核人复核环节")
     from .rule_settings import current_configuration_findings

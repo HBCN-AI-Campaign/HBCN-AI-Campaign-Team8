@@ -219,6 +219,8 @@ class DocFieldUpdate(BaseModel):
     source_sha256: str | None = None
     assistant_session_id: int | None = None
     assistant_message_id: int | None = None
+    assistant_expected_present: bool | None = None
+    assistant_expected_value: object = None
 
 
 class DocFieldsUpdateIn(BaseModel):

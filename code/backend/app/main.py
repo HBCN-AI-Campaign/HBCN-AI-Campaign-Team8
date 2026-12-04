@@ -14,7 +14,7 @@ from .config import settings
 from .config import UPLOAD_DIR as _UPLOAD_DIR
 from .database import Base, engine, verify_business_schema
 from .routers import review_models, rule_sets
-from .routers import assistant, assistant_rag, auth, customers, files, glossary, materials, parsing, rule_management, tasks, workbench_mail, supporting_export
+from .routers import review_history, assistant, assistant_rag, auth, customers, files, glossary, materials, parsing, rule_management, tasks, workbench_mail, supporting_export
 
 
 @asynccontextmanager
@@ -48,6 +48,7 @@ app.include_router(glossary.router)
 app.include_router(rule_management.router)
 app.include_router(workbench_mail.router)
 app.include_router(supporting_export.router)
+app.include_router(review_history.router)
 
 # 上传原件由 files 路由鉴权读取，不静态托管。
 _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)

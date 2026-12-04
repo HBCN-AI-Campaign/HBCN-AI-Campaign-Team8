@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from app import assistant_collaboration, models
 from app.assistant_models import AssistantMessageAuthor, AssistantRun
-from app.routers.tasks import _assistant_field_origin
+from app.routers.tasks import _assistant_field_origin, _check_assistant_expected_value
 from app.schemas import DocFieldUpdate
 
 
@@ -81,3 +81,28 @@ def test_session_permission_is_required(db, monkeypatch):
     with pytest.raises(HTTPException) as error:
         _assistant_field_origin(db, object(), "CASE-1", update())
     assert error.value.status_code == 404
+
+
+def test_adoption_rejects_stale_value_with_conflict(db):
+    item = update(assistant_expected_present=True, assistant_expected_value="previous")
+    with pytest.raises(HTTPException) as error:
+        _check_assistant_expected_value({"borrower": "newer"}, item)
+    assert error.value.status_code == 409
+
+
+def test_adoption_distinguishes_absent_field_from_present_null(db):
+    absent = update(assistant_expected_present=False, assistant_expected_value=None)
+    _check_assistant_expected_value({}, absent)
+
+    present_null = update(assistant_expected_present=True, assistant_expected_value=None)
+    _check_assistant_expected_value({"borrower": None}, present_null)
+
+    with pytest.raises(HTTPException) as error:
+        _check_assistant_expected_value({}, present_null)
+    assert error.value.status_code == 409
+
+    missing_snapshot = DocFieldUpdate(field_key="borrower", assistant_session_id=11,
+        assistant_message_id=22, assistant_expected_present=False)
+    with pytest.raises(HTTPException) as error:
+        _check_assistant_expected_value({}, missing_snapshot)
+    assert error.value.status_code == 400

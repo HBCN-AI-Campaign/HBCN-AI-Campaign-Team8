@@ -230,6 +230,25 @@ export const api = {
     return data
   },
 
+  async compareReviewHistory(code: string, before: number, after: number): Promise<{ before_run_id: number; after_run_id: number; changes: { finding_id: string; rule_id: string; subject_id?: string | null; kind: 'added'|'removed'|'changed'; fields?: Record<string, {before: unknown; after: unknown}> }[]; unmatched_before: number; unmatched_after: number; scope: string }> {
+    const { data } = await http.get(`/api/tasks/${encodeURIComponent(code)}/business-review/history/compare`, { params: { before, after } })
+    return data
+  },
+  async reviewHistory(code: string): Promise<{ runs: { id: number; created_at: string; status: string; input_hash: string }[]; scope: string }> {
+    const { data } = await http.get(`/api/tasks/${encodeURIComponent(code)}/business-review/history`)
+    return data
+  },
+  async downloadGuaranteeReviewExcel(code: string): Promise<void> {
+    const { data, headers } = await http.get<Blob>(`/api/tasks/${encodeURIComponent(code)}/guarantee-review.xlsx`, { responseType: 'blob', timeout: 0 })
+    if (!data.size || !String(headers['content-type']).includes('spreadsheetml.sheet')) throw new Error('接口未返回担保审核清单 Excel。')
+    const url = URL.createObjectURL(data); const link = document.createElement('a'); link.href = url; link.download = `担保审核清单-${code}.xlsx`; document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  },
+
+  async assistantAdoptionCapability(code: string): Promise<boolean> {
+    const { data } = await http.get<{ assistant_field_audit?: string }>(`/api/tasks/${encodeURIComponent(code)}/assistant-adoption-capability`)
+    return data.assistant_field_audit === '1'
+  },
+
   async refreshParsing(code: string, options?: { documentId?: number }): Promise<RefreshParsingResponse> {
     const { data } = await http.post<RefreshParsingResponse>(
       `/api/tasks/${encodeURIComponent(code)}/refresh-parsing`,
@@ -243,7 +262,7 @@ export const api = {
   async updateDocFields(
     code: string,
     docId: number,
-    updates: { field_key: string; value: unknown; source?: FieldSource | null; source_sha256?: string | null; assistant_session_id?: number; assistant_message_id?: number }[],
+    updates: { field_key: string; value: unknown; source?: FieldSource | null; source_sha256?: string | null; assistant_session_id?: number; assistant_message_id?: number; assistant_expected_present?: boolean; assistant_expected_value?: unknown }[],
   ): Promise<TaskDetail> {
     const { data } = await http.patch<TaskDetail>(
       `/api/tasks/${encodeURIComponent(code)}/documents/${docId}/fields`,
