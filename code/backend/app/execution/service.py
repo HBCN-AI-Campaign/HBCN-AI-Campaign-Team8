@@ -13,7 +13,7 @@ from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import ExecutionRequest, ParsingTaskSubmission, ReviewTask
+from ..models import ExecutionRequest, ParsingTaskSubmission, ReviewTask, TaskStatus
 from .queue import QUEUE, TASK, get_queue_app
 from .registry import current_job, get_handler
 
@@ -347,6 +347,19 @@ def import_completed_execution(db: Session, *, execution_id: str, owner_id: int,
     return row
 
 
+def _restore_failed_checker_recheck(task, payload):
+    """Return a failed assigned-guarantee recheck to its existing review state."""
+    from ..business_review.review_configuration import is_guarantee
+    if (payload.get('checker_recheck') is True
+            and task is not None
+            and task.status == TaskStatus.AI_REVIEWING
+            and task.assigned_reviewer_id == payload.get('actor_id')
+            and is_guarantee(task)):
+        task.status = TaskStatus.TO_RECHECK
+        return True
+    return False
+
+
 def execute_request(engine, context, execution_id):
     with Session(engine) as db:
         row = _owned(db, execution_id, None)
@@ -375,6 +388,8 @@ def execute_request(engine, context, execution_id):
             else:
                 row = _owned(db, execution_id, None)
                 row.error = diagnostic
+                task = db.get(ReviewTask, row.task_id) if row.task_id is not None else None
+                _restore_failed_checker_recheck(task, row.payload or {})
         raise ExecutionFailure(json.dumps(diagnostic, ensure_ascii=False)) from None
     finally:
         _reporter.reset(progress_token)

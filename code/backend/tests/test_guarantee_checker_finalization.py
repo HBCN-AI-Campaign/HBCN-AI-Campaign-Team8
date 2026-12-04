@@ -3,6 +3,7 @@ import pytest
 from fastapi import HTTPException
 from app import models, workbench_mail_service as mail
 from app.business_review import service, rule_settings
+from app.execution.service import _restore_failed_checker_recheck
 
 def task(kind='guarantee_personal', status=models.TaskStatus.TO_RECHECK):
     return NS(association_data={'_review_config': {'rule_set_id':kind}}, status=status, assigned_reviewer_id=7)
@@ -32,3 +33,21 @@ def test_archive_enforces_scope_without_changing_loan(monkeypatch):
     monkeypatch.setattr(rule_settings,'current_configuration_findings',stop)
     with pytest.raises(RuntimeError,match='rule validation'):
         service.archive_review_task(None,task('disbursement'),NS(findings=[]),actor=actor(8),comment='')
+
+@pytest.mark.parametrize(('changes','expected'), [
+    ({}, True),
+    ({'assigned_reviewer_id': 8}, False),
+    ({'status': models.TaskStatus.PENDING}, False),
+    ({'association_data': {'_review_config': {'rule_set_id': 'disbursement'}}}, False),
+])
+def test_failed_checker_recheck_restores_only_eligible_guarantee_task(changes, expected):
+    item = task(status=models.TaskStatus.AI_REVIEWING)
+    for key, value in changes.items(): setattr(item, key, value)
+    payload = {'checker_recheck': True, 'actor_id': 7}
+    assert _restore_failed_checker_recheck(item, payload) is expected
+    assert item.status == (models.TaskStatus.TO_RECHECK if expected else changes.get('status', models.TaskStatus.AI_REVIEWING))
+
+def test_failed_non_checker_review_does_not_restore():
+    item = task(status=models.TaskStatus.AI_REVIEWING)
+    assert not _restore_failed_checker_recheck(item, {'checker_recheck': False, 'actor_id': 7})
+    assert item.status == models.TaskStatus.AI_REVIEWING
