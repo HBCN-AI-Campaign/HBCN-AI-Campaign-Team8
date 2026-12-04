@@ -1,8 +1,21 @@
 import { build } from 'esbuild';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const workspaces = ['apps', 'packages'].flatMap(group => readdirSync(group).filter(name => existsSync(`${group}/${name}/package.json`)).map(name => `${group}/${name}`));
 const manifests = workspaces.map(directory => ({ directory, manifest: JSON.parse(readFileSync(`${directory}/package.json`, 'utf8')) }));
+// Linked dependency caches may contain @hsbc links to a different checkout.
+// Always resolve workspace imports from this frozen source tree.
+const frozenWorkspace = { name: 'frozen-workspace', setup(builder) {
+  builder.onResolve({ filter: /^@hsbc\// }, args => {
+    const owner = manifests.find(item => args.path === item.manifest.name || args.path.startsWith(item.manifest.name + '/'));
+    if (!owner) throw new Error('Unknown workspace import: ' + args.path);
+    const key = args.path === owner.manifest.name ? '.' : '.' + args.path.slice(owner.manifest.name.length);
+    const source = owner.manifest.exports?.[key];
+    if (typeof source !== 'string') throw new Error('Unknown workspace export: ' + args.path);
+    return { path: resolve(owner.directory, source) };
+  });
+}};
 // Only third-party packages are external. Workspace imports must be included in each deployable bundle.
 const external = [...new Set(manifests.flatMap(({ manifest }) => Object.keys(manifest.dependencies ?? {}).filter(name => !name.startsWith('@hsbc/'))))];
 for (const directory of workspaces) rmSync(`${directory}/dist`, { recursive: true, force: true });
@@ -22,6 +35,6 @@ for (const path of ['modules/documents/engine/thread', 'modules/materials/draft-
 }
 for (const [outfile, entry] of entries) {
   if (!existsSync(entry)) throw new Error(`Missing build entry: ${entry}`);
-  await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node24', external, outfile, sourcemap: true });
+  await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node24', external, outfile, sourcemap: true, plugins: [frozenWorkspace] });
 }
 console.log(`Built ${entries.size} Node entries only; Web unchanged.`);
