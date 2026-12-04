@@ -47,13 +47,19 @@ export default function Team9ReportView({ code, canWriteOperations, review, docu
     const payment = (finding as BusinessReviewFinding & { payment_id?: string | null }).payment_id ?? null
     const unassigned = currentGroup?.key === 'unassigned'
     const noObjectIdentity = subject == null && payment == null
-    const key = unassigned || noObjectIdentity ? `unassigned:${finding.finding_id}` : `${subject ?? ''}|${payment ?? ''}`
+    // A frozen material target is a safe grouping boundary even when the
+    // source data does not identify a subject/payment. Keep those findings in
+    // one explicitly unresolved material group; unknown-target rows stay
+    // separate and read-only below.
+    const key = unassigned ? `unassigned:${finding.finding_id}` : noObjectIdentity ? 'object-unresolved' : `${subject ?? ''}|${payment ?? ''}`
     const subjectLabel = finding.subject_label || finding.subject_scope?.name || finding.subject_scope?.label
     const paymentLabel = (finding as BusinessReviewFinding & { payment_label?: string | null }).payment_label
     return [key, { key, subject, payment, label: unassigned ? '材料目标未明确' : noObjectIdentity
         ? `${currentGroup?.label || '本组材料'} · 对象未明确` : [currentGroup?.label,
         subjectLabel, paymentLabel].filter(Boolean).join(' · ') || '本组材料',
-      findingIds: unassigned || noObjectIdentity ? [finding.finding_id] : currentGroup?.rows.filter(row => (row.finding.subject_id ?? row.finding.subject_scope?.id ?? null) === subject
+      canRecord: !unassigned,
+      findingIds: unassigned ? [finding.finding_id] : noObjectIdentity ? currentGroup?.rows.filter(row => (row.finding.subject_id ?? row.finding.subject_scope?.id ?? null) == null
+        && ((row.finding as BusinessReviewFinding & { payment_id?: string | null }).payment_id ?? null) == null).map(row => row.finding.finding_id) ?? [] : currentGroup?.rows.filter(row => (row.finding.subject_id ?? row.finding.subject_scope?.id ?? null) === subject
         && ((row.finding as BusinessReviewFinding & { payment_id?: string | null }).payment_id ?? null) === payment).map(row => row.finding.finding_id) ?? [] }]
   })).values()]
   const operationGroup = operationGroups.find(group => group.key === operationGroupKey) ?? null
@@ -118,7 +124,8 @@ export default function Team9ReportView({ code, canWriteOperations, review, docu
             return <div key={group.key} className="team9-report-operation-group">
               <span>{group.label} · {group.findingIds.length} 项</span>
               <span className="team9-report-note">{saved ? `已记录${saved.needs_follow_up === null ? '' : saved.needs_follow_up ? '，需跟进' : '，无需跟进'}` : '未记录'}</span>
-              {canWriteOperations && <Button type="link" size="small" disabled={operationsLoading || !!operationsError} onClick={() => openOperation(group)}>记录本组</Button>}
+              {canWriteOperations && group.canRecord && <Button type="link" size="small" disabled={operationsLoading || !!operationsError} onClick={() => openOperation(group)}>记录本组</Button>}
+              {!group.canRecord && <span className="team9-report-note">目标未明确，仅供查看</span>}
             </div>
           })}
         </div>}
