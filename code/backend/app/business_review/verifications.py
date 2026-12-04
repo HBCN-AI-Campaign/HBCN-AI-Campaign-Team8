@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 
 from sqlalchemy.orm import Session
 
@@ -62,7 +63,7 @@ def _loaded_records(doc) -> list:
     return list(doc.field_verifications or [])
 
 
-def effective_statuses(doc, records=None) -> dict[str, str]:
+def _effective_verifications(doc, records=None) -> dict:
     """Latest human assertion per field, only while its bound input is current.
 
     An expired latest assertion never revives an older confirmation. Legacy
@@ -93,9 +94,14 @@ def effective_statuses(doc, records=None) -> dict[str, str]:
             current = (audit.get("status") in {"accepted", "confirmed"}
                        and "final_value" in audit and fields.get(key) == audit["final_value"])
         if current:
-            status = getattr(row, "status", None)
-            result[key] = getattr(status, "value", status)
+            result[key] = row
     return result
+
+
+def effective_statuses(doc, records=None) -> dict[str, str]:
+    """Keep the existing status-only API, using the same current-bound records."""
+    return {key: getattr(row.status, "value", row.status)
+            for key, row in _effective_verifications(doc, records).items()}
 
 
 def parse_status(raw: str) -> VerificationStatus:
@@ -160,7 +166,9 @@ def field_decisions(doc):
     import math
     fields = doc.fields or {}
     audits = current_parsing(fields).get('fields') or {}
-    verified = effective_statuses(doc)
+    assertions = _effective_verifications(doc)
+    verified = {key: getattr(row.status, "value", row.status)
+                for key, row in assertions.items()}
     decisions = {}
     for key in ({k for k in fields if not k.startswith('_')} | set(audits)):
         audit = audits.get(key) or {}
@@ -171,7 +179,7 @@ def field_decisions(doc):
             and current == audit.get('final_value')
             and (getattr(doc, 'field_sources', None) or {}).get(key) == audit.get('source'))
         source_changed_after_receipt = 'final_value' in audit and current != audit.get('final_value')
-        human = verified.get(key) == 'confirmed' or edited or import_confirmed or source_changed_after_receipt
+        human = key in verified or edited or import_confirmed or source_changed_after_receipt
         # Explicit parser/AI selection wins; candidates themselves never become
         # an automatic choice here. Their selection belongs to the SDK adapter.
         chosen = machine.get('effective_value', machine.get('value'))
@@ -210,6 +218,33 @@ def field_decisions(doc):
                                machine.get('suggested_value') not in (None, '', [], {})),
             adoption_basis='selected_working_value',
             verification_issues=machine.get('verification_issues') or [])
+        if human:
+            assertion = assertions.get(key)
+            basis_note = (getattr(assertion, 'basis_note', '') or '').strip()
+            source_ref = (getattr(assertion, 'source_ref', '') or '').strip()
+            # A machine explanation describes its own reading, not a later
+            # human value. Preserve it explicitly as history without changing
+            # the immutable parsing receipt or inventing a human explanation.
+            decisions[key].update(reason=basis_note or source_ref, reminder=[],
+                suggested_value=None, selected_candidate_id=None, scope=None,
+                issues=[], verification_issues=[],
+                human_verification=({
+                    'id': assertion.id, 'status': verified[key], 'is_current': True,
+                    'basis_note': basis_note, 'source_ref': source_ref,
+                    'actor_id': getattr(assertion, 'actor_id', None),
+                } if assertion is not None else None),
+                machine_history=deepcopy({
+                    'role': 'machine_interpretation_before_human_review',
+                    'superseded_as_current_explanation': True,
+                    'value': machine.get('value'), 'effective_value': machine.get('effective_value'),
+                    'selected_value': chosen, 'reason': machine.get('reason') or '',
+                    'reminder': reminder, 'issues': machine.get('issues') or [],
+                    'verification_issues': machine.get('verification_issues') or [],
+                    'suggested_value': machine.get('suggested_value'),
+                    'selected_candidate_id': machine.get('selected_candidate_id'),
+                    'scope': machine.get('scope'),
+                    'value_differs_from_current': selected_working and chosen != value,
+                }))
     return decisions
 
 

@@ -16,6 +16,15 @@ from ..parsing.source_context import field_source_context
 from ..config import settings
 
 
+def _review_field_decisions(decisions):
+    """Carry current human provenance and separately labelled machine history."""
+    names = ('value', 'working_value', 'suggested_value', 'verification_status',
+             'issues', 'scope', 'value_origin', 'reason', 'reminder',
+             'selected_candidate_id', 'source', 'human_verification', 'machine_history')
+    return {key: {name: deepcopy(value.get(name)) for name in names}
+            for key, value in decisions.items()}
+
+
 # These findings split two workbook rows out of the historical goods finding.
 # Keep the historical mapping untouched while making the source relationship
 # explicit for the new, independently reviewed IDs.
@@ -486,9 +495,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             'classification': deepcopy(parsing.get('classification')),
             'field_source_context': field_source_context(getattr(doc.type_code, 'value', doc.type_code)),
             'fields': working_fields,
-            'field_decisions': {k: {name: v.get(name) for name in ('value', 'working_value',
-                'suggested_value', 'verification_status', 'issues', 'scope', 'value_origin',
-                'reason', 'reminder', 'selected_candidate_id')} for k, v in decisions.items()},
+            'field_decisions': _review_field_decisions(decisions),
             'sources': doc.field_sources or {},
             # Keep rule projection and parser classification separate: neither
             # is authority to overwrite the other's value/status/absence kind.
@@ -523,6 +530,14 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 '授信主体或品种的对应关系若仍影响本条判断，在主结论中保留具体适用前提；原件本身可独立成立的比较继续，不把关联未明写成已适用或当然不适用。',
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
                 '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
+                'field_decisions中value_origin=human的working_value是当前人工值；'
+                'human_verification是仍绑定当前值及来源的人工核实，reason仅为其实际依据，空值表示未记说明。'
+                'machine_history以及该字段的machine_fields、旧候选和模型转述只代表此前机器读法，'
+                '旧reason/issues已被替代为历史说明，不得当作当前人工值的说明或同级当前冲突，'
+                '也不得仅据旧候选与当前值不同重复制造字段冲突。'
+                '人工核实字段不等于业务规则通过；若当前原件中另有独立、可定位的真实矛盾，'
+                '应指出该原文证据与当前值的具体差异，保留适用条件和未决业务要求；'
+                '当前来源缺失、document_errors或实际原文读取失败仍须如实保留，不因人工改值而忽略。'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
     from .review_configuration import read_config, is_guarantee
     config=read_config(task)
