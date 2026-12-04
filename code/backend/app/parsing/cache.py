@@ -75,6 +75,76 @@ class ResultCache:
             return None
         return record
 
+    @staticmethod
+    def _ocr_pages_valid(record, digest, page_count):
+        from .contracts import Block, InlineObject
+        if (not isinstance(digest,str) or len(digest)!=64 or
+                any(c not in '0123456789abcdef' for c in digest) or
+                type(page_count) is not int or page_count<1 or not isinstance(record,dict) or
+                record.get('schema')!='normalized-ocr-pages/1' or record.get('source_sha256')!=digest):
+            return False
+        pages=record.get('pages')
+        if not isinstance(pages,list) or len(pages)!=page_count:
+            return False
+        expected=list(range(1,page_count+1))
+        if [p.get('number') for p in pages if isinstance(p,dict)]!=expected:
+            return False
+        if record.get('page_map')!={str(n):n for n in expected}:
+            return False
+        try:
+            for page in pages:
+                if not page.get('blocks') or page.get('errors'):
+                    return False
+                for block in page['blocks']:
+                    item=Block(**block)
+                    if not isinstance(item.text,str) or not item.text.strip() or not item.id:
+                        return False
+                for item in page.get('inline_objects') or []:
+                    InlineObject(**item)
+            json.dumps(record,allow_nan=False)
+        except (TypeError,ValueError):
+            return False
+        return True
+
+    def store_ocr_pages(self, record, *, provenance):
+        """Import actual normalized OCR, never AI fields or invented raw responses."""
+        digest=record.get('source_sha256')
+        if not self._ocr_pages_valid(record,digest,len(record.get('pages') or [])):
+            raise ValueError('INVALID_NORMALIZED_OCR_CACHE')
+        if not isinstance(provenance,dict) or not provenance.get('kind'):
+            raise ValueError('OCR_PROVENANCE_REQUIRED')
+        payload={**deepcopy(record),'provenance':deepcopy(provenance)}
+        serialized=json.dumps(payload,ensure_ascii=False,sort_keys=True,allow_nan=False)
+        path=self.root/'normalized_ocr'/(digest+'.json')
+        with _LOCK:
+            path.parent.mkdir(parents=True,exist_ok=True)
+            temp=path.with_suffix('.tmp');temp.write_text(serialized,encoding='utf8');temp.replace(path)
+        return hashlib.sha256(serialized.encode()).hexdigest()
+
+    def load_ocr_pages(self, digest, page_count):
+        # OCR reuse is independent of the whole-AI-result enabled switch.
+        if not isinstance(digest,str) or len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest):
+            return None
+        try:
+            raw=(self.root/'normalized_ocr'/(digest+'.json')).read_bytes()
+            record=json.loads(raw)
+        except (OSError,ValueError):
+            return None
+        if not self._ocr_pages_valid(record,digest,page_count) or not record.get('provenance'):
+            return None
+        return {**record,'cache_sha256':hashlib.sha256(raw).hexdigest()}
+
+    def require_ocr_pages(self, path):
+        """Preflight complete original before any worker/provider work."""
+        import pypdfium2
+        with pypdfium2.PdfDocument(str(path)) as pdf:
+            count=len(pdf)
+        record=self.load_ocr_pages(file_digest(path),count)
+        if record is None:
+            from .contracts import ParseError
+            raise ParseError('OCR_CACHE_REQUIRED_MISSING_OR_INCOMPLETE')
+        return record
+
     def store_ocr_receipt(self, digest, response, pages, *, input_kind):
         """Archive the actual OCR response independently of later parsing success.
 

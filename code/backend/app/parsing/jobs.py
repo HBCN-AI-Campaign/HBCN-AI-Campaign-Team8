@@ -85,7 +85,7 @@ def upload_manifest(uploads):
         if item.get('source_sha256') and item['source_sha256']!=digest:
             raise ParseError('ORIGINAL_CHANGED')
         manifest.append({**{key:deepcopy(item[key]) for key in
-            ('filename','pdf_url','type_code','classification') if key in item},'source_sha256':digest})
+            ('filename','pdf_url','type_code','classification','parsing_options') if key in item},'source_sha256':digest})
     if not manifest:
         raise ParseError('EMPTY_UPLOAD_BATCH')
     return manifest
@@ -93,7 +93,8 @@ def upload_manifest(uploads):
 
 def material_version(uploads):
     identity=[dict(filename=item.get('filename') or item.get('source_filename'),
-                   source_sha256=item.get('source_sha256'),type_code=item.get('type_code')) for item in uploads]
+                   source_sha256=item.get('source_sha256'),type_code=item.get('type_code'),
+                   **({'parsing_options':item['parsing_options']} if item.get('parsing_options') else {})) for item in uploads]
     return hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
