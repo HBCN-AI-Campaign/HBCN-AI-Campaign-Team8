@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const workspaces = ['apps', 'packages'].flatMap(group => readdirSync(group).filter(name => existsSync(`${group}/${name}/package.json`)).map(name => `${group}/${name}`));
@@ -35,6 +35,9 @@ for (const path of ['modules/documents/engine/thread', 'modules/materials/draft-
 }
 for (const [outfile, entry] of entries) {
   if (!existsSync(entry)) throw new Error(`Missing build entry: ${entry}`);
-  await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node24', external, outfile, sourcemap: true, plugins: [frozenWorkspace] });
+  const built = await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node24', external, outfile, sourcemap: true, plugins: [frozenWorkspace], metafile: true });
+  const foreign = Object.keys(built.metafile.inputs).filter(file => !file.includes('node_modules') && !resolve(file).startsWith(resolve('.') + '/'.replace('/', process.platform === 'win32' ? '\\' : '/')));
+  if (foreign.length) throw new Error('Foreign workspace source: ' + foreign.join(','));
+  writeFileSync(outfile + '.meta.json', JSON.stringify(built.metafile));
 }
 console.log(`Built ${entries.size} Node entries only; Web unchanged.`);
