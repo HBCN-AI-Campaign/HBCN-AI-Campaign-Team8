@@ -88,7 +88,7 @@ export class AzureDocumentExtractionAdapter implements ModelAdapter {
       request.taskId!==this.scope.taskId||request.evidencePackageRef!==this.scope.evidencePackageRef)throw new ModelExecutionError('egress_denied');
     const body=documentCloudBody(this.projection,this.config,this.protocol);
     if(Buffer.byteLength(body)>this.config.maxInputTokens)throw new ModelExecutionError('input_budget_exhausted');
-    return Object.freeze({endpoint:this.config.endpoint,body,payloadHash:digest(body),actualProvider:'azure-openai',model:this.config.model});
+    return Object.freeze({endpoint:this.config.endpoint,body,payloadHash:digest(body),actualProvider:this.config.policy.provider,model:this.config.model});
   }
   async dispatch(payload:PreparedModelPayload,permit:ModelEgressPermit,signal:AbortSignal):Promise<AdapterOutput>{
     const expected=documentCloudBody(this.projection,this.config,this.protocol);
@@ -121,7 +121,7 @@ export class AzureDocumentExtractionAdapter implements ModelAdapter {
     if(!envelope.success)throw new ModelExecutionError('execution_unknown',false,'azure_response_unreadable');
     const data=envelope.data,usage=ModelUsageSchema.parse({inputTokens:data.usage.input_tokens,outputTokens:data.usage.output_tokens,totalTokens:data.usage.total_tokens});
     await this.hooks.receipt(usage,documentResponseMetadata(decoded),data.model);
-    const common={actualModel:data.model,actualProvider:'azure-openai',providerRequestId:data.id,usage};
+    const common={actualModel:data.model,actualProvider:this.config.policy.provider,providerRequestId:data.id,usage};
     if(data.status==='incomplete')return{...common,finishReason:'length'};
     if(data.status!=='completed')throw new ModelExecutionError('execution_unknown',false,'azure_response_not_completed');
     const outputs=z.array(z.object({type:z.enum(['message','reasoning']),content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()})).safeParse(data.output);

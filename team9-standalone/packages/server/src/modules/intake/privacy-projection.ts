@@ -928,12 +928,12 @@ export class PrivacyProjectionService {
     }
   }
   async validateOutbound(payload: PreparedModelPayload, raw: PrivateIntakeProjection,
-    cloud: {endpoint:string;model:string;policy:{expiresAt:string;version:string}}, canonicalBody: string, signal?: AbortSignal,
+    cloud: {endpoint:string;model:string;policy:{expiresAt:string;version:string;provider:string}}, canonicalBody: string, signal?: AbortSignal,
     protocol: typeof INTAKE_V2_SCHEMA | 'document-extraction.v1' | 'document-extraction.v2' | 'document-extraction.docx.v1' | 'formal-review.v1' | 'case-assist.v1' | 'case-assist-legal.v1' = INTAKE_V2_SCHEMA) {
     const projection = PrivateIntakeProjectionSchema.parse(raw);
     this.assertScopedSourceCoverage(projection);
     if (Date.parse(cloud.policy.expiresAt) <= Date.now()) throw new ModelExecutionError('egress_denied', false, 'privacy_policy_unavailable');
-    if (payload.endpoint !== cloud.endpoint || payload.actualProvider !== 'azure-openai' || payload.model !== cloud.model || payload.body !== canonicalBody || hash(payload.body) !== payload.payloadHash) deny('privacy_canonical_mismatch');
+    if (payload.endpoint !== cloud.endpoint || payload.actualProvider !== cloud.policy.provider || payload.model !== cloud.model || payload.body !== canonicalBody || hash(payload.body) !== payload.payloadHash) deny('privacy_canonical_mismatch');
     let body: unknown; try { body = JSON.parse(payload.body); } catch { deny('privacy_canonical_mismatch'); }
     // Canonical equality binds the immutable instructions/schema and approved model
     // identity. A source entity can share a word with that fixed template without

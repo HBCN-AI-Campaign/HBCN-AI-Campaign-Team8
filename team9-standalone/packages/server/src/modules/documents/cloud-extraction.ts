@@ -187,8 +187,8 @@ async function runDocumentCloudPhase(run:DocumentCloudRun) {
       [job.id,inputHash,configHash(projection),JSON.stringify(projection)]);
   });
   const evidencePackageRef=`document-projection:${inputHash}`,profileVersion=`${version}:${policy.version}`;
-  const profile=ModelProfileSchema.parse({id:'document_cloud',version:profileVersion,provider:'azure-openai',locality:'cloud',model:config.cloud.model,
-    allowedActualProviders:['azure-openai'],allowedActualModels:policy.actualModels,capabilities:['text','json_schema'],allowedTasks:['extract_fields'],
+  const profile=ModelProfileSchema.parse({id:'document_cloud',version:profileVersion,provider:policy.provider,locality:'cloud',model:config.cloud.model,
+    allowedActualProviders:[policy.provider],allowedActualModels:policy.actualModels,capabilities:['text','json_schema'],allowedTasks:['extract_fields'],
     adapterId:version,fallback:'disabled'});
   const protocol:DocumentCloudProtocol=classificationOnly?contentClassificationProtocol(input,projection):native?{version,schema:DOCUMENT_DOCX_SCHEMA,instructions:DOCUMENT_DOCX_INSTRUCTIONS,outputSchema:DocumentDocxOutputSchema,requiredFieldRefs:input.fields.map(f=>f.ref)}:v2?{version,schema:DOCUMENT_CLOUD_V2_SCHEMA,instructions:DOCUMENT_CLOUD_V2_INSTRUCTIONS,outputSchema:DocumentCloudV2OutputSchema,requiredFieldRefs:fieldCoverageIdentity!.requiredFieldRefs}:{...DOCUMENT_CLOUD_V1_PROTOCOL};
   if(dictionaryProtocol)protocol.instructions+=dictionaryProtocol.instructions;
@@ -227,7 +227,7 @@ async function runDocumentCloudPhase(run:DocumentCloudRun) {
   }));
   if(result.status!=='completed'||result.scopeType!=='case'||result.caseId!==job.case_id||result.revision!==job.expected_revision||
     result.taskId!==job.id||result.evidencePackageRef!==evidencePackageRef||result.profileId!==profile.id||result.profileVersion!==profile.version||
-    result.simulated||result.actualProvider!=='azure-openai'||!policy.actualModels.includes(result.actualModel))throw new ModelExecutionError('provider_drift');
+    result.simulated||result.actualProvider!==policy.provider||!policy.actualModels.includes(result.actualModel))throw new ModelExecutionError('provider_drift');
   // The adapter already parses fresh v2 output with this schema. Reapply it
   // after JSONB recovery to restore that same key order before seed hashing.
   return v2||native?{...result,structured:requestProtocol.outputSchema.parse(result.structured)}:result;

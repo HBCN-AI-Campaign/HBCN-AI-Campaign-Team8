@@ -65,7 +65,7 @@ export class DocumentExtractionLedger {
       const response=ModelResultSchema.safeParse(first.response),supplied=ModelResultSchema.safeParse(expected.firstResponse);
       this.signal.throwIfAborted();
       return response.success&&supplied.success&&response.data.status==='completed'&&supplied.data.status==='completed'&&
-        response.data.taskId===this.job.id&&response.data.profileId==='document_cloud'&&response.data.actualProvider==='azure-openai'&&
+        response.data.taskId===this.job.id&&response.data.profileId==='document_cloud'&&response.data.actualProvider===this.config.cloud.policy.provider&&
         !response.data.simulated&&policy.actualModels.includes(response.data.actualModel)&&configHash(response.data)===configHash(supplied.data);
     };
     return client?check(client):transaction(this.pool,check);

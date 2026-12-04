@@ -11,7 +11,7 @@ export const ModelProfileSchema = z.object({
   if((p.provider==='local-vllm')!==(p.locality==='local'))ctx.addIssue({code:'custom',message:'Locality must reflect the execution environment'});
   if(p.provider==='bailian'&&p.allowedTasks.includes('cloud_review'))ctx.addIssue({code:'custom',message:'Hosted replacement cannot fulfill formal review'});
   const routes:Record<string,string>={'local-qwen':'local-vllm','cloud-direct':'cloud-direct',openrouter:'openrouter',local_intake:'local-vllm',cloud_assistant:'azure-openai',document_cloud:'azure-openai',formal_cloud:'azure-openai'};
-  if(p.provider!==routes[p.id]&&!(p.provider==='bailian'&&['local-qwen','local_intake'].includes(p.id)))ctx.addIssue({code:'custom',message:'Profile route is fixed by controlled configuration'});
+  if(p.provider!==routes[p.id]&&!(p.provider==='bailian'&&['local-qwen','local_intake','document_cloud'].includes(p.id)))ctx.addIssue({code:'custom',message:'Profile route is fixed by controlled configuration'});
   if(['cloud_assistant','local_intake'].includes(p.id)&&p.allowedTasks.some(t=>!['draft_intake','case_assist'].includes(t)))ctx.addIssue({code:'custom',message:'Assistant profiles cannot satisfy review tasks'});
   if(p.id==='formal_cloud'&&p.allowedTasks.some(t=>t!=='cloud_review'))ctx.addIssue({code:'custom',message:'Formal review profile is purpose-bound'});
   if(p.id==='document_cloud'&&p.allowedTasks.some(t=>t!=='extract_fields'))ctx.addIssue({code:'custom',message:'Document extraction cannot satisfy formal review or chat'});

@@ -43,7 +43,7 @@ export function loadIntakeConfig(env:NodeJS.ProcessEnv=process.env):IntakeConfig
 }
 
 function configurationNumber(env:NodeJS.ProcessEnv,key:string,max:number){const value=Number(env[key]);if(!Number.isSafeInteger(value)||value<1||value>max)throw new Error(`invalid_configuration:${key}`);return value;}
-function loadLocalIntakeConfig(env:NodeJS.ProcessEnv,assistant:boolean):IntakeConfig['local']{
+export function loadLocalIntakeConfig(env:NodeJS.ProcessEnv,assistant:boolean):IntakeConfig['local']{
   const required=(key:string)=>{if(!env[key])throw new Error(`missing_configuration:${key}`);return env[key]!;};
   if(env.P3_LOCAL_INTAKE_ENABLED==='true'){
     if(env.P3_LOCAL_INTAKE_VALIDATED!=='true')throw new Error('local_intake_capability_validation_required');
