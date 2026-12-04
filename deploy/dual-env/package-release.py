@@ -18,13 +18,23 @@ ROOTS=['code/backend','code/frontend','code/assistant-runtime','code/assistant-s
 REQUIRED=['code/backend/app/main.py','code/backend/requirements-assistant.txt',
     'code/frontend/package-lock.json','code/assistant-runtime/bun.lock',
     'code/assistant-sdk/pyproject.toml','code/rag-service/requirements.txt',*ROOTS[-5:]]
+REQUIRED += [
+    'code/backend/app/execution/migrate.py',
+    'code/backend/app/rule_management/migrate.py',
+    'code/backend/app/rule_management/models.py',
+    'code/backend/app/rule_management/rule_sets.py',
+    'code/backend/app/rule_management/data/team9.json',
+    'code/backend/app/guarantee_export.py',
+    'code/backend/app/assistant_field_writes.py',
+    'code/backend/app/routers/review_history.py',
+    'code/backend/app/routers/supporting_export.py',
+]
 
 
 def allowed(name):
     p=PurePosixPath(name)
     blocked={'node_modules','.venv','.venvs','__pycache__','.git','uploads','sample_pdfs',
-        'parser_data','runs','cache','data','dist','ui-build','.pytest_cache','.mypy_cache'}
-    if name=='code/backend/app/rule_management/data/team9.json':return True
+        'parser_data','runs','cache','dist','ui-build','.pytest_cache','.mypy_cache'}
     if p.is_absolute() or '..' in p.parts or any(x in blocked for x in p.parts):return False
     if p.name=='.env' or p.name.startswith('.env.') and p.name!='.env.example':return False
     if p.name.endswith(('.db','.sqlite','.sqlite3','.pem','.key','.tsbuildinfo','.pyc')):return False
@@ -76,6 +86,12 @@ def main():
         body=json.dumps(manifest,ensure_ascii=False,indent=2).encode()
         member=tarfile.TarInfo('source-manifest.json');member.mode=0o644;member.size=len(body)
         archive.addfile(member,io.BytesIO(body))
+    with tarfile.open(output,'r:gz') as archive:
+        packaged={member.name for member in archive.getmembers()}
+        assert set(REQUIRED)<=packaged,'PACKAGED_RUNTIME_CLOSURE_INCOMPLETE'
+        packaged_manifest=json.load(archive.extractfile('source-manifest.json'))
+        for name in REQUIRED:
+            assert hashlib.sha256(archive.extractfile(name).read()).hexdigest()==packaged_manifest['files'][name]['sha256'],'PACKAGED_REQUIRED_HASH_MISMATCH_'+name
     print(json.dumps({'artifact':str(output),'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
         'bytes':output.stat().st_size,'file_count':len(selected),'commit':args.commit,'source_branch':branch}))
 
