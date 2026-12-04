@@ -31,6 +31,7 @@ def run(command, **kwargs):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--commit', required=True)
+    parser.add_argument('--preflight-only', action='store_true', help='Validate staged files without migration or service changes')
     args = parser.parse_args()
     assert os.geteuid() == 0, 'ROOT_REQUIRED'
     os.umask(0o077)
@@ -41,6 +42,9 @@ def main():
     manifest = inspect_release(release, data, args.commit, 'preview')
     for name, record in manifest['files'].items():
         assert hashlib.sha256((release / name).read_bytes()).hexdigest() == record['sha256'], 'SOURCE_HASH_MISMATCH'
+    if args.preflight_only:
+        print(json.dumps({'commit': args.commit, 'stage_contract': 'valid', 'source_files_verified': len(manifest['files']), 'activation': False}))
+        return
     current = base / 'current'
     assert current.is_symlink(), 'CURRENT_NOT_SYMLINK'
     previous = current.resolve(strict=True)
@@ -157,3 +161,4 @@ with engine.connect() as c:
 
 if __name__ == '__main__':
     main()
+
