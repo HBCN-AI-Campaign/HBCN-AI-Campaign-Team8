@@ -32,6 +32,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--commit', required=True)
     parser.add_argument('--backend-only', action='store_true', help='Switch only API and worker for a backend-only delta')
+    parser.add_argument('--backend-runtime', action='store_true', help='Switch API, worker and assistant runtime while retaining RAG')
     parser.add_argument('--preflight-only', action='store_true', help='Validate staged files without migration or service changes')
     args = parser.parse_args()
     assert os.geteuid() == 0, 'ROOT_REQUIRED'
@@ -78,6 +79,8 @@ with engine.connect() as c:
                   'rag': ('rag-service', str(release / '.venvs/rag-service/bin/python') + ' -m uvicorn app.main:app --host 127.0.0.1 --port 18322 --workers 1 --no-access-log')}
     if args.backend_only:
         components = {name: value for name, value in components.items() if name in {'api', 'worker'}}
+    elif args.backend_runtime:
+        components = {name: value for name, value in components.items() if name in {'api', 'worker', 'runtime'}}
     units = ['hbcn-' + name + '@preview.service' for name in components]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     backup = Path('/var/backups/hbcn-preview') / (stamp + '-activation-' + args.commit[:12])
