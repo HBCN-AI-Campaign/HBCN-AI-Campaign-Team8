@@ -8,9 +8,20 @@ from ..models import Role, User
 from ..security import get_current_user, require_role
 from ..rule_management import service
 from ..rule_management.catalog import field_catalog
-from ..rule_management.schemas import RuleEdit
+from ..rule_management.schemas import RuleEdit, RuleCreate
 
 router = APIRouter(prefix="/api/settings/rules", tags=["rule-settings"])
+
+
+@router.post('',status_code=201)
+def create(payload:RuleCreate,db:Session=Depends(get_db),user:User=Depends(get_current_user)):
+    from ..rule_management.rule_sets import create_rule
+    try:
+        row=create_rule(db,payload,user);db.commit();return row
+    except IntegrityError as exc:
+        db.rollback();raise translate(service.VersionConflict('规则编号已存在')) from exc
+    except (service.CatalogUnavailable,service.VersionConflict,LookupError,PermissionError,ValueError) as exc:
+        db.rollback();raise translate(exc) from exc
 
 
 @router.delete("/{rule_id}")
@@ -41,9 +52,9 @@ def translate(exc):
 
 
 @router.get("")
-def rules(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def rules(rule_set_id: str | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     try:
-        rows = service.list_rules(db)
+        rows = service.list_rules(db,rule_set_id)
     except service.CatalogUnavailable as exc:
         raise translate(exc) from exc
     return dict(items=rows, count=len(rows), group_count=len({row["rule_no"] for row in rows}),
@@ -51,8 +62,11 @@ def rules(db: Session = Depends(get_db), user: User = Depends(get_current_user))
 
 
 @router.get("/fields")
-def fields(user: User = Depends(get_current_user)):
-    return {"items": field_catalog()}
+def fields(rule_set_id: str | None = None, db:Session=Depends(get_db), user: User = Depends(get_current_user)):
+    if rule_set_id is None:return {"items": field_catalog()}
+    from ..rule_management.rule_sets import set_field_catalog
+    try:return {"items":set_field_catalog(db,rule_set_id)}
+    except LookupError as exc:raise translate(exc) from exc
 
 
 @router.get("/{rule_id}/versions")

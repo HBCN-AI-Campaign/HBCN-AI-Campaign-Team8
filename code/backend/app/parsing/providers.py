@@ -453,7 +453,7 @@ class OpenAICompatibleVisionProvider:
         text_pages=[page for page in context if page.blocks]
         readable={page.number for page in text_pages+image_pages}
         if not readable:raise ParseError('CLASSIFICATION_NO_READABLE_CONTENT')
-        data=dict(document_types=TYPE_LABELS,pages=[self._page_payload(page) for page in text_pages],
+        data=dict(document_types=dict(TYPE_LABELS),pages=[self._page_payload(page) for page in text_pages],
                   image_pages=[page.number for page in image_pages])
         content=[{'type':'text','text':json.dumps(data,ensure_ascii=False)}]
         for page in image_pages:

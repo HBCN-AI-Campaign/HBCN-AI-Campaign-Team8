@@ -128,6 +128,11 @@ async function pollParsingRun(
 
 // 请求拦截：注入 Bearer token
 http.interceptors.request.use((config) => {
+  if (import.meta.env.DEV && import.meta.env.VITE_LIGHT_SHARED_RULES === 'true'
+      && (!config.method || config.method.toLowerCase() === 'get')
+      && /^\/api\/settings\/(rules|rule-sets)(\/|\?|$)/.test(config.url || '')) {
+    config.url = '/api/shared-rules/loan/' + config.url!.slice('/api/'.length)
+  }
   const { token } = useAuthStore.getState()
   ;(config as typeof config & { sessionToken?: string }).sessionToken = token
   if (token) {
@@ -282,6 +287,7 @@ export const api = {
 
   async submitTaskFiles(files: File[], uploadId?: string, caseInput?: {
     customer_no: string; customer_name_zh: string; customer_name_en: string; association_confirmation_required: boolean
+    rule_set_id?: string; assistant_fill_enabled?: boolean; privacy_enabled?: boolean
   }, documentTypes?: DocumentTypeSelection[]): Promise<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }> {
     const form = new FormData()
     files.forEach(file => form.append('files', file))
@@ -293,6 +299,9 @@ export const api = {
       form.append('customer_name_zh', caseInput.customer_name_zh)
       form.append('customer_name_en', caseInput.customer_name_en)
       form.append('association_confirmation_required', String(caseInput.association_confirmation_required))
+      if (caseInput.rule_set_id) form.append('rule_set_id', caseInput.rule_set_id)
+      if (caseInput.assistant_fill_enabled !== undefined) form.append('assistant_fill_enabled', String(caseInput.assistant_fill_enabled))
+      if (caseInput.privacy_enabled !== undefined) form.append('privacy_enabled', String(caseInput.privacy_enabled))
     }
     const { data } = await http.post<{ run_id: string; state: ParseRunStatus['state']; task_code?: string | null }>('/api/parsing/runs', form, { timeout: BUSINESS_PROCESSING_TIMEOUT_MS })
     return data

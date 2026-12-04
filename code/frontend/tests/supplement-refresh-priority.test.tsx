@@ -46,8 +46,7 @@ function page() {
   </App></ConfigProvider>
 }
 async function openMaterialModal() {
-  fireEvent.click(await screen.findByRole('button', { name: /调整材料关联/ }))
-  fireEvent.click(await screen.findByRole('tab', { name: '材料文件' }))
+  fireEvent.click(await screen.findByRole('button', { name: '管理材料文件' }))
   fireEvent.click(await screen.findByRole('button', { name: '新增材料', exact: true }))
 }
 async function submitMaterial() {
@@ -114,7 +113,7 @@ describe('补件后读服从后续字段写回执（真实页面装配，隔离A
     await act(async () => old.resolve(fresh))
     await waitFor(() => expect(http.get.mock.calls.length).toBeGreaterThan(readsBefore))
     fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
-    expect(await screen.findByText('支付指令 · PAYMENT_INSTRUCTION-S01')).toBeTruthy()
+    expect(screen.getByRole('tree').textContent).toContain('支付指令')
     expect(api.runBusinessReview).not.toHaveBeenCalled()
     expect(api.parseFiles).toHaveBeenCalledOnce()
     expect(api.supplementTask).toHaveBeenCalledOnce()

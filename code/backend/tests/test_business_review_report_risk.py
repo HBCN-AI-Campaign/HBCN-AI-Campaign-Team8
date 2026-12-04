@@ -35,6 +35,16 @@ def section(html, rule_id):
 
 
 class ReportRiskProjectionTests(unittest.TestCase):
+    def test_subject_names_distinguish_same_rule_in_export_and_are_html_escaped(self):
+        html = render([finding('GUARANTEE', subject_label='<甲公司>&', finding_id='GUARANTEE__a'),
+                       finding('GUARANTEE', subject_label='乙公司', finding_id='GUARANTEE__b'),
+                       finding('LEGACY')])
+        titles = re.findall(r'<h3>(.*?)</h3>', html)
+        self.assertTrue(any('GUARANTEE · 合成规则 GUARANTEE · &lt;甲公司&gt;&amp;' in title for title in titles))
+        self.assertTrue(any('GUARANTEE · 合成规则 GUARANTEE · 乙公司' in title for title in titles))
+        self.assertNotIn('<甲公司>', html)
+        self.assertTrue(any(title.endswith('LEGACY · 合成规则 LEGACY') for title in titles))
+
     def test_historical_run_marks_missing_rule_snapshot_as_not_recorded(self):
         html = render([finding('LEGACY')])
         self.assertIn('规则快照：</strong>not_recorded · —', html)

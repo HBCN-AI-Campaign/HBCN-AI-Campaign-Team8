@@ -1,0 +1,10 @@
+.guarantee-review-summary { padding: 12px 16px; }
+.guarantee-summary-subject { margin: 18px 0; }
+.guarantee-summary-subject h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 14px; color: #26384d; }
+.guarantee-summary-subject h3 > span { font-size: 12px; font-weight: 400; color: #737f90; }
+.guarantee-summary-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; }
+.guarantee-summary-item-head strong { flex: 1; font-size: 13px; font-weight: 500; }
+.guarantee-summary-item .guarantee-summary-conclusion { margin: 8px 0; color: #344156; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guarantee-summary-item .review-rule-basis { margin-bottom: 8px; font-size: 12px; color: #64758a; }
+.guarantee-summary-item .review-rule-basis summary { cursor: pointer; }
+.guarantee-summary-item .review-rule-basis p { overflow-wrap: anywhere; }

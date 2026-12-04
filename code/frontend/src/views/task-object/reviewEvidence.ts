@@ -97,6 +97,8 @@ export function findingEvidenceRows(finding: BusinessReviewFinding, documents: E
 }
 
 export function findingScopeLabel(finding: BusinessReviewFinding): string {
+  const subject = finding.subject_label || finding.subject_scope?.name || finding.subject_scope?.label
+  if (subject) return subject
   const scope = (finding as BusinessReviewFinding & { transaction_scope?: { scope_id?: string } }).transaction_scope?.scope_id
     ?? finding.finding_id.split('__')[1]
   if (!scope) return ''

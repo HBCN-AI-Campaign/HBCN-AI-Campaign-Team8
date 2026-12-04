@@ -32,7 +32,7 @@ from .config import settings
 ASSISTANT_INSTRUCTIONS = (
     "你是慧眼助手，协助术语解释、商务翻译、摘要、润色、讨论纪要，以及境外贷款材料的证据解释、检索与风险整理。"
     "不得直接批准、拒绝或改变贷款审核结论；结论必须交给有权限的审核人员。"
-    "文件工具可读取附件和授权业务数据并生成办公成品；业务数据库保持只读。文件处理按实际回执说明来源、字段和位置，不伪造证据编号。"
+    "文件工具可读取附件和授权业务数据并生成办公成品。仅当当前案开启助手填写且用户明确要求时，fill_case_fields可修改工作值；填写不代表人工核实，不能审批或修改审核结论。文件处理按实际回执说明来源、字段和位置，不伪造证据编号。"
     "回答要引用任务材料或规则结果，证据不足时明确说需要人工确认。"
     "引用具体任务事实或知识时，先读取授权证据工具，在相关句后标注工具给出的编号，例如 [E1]；只能使用本轮 reference_id，不得沿用历史编号或自编来源。"
     "具体制度名称、版本、条款和页码必须有本轮实际工具返回的原文支持；需要该依据时自主检索，未取得就明确说明，不凭记忆补写制度要求。"
@@ -407,6 +407,22 @@ async def run_agent_events(
             retrieved = ([] if knowledge_only else search_evidence(context, message)
                          if full_task_reader else await asyncio.to_thread(_rag_search, context, message, retrieval_warnings))
             evidence = prepare_evidence(retrieved, context.get("expert_candidates", []))
+            from .privacy.projection import Projection, load_projection, save_projection
+            privacy_context = context.get('_privacy')
+            privacy = (Projection(privacy_context['scope'], privacy_context['values']) if privacy_context else None)
+            conversation = [{"role": item["role"], "content": item["content"][:4_000]}
+                            for item in context.get("conversation", [])[-12:]]
+            if privacy:
+                privacy.collect({'message': message, 'conversation': conversation, 'evidence': evidence})
+                if privacy_context.get('run_id'):
+                    save_projection(privacy_context['run_id'], privacy)
+                yield {'event': 'step', 'step': {'key': 'privacy-projection', 'label': '使用脱敏资料',
+                       'detail': f'已替换{len(privacy.values)}项识别出的身份信息；原件保留。未标记的自由文本实体仍需核对。',
+                       'status': 'completed'}}
+            transmitted_evidence = privacy.transform(evidence) if privacy else evidence
+            transmitted_workspace = dict(workspace) if workspace else None
+            if privacy and transmitted_workspace:
+                transmitted_workspace['files'] = privacy.transform(transmitted_workspace.get('files', []))
             if any(item.get('library') == 'personal' for item in evidence):
                 yield {'event': 'step', 'step': {'key': 'personal-knowledge-accessed', 'label': '查阅个人资料',
                     'detail': '本会话已读取个人知识库资料，保持仅本人可见。', 'status': 'completed'}}
@@ -432,14 +448,12 @@ async def run_agent_events(
                     "request_timeout_ms": max(1000, int((context.get("run_deadline_at", datetime.now(timezone.utc).timestamp() + ASSISTANT_RUN_TIMEOUT_SECONDS) - datetime.now(timezone.utc).timestamp()) * 1000) - 2000),
                     "source_policy": context.get('source_policy', 'auto'),
                     'knowledge': config,
-                    **({'workspace': workspace} if workspace and not knowledge_only else {}),
-                    "message": message,
-                    "instructions": instructions,
-                    "conversation": [
-                        {"role": item["role"], "content": item["content"][:4_000]}
-                        for item in context.get("conversation", [])[-12:]
-                    ],
-                    "evidence": evidence,
+                    **({'workspace': transmitted_workspace} if workspace and not knowledge_only else {}),
+                    "message": privacy.transform(message) if privacy else message,
+                    "instructions": privacy.transform(instructions) if privacy else instructions,
+                    "conversation": privacy.transform(conversation) if privacy else conversation,
+                    "evidence": transmitted_evidence,
+                    **({'privacy': {'scope': privacy.scope, 'values': privacy.values}} if privacy else {}),
                 },
                 timeout=run_transport_timeout(readiness, timeout),
             ) as response:
@@ -455,6 +469,10 @@ async def run_agent_events(
                         event = json.loads(line[5:].strip())
                     except json.JSONDecodeError:
                         continue
+                    if privacy:
+                        if privacy_context.get('run_id'):
+                            privacy.values.update(load_projection(privacy_context['run_id'], privacy.scope).values)
+                        event = privacy.transform(event, restore=True)
                     if event.get("event") in {"assistant_result", "assistant_checkpoint"}:
                         checkpoint = event.get("event") == "assistant_checkpoint"
                         result_seen = result_seen or not checkpoint
@@ -539,6 +557,14 @@ def _prepare_assistant_turn(
         if workspace:
             context['workspace'] = workspace
     if task is not None and source_policy != 'knowledge_only':
+        from .business_review.review_configuration import read_config
+        from .privacy.projection import task_projection, save_projection
+        review_config = read_config(task)
+        if review_config.get('privacy_enabled') is True:
+            projection = task_projection(task)
+            if run_id:
+                save_projection(run_id, projection)
+            context['_privacy'] = {'scope': projection.scope, 'values': projection.values, 'run_id': run_id}
         if context.get('workspace', {}).get('task_code'):
             context['task'] = {
                 'task_code': task.task_code, 'borrower': task.borrower,

@@ -237,12 +237,14 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
             advisory_html += "<p><strong>待核实的文字比对参考：</strong>{}</p><p>{}</p><pre>{}</pre>".format(
                 escape(_display(reference.get('why'))), escape(_display(reference.get('notice'))),
                 escape(_evidence_text(reference.get('evidence'))))
+        subject_label = finding.get('subject_label')
+        subject_title = ' · ' + escape(subject_label.strip()) if isinstance(subject_label, str) and subject_label.strip() else ''
         finding_rows.append(
             "<section><h3><span class='status'>初判：{}</span> {} {} · {}</h3>{}<details class='finding-detail'><summary>查看判定说明、建议与证据</summary><p>{}</p><p><strong>建议：</strong>{}</p><pre>{}</pre>{}{}</details></section>".format(
                 escape(STATUS_LABELS.get(finding.get("status"), _display(finding.get("status")))),
                 risk_badge,
                 escape(_display(finding.get("rule_id"))),
-                escape(_display(finding.get("rule_name"))),
+                escape(_display(finding.get("rule_name"))) + subject_title,
                 risk_reason_html,
                 escape(_display(finding.get("why"))),
                 escape(_display(finding.get("suggestion"))),
@@ -267,7 +269,7 @@ def render_business_review_report(task, run, events=(), *, process_report: bool 
         )
 
     decision = run.decision_model or {"status": "not_configured"}
-    report_title = "贷款文件业务审核过程报告" if process_report else "贷款文件业务审核报告"
+    report_title = "跨境汇通——信贷服务智审平台 · 业务审核过程报告" if process_report else "跨境汇通——信贷服务智审平台 · 业务审核报告"
     # 诚实口径（硬约束）：未决项一律不得呈现为通过；结论先行；并写明所依据的审核版本。
     report_notice = (
         f"本报告含 {pending_count} 项待核实（未决项未计入通过）；"

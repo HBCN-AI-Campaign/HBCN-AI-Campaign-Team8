@@ -52,7 +52,15 @@ def _config() -> tuple[str, dict[str, str]]:
     return base, {"Authorization": f"Bearer {settings.RAG_SERVICE_TOKEN}", "Accept": "application/json"}
 
 
+def _require_shared_write():
+    if settings.RAG_SHARED_READ_ONLY:
+        raise HTTPException(403, "本地验证的公共知识库连接为只读，可检索和查看原文")
+
+
 async def _request(method: str, path: str, *, user_id: int | None = None, **kwargs):
+    if user_id is None and method.upper() != "GET" and not (
+            method.upper() == "POST" and path in {"/api/v1/query", "/api/v1/retrievals"}):
+        _require_shared_write()
     try:
         base, headers = _config() if user_id is None else personal_config(user_id)
     except ValueError as exc:
@@ -93,10 +101,10 @@ def _receipt(payload):
     return {**payload, "status_url": f"/api/assistant/v1/rag/documents/{_id(document['id'])}"}
 
 
-def _source_links(payload):
+def _source_links(payload, *, shared=False):
     for item in payload.get("sources", []):
         doc = _id(item["document_id"])
-        root = f"/api/assistant/v1/rag/documents/{doc}"
+        root = f"/api/assistant/v1/rag/{'library/' if shared else ''}documents/{doc}"
         item["source_url"] = root + "/source"
         item["reader_url"] = root + "/content" + (
             f"?chunk_id={_id(item['chunk_id'])}" if item.get("chunk_id") else "")
@@ -153,6 +161,7 @@ async def delete_personal_document(document_id: str, payload: DocumentDelete,
                dependencies=[Depends(require_role(Role.REVIEWER))])
 async def delete_shared_document(document_id: str, payload: DocumentDelete,
                                  user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_shared_write()
     _require_role(user, Role.REVIEWER)
     document_id = _id(document_id)
     visible = await _visible_shared_document(document_id, db)
@@ -206,13 +215,15 @@ async def _visible_shared_document(document_id: str, db, *, historical=False):
 async def public_library_documents(db: Session = Depends(get_db)):
     """List the same approved and existing imported shared sources used by tools."""
     response = await _request("GET", "/api/v1/documents")
-    return {"documents": shared_catalog(db, response.json().get("documents", []))}
+    return {"documents": shared_catalog(db, response.json().get("documents", [])),
+            "read_only": settings.RAG_SHARED_READ_ONLY}
 
 
 @router.post("/documents/{document_id}/public-submission", status_code=201,
              dependencies=[assistant_user])
 async def submit_public_document(document_id: str, user: User = Depends(get_current_user),
                                 db: Session = Depends(get_db)):
+    _require_shared_write()
     document_id = _id(document_id)
     personal = _rag_doc((await _request("GET", f"/api/v1/documents/{document_id}",
                                         user_id=user.id)).json())
@@ -307,6 +318,7 @@ class PublicSubmissionRejection(BaseModel):
              dependencies=[Depends(require_role(Role.REVIEWER))])
 def reject_public_submission(submission_id: str, payload: PublicSubmissionRejection,
                              user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _require_shared_write()
     _require_role(user, Role.REVIEWER)
     try:
         submission_id = str(UUID(submission_id))
@@ -350,6 +362,7 @@ async def _wait_for_shared_document(document_id: str):
              dependencies=[Depends(require_role(Role.REVIEWER))])
 async def approve_public_submission(submission_id: str, user: User = Depends(get_current_user),
                                    db: Session = Depends(get_db)):
+    _require_shared_write()
     _require_role(user, Role.REVIEWER)
     try:
         submission_id = str(UUID(submission_id))
@@ -520,3 +533,40 @@ async def _knowledge_result(payload: dict, user: User, path: str):
 @router.post("/retrievals", dependencies=[assistant_user])
 async def retrieval(payload: dict, user: User = Depends(get_current_user)):
     return await _knowledge_result(payload, user, "/api/v1/retrievals")
+
+
+@router.post("/library/retrievals", dependencies=[assistant_user])
+async def shared_retrieval(payload: dict, db: Session = Depends(get_db)):
+    """Explicit public lookup; personal knowledge keeps its separate namespace."""
+    query = payload.get("query")
+    scope = payload.get("scope", "business_rules")
+    top_k = payload.get("top_k", 6)
+    if (not isinstance(query, str) or not query.strip() or len(query) > 4000
+            or scope not in _RAG_SCOPES or type(top_k) is not int or not 1 <= top_k <= 8):
+        raise HTTPException(422, "问题或知识库范围无效")
+    catalog = (await _request("GET", "/api/v1/documents")).json().get("documents", [])
+    visible = {item["document_id"]: item for item in shared_catalog(db, catalog)
+               if item["status"] == "published" and item.get("scope") == scope}
+    document_ids = payload.get("document_ids")
+    if document_ids is not None:
+        if not isinstance(document_ids, list) or not document_ids or not all(isinstance(value, str) for value in document_ids):
+            raise HTTPException(422, "请选择有效公共资料")
+        document_ids = list(dict.fromkeys(_id(value) for value in document_ids))
+        if any(value not in visible for value in document_ids):
+            raise HTTPException(404, "公共资料不存在或当前不可检索")
+        visible = {value: visible[value] for value in document_ids}
+    if not visible:
+        return {"scope": scope, "sources": [], "evidence_status": "insufficient",
+                "warnings": ["本轮没有可检索的公共资料；不能据此认定不存在相关规定。"]}
+    result = (await _request("POST", "/api/v1/retrievals", json={
+        "query": query, "scope": scope, "top_k": top_k,
+        "document_ids": list(visible), "sources": ["knowledge_base"], "purpose": "reference",
+    })).json()
+    if result.get("scope") != scope or not isinstance(result.get("sources"), list):
+        raise HTTPException(502, "检索返回范围或来源格式无效")
+    for item in result["sources"]:
+        version = visible.get(item.get("document_id"))
+        if version is None or (item.get("content_sha256") and item["content_sha256"] != version["content_sha256"]):
+            raise HTTPException(502, "检索来源不在可见公共资料版本中")
+        item["content_sha256"] = version["content_sha256"]
+    return _source_links(result, shared=True)

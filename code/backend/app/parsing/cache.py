@@ -113,7 +113,10 @@ class ResultCache:
             raise ValueError('INVALID_NORMALIZED_OCR_CACHE')
         if not isinstance(provenance,dict) or not provenance.get('kind'):
             raise ValueError('OCR_PROVENANCE_REQUIRED')
-        payload={**deepcopy(record),'provenance':deepcopy(provenance)}
+        # Source store cannot become a hidden second store of business values.
+        payload={key:deepcopy(record[key]) for key in ('schema','source_sha256','page_map',
+            'pages','source_version') if key in record}
+        payload['provenance']=deepcopy(provenance)
         serialized=json.dumps(payload,ensure_ascii=False,sort_keys=True,allow_nan=False)
         path=self.root/'normalized_ocr'/(digest+'.json')
         with _LOCK:
@@ -133,6 +136,43 @@ class ResultCache:
         if not self._ocr_pages_valid(record,digest,page_count) or not record.get('provenance'):
             return None
         return {**record,'cache_sha256':hashlib.sha256(raw).hexdigest()}
+
+    def load_source_pages(self, digest, pages, ocr_provider, *, explicit_legacy=False):
+        """Reuse source evidence only; caller owns authorization and original bytes.
+
+        Field definitions, human corrections and review results never participate
+        in this lookup. Images are rendered from the current, digest-checked
+        original and checked against archived image hashes where available.
+        """
+        record = self.load_ocr_pages(digest, len(pages))
+        if record is None:
+            return None
+        expected = 'normalized-ocr-pages/1:' + ocr_provider + ':source-v1'
+        version = record.get('source_version')
+        provenance = record.get('provenance') or {}
+        legacy_basis = None
+        if version is not None:
+            if version != expected:
+                return None
+        elif provenance.get('kind') == 'pipeline_ocr_or_native' and provenance.get('ocr_provider') == ocr_provider:
+            # This known writer saved complete normalized pages before source-v1.
+            legacy_basis = 'pipeline_provider_and_complete_pages'
+        elif explicit_legacy:
+            # Existing opt-in cache-only workflows are separately preflighted.
+            legacy_basis = 'explicit_cache_only_request'
+        else:
+            return None
+        for page, stored in zip(pages, record['pages']):
+            image_sha = stored.get('image_sha256')
+            if image_sha and image_sha != hashlib.sha256(page.image).hexdigest():
+                return None
+            if image_sha and (stored.get('width'), stored.get('height')) != (page.width, page.height):
+                return None
+        source = {key: deepcopy(record[key]) for key in ('schema', 'source_sha256', 'page_map',
+            'pages', 'provenance', 'cache_sha256', 'source_version') if key in record}
+        return {**source, 'compatibility': {'source_version': expected,
+            'basis': legacy_basis or 'source_version_and_original_images',
+            'original_images_verified': all(p.get('image_sha256') for p in record['pages'])}}
 
     def require_ocr_pages(self, path):
         """Preflight complete original before any worker/provider work."""

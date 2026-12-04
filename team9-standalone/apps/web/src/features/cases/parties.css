@@ -1,0 +1,2 @@
+.case-list-parties summary { cursor: pointer; }
+.case-list-parties ol { margin: 8px 0 0; padding-left: 24px; border-left: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.65; }

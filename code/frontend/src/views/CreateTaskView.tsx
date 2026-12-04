@@ -41,6 +41,10 @@ import { ValueText } from '@/parsing/ValueText'
 import { createUploadId } from '@/parsing/uploadId'
 import { DocumentTypeChoices, typeSelectionPayload, typeSelectionsValid, type TypeSelections } from '@/parsing/DocumentTypeChoices'
 import './CreateTaskView.css'
+import RuleSetSelector from '@/review-config/RuleSetSelector'
+import ReviewOptions from '@/review-config/ReviewOptions'
+import { defaultReviewConfig } from '@/review-config/types'
+import type { RuleSet } from '@/review-config/types'
 
 interface TaskForm {
   customer_no: string | null
@@ -51,6 +55,7 @@ interface TaskForm {
 }
 
 const emptyCaseInput = {
+  ...defaultReviewConfig,
   customer_no: '', customer_name_zh: '', customer_name_en: '', association_confirmation_required: true,
 }
 
@@ -122,7 +127,7 @@ const FIELD_ISSUE_LABELS: Record<string, string> = {
   IDENTIFIER_SOURCE_INCOMPLETE: '编号原文不完整',
   INVALID_EVIDENCE_COORDINATES: '原文坐标无效',
   INVALID_FIELD_TYPE: '字段格式无法确认',
-  LOW_OCR_SCORE: 'OCR 准确度低',
+  LOW_OCR_SCORE: 'OCR 识别置信度低',
   NO_VALUE: '没有可确认的候选值',
   NOT_FOUND: '未识别到该字段',
   RAW_VALUE_NOT_GROUNDED: '候选原文无法在 OCR 文本中核实',
@@ -226,6 +231,7 @@ export default function CreateTaskView() {
   const [creating, setCreating] = useState(false)
   const [parsed, setParsed] = useState<ParseResult | null>(null)
   const [caseInput, setCaseInput] = useState(emptyCaseInput)
+  const [ruleSets, setRuleSets] = useState<RuleSet[]>([])
   const caseReady = Boolean(caseInput.customer_no.trim() && caseInput.customer_name_zh.trim() && caseInput.customer_name_en.trim())
   const currentCaseInput = () => ({ ...caseInput, customer_no: caseInput.customer_no.trim(),
     customer_name_zh: caseInput.customer_name_zh.trim(), customer_name_en: caseInput.customer_name_en.trim() })
@@ -418,6 +424,7 @@ export default function CreateTaskView() {
     if (!sessionIsCurrent(token) || !files.length || creating || parsing
       || activeRequest.current === waiting.current.signal) return
     if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
+    if (!ruleSets.some(item => item.id === caseInput.rule_set_id)) { message.info('请先选择可用的审核业务'); return }
     if (!typeSelectionsValid(typeSelections)) { message.info('请补充已选文件类别的依据，或改为自动识别'); return }
     const signal = waiting.current.signal
     activeRequest.current = signal
@@ -427,7 +434,7 @@ export default function CreateTaskView() {
     setParsing(true)
     try {
       const documentTypes = typeSelections.size ? typeSelectionPayload(files, typeSelections) : undefined
-      const types = JSON.stringify(documentTypes ?? [])
+      const types = JSON.stringify([documentTypes ?? [], currentCaseInput()])
       if (!uploadSubmission.current || files.length !== uploadSubmission.current.files.length
         || files.some((file, index) => file !== uploadSubmission.current!.files[index])
         || types !== uploadSubmission.current.types) {
@@ -457,6 +464,7 @@ export default function CreateTaskView() {
     if (!sessionIsCurrent(token) || !parsed || creating || parsing
       || activeRequest.current === waiting.current.signal) return
     if (!caseReady) { message.info('请先填写本次客户号及中英文名称'); return }
+    if (!ruleSets.some(item => item.id === caseInput.rule_set_id)) { message.info('请先选择可用的审核业务'); return }
     if (!parsed.parse_run_id) {
       message.error('解析结果缺少服务端凭据，请重新上传并解析')
       setStep(0)
@@ -597,7 +605,7 @@ export default function CreateTaskView() {
             {row.raw_value && <div>选中原文：{row.raw_value}</div>}
             {values}
             {!values.length && !row.raw_value && <span>无候选证据</span>}
-            <div>识别准确度：{typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
+            <div>识别置信度：{typeof row.confidence === 'number' && Number.isFinite(row.confidence) && row.confidence >= 0 && row.confidence <= 1
               ? `${(row.confidence * 100).toFixed(0)}%` : '未知'}</div>
             {row.value_origin && <div>识别来源：{({ code: '自动提取', ai: 'AI', human: '人工', unknown: '来源未知' })[row.value_origin]}</div>}
           </details>
@@ -677,6 +685,16 @@ export default function CreateTaskView() {
         />
       )}
 
+      <Card title="审核业务" style={{ marginBottom: 16 }}>
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <RuleSetSelector value={caseInput.rule_set_id} disabled={parsing || creating || step !== 0}
+            onLoaded={setRuleSets} onChange={rule_set_id => { setCaseInput(previous => ({ ...previous, rule_set_id })); setTypeSelections(new Map()) }} />
+          <Collapse size="small" items={[{ key: 'settings', label: '审核设置', children: <Space direction="vertical">
+          <ReviewOptions value={caseInput} disabled={parsing || creating || step !== 0}
+            onChange={patch => setCaseInput(previous => ({ ...previous, ...patch }))} />
+          <Typography.Text type="secondary">脱敏作用于解析后的审核；当前 OCR 与多模态解析按已配置服务运行。</Typography.Text></Space> }]} />
+        </Space>
+      </Card>
       <Card title="本次客户信息" className="create-task-customer" style={{ marginBottom: 16 }}>
         <Form layout="vertical" className="create-task-customer-fields">
           <Form.Item label="客户号" required>
@@ -724,7 +742,9 @@ export default function CreateTaskView() {
 
           {!!files.length && <details className="create-task-processing-note">
             <summary>文件类别（可选，默认自动识别）</summary>
-            <DocumentTypeChoices files={files} choices={typeSelections} onChange={setTypeSelections} disabled={parsing || creating} />
+            <DocumentTypeChoices files={files} choices={typeSelections} onChange={setTypeSelections} disabled={parsing || creating}
+              types={ruleSets.find(item => item.id === caseInput.rule_set_id)?.definition.document_types?.length
+                ? ruleSets.find(item => item.id === caseInput.rule_set_id)?.definition.document_types : undefined} />
           </details>}
 
           <details className="create-task-processing-note"><summary>材料处理说明</summary>

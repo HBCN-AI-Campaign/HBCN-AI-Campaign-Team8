@@ -9,6 +9,10 @@ export interface LoginResp {
 }
 
 export interface TaskOut {
+  review_kind?: 'guarantee' | 'general'
+  rule_set_id?: string
+  assistant_fill_enabled?: boolean
+  privacy_enabled?: boolean
   id: number
   task_code: string
   loan_contract_numbers?: string[]
@@ -177,6 +181,10 @@ export interface BusinessReviewResolution {
 }
 
 export interface BusinessReviewFinding {
+  subject_id?: string
+  subject_label?: string
+  subject_scope?: { id?: string; name?: string; label?: string; document_ids?: number[] }
+  document_ids?: number[]
   data_dependency_receipts?: unknown
   pending_review?: boolean
   supplemental_info?: string
@@ -453,6 +461,9 @@ export interface DocumentIn {
 }
 
 export interface TaskCreate {
+  rule_set_id?: string
+  assistant_fill_enabled?: boolean
+  privacy_enabled?: boolean
   submission_run_id?: string
   // 任务编号由后端自增生成，前端不再传入
   customer_no?: string | null

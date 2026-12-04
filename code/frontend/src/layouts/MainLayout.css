@@ -1,6 +1,9 @@
 .main-header {
   padding: 0 20px;
 }
+.platform-navigation{display:flex;align-items:center;gap:24px;min-height:36px;flex:0 0 36px;overflow-x:auto;overflow-y:hidden;padding:0 20px;background:#fff;border-bottom:1px solid #e2e3e1;font-size:13px}
+.platform-navigation a{color:#555;text-decoration:none;line-height:36px;white-space:nowrap}
+.platform-navigation a[aria-current]{color:#db0011;box-shadow:inset 0 -2px #db0011;font-weight:500}
 .main-header-task {
   position: relative;
   z-index: 1001;
@@ -14,7 +17,7 @@
 }
 
 .main-header-settings { flex-shrink: 0; }
-.main-header-brand { color: inherit; }
+.main-header-brand { color: inherit; text-decoration: none; min-width: 0; }
 .main-header-brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 
 @media (max-width: 600px) {

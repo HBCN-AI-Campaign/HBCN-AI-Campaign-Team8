@@ -25,22 +25,10 @@
 .mt-management-pane { display:flex; flex-direction:column; gap:12px; }
 .mt-management-pane > p { margin:0; }
 .mt-auto-review { display:flex; align-items:center; gap:8px; padding:8px 0; }
-.mt-association-board { display:grid; grid-template-columns:minmax(220px, .8fr) minmax(300px, 1.2fr); gap:14px; align-items:start; }
-.mt-association-unassigned, .mt-association-group { min-width:0; padding:12px; border:1px solid #dce3e8; border-radius:6px; }
-.mt-association-unassigned { display:flex; flex-direction:column; gap:8px; background:#f7f9fa; }
-.mt-association-unassigned > strong { display:flex; justify-content:space-between; }
-.mt-association-unassigned > strong > span { color:#6c7a83; font-weight:400; }
-.mt-association-payments { display:flex; flex-direction:column; gap:10px; }
-.mt-association-group { min-height:84px; background:#fff; }
-.mt-association-group > strong { display:block; margin-bottom:8px; }
-.mt-association-drop-hint { min-height:42px; border:1px dashed #b8c4ca; border-radius:4px; background:#fafcfc; }
-.mt-association-material { display:flex; align-items:center; gap:4px; min-width:0; min-height:38px; padding:4px 6px 4px 10px; border:1px solid #dce3e8; border-radius:4px; background:#fff; cursor:grab; }
-.mt-association-material:active { cursor:grabbing; }
-.mt-association-material-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mt-association-material .ant-btn { flex:0 0 28px; width:28px; height:28px; padding:0; color:#526670; }
-.mt-association-group .mt-association-material + .mt-association-material { margin-top:6px; }
+
 .mt-managed-document { display:flex; flex-direction:column; gap:10px; padding:14px; border:1px solid #e8edf0; border-radius:6px; margin-top:12px; }
 .mt-managed-document > span { color:#687780; font-size:12px; }
-@media (max-width: 700px) {
-  .mt-association-board { grid-template-columns:minmax(0, 1fr); }
-}
+
+.mt-association-editor { border-top:1px solid #e8edf0; padding-top:16px; display:flex; flex-direction:column; gap:14px; }
+.mt-association-editor h3 { margin:0; font-size:14px; }
+.mt-association-group { display:flex; flex-direction:column; gap:8px; }

@@ -169,6 +169,8 @@ def build_supporting_workbook(task, run, current_digest):
         selected[payment.id], group_notes[payment.id] = group_documents(groups.get(payment.id, {}), docs)
     references = Counter(i for ids in selected.values() for i in ids if kind(docs[i]) in SUPPORT)
     book = Workbook()
+    book.properties.creator = "跨境汇通——信贷服务智审平台"
+    book.properties.title = "跨境汇通——信贷服务智审平台 · 支持性材料明细"
     sheet = book.active
     sheet.title = '支持性材料明细'
     for start, end, label, color in [(2,4,'提款','FFF1B8'),(5,8,'支付','D9F7BE'),(9,16,'合同','E6F4FF'),(17,24,'订单','E6F4FF'),(25,33,'发票','E6F4FF'),(34,34,'AI Comment','F0F0F0')]:

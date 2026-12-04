@@ -44,6 +44,7 @@ export default function LoginView() {
   const [loading, setLoading] = useState(false)
   const [publicTrialLogin, setPublicTrialLogin] = useState(false)
   const [publicPresets, setPublicPresets] = useState<PresetAccount[]>([])
+  useEffect(()=>{if(appBase==='/loan/')window.location.replace('/')},[])
   const lifecycle = useRef<AbortController | null>(null)
   const submitting = useRef<AbortSignal | null>(null)
 
@@ -79,8 +80,8 @@ export default function LoginView() {
   }
 
   const devAccounts: PresetAccount[] = import.meta.env.DEV ? [
-    { u: 'maker', p: import.meta.env.VITE_DEV_MAKER_PASSWORD || 'maker123', label: '初审人 maker' },
-    { u: 'checker', p: import.meta.env.VITE_DEV_CHECKER_PASSWORD || 'checker123', label: '复核人 checker' },
+    { u: import.meta.env.VITE_DEV_MAKER_USERNAME || 'maker', p: import.meta.env.VITE_DEV_MAKER_PASSWORD || 'maker123', label: 'Maker（经办人）' },
+    { u: import.meta.env.VITE_DEV_CHECKER_USERNAME || 'checker', p: import.meta.env.VITE_DEV_CHECKER_PASSWORD || 'checker123', label: 'Checker（复核人）' },
   ] : []
   const accounts: PresetAccount[] = publicPresets.length ? publicPresets : devAccounts
 
@@ -109,6 +110,7 @@ export default function LoginView() {
     }
   }
 
+  if(appBase==='/loan/')return null
   return (
     <div
       style={{
@@ -116,29 +118,14 @@ export default function LoginView() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(135deg, #1a2b4a 0%, #3b6fd4 100%)',
+        background: '#f5f5f3',
       }}
     >
       <Card style={{ width: 420, padding: '12px 8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 24 }}>
-          <div
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 12,
-              background: 'var(--navy)',
-              color: '#fff',
-              fontSize: 24,
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            贷
-          </div>
+          <img src={appPath('/brand/hsbc-masterbrand.svg')} alt="HSBC" style={{ width: 96, height: 32, objectFit: 'contain' }} />
           <div>
-            <h1 style={{ margin: 0, fontSize: 18 }}>境外贷款单据智能审核平台</h1>
+            <h1 style={{ margin: 0, fontSize: 18 }}>跨境汇通——信贷服务智审平台</h1>
             <p style={{ margin: '2px 0 0', color: 'var(--muted)', fontSize: 12 }}>
               Overseas Loan Document Review
             </p>

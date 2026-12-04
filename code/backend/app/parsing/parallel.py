@@ -1,5 +1,6 @@
 """One bounded pool per parsing phase; receipts and callbacks stay in the parent."""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from contextlib import contextmanager
 from queue import Queue, Empty
 from threading import BoundedSemaphore, Lock
@@ -59,7 +60,7 @@ def run_phase(items, work, *, progress=None, max_workers=4):
                 events.put((index,'finished',{}))
 
     with ThreadPoolExecutor(max_workers=max_workers,thread_name_prefix='parse-phase') as pool:
-        futures=[pool.submit(execute,index,item) for index,item in enumerate(items)]
+        futures=[pool.submit(copy_context().run,execute,index,item) for index,item in enumerate(items)]
         finished=0
         while finished<len(items):
             try:

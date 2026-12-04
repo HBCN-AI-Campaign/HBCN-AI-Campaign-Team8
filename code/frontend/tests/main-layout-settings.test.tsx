@@ -11,7 +11,7 @@ vi.mock('@/views/settings/GlossarySettings', () => ({ default: () => <div>原术
 vi.mock('@/views/settings/ReviewModelSettings', () => ({ default: () => <div>原模型组件</div> }))
 vi.mock('@/api', () => ({ http: { get: () => Promise.resolve({ data: {} }) } }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (value: unknown) => unknown) => selector({ role: 'operator', displayName: 'Offline', logout: vi.fn() }) }))
-afterEach(cleanup)
+afterEach(()=>{cleanup();vi.unstubAllEnvs()})
 function Location() { return <div data-testid="location">{useLocation().pathname}</div> }
 function setup(path: string) {
   render(<MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Routes><Route element={<MainLayout />}><Route path="*" element={<Location />} /></Route></Routes></MemoryRouter>)
@@ -55,7 +55,8 @@ it('keeps the same review instance, reading state and URL through settings tabs 
   fireEvent.click(settings())
   expect(await screen.findByText('原规则组件已接线')).toBeTruthy()
   const drawer = screen.getByRole('dialog').closest('.ant-drawer')!
-  expect((drawer as HTMLElement).style.top).toBe('48px')
+  expect((drawer as HTMLElement).style.top).toBe('var(--loan-header-bottom, 48px)')
+  expect((drawer as HTMLElement).style.getPropertyValue('--loan-header-bottom')).toBe('48px')
   expect((drawer.querySelector('.ant-drawer-content-wrapper') as HTMLElement).style.width).toBe('100%')
   expect(settings().getAttribute('aria-expanded')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: '术语管理' }))
@@ -74,4 +75,30 @@ it('keeps the same review instance, reading state and URL through settings tabs 
   expect(reading.scrollTop).toBe(430)
   expect(loadCase).toHaveBeenCalledTimes(1)
   expect(unloadCase).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['/dashboard', '慧眼助手', '100px', 'var(--loan-header-bottom, 64px)'],
+  ['/tasks/LOCAL', '设置', '84px', 'var(--loan-header-bottom, 48px)'],
+])('shares the mounted header boundary with the detached overlay at %s', async(path,button,bottom,top)=>{
+  vi.stubEnv('BASE_URL','/loan/')
+  setup(path)
+  const layout=screen.getByRole('navigation',{name:'平台导航'}).parentElement!
+  expect(layout.style.getPropertyValue('--loan-header-bottom')).toBe(bottom)
+  expect(layout.style.getPropertyValue('--loan-workspace-height')).toBe('100%')
+  expect((layout.querySelector('.ant-layout-content') as HTMLElement).style.flex).toBe('1 1 0px')
+  fireEvent.click(screen.getByRole('button',{name:button,exact:true}))
+  const dialog=await screen.findByRole('dialog')
+  const drawer=dialog.closest('.ant-drawer') as HTMLElement
+  expect(drawer.style.getPropertyValue('--loan-header-bottom')).toBe(bottom)
+  expect(drawer.style.top).toBe(top)
+})
+
+it('uses shared home and tools in mounted navigation while standalone brand remains native',()=>{
+  setup('/dashboard')
+  expect(screen.getByRole('link',{name:'返回我的待办'}).getAttribute('href')).toBe('/dashboard')
+  cleanup();vi.stubEnv('BASE_URL','/loan/');setup('/dashboard')
+  expect(screen.getByRole('link',{name:'返回工作台'}).getAttribute('href')).toBe('/')
+  expect(screen.getByRole('link',{name:'知识库'}).getAttribute('href')).toBe('/loan/assistant?panel=knowledge')
+  expect(screen.getByRole('link',{name:'慧眼助手'}).getAttribute('href')).toBe('/loan/assistant')
 })

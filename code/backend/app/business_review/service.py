@@ -160,6 +160,13 @@ def input_fingerprint(task: models.ReviewTask) -> str:
         "drawdown_amount": _canonical_decimal(task.drawdown_amount),
         "documents": documents,
     }
+    from .review_configuration import read_config, is_guarantee
+    config=read_config(task)
+    if config['rule_set_id'] != 'disbursement' or config['privacy_enabled']:
+        payload['review_configuration']={k:v for k,v in config.items() if k != 'assistant_fill_enabled'}
+    if is_guarantee(task):
+        from .subject_groups import subject_fingerprint_inputs
+        payload['subjects']=subject_fingerprint_inputs(task)
     if identity := case_customer_identity(task):
         payload['case_customer_identity'] = identity
     if associations := saved_association_inputs(task):
@@ -211,6 +218,8 @@ def _finding(result: RuleResult) -> dict:
         finding["tier"] = "semantic_rule"
     if getattr(result, 'document_ids', None) is not None:
         finding['document_ids'] = list(result.document_ids)
+    for key in ('subject_id','subject_label','subject_scope'):
+        if hasattr(result,key):finding[key]=deepcopy(getattr(result,key))
     return finding
 
 
@@ -391,8 +400,14 @@ def evaluate_review(task, results, *, run_models=True, previous_run=None, rule_s
     from .c1_workflow import run_c1
     findings = [_finding(item) for item in results]
     from .transaction_groups import resolve_groups, scope_findings
-    transaction_groups = resolve_groups(task, run_models=run_models, previous_run=previous_run)
-    findings = scope_findings(task, findings, transaction_groups, rule_snapshot=rule_snapshot)
+    from .review_configuration import is_guarantee
+    if is_guarantee(task):
+        from .subject_groups import subject_view
+        transaction_groups = {'mode':'guarantee_subjects', **(
+            deepcopy(rule_snapshot['subjects']) if rule_snapshot and 'subjects' in rule_snapshot else subject_view(task))}
+    else:
+        transaction_groups = resolve_groups(task, run_models=run_models, previous_run=previous_run)
+        findings = scope_findings(task, findings, transaction_groups, rule_snapshot=rule_snapshot)
     findings.extend(_parse_quality_findings(task))
     from .rule_settings import bind_rule_settings, snapshot_receipt
     bind_rule_settings(task, findings, rule_snapshot)
@@ -478,8 +493,8 @@ def create_review_run(
     if results is None:
         eager_load_verifications(db, task)   # 规则层不得触发查询：先加载好再进 run_all
         if rule_snapshot is None:
-            from ..rule_management.service import capture_snapshot
-            rule_snapshot = capture_snapshot(db)
+            from .review_configuration import snapshot_for_task
+            rule_snapshot = snapshot_for_task(db, task)
     persist_working_values(task, actor_id)
     findings, decision = evaluation if evaluation is not None else evaluate_review(
         task, results if results is not None else run_all(task.documents, rule_snapshot=rule_snapshot),

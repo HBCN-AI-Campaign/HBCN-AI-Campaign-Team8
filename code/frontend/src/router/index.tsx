@@ -7,6 +7,7 @@ import ProtectedRoute from '@/router/ProtectedRoute'
 import LoginView from '@/views/LoginView'
 import DashboardView from '@/views/DashboardView'
 import CreateTaskView from '@/views/CreateTaskView'
+import LightSessionBridge from '@/views/LightSessionBridge'
 import TaskObjectView from '@/views/TaskObjectView'
 import SettingsLayout from '@/views/settings/SettingsLayout'
 
@@ -37,6 +38,7 @@ export const navItems: NavItem[] = [
 ]
 
 export const router = createBrowserRouter([
+  { path: '/light-session', element: <LightSessionBridge /> },
   {
     path: '/login',
     element: <LoginView />,

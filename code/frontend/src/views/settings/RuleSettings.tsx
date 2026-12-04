@@ -8,6 +8,7 @@ import {
   type SharedDataDocument,
 } from './ruleSettingsApi'
 import './RuleSettings.css'
+import RuleSetManager from '@/review-config/RuleSetManager'
 
 const importanceText: Record<RuleImportance, string> = { high: '高', medium: '中', low: '低' }
 const fieldValue = (field: { document_type: string; field_key: string }) =>
@@ -35,6 +36,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   const { message } = App.useApp()
   const [form] = Form.useForm<EditorValues>()
   const [rows, setRows] = useState<RuleRevision[]>([])
+  const [ruleSetId, setRuleSetId] = useState<string>()
   const [fields, setFields] = useState<RuleField[]>([])
   const [sharedDocuments, setSharedDocuments] = useState<SharedDataDocument[]>([])
   const [sharedDocumentsError, setSharedDocumentsError] = useState('')
@@ -60,7 +62,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
     setLoading(true)
     setLoadError('')
     try {
-      const [catalog, vocabulary] = await Promise.all([ruleSettingsApi.list(), ruleSettingsApi.fields()])
+      const [catalog, vocabulary] = await Promise.all([ruleSettingsApi.list(ruleSetId), ruleSettingsApi.fields(ruleSetId)])
       if (request !== listRequest.current) return
       setRows(catalog.items)
       setCanEdit(catalog.can_edit)
@@ -80,7 +82,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   useEffect(() => {
     void load()
     return () => { ++listRequest.current; ++editorRequest.current }
-  }, [])
+  }, [ruleSetId])
 
   const openRule = async (id: string) => {
     const request = ++editorRequest.current
@@ -178,6 +180,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
   }))
 
   return <section className="rule-settings" aria-label="规则维护">
+    <RuleSetManager selected={ruleSetId} onSelect={setRuleSetId} onUpdated={() => void load()} canEdit={canEdit} />
     <div className="rule-settings-heading">
       <div><Typography.Title level={4}>规则维护</Typography.Title>
         <Typography.Text type="secondary">保存只更新配置。返回案件选择“重审受影响项”应用全部受影响实例；单项重审只更新所选项，历史记录保留。</Typography.Text></div>
@@ -325,7 +328,7 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
               </Space>}
             </Form.List>
             <Typography.Paragraph type="secondary" className="rule-settings-note">{selected.dependency_note}</Typography.Paragraph>
-            {!!selected.unresolved_references.length && <Typography.Paragraph type="warning">
+            {!!selected.unresolved_references?.length && <Typography.Paragraph type="warning">
               原代码中有未登记字段引用：{selected.unresolved_references.map(fieldValue).join('、')}；保留为来源缺口。
             </Typography.Paragraph>}
             <Collapse className="rule-settings-description" items={[{
@@ -343,9 +346,9 @@ export default function RuleSettings({ reviewBindingConnected = false }: { revie
           </Form>
           <Collapse items={[{ key: 'source', label: '现有代码与来源（只读）', children: <>
             <p>{selected.deterministic_notice}</p>
-            <p>{selected.implementation.file} · {selected.implementation.class_name}</p>
-            <small>代码 SHA256：{selected.implementation.sha256}</small>
-            <pre>{selected.implementation.code}</pre>
+            {selected.implementation && <><p>{selected.implementation.file} · {selected.implementation.class_name}</p>
+              <small>代码 SHA256：{selected.implementation.sha256}</small>
+              <pre>{selected.implementation.code}</pre></>}
             <details><summary>原规则来源与映射</summary><pre>{JSON.stringify(selected.source_mapping, null, 2)}</pre></details>
           </> }]} />
           <Typography.Paragraph type="secondary" className="rule-settings-hash">版本内容 SHA256：{selected.content_hash}</Typography.Paragraph>

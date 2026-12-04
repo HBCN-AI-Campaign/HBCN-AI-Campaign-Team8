@@ -91,11 +91,15 @@ def _task_out(task: "models.ReviewTask", *, loan_contract_numbers=None, executio
     execution 可由列表/看板批量预查后传入，避免逐任务 N+1 查询。"""
     from sqlalchemy.orm import object_session
     from ..business_review.execution import latest_execution
+    from ..business_review.review_configuration import read_config, is_guarantee
     db = object_session(task)
     association = task.association_data or {}
     if execution is _UNSET:
         execution = latest_execution(db, task.id) if db is not None else None
     return TaskOut(
+        review_kind='guarantee' if is_guarantee(task) else 'general',
+        **{key:value for key,value in read_config(task).items()
+           if key in {'rule_set_id','assistant_fill_enabled','privacy_enabled'}},
         id=task.id, task_code=task.task_code, borrower=task.borrower,
         loan_contract_numbers=_loan_contract_numbers(task) if loan_contract_numbers is None else loan_contract_numbers,
         customer_no=task.case_customer_no or (task.customer.customer_no if task.customer else None),
@@ -279,6 +283,7 @@ def get_task_detail(
     """Current page data; include_audit=true reads the complete stored snapshots."""
     task = _get_task(db, task_code)
     _require_task_read(task, user)
+    from ..business_review.review_configuration import read_config, is_guarantee
     from ..business_review.read_projection import documents_for_display
     documents = documents_for_display(db, task.id, include_audit=include_audit)
     counts = {"pass": 0, "fail": 0, "warn": 0}
@@ -289,6 +294,9 @@ def get_task_detail(
             counts[key] = count
     from ..business_review.execution import latest_execution
     return TaskDetail(
+        review_kind='guarantee' if is_guarantee(task) else 'general',
+        **{key:value for key,value in read_config(task).items()
+           if key in {'rule_set_id','assistant_fill_enabled','privacy_enabled'}},
         id=task.id, task_code=task.task_code, borrower=task.borrower,
         loan_contract_numbers=_loan_contract_numbers(task, documents),
         customer_no=task.case_customer_no or (task.customer.customer_no if task.customer else None),
@@ -328,6 +336,7 @@ def get_task_associations(
     task = _get_task(db, task_code)
     _require_task_read(task, user)
     from ..business_review.associations import association_out
+    from ..business_review.review_configuration import read_config
     from ..business_review.read_projection import documents_for_display
     from types import SimpleNamespace
     # The relationship picker reads working values, not megabytes of model traces.
@@ -391,7 +400,7 @@ def update_task_associations(
     data['receipt'] = {**data['receipt'], 'input_basis': basis}
     if pending:
         data['pending_review_changes'] = pending
-    task.association_data = data
+    task.association_data = {**(task.association_data or {}), **data}
     record_input_change(db, task, user.id, {'kind': 'associations', 'parse_document_ids': []})
     if not payload.run_review or (task.association_confirmation_required and not payload.confirm):
         db.commit()
@@ -516,7 +525,7 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
                 getattr(target.type_code, 'value', target.type_code) == 'PAYMENT_INSTRUCTION'):
             from ..rule_management.service import capture_snapshot
             from ..business_review.scoped_review import review_scope
-            change_scope = review_scope(previous, task, capture_snapshot(db), review_mode='affected')
+            change_scope = review_scope(previous, task, capture_snapshot(db, (getattr(task,'association_data',None) or {}).get('_review_config', {}).get('rule_set_id', 'disbursement')), review_mode='affected')
             change_scope['changed_document_codes'] = sorted(set(
                 change_scope.get('changed_document_codes') or []) | {target.doc_code})
         request = enqueue_review(db, task, user.id, stage='refresh', document_id=document_id,
@@ -629,8 +638,10 @@ def _updated_document_fields(doc, updates):
     fields = dict(doc.fields or {})
     sources = dict(doc.field_sources or {})
     from ..parsing.registry import FIELDS
+    from ..parsing.review_registry import use_definition
     from ..parsing.normalization import normalize
-    specs = {spec["key"]: spec for spec in FIELDS.get(getattr(doc.type_code, "value", doc.type_code), [])}
+    with use_definition((fields.get('_parsing') or {}).get('review_definition')):
+        specs = {spec["key"]: spec for spec in FIELDS.get(getattr(doc.type_code, "value", doc.type_code), [])}
     for update in updates:
         if not update.field_key.strip() or update.field_key.startswith("_"):
             raise HTTPException(400, detail="只能更正业务字段，不可修改服务器解析证据或规则元数据")
@@ -1027,7 +1038,7 @@ def get_business_review(
                 }
     else:
         try:
-            snapshot = capture_snapshot(db)
+            snapshot = capture_snapshot(db, (getattr(task,'association_data',None) or {}).get('_review_config', {}).get('rule_set_id', 'disbursement'))
             changed_rules = sorted(changed_rule_ids(saved_run, snapshot)) if saved_run is not None else []
             from ..business_review.rule_settings import annotate_current_rule_configuration
             result['findings'] = annotate_current_rule_configuration(result['findings'], snapshot)
@@ -1132,7 +1143,7 @@ def run_business_review(
     previous = latest_review_run(db, task.id)
     from ..rule_management.service import capture_snapshot
     from ..business_review.scoped_review import review_scope
-    snapshot = capture_snapshot(db)
+    snapshot = capture_snapshot(db, (getattr(task,'association_data',None) or {}).get('_review_config', {}).get('rule_set_id', 'disbursement'))
     unknown = set(payload.rule_ids) - set(snapshot['rules'])
     if unknown:
         raise HTTPException(422, detail='所选规则不存在：' + '、'.join(sorted(unknown)))
@@ -1289,3 +1300,80 @@ async def business_review_advice(
         "error": None,
         "message": "系统摘要，AI详文可展开" if presentation["answer_source"] == "system_finding" else None,
     }
+
+
+@router.get('/{task_code}/review-config')
+def get_review_configuration(task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from ..business_review.review_configuration import read_config, is_guarantee
+    task = _get_task(db, task_code)
+    _require_task_read(task, user)
+    return {**{k: v for k, v in read_config(task).items() if k != 'definition'},
+            'review_kind': 'guarantee' if is_guarantee(task) else 'general'}
+
+
+@router.patch('/{task_code}/review-config')
+def update_review_configuration(task_code: str, payload: dict, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from ..business_review.review_configuration import read_config, freeze_config, store_config, is_guarantee
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED:
+        raise HTTPException(409, '已归档任务不能更改配置')
+    if set(payload) - {'rule_set_id', 'assistant_fill_enabled', 'privacy_enabled'}:
+        raise HTTPException(422, '包含不支持的配置项')
+    for key in ('assistant_fill_enabled', 'privacy_enabled'):
+        if key in payload and type(payload[key]) is not bool:
+            raise HTTPException(422, '开关必须是布尔值')
+    old = read_config(task)
+    selected = payload.get('rule_set_id', old['rule_set_id'])
+    if selected != old['rule_set_id'] and task.documents:
+        raise HTTPException(409, '已有材料的案件请保持当前规则集；新业务请新建案件')
+    try:
+        config = freeze_config(db, selected, payload.get('assistant_fill_enabled', old['assistant_fill_enabled']),
+                               payload.get('privacy_enabled', old['privacy_enabled']))
+    except (LookupError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    store_config(task, config)
+    if old['privacy_enabled'] != config['privacy_enabled']:
+        from ..business_review.pending_changes import record_input_change
+        record_input_change(db, task, user.id, {'kind':'configuration','doc_codes':[d.doc_code for d in task.documents], 'field_keys':[]})
+    from datetime import datetime, timezone
+    events=list((task.association_data or {}).get('_config_events', []))
+    events.append({'actor_id':user.id,'at':datetime.now(timezone.utc).isoformat(),
+                   'before':{k:v for k,v in old.items() if k != 'definition'},
+                   'after':{k:v for k,v in config.items() if k != 'definition'}})
+    task.association_data={**task.association_data,'_config_events':events}
+    db.commit()
+    return {**{k:v for k,v in config.items() if k != 'definition'},
+            'review_kind': 'guarantee' if is_guarantee(task) else 'general'}
+
+
+@router.get('/{task_code}/subjects')
+def get_guarantee_subjects(task_code: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from ..business_review.subject_groups import subject_view
+    task = _get_task(db, task_code)
+    _require_task_read(task, user)
+    return subject_view(task)
+
+
+@router.put('/{task_code}/subjects')
+def update_guarantee_subjects(task_code: str, payload: dict, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from ..business_review.subject_groups import save_subjects
+    from ..business_review.review_configuration import is_guarantee
+    from ..business_review.pending_changes import record_input_change
+    task = _get_task(db, task_code)
+    _require_maker_owner(task, user)
+    task = lock_task_inputs(db, task)
+    if task.status == models.TaskStatus.COMPLETED or not is_guarantee(task):
+        raise HTTPException(409, '当前案件不能调整担保主体')
+    try:
+        data = save_subjects(task, payload, user.id)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    record_input_change(db, task, user.id, {'kind':'associations','doc_codes':[d.doc_code for d in task.documents], 'field_keys':[]})
+    from datetime import datetime, timezone
+    events=list((task.association_data or {}).get('_subject_events', []))
+    events.append({'actor_id':user.id,'at':datetime.now(timezone.utc).isoformat(),'subjects':data})
+    task.association_data={**task.association_data,'_subject_events':events}
+    db.commit()
+    return data

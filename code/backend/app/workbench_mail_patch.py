@@ -63,10 +63,14 @@ def apply_mail_patch(mail, operations):
 
 def update_mail(base, current_findings, changes):
     item_id = 'workbench_mail_patch'
+    context = base.get('_review_context') or {}
     payload = {'instruction': INSTRUCTION, 'current_mail': text_document(base),
         'language': base['language'], 'old_findings': deepcopy(base.get('source_findings') or []),
         'current_findings': deepcopy(current_findings), 'changes': deepcopy(changes),
         'items': [{'id': item_id, 'doc_code': item_id, 'definition': INSTRUCTION}]}
+    payload.update({key: context[key] for key in ('task_id', 'privacy_enabled') if key in context})
+    if context.get('privacy_enabled') and context.get('identity_fields'):
+        payload['identity_fields'] = deepcopy(context['identity_fields'])
     response = run_business_analysis('field_resolution', payload)
     receipt = {'model_trace': response.get('model_trace') or [], 'error': response.get('error')}
     if response.get('error'):

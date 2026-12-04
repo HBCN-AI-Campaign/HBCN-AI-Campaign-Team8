@@ -11,10 +11,11 @@ from .registry import register_handler
 from .service import get_execution, store_result
 
 
-def require_document_types(documents):
+def require_document_types(documents, definition=None):
     """Expose an actionable input problem before atomic task import."""
     from ..parsing.registry import TYPE_LABELS
-    unresolved=[doc for doc in documents if doc.get('type_code') not in TYPE_LABELS]
+    allowed=set(TYPE_LABELS) | {row['code'] for row in (definition or {}).get('document_types', [])}
+    unresolved=[doc for doc in documents if doc.get('type_code') not in allowed]
     if unresolved:
         names=[PurePosixPath(str(doc.get('source_filename') or doc.get('doc_code') or '未命名文件')
             .replace('\\','/')).name[:200] for doc in unresolved]
@@ -32,7 +33,7 @@ def submit_task(request: dict) -> dict:
         if parsed['state'] != 'completed' or not isinstance(parsed.get('result'), dict):
             raise ValueError('PARSE_RESULT_NOT_READY')
         result = parsed['result']
-        require_document_types(result.get('documents') or [])
+        require_document_types(result.get('documents') or [], (result.get('review_config') or {}).get('definition'))
         task = existing.task if existing else None
         case_identity = bool(task and task.case_customer_no and task.customer_name_zh and task.customer_name_en)
         borrower = task.customer_name_en if case_identity else (result.get('suggested_borrower') or '')
@@ -43,6 +44,8 @@ def submit_task(request: dict) -> dict:
         amount_value = result.get('suggested_amount')
         amount = str(amount_value).strip() if amount_value is not None else ''
         payload = TaskCreate(submission_run_id=parse_id,
+            **{k:v for k,v in (result.get('review_config') or {}).items()
+               if k in {'rule_set_id','assistant_fill_enabled','privacy_enabled'}},
             customer_no=task.case_customer_no if case_identity else result.get('suggested_customer_no'),
             customer_name_zh=task.customer_name_zh if case_identity else None,
             customer_name_en=task.customer_name_en if case_identity else None,

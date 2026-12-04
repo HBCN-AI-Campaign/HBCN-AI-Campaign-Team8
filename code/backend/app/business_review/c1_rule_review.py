@@ -320,7 +320,7 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 continue
             binding['_resolved_data_dependencies'] = loaded
         baseline = rule_risk_baseline(finding['rule_id'])
-        source_mapping = _source_rule(finding['rule_id'])
+        source_mapping = ((binding or {}).get('rule_revision') or {}).get('source_mapping') or _source_rule(finding['rule_id'])
         source_definition = source_mapping.get("source_definition")
         original_definition, transfers = None, []
         if rid == "SUPPORTING__GOODS_OR_SERVICE" and source_definition:
@@ -464,6 +464,12 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
                 'source_definition_original': original_definition} if binding else {}),
             **({"source_definition_original": original_definition,
                 "source_execution_transfers": transfers} if transfers else {})})
+        if finding.get('subject_scope'):
+            subject = finding['subject_scope']
+            rules[-1]['subject_scope'] = deepcopy(subject)
+            rules[-1]['transaction_scope'] = {'scope_id':subject.get('id'), 'document_ids':finding.get('document_ids', []),
+                'subject':deepcopy(subject), 'kind':'guarantee_subject'}
+            rules[-1]['document_ids'] = finding.get('document_ids', [])
         assignment = (finding.get('reuse_basis') or {}).get('batch_dependencies') or {}
         if assignment.get('group_id'):
             rules[-1]['_review_group_id'] = assignment['group_id']
@@ -518,6 +524,19 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
             'field_metadata_context': '字段必填性、缺失分类、原因和问题是分析上下文，不是批准闸门。'
                 '_rule_fields与machine_fields可能冲突，须保留并结合真实证据自主分析；'
                 '不得把unknown自动改为原件不存在，也不得因缺失标签自动判通过。'}
+    from .review_configuration import read_config, is_guarantee
+    config=read_config(task)
+    base.update({key:config[key] for key in ('rule_set_id','privacy_enabled')})
+    if (rule_snapshot or {}).get('system_context') is not None:
+        base['system_context'] = deepcopy(rule_snapshot['system_context'])
+        base['system_context_source'] = ('审核请求接受时冻结的系统上下文；review_business_date为Asia/Shanghai业务日期，'
+            '并非OCR材料字段或人工确认事实。同名材料字段不得覆盖该日期，执行和重试不得改用当前时钟。'
+            '上下文缺值时据实说明，不向用户索要原件中的审核日期。')
+    from ..rule_management.catalog import digest
+    base['review_definition_hash'] = digest(config.get('definition', {}))
+    if is_guarantee(task):
+        base.pop('fol_special_terms_scope', None)
+        base['case_customer_context']='客户输入与原件角色分开。按当前规则集及subject_scope分别核对担保主体，不把不同保证人的材料、身份或签署互相补值。'
     if client is not None:
         client.authorized_documents = documents
     outputs, all_rows = [], dict(disabled)
@@ -569,8 +588,13 @@ def review_rules(task, findings, client, *, previous_findings=None, rule_snapsho
         # receives every document through C1Client.authorized_documents.
         payload['visible_document_codes'] = ([doc['doc_code'] for doc in payload['documents']]
                                              if associated_types else [])
+        authorized_documents = documents
+        if (payload.get('transaction_scope') or {}).get('kind') == 'guarantee_subject':
+            authorized_documents = [doc for doc in documents if doc['doc_id'] in (scoped_ids or [])]
+            payload['document_index'] = [{key: doc[key] for key in ('doc_code', 'doc_id', 'type_code')}
+                                         for doc in authorized_documents]
+        group_client = C1Client(authorized_documents=deepcopy(authorized_documents), review_model=client.review_model, allow_escalation=client.allow_escalation)
         state = json.dumps(payload, ensure_ascii=False, default=str)
-        group_client = C1Client(authorized_documents=deepcopy(documents), review_model=client.review_model, allow_escalation=client.allow_escalation)
         started = time.perf_counter()
         started_groups.put(index)
         try:

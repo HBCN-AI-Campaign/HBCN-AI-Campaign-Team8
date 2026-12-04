@@ -21,6 +21,10 @@ HINTS = [
 
 
 def guess_type(filename: str) -> str | None:
+    from .review_registry import guess_configured_type
+    configured = guess_configured_type(filename)
+    if configured:
+        return configured
     return next((code for names, code in HINTS if any(n in filename.lower() for n in names)), None)
 
 
@@ -172,3 +176,9 @@ FIELDS = {
                   "区分独立贸易术语与付款条款，不因本件只有贸易术语就将其当作付款条件；同句包含真实付款约定时保留其付款内容和必要上下文。"
                   "只按本件原文取值，不从合同或其他文件补入；本件未载付款约定则保留空值并说明，不据此新增每张发票必须载有付款条款的要求，也不推断其他审核项通过。")],
 }
+
+
+# Context-local overrides retain the original definitions for existing loans.
+from .review_registry import ScopedMapping
+FIELDS = ScopedMapping(FIELDS, 'fields')
+TYPE_LABELS = ScopedMapping(TYPE_LABELS, 'labels')

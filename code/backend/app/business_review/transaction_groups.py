@@ -112,10 +112,12 @@ def document_summary(doc):
 
 
 def association_payload(task):
+    from .review_configuration import read_config
+    privacy = {'privacy_enabled': True} if read_config(task)['privacy_enabled'] else {}
     docs = [document_summary(d) for d in sorted(task.documents, key=lambda d: d.doc_code)
             if getattr(d.type_code, 'value', d.type_code) in SUPPORT | {
                 'PAYMENT_INSTRUCTION', 'DRAWDOWN_INSTRUCTION'}]
-    return {'task_id': getattr(task, 'id', None), 'documents': docs, 'instruction': INSTRUCTION,
+    return {**privacy, 'task_id': getattr(task, 'id', None), 'documents': docs, 'instruction': INSTRUCTION,
             'items': [{'id': d['doc_code'], 'doc_code': d['doc_code'],
                        'definition': INSTRUCTION} for d in docs
                       if d['type_code'] == 'PAYMENT_INSTRUCTION']}

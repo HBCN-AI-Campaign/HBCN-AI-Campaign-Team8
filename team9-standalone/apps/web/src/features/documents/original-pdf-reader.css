@@ -1,0 +1,3 @@
+.review-original-pdf {display: flex; flex: 1; flex-direction: column; min-height: 320px; min-width: 0}
+.review-original-pdf iframe {flex: 1; width: 100%; min-height: 280px; border: 0; background: var(--bg)}
+.review-original-pdf p {flex: none; margin: 0; padding: 8px var(--content-pad); font-size: 12px}

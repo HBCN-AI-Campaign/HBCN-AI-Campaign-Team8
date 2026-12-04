@@ -36,6 +36,7 @@ export interface ViewerDocument {
 }
 
 interface Props {
+  embedded?: boolean
   visible: boolean
   source: FieldSource | null
   title?: string
@@ -62,6 +63,7 @@ function detachDocument(engine: PDFViewer) {
 
 export default function PdfSourceViewer({
   visible,
+  embedded = false,
   source,
   title,
   documents,
@@ -291,16 +293,7 @@ export default function PdfSourceViewer({
     onSelectDocument?.(index)
   }
 
-  return (
-    <Modal
-      open={visible}
-      title={title || '查看原文'}
-      width={sidePanel ? 'min(1400px, 96vw)' : 820}
-      style={{ top: '4vh' }}
-      footer={null}
-      onCancel={onClose}
-      destroyOnHidden
-    >
+  const content = <>
       {!validLocator && <div style={{ marginBottom: 10, color: '#64748b' }}>
         {Number.isInteger(source?.page) && (source?.page ?? 0) > 0
           ? `已打开原文第 ${hitPage} 页，当前引用暂无精确框选位置。`
@@ -362,6 +355,11 @@ export default function PdfSourceViewer({
         </div>
       </div>
 
+      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }} aria-label="原件缩放">
+        <Button size="small" disabled={!ready} onClick={() => { if (viewer) viewer.engine.currentScale = Math.max(0.25, viewer.engine.currentScale / 1.2) }}>缩小</Button>
+        <Button size="small" disabled={!ready} onClick={() => { if (viewer) viewer.engine.currentScaleValue = 'page-width' }}>适合宽度</Button>
+        <Button size="small" disabled={!ready} onClick={() => { if (viewer) viewer.engine.currentScale = Math.min(4, viewer.engine.currentScale * 1.2) }}>放大</Button>
+      </div>
       <div className={sidePanel ? 'pdf-evidence-comparison' : undefined}>
       <Spin spinning={loading}>
         {error || !pdfFile ? (
@@ -390,6 +388,8 @@ export default function PdfSourceViewer({
       </Spin>
       {sidePanel && <aside className="pdf-evidence-text" aria-label="原文识别值与候选">{sidePanel}</aside>}
       </div>
-    </Modal>
-  )
+    </>
+  if (embedded) return <section className="pdf-source-embedded" aria-label="原文与识别同屏核对">{content}</section>
+  return <Modal open={visible} title={title || '查看原文'} width={sidePanel ? 'min(1400px, 96vw)' : 820}
+    style={{ top: '4vh' }} footer={null} onCancel={onClose} destroyOnHidden>{content}</Modal>
 }

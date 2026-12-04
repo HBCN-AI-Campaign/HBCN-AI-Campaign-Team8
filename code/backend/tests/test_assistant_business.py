@@ -9,6 +9,21 @@ from app.assistant_business import _normalize, run_business_analysis, _safe_runt
 
 
 class BusinessAdapterTests(unittest.TestCase):
+    def test_aggregate_field_references_use_only_explicit_authorized_intersection(self):
+        payload = {'documents': [{'doc_code': 'A'}, {'doc_code': 'B'}, {'doc_code': 'C'}],
+                   'items': [{'id': 'subjects', 'doc_code': 'CASE', 'allowed_document_codes': ['A', 'B', 'FOREIGN']}]}
+        item = {'id': 'subjects', 'value': {}, 'reason': '多材料主体', 'verification_status': 'needs_review',
+                'evidence_refs': [{'doc_code': 'A', 'text': '中文名'}, {'doc_code': 'B', 'text': '同一注册号'}]}
+        result = _normalize('field_resolution', payload, {'items': [item]}, [])
+        self.assertIsNone(result['error'])
+        self.assertEqual(result['items'][0]['evidence_refs'], item['evidence_refs'])
+        for code in ('FOREIGN', 'C', 'CASE'):
+            rejected = _normalize('field_resolution', payload, {'items': [{**item, 'evidence_refs': [{'doc_code': code}]}]}, [])
+            self.assertEqual(rejected['model_trace'][0]['type'], 'wrong_document_reference')
+        del payload['items'][0]['allowed_document_codes']
+        rejected = _normalize('field_resolution', payload, {'items': [item]}, [])
+        self.assertEqual(rejected['model_trace'][0]['type'], 'wrong_document_reference')
+
     def test_normalize_preserves_parser_ids_and_decimal_strings(self):
         payload = {
             "parse_run_id": "run-x",

@@ -77,14 +77,24 @@ def version_content(version):
 
 def initial_mail(task):
     # Existing feedback style, no customer/sample facts or claims of approval.
+    from .business_review.review_configuration import is_guarantee
+    material = '担保材料' if is_guarantee(task) else '提款材料'
     return {'id': None, 'recipient': '', 'subject': f'单据审核反馈｜{task.task_code}',
-        'body': f'您好，\n\n关于 {task.borrower} 的提款材料（任务 {task.task_code}），以下为本次审核反馈。\n\n审核事项待根据当前结果更新。\n\n谢谢。',
+        'body': f'您好，\n\n关于 {task.borrower} 的{material}（任务 {task.task_code}），以下为本次审核反馈。\n\n审核事项待根据当前结果更新。\n\n谢谢。',
         'language': 'zh', 'source_findings': [], 'review_run_id': None, 'input_hash': None, 'findings_hash': None}
 
 
 def prepare_mail_snapshot(db, task):
     _, version = state_and_version(db, task.id)
-    return version_content(version) if version else initial_mail(task)
+    content = version_content(version) if version else initial_mail(task)
+    from .business_review.review_configuration import read_config
+    config = read_config(task)
+    context = {'task_id': task.id, 'privacy_enabled': config['privacy_enabled']}
+    if config['privacy_enabled']:
+        from .privacy.projection import task_projection
+        context['identity_fields'] = {'names': list(task_projection(task).values)}
+    # Runtime-only context: _append persists explicit content keys, never this metadata.
+    return {**content, '_review_context': context}
 
 
 def plan_mail_update(base, findings):

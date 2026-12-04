@@ -4,6 +4,7 @@ from copy import deepcopy
 from ..parsing.current import current_parsing
 from ..parsing.rule_fields import project_rule_fields
 from .verifications import effective_statuses
+from .review_configuration import scoped_task_review
 
 
 def recover_run(run_id, owner_id):
@@ -22,6 +23,7 @@ def _protected_keys(doc):
     return protected
 
 
+@scoped_task_review
 def outdated_definition_document_ids(task):
     """Find stale saved AI definitions without SQL, PDF reads, OCR or model calls."""
     from ..parsing.pipeline import field_definition_is_current, field_resolution_definitions
@@ -131,7 +133,10 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
     from ..parsing.pipeline import has_field_resolution, resolve_parse_fields, field_resolution_definitions
     from ..parsing.selective_visual import refresh_visual_sources
     output = deepcopy(result)
-    output.update(task_id=task.id, task_version=task_version)
+    from .review_configuration import read_config
+    config = read_config(task)
+    output.update(task_id=task.id, task_version=task_version,
+                  privacy_enabled=config['privacy_enabled'], rule_set_id=config['rule_set_id'])
     task_docs = {(doc.fields or {}).get("_parsing", {}).get("source_doc_code") or doc.doc_code: doc
                  for doc in task.documents if (document_id is None or doc.id == document_id)
                  and (document_ids is None or doc.id in document_ids)}
@@ -144,6 +149,8 @@ def _resolve_cached_result(task, result, task_version, runner=None, document_id=
             continue
         fields = bound.fields or {}
         receipt = fields.get('_parsing') or {}
+        if config.get('definition'):
+            document['review_definition'] = deepcopy(config['definition'])
         if (document.get('pdf_file') != bound.pdf_file
                 or document.get('type_code') != getattr(bound.type_code, 'value', bound.type_code)
                 or not receipt.get('source_sha256') or document.get('source_sha256') != receipt['source_sha256']):
@@ -518,6 +525,7 @@ def persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed, *
     return task, current
 
 
+@scoped_task_review
 def refresh_task_documents(task, *, actor_id, resolve_with_ai=False, runner=None, document_id=None,
                            document_ids=None, field_keys=None):
     """Refresh cached decisions; optional SDK field resolution never invokes OCR."""

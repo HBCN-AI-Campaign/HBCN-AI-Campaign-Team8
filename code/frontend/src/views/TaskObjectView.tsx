@@ -66,6 +66,10 @@ import { countRisks, findingNotApplicable, findingRisk, findingsForRisk, finding
 import { reviewDisplayText } from './task-object/reviewEvidence'
 import GlossaryText from './task-object/glossary/GlossaryText'
 import { useGlossary } from './task-object/glossary/useGlossary'
+import TaskReviewConfig from '@/review-config/TaskReviewConfig'
+import GuaranteeSubjects from '@/review-config/GuaranteeSubjects'
+import GuaranteeReviewSummary from '@/review-config/GuaranteeReviewSummary'
+import { isGuaranteeSet } from '@/review-config/types'
 
 export default function TaskObjectView({ taskCode }: { taskCode?: string } = {}) {
   const { code: routeCode = '' } = useParams<{ code: string }>()
@@ -200,6 +204,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const serverProcessing = waitingForRecovery || ['queued', 'running'].includes(reviewExecution?.status ?? '')
 
   const pdf = usePdfLocator(detail, message)
+  const recognitionPdf = usePdfLocator(detail, message)
   const viewedDocument = pdf.pdfSource?.pdf_file
     ? detail?.documents.find(document => document.doc_code === pdf.pdfSource?.doc_code
       && document.pdf_file === pdf.pdfSource?.pdf_file)
@@ -626,7 +631,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
   const businessChecks = fieldRelatedChecks.filter(check => !isParsingDiagnostic({ tier: '', rule_id: check.rule_id }))
   const riskCounts = countRisks(currentRiskFindings)
   const visibleRiskFindings = findingsForRisk(findingsInScope.filter(finding => !isParsingDiagnostic(finding)), riskFilter, reviewVerified)
-  const riskFilteredChecks = riskFilter === 'all' ? businessChecks
+  // Guarantee results are identified by finding_id (rule + subject), not the legacy rule rows.
+  const riskFilteredChecks = isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? [] : riskFilter === 'all' ? businessChecks
     : businessChecks.filter(check => {
       const findings = currentRiskFindings.filter(finding => finding.rule_id === check.rule_id)
       return riskFilter === 'unrated' ? !findings.length || findings.some(finding => !findingRisk(finding))
@@ -894,7 +900,12 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             <h3>{detail?.customer_name_zh || detail?.customer_name || detail?.borrower || '客户待核实'}</h3>
             {detail?.customer_name_en && <p className="muted">{detail.customer_name_en}</p>}
             <p className="muted">客户号：{detail?.customer_no || '未提供'}</p>
-            <MaterialSidebar key={code} documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
+            {isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? <>
+              <GuaranteeSubjects code={code} documents={detail?.documents ?? []} canEdit={canEditFields && !serverProcessing}
+                canManageMaterials={canSupplement && taskReady && !serverProcessing}
+                onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
+                onSelect={id => selectMaterial(detail?.documents.find(doc => doc.id === id) ?? null)} onOpenOriginal={pdf.viewDoc} onUpdated={() => { void load() }} />
+            </> : <MaterialSidebar key={code} documents={detail?.documents ?? []} nodes={graph.nodes} supports={graph.supports}
               canManageMaterials={canSupplement && taskReady && !serverProcessing}
               onAddMaterial={() => openMaterials()} onReplaceMaterial={document => openMaterials(document)} onRemoveMaterial={removeMaterial}
               association={association} associationError={associationError} associationOpenRequest={associationOpenRequest}
@@ -906,20 +917,22 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               onOpenOriginal={(document: DocumentOut) => pdf.viewDoc(document.id)}
               findings={reviewVerified ? reviewFindings : []} current={reviewVerified}
               checks={currentChecks}
-              onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }} />
+              onSelectAll={() => { selectMaterial(null); setRiskFilter('all') }} />}
           </Card>
         </aside>
   )
 
   const rulesTab = (
     <>
-      <CaseBusinessIntro detail={detail} />
+      {!isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) && <CaseBusinessIntro detail={detail} />}
       <BusinessReviewPanel glossary={glossary} compact hideExecution statusHandledByParent findingIds={[]} code={code} review={review} loading={reviewLoading}
         supplementalNotes={supplementalNotes} onSupplementalNoteChange={changeSupplementalNote}
         onRefresh={loadReview} canReview={canEdit && taskReady && detail?.status !== 'completed'}
         onReviewChanged={applyReview} onProcessingFinished={async () => { await load() }}
         retrySlotId="review-retry-slot" />
-      <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId} selectedField={selectedField}
+      {isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? <GuaranteeReviewSummary findings={reviewFindings} current={reviewVerified}
+        selectedId={selectedDocumentId} documents={detail?.documents ?? []} onFinding={showReview}
+        onDetails={() => setDetailsModalOpen(true)} /> : <TaskBusinessOverview detail={detail} selectedDocumentId={selectedDocumentId} selectedField={selectedField}
         review={review} checks={currentChecks} loading={loading}
         onSelectField={selectField} onSelectDocument={selectMaterial} onViewDocument={pdf.viewDoc}
         onLocateEvidence={pdf.locateRow} onSelectFinding={findingId => showReview(reviewFindings.find(item => item.finding_id === findingId))}
@@ -941,7 +954,7 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
             })
             .finally(() => { if (isCurrentPage(generation)) setExportingExcel(false) })
         }} exporting={exportingExcel} exportDisabled={!taskReady}
-      />
+      />}
     </>
   )
 
@@ -973,11 +986,11 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
               : ` ${reviewVerified ? riskCounts[option.key] ?? 0 : '—'}`}
           </Button>
         ))}
-        <span className="review-rule-count">显示 {countedGroups.length} 组 · {countedGroups.reduce((count, group) => count + group.items.length, 0)} 条
+        {isGuaranteeSet(detail?.rule_set_id, detail?.review_kind) ? <span className="review-rule-count">显示 {relatedFindings.length} 项主体审核</span> : <span className="review-rule-count">显示 {countedGroups.length} 组 · {countedGroups.reduce((count, group) => count + group.items.length, 0)} 条
           {ruleGroups.length > numberedGroups.length && ` · ${ruleGroups.length - numberedGroups.length} 项提示`}
-        </span>
+        </span>}
       </div>
-      {!comparisonGroups.size && !orphanGroups.length && <Empty description="暂无交叉核对结果" />}
+      {!comparisonGroups.size && !orphanGroups.length && !relatedFindings.length && <Empty description="暂无交叉核对结果" />}
       {[...comparisonGroups]
         .sort(([, left], [, right]) => (left[0]?.no ?? 999) - (right[0]?.no ?? 999))
         .map(([label, groups]) => (
@@ -1210,12 +1223,21 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
           <Tag>当前材料：{selectedMaterial && typeLabel(selectedMaterial.type_code)}</Tag>
           <Button size="small" onClick={() => setSelectedDocumentId(null)}>显示全部材料</Button>
         </div>}
-        <ParsingEvidencePanel key={`${code}:${selectedDocumentId ?? 'all'}`} documents={(detail?.documents ?? []).filter(
-          (doc) => selectedDocumentId == null || doc.id === selectedDocumentId)} onLocate={pdf.locateRow}
-        onBrowseDocument={pdf.browseDocument}
-        onRelatedReview={(document, row) => selectField(document, row.key, row.label)}
-        onSaveField={canEditFields ? (document, row, value) => saveFieldAndConfirm(document, row, value) : undefined}
-        onConfirmField={canEditFields ? (document, row) => confirmParsedField(document, row) : undefined} />
+        {(() => {
+          const documents = detail?.documents ?? []
+          const document = selectedMaterial ?? documents[0]
+          if (!document) return <Empty description="暂无材料" />
+          const source = recognitionPdf.pdfSource?.doc_code === document.doc_code && recognitionPdf.pdfSource?.pdf_file === document.pdf_file
+            ? recognitionPdf.pdfSource : { doc_code: document.doc_code, type_code: document.type_code, pdf_file: document.pdf_file ?? null, page: 1, bbox: [] }
+          return <PdfSourceViewer key={`${code}:${document.id}`} embedded visible source={source} onClose={() => {}}
+            documents={documents.map(doc => ({ doc_code: doc.doc_code, pdf_file: doc.pdf_file ?? null, label: `${materialDisplayName(doc, documents)} · ${doc.doc_code}` }))}
+            onSelectDocument={index => selectMaterial(documents[index])}
+            sidePanel={<ParsingEvidencePanel key={`${code}:${document.id}`} documents={[document]} locateOnSelect
+              onLocate={recognitionPdf.locateRow} onBrowseDocument={recognitionPdf.browseDocument}
+              onRelatedReview={(doc, row) => selectField(doc, row.key, row.label)}
+              onSaveField={canEditFields ? (doc, row, value) => saveFieldAndConfirm(doc, row, value) : undefined}
+              onConfirmField={canEditFields ? (doc, row) => confirmParsedField(doc, row) : undefined} />} />
+        })()}
         </div>
       </div>,
     },
@@ -1283,6 +1305,8 @@ export default function TaskObjectView({ taskCode }: { taskCode?: string } = {})
       </div>
       <div className="workbench-case-toolbar">
         <Space wrap className="workbench-case-actions">
+            {taskReady && <TaskReviewConfig key={code} code={code} canEdit={canEditFields && !serverProcessing}
+              onChanged={value => { if (detail) setDetail({ ...detail, ...value }) }} />}
             {canEdit && taskReady && detail?.status !== 'completed' && <>
               <Button type="primary" loading={rerunning} disabled={reviewLoading || serverProcessing || associationLoading || (!!association?.required && !association.confirmed)}
                 onClick={() => void rerunReview('affected')}>{review?.run_id ? '重审受影响项' : '开始审核'}</Button>

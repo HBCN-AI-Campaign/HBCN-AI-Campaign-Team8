@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
   server: {
     port: 5173,
     proxy: {
+      '/api/shared-rules': { target: 'http://127.0.0.1:5190', changeOrigin: false },
       // 前端 /api 代理到 FastAPI，避免跨域
       // 解析一份 45 页材料可能耗时数分钟，代理必须给出足够长的超时，
       // 否则浏览器会收到 500（socket hang up）而误判成后端错误。

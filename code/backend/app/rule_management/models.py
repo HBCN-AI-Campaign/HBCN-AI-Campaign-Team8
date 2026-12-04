@@ -8,11 +8,23 @@ from ..database import Base
 from .. import models as business_models  # register users for the existing actor FK
 
 
+class RuleSet(Base):
+    __tablename__ = "rule_management_sets"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    business_stage: Mapped[str] = mapped_column(String(32))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    definition: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
 class RuleHead(Base):
     __tablename__ = "rule_management_heads"
 
     rule_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     current_version: Mapped[int] = mapped_column(Integer)
+    rule_set_id: Mapped[str] = mapped_column(String(64), default="disbursement", server_default="disbursement", index=True)
 
 
 class RuleRevision(Base):
@@ -38,4 +50,4 @@ def immutable_revision(*_):
     raise ValueError("Rule revisions are append-only; save a new version")
 
 
-TABLES = [RuleHead.__table__, RuleRevision.__table__]
+TABLES = [RuleSet.__table__, RuleHead.__table__, RuleRevision.__table__]

@@ -42,6 +42,26 @@ class PublicRagApprovalTests(unittest.TestCase):
     def tearDown(self):
         self.client.close(); self.db.close(); self.engine.dispose()
 
+    def test_local_read_only_blocks_shared_changes_before_upstream_or_database(self):
+        self.db.add(assistant_rag.PublicRagSubmission(id=SUBMISSION_ID, owner_id=self.maker.id,
+            personal_document_id=PERSONAL_ID, content_sha256=SHA, title="原资料.pdf", scope="law",
+            status="pending", events=[])); self.db.commit()
+        with patch.object(assistant_rag.settings, "RAG_SHARED_READ_ONLY", True), \
+             patch("app.routers.assistant_rag._request") as request:
+            responses = [
+                self.client.post(f"/api/assistant/v1/rag/documents/{PERSONAL_ID}/public-submission"),
+                self.client.post(f"/api/assistant/v1/rag/public-submissions/{SUBMISSION_ID}/approve"),
+                self.client.post(f"/api/assistant/v1/rag/public-submissions/{SUBMISSION_ID}/reject", json={"reason": "退回"}),
+                self.client.request("DELETE", f"/api/assistant/v1/rag/library/documents/{SHARED_ID}", json={"expected_sha256": SHA}),
+            ]
+            self.assertEqual([r.status_code for r in responses], [403] * 4)
+            request.assert_not_called()
+        row = self.db.get(assistant_rag.PublicRagSubmission, SUBMISSION_ID)
+        self.db.refresh(row)
+        self.assertEqual(row.status, "pending")
+        self.assertEqual(row.events, [])
+        self.assertEqual(self.db.query(assistant_rag.PublicRagSubmission).count(), 1)
+
     def test_only_checker_can_list_queue(self):
         self.actor = self.maker
         with patch("app.routers.assistant_rag._request") as request:

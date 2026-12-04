@@ -20,6 +20,8 @@ import { RunAdmission } from './run-admission'
 import { APPROVED_MODELS, providerModels } from './model-config'
 import { knowledgePermissions, parseKnowledge, searchKnowledge, type KnowledgeConfig, type KnowledgeState, type SourcePolicy } from './knowledge-mode'
 import {ragDocumentTool, businessKnowledgeTool, type RagInput} from './rag-tools'
+import { parsePrivacy, projectPrivate, type PrivacyState } from './privacy'
+import { FIELD_WRITE_TOOL, fieldWriteInput } from './field-writes'
 
 // The HSBC Model Studio API (AI_BASE_URL) is a direct endpoint and must never be
 // routed through a local proxy such as CCSwitch. Clear any inherited HTTP(S)_PROXY
@@ -41,6 +43,7 @@ type Evidence = {
 }
 
 type RunInput = {
+  privacy?: PrivacyState
   workspace?: FileWorkspace
   mode: "chat" | "business"
   request_timeout_ms?: number
@@ -101,6 +104,7 @@ const permissions = [
   { action: "*", resource: "*", effect: "deny" },
   { action: EVIDENCE_TOOL, resource: "*", effect: "allow" },
   { action: RAG_TOOL, resource: "*", effect: "allow" },
+  { action: FIELD_WRITE_TOOL, resource: "*", effect: "allow" },
   // 仅放行已核实的法规只读工具，并保留旧契约名称兼容；其余端点不放行。
   { action: `${PKULAW_SERVER}_search_article`, resource: "*", effect: "allow" },
   { action: `${PKULAW_SERVER}_get_article`, resource: "*", effect: "allow" },
@@ -125,6 +129,8 @@ function validToken(request: Request) {
 function parseRun(value: unknown): RunInput | null {
   if (!value || typeof value !== "object") return null
   const input = value as Record<string, unknown>
+  let privacy: PrivacyState | undefined
+  try { privacy = parsePrivacy(input.privacy) } catch { return null }
   if (input.assistant_protocol !== ASSISTANT_PROTOCOL) return null
   const mode = input.mode === "business" ? "business" : input.mode === "chat" || input.mode === undefined ? "chat" : null
   if (!mode || typeof input.message !== "string" || !input.message.trim() || input.message.length > (mode === "business" ? 400_000 : 8_000)) return null
@@ -152,7 +158,8 @@ function parseRun(value: unknown): RunInput | null {
       reference_id: typeof item.reference_id === 'string' && /^E[1-9][0-9]*$/.test(item.reference_id) ? item.reference_id : null,
     }))
   const operation = input.operation === "field_resolution" || input.operation === "rule_review" ? input.operation : undefined
-  const business_payload = input.business_payload && typeof input.business_payload === "object" ? input.business_payload as Record<string, unknown> : undefined
+  const business_payload = input.business_payload && typeof input.business_payload === "object"
+    ? projectPrivate(privacy, input.business_payload as Record<string, unknown>) : undefined
   if (mode === "business" && (!operation || !business_payload)) return null
   if (input.business_request_id !== undefined && (typeof input.business_request_id !== "string"
     || !/^[a-f0-9]{32}$/.test(input.business_request_id))) return null
@@ -165,14 +172,15 @@ function parseRun(value: unknown): RunInput | null {
   let fileWorkspace: FileWorkspace | undefined
   try { fileWorkspace = source_policy === 'auto' && mode === 'chat' ? parseWorkspace(input.workspace) : undefined } catch { return null }
   if (source_policy === 'knowledge_only' && (mode !== 'chat' || !knowledge || evidence.length)) return null
-  return { mode, request_timeout_ms: typeof input.request_timeout_ms === "number" ? chatTimeout(String(input.request_timeout_ms)) : undefined, operation, business_payload, model: model as string | undefined, source_policy, knowledge: knowledge || undefined,
+  return { mode, privacy, request_timeout_ms: typeof input.request_timeout_ms === "number" ? chatTimeout(String(input.request_timeout_ms)) : undefined, operation, business_payload, model: model as string | undefined, source_policy, knowledge: knowledge || undefined,
     workspace: fileWorkspace,
     knowledge_state: { evidence: [], failed: false, searches: 0,
       referenceOffset: Math.max(0, ...evidence.map(item => Number(item.reference_id?.slice(1) || 0))) },
     business_evidence: mode === "business" ? prepareBusinessEvidence(business_payload!) : undefined,
     external_receipts: mode === "business" && typeof input.business_request_id === "string"
       ? createExternalReceipts(input.business_request_id, business_payload!) : undefined,
-    message: input.message, instructions: input.instructions, conversation, evidence }
+    message: projectPrivate(privacy, input.message), instructions: projectPrivate(privacy, input.instructions),
+    conversation: projectPrivate(privacy, conversation), evidence: projectPrivate(privacy, evidence) }
 }
 
 async function readLimitedBody(request: Request): Promise<string | null> {
@@ -211,12 +219,29 @@ function runtimePlugin(catalogReaders: ToolCatalogReaders = new Map()) {
     async setup(context) {
       await context.tool.hook("execute.before", (event) => {
         if (activeRuns.get(event.sessionID)?.finalizing) throw new Error('本轮正在整理已有成果，不再启动新工具。')
+        const run = activeRuns.get(event.sessionID)
+        if (run?.privacy) event.input = projectPrivate(run.privacy, event.input)
       })
       await context.tool.hook("execute.after", (event) => {
         const run = activeRuns.get(event.sessionID)
         if (run?.mode === "business" && run.external_receipts) attachPkulawReceipt(run.external_receipts, event)
+        if (run?.privacy && event.status === 'completed') event.result = projectPrivate(run.privacy, event.result)
       })
       await context.tool.transform((tools) => {
+        tools.add({
+          name: FIELD_WRITE_TOOL,
+          description: 'Only when the user enabled assistant filling and explicitly requested a change: batch-fill existing working fields of this linked case, or undo a returned batch. Read actual doc_code, field_key and current values first. Does not confirm fields, change review results, submit, or approve. The backend checks the live switch and owner.',
+          input: fieldWriteInput,
+          options: { codemode: false, permission: FIELD_WRITE_TOOL },
+          async execute(input, toolContext) {
+            const run = activeRuns.get(toolContext.sessionID)
+            if (run?.mode !== 'chat' || !run.workspace?.assistant_fill_enabled || run.source_policy !== 'auto')
+              throw new Error('助手填写开关未开启；可以分析但不能写字段。')
+            const request = input as {action: 'fill' | 'undo'; reason: string; changes?: unknown[]; batch_id?: string}
+            return executeWorkspace(run.workspace, { ...request,
+              action: request.action === 'undo' ? 'undo_case_fields' : 'fill_case_fields', request_id: toolContext.id })
+          },
+        })
         tools.add({
           name: BUSINESS_RESULT_TOOL,
           description: 'Submit completed rule-review items using the existing result fields. You may submit several smaller calls. The receipt lists pending IDs; continue until none remain. This does not write a database or approve a loan.',
@@ -459,7 +484,7 @@ function getHost() {
             `仅在需要引用单据、规则或知识库证据时调用 ${EVIDENCE_TOOL}；寒暄或流程性问题可直接回答。`,
             `需要法规正文依据时可调用 ${PKULAW_SERVER}_search_law_articles，query_text填写问题；查法规标题及元数据用 ${PKULAW_SERVER}_search_laws，size使用5至20。法条片段不是整部全文，标题结果不能代替正文；需要内部制度或业务口径时可调用 ${RAG_TOOL}，由你自行判断是否需要。`,
             "法规检索与知识库检索只作为证据引用，不等于法律适用结论，也不构成审批意见；工具调用成功不代表证据充分。检索不到时明确说未检索到，不得据标题推定结论。",
-            "不得批准、拒绝或改变贷款审核结论；不得声称执行了工具列表之外的外部核验。",
+            "不得批准、拒绝或改变贷款审核结论；不得声称执行了工具列表之外的外部核验。仅当当前案开启助手填写且用户明确要求时，可调用fill_case_fields填写工作值；填写不代替人工确认。",
             "最终答复只输出用户可见内容，不输出内部推演、草稿推理、工具参数或执行计划。",
           ].join("\n"),
           permissions,

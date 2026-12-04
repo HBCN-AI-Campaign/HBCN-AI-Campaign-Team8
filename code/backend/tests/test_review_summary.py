@@ -4,7 +4,7 @@ import unittest
 
 from app.business_review.c1 import ANALYSIS_ISSUE_MESSAGES
 from app.business_review.read_projection import display_review
-from app.business_review.review_summary import build_review_summary
+from app.business_review.review_summary import build_review_summary, summary_section
 
 
 def legacy_finding(code='unsupported_evidence', *, subrules=None):
@@ -25,6 +25,18 @@ def legacy_finding(code='unsupported_evidence', *, subrules=None):
 
 
 class ReviewSummaryTests(unittest.TestCase):
+    def test_identical_guarantee_statements_merge_only_within_the_same_subject(self):
+        common = {'rule_name': '担保范围', 'status': 'needs_review', 'reason': '缺身份证明',
+            'review_issue': 'missing_evidence', 'summary_issue_key': 'identity',
+            'summary_issue_reason': '缺身份证明'}
+        rows = [{**common, 'finding_id': 'a1', 'subject_id': 'a', 'subject_label': '甲'},
+                {**common, 'finding_id': 'a2', 'subject_scope': {'id': 'a'}, 'subject_label': '甲'},
+                {**common, 'finding_id': 'b1', 'subject_scope': {'id': 'b'}, 'subject_label': '乙'}]
+        section = summary_section(rows)
+        self.assertEqual([row['finding_ids'] for row in section['items']], [['a1', 'a2'], ['b1']])
+        self.assertEqual(section['items'][1]['affected_checks'], [
+            {'finding_id': 'b1', 'name': '担保范围', 'subject_label': '乙'}])
+
     def test_citation_only_recovers_saved_model_verdict_without_mutating_history(self):
         original = legacy_finding()
         snapshot = deepcopy(original)

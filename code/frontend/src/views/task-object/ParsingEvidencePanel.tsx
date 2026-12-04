@@ -47,6 +47,8 @@ export interface FieldRow {
 interface Props {
   documents: DocumentOut[]
   onLocate: (source: FieldSource) => void
+  /** In the split reader, selecting a field also moves the original in place. */
+  locateOnSelect?: boolean
   onRelatedReview?: (document: DocumentOut, row: FieldRow) => void
   onBrowseDocument?: (docCode: string) => void
   /** 就地改过值后提交：保存新值并按原口径重新核对。返回 Promise 时面板会在落定后清掉草稿。 */
@@ -58,7 +60,7 @@ const issueLabels: Record<string, string> = {
   OCR_REQUEST_FAILED: '本次文字识别请求失败，这份材料需要重试',
   SEMANTIC_REQUEST_FAILED: '文字已识别，但业务字段整理请求失败，需要重试字段提取',
   VISION_IMAGE_NOT_AUTHORIZED: '尚未启用原件图像核实，相关字段保留待核实',
-  LOW_OCR_SCORE: 'OCR 识别准确度低，需核对原件',
+  LOW_OCR_SCORE: 'OCR 识别置信度低，需核对原件',
   EVIDENCE_BBOX_MISSING: '缺少原文坐标，无法定位',
   INVALID_EVIDENCE_COORDINATES: '原文坐标无效，无法定位',
   CONFLICTING_VALUES: '识别到互相冲突的值',
@@ -204,19 +206,16 @@ function StatusTag({ row }: { row: FieldRow }) {
   )
 }
 
-/** 识别准确度。来源（AI / 人工保存 / OCR）不再重复写一遍——状态框已经说了是谁核对的，
- *  「AI已核对 · AI · 自报准确度」等于同一件事说三遍。来源与是否人工确认仍在 tooltip 里。
- *  用「准确度」而不是「准确率」：这里是模型自评的准确程度，没有标注集和统计口径，
- *  不能说成可测量的比率。工具提示必须保留这层限定，否则对外解释时会被追问验证集。 */
+/** 模型自报置信程度，与实测正确率及人工核实状态分别展示。 */
 function SourceNote({ row }: { row: FieldRow }) {
   if (row.confidence == null) return null
   return (
     <Tooltip title={row.sourceLabel === 'AI'
-      ? '模型自评的准确程度，未经标注集统计验证，也不代表人工确认。'
+      ? '模型自报的识别置信程度，未经标注集统计验证，不是实测正确率，也不代表人工确认。'
       : row.sourceLabel === '人工保存'
         ? '存在登录账号保存记录（可能为同值保存）；这项记录不代表已执行人工核实，是否确认以状态框为准。'
-        : '识别来源自评的准确程度，不代表人工确认。'}>
-      <Typography.Text type="secondary">准确度 {(row.confidence * 100).toFixed(0)}%</Typography.Text>
+        : '识别来源自报的置信程度，不是实测正确率，也不代表人工确认。'}>
+      <Typography.Text type="secondary">识别置信度 {(row.confidence * 100).toFixed(0)}%</Typography.Text>
     </Tooltip>
   )
 }
@@ -300,12 +299,12 @@ function FieldValueEditor({ row, value, onChange }: {
  *
  * 展开后只放三样东西，从上到下：
  *   1. 落表的值框——高度跟着值走，封顶 168px，超过就在框里滚（一行值不该占满一整个大框）；
- *   2. 值框右边一小块「定位原文」，不写页码，点开了自然看到；
+ *   2. 值框右边显示已保存页码、定位状态与「查看原文」；
  *   3. 框下面一段判定说明（AI 为什么这么判），右下角一个确认。
  *
  * 候选原文单独只读展示；选择候选不会直接改字段，确认仍通过原有保存动作。
  */
-function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked, error, onDraft, onCommit, onLocate, onRelatedReview, documents }: {
+function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked, error, onDraft, onCommit, onLocate, locateOnSelect, onRelatedReview, documents }: {
   row: FieldRow
   value: unknown
   dirty: boolean
@@ -317,6 +316,7 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
   onDraft: (next: unknown) => void
   onCommit: () => void
   onLocate: (source: FieldSource) => void
+  locateOnSelect?: boolean
   onRelatedReview?: (document: DocumentOut, row: FieldRow) => void
   documents: DocumentOut[]
 }) {
@@ -324,8 +324,8 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
   const pending = needsReview(row)
   const empty = value == null || value === ''
   const goods = goodsFieldSummary(row.document, row.key, value, row.status)
-  const flat = fieldValueText(row.key, value).replace(/\s*\n+\s*/g, ' · ')
-  const summary = goods?.text ?? (empty ? '（空）' : flat.length > 64 ? `${flat.slice(0, 64)}…` : flat)
+  const flat = fieldValueText(row.key, value)
+  const summary = goods?.text ?? (empty ? '（空）' : flat)
   // 展开后只放两样：落表的值框、下面一段判定说明。
   // 判定说明 = 判定原因 + 提醒（模型给的两段解释拼成一段），都没有时才回落到未核实原因码，
   // 免得这一块空着让人以为"没问题"。不去堆标签，业务员看一段话就够。
@@ -353,12 +353,15 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
   return (
     <div className={`field-row${pending ? ' field-row-pending' : ''}`}>
       <button type="button" className="field-row-head" aria-expanded={open}
-        aria-label={`${row.label} ${open ? '收起' : '展开'}`} onClick={() => setOpen(!open)}>
+        aria-label={`${row.label} ${open ? '收起' : '展开'}`} onClick={() => {
+          setOpen(!open)
+          if (locateOnSelect && row.document.pdf_file) onLocate(locateTarget(row, source ?? {} as FieldSource))
+        }}>
         {pending
           ? <ExclamationCircleFilled style={{ color: 'var(--amber)' }} />
           : <CheckCircleFilled style={{ color: 'var(--green)' }} />}
-        <span className="field-row-label">{row.label}</span>
-        <span className={`field-row-value${empty && !goods ? ' field-row-value-empty' : ''}`}>{summary}</span>
+        <span className="field-row-label" title={row.label}>{row.label}</span>
+        <span className={`field-row-value${empty && !goods ? ' field-row-value-empty' : ''}`} title={summary}>{summary}</span>
         {dirty && <Tag color="processing" className="field-row-dirty">待保存</Tag>}
         <span className="field-row-status"><StatusTag row={row} /></span>
         <span className="field-row-source"><SourceNote row={row} /></span>
@@ -376,6 +379,8 @@ function FieldRowItem({ row, value, dirty, canSave, canConfirm, saving, blocked,
                 : !goods && <div style={{ whiteSpace: 'pre-wrap' }}>{fieldValueText(row.key, value) || '（空）'}</div>}
             </div>
             <div className="field-row-locate">
+              {source?.page != null && Number.isInteger(source.page) && source.page > 0 && <span className="field-row-locate-note">第 {source.page} 页</span>}
+              {row.document.pdf_file && <span className="field-row-locate-note">{validLocator(source) ? '已保存原文区域' : '位置待核实'}</span>}
               {row.document.pdf_file && <Button size="small" block
                 onClick={() => onLocate(locateTarget(row, source ?? {} as FieldSource))}>查看原文</Button>}
               {!validLocator(source) && !row.document.pdf_file
@@ -535,7 +540,7 @@ function getRows(document: DocumentOut): FieldRow[] {
   })
 }
 
-export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocument, onSaveField, onConfirmField, onRelatedReview }: Props) {
+export default function ParsingEvidencePanel({ documents, onLocate, locateOnSelect, onBrowseDocument, onSaveField, onConfirmField, onRelatedReview }: Props) {
   const canSave = !!onSaveField
   const canConfirm = !!onConfirmField
   const pending = useRef(false)
@@ -632,7 +637,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
     {visibleDocuments.map(({ document, rows, total, pendingCount, doneCount }) => {
       const key = String(document.id)
       // 有待核查的默认展开；全部核对完的默认收成一行，这就是"确认完了"的样子。
-      const open = openDocs[key] ?? (pendingCount > 0 || filtering)
+      const open = openDocs[key] ?? (locateOnSelect || pendingCount > 0 || filtering)
       const pendingRows = rows.filter(needsReview).sort((a, b) => pendingRank(a) - pendingRank(b))
       const doneRows = rows.filter((row) => !needsReview(row))
       return (
@@ -648,6 +653,7 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             }}>
             <span className="evidence-doc-caret">{open ? '▾' : '▸'}</span>
             <Typography.Text strong>{typeLabel(document.type_code)}</Typography.Text>
+            <Typography.Text type="secondary" className="evidence-doc-code">{document.doc_code}</Typography.Text>
             <Typography.Text type="secondary">{filtering ? `${rows.length} / ${total}` : total} 个字段</Typography.Text>
             {pendingCount > 0
               ? <Tag color="warning">{pendingCount} 项待核查</Tag>
@@ -672,13 +678,15 @@ export default function ParsingEvidencePanel({ documents, onLocate, onBrowseDocu
             </> }]} />}
             {pendingRows.length > 0 && <div className="field-group">
               <div className="field-group-title">待核查 {pendingRows.length} 项（{canSave ? canConfirm ? '点开核对，改完点确认' : '点开核对，改完保存' : canConfirm ? '点开核对后确认' : '点开查看完整值与原件'}）</div>
+              <div className="field-table-heading" aria-hidden="true"><span /><span>字段</span><span>当前值</span><span>核对状态</span><span>识别置信度</span><span>详情</span></div>
               {pendingRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                canSave={canSave} canConfirm={canConfirm} saving={pendingKey === draftKey(row)} blocked={pendingKey !== null && pendingKey !== draftKey(row)} error={commandError?.key === draftKey(row) ? commandError.message : undefined} onDraft={next => setDraft(row, next)} onCommit={() => void commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
+                canSave={canSave} canConfirm={canConfirm} saving={pendingKey === draftKey(row)} blocked={pendingKey !== null && pendingKey !== draftKey(row)} error={commandError?.key === draftKey(row) ? commandError.message : undefined} onDraft={next => setDraft(row, next)} onCommit={() => void commit(row)} onLocate={onLocate} locateOnSelect={locateOnSelect} onRelatedReview={onRelatedReview} documents={documents} />)}
             </div>}
             {doneRows.length > 0 && <div className="field-group">
               <div className="field-group-title">已核对 {doneRows.length} 项（点开可看完整值、原件位置{canSave ? '，也能直接改' : ''}）</div>
+              <div className="field-table-heading" aria-hidden="true"><span /><span>字段</span><span>当前值</span><span>核对状态</span><span>识别置信度</span><span>详情</span></div>
               {doneRows.map(row => <FieldRowItem key={row.key} row={row} value={valueOf(row)} dirty={isDirty(row)}
-                canSave={canSave} canConfirm={canConfirm} saving={pendingKey === draftKey(row)} blocked={pendingKey !== null && pendingKey !== draftKey(row)} error={commandError?.key === draftKey(row) ? commandError.message : undefined} onDraft={next => setDraft(row, next)} onCommit={() => void commit(row)} onLocate={onLocate} onRelatedReview={onRelatedReview} documents={documents} />)}
+                canSave={canSave} canConfirm={canConfirm} saving={pendingKey === draftKey(row)} blocked={pendingKey !== null && pendingKey !== draftKey(row)} error={commandError?.key === draftKey(row) ? commandError.message : undefined} onDraft={next => setDraft(row, next)} onCommit={() => void commit(row)} onLocate={onLocate} locateOnSelect={locateOnSelect} onRelatedReview={onRelatedReview} documents={documents} />)}
             </div>}
           </div>}
         </section>

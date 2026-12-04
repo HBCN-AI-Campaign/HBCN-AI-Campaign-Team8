@@ -24,6 +24,7 @@ export interface SharedDataDocument {
 }
 export interface RuleField extends RuleDependency { document_label: string; field_label: string }
 export interface RuleRevision {
+  rule_set_id?: string
   rule_id: string
   rule_no: number
   sub_no: number
@@ -33,14 +34,14 @@ export interface RuleRevision {
   ai_prompt: string
   dependencies: RuleDependency[]
   data_dependencies?: RuleDataDependency[]
-  dependency_note: string
-  unresolved_references: RuleDependency[]
+  dependency_note?: string
+  unresolved_references?: RuleDependency[]
   importance: RuleImportance
   enabled: boolean
-  execution_kind: 'existing_code_then_sdk'
+  execution_kind: string
   deterministic_notice: string
   source_mapping: Record<string, unknown>
-  implementation: { file: string; class_name: string; sha256: string; code: string }
+  implementation?: { file: string; class_name: string; sha256: string; code: string }
   version: number
   content_hash: string
   audit: {
@@ -76,9 +77,11 @@ export const ruleSettingsApi = {
   async delete(id: string, version: number): Promise<void> {
     await http.delete(path(id), { params: { expected_version: version } })
   },
-  async list(): Promise<RuleList> { return (await http.get<RuleList>(base)).data },
-  async fields(): Promise<RuleField[]> {
-    return (await http.get<{ items: RuleField[] }>(`${base}/fields`)).data.items
+  async list(ruleSetId?: string): Promise<RuleList> {
+    return (await http.get<RuleList>(base, ruleSetId ? { params: { rule_set_id: ruleSetId } } : undefined)).data
+  },
+  async fields(ruleSetId?: string): Promise<RuleField[]> {
+    return (await http.get<{ items: RuleField[] }>(`${base}/fields`, ruleSetId ? { params: { rule_set_id: ruleSetId } } : undefined)).data.items
   },
   async sharedDocuments(): Promise<SharedDataDocument[]> {
     const [shared, personal] = await Promise.all([

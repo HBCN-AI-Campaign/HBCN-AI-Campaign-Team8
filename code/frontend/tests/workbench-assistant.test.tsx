@@ -9,8 +9,8 @@ import { useAuthStore } from '@/stores/auth'
 
 const controls = vi.hoisted(() => ({ send: vi.fn(), discuss: vi.fn(), prepare: vi.fn(), newConversation: vi.fn() }))
 vi.mock('@/assistant/useAssistant', () => ({ useAssistant: () => ({
-  loading: false, switching: false, sending: false, activeId: null, activeRun: null,
-  taskCode: 'TASK-1', sessions: [], messages: [], membershipEvents: [], skills: [], tasks: [],
+  loading: false, switching: false, sending: false, activeId: 1, activeRun: null,
+  taskCode: 'TASK-1', sessions: [{id:1,title:'Test session',knowledge_libraries:['shared']}], messages: [], membershipEvents: [], skills: [], tasks: [],
   capabilities: { configured: true, shared_rag_available: true }, capabilitiesLoading: false,
   shared: false, error: '', notice: '', skillId: undefined,
   setError: vi.fn(), setSkillId: vi.fn(), refreshCapabilities: vi.fn(), refreshSkills: vi.fn(),
@@ -37,10 +37,10 @@ it('keeps the library page, draft, references and review URL while expanding the
   fireEvent.click(await screen.findByText('引用当前材料或比对项'))
   expect(screen.getByLabelText('待发送引用').textContent).toContain('支付指令')
   fireEvent.click(screen.getByText('知识库', { selector: '.ant-segmented-item-label' }))
-  fireEvent.click(await screen.findByRole('tab', { name: '共享知识库' }))
-  expect(screen.getByText('团队共享资料')).toBeTruthy()
+  fireEvent.click(await screen.findByRole('tab', { name: '公共知识库' }))
+  expect(screen.getByText('团队公共资料')).toBeTruthy()
   view.rerender(content(true))
-  expect(screen.getByRole('tab', { name: '共享知识库' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('tab', { name: '公共知识库' }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByTestId('review-url').textContent).toBe('/tasks/TASK-1')
   fireEvent.click(screen.getByText('聊天', { selector: '.ant-segmented-item-label' }))
   await waitFor(() => expect((screen.getByPlaceholderText('输入问题或补充背景…') as HTMLTextAreaElement).value).toBe('尚未发送的草稿'))
@@ -73,8 +73,8 @@ it('renders a persisted consultation as the user question with collapsible refer
 it('shows the actual shared knowledge scope without promising a private temporary query', () => {
   render(<ConfigProvider><App><MemoryRouter><WorkbenchAssistant taskCode="TASK-1" /></MemoryRouter></App></ConfigProvider>)
   fireEvent.click(screen.getByText('查知识库', { selector: '.ant-segmented-item-label' }))
-  expect(screen.getByPlaceholderText('查询共享知识库，请描述具体问题…')).toBeTruthy()
-  expect(screen.getByText('查询共享知识库；问题与答复保留在当前会话。')).toBeTruthy()
+  expect(screen.getByPlaceholderText('查询公共知识库，请描述具体问题…')).toBeTruthy()
+  expect(screen.getByText('查询公共知识库；问题与答复保留在当前会话。')).toBeTruthy()
   expect(screen.queryByText(/结果仅你可见，并在本标签页保留/)).toBeNull()
 })
 

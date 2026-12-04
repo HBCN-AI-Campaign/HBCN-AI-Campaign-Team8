@@ -280,7 +280,19 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
   const [skillsOpen, setSkillsOpen] = useState(false)
   const [chosenSkill, setChosenSkill] = useState<AssistantSkill | undefined>()
   const [collaborationOpen, setCollaborationOpen] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(!floating && query.get('panel') === 'knowledge')
+  useEffect(() => {
+    if (!floating && query.get('panel') === 'knowledge') setToolsOpen(true)
+  }, [floating, query])
+  const closeKnowledge = () => {
+    if (workbench) backToChat()
+    else setToolsOpen(false)
+    if (!floating && query.get('panel') === 'knowledge') {
+      const next = new URLSearchParams(query)
+      next.delete('panel')
+      setQuery(next, { replace: true })
+    }
+  }
   const [messageMode, setMessageMode] = useState('问 AI')
   const [knowledgeScope, setKnowledgeScope] = useState<RagScope|'all'>('all')
   const role = useAuthStore((state) => state.role)
@@ -634,7 +646,7 @@ export default function AssistantView({floating=false,taskCode='',onCollapse,wor
         {workbench && <div className="hy-inline-history" hidden={activeTool !== '最近会话'}>{history}</div>}
         <div className={workbench ? 'hy-workbench-libraries' : undefined} hidden={workbench && ['聊天','最近会话'].includes(activeTool)}>
       <CollaborationPanel inline={workbench} open={collaborationOpen} onClose={() => workbench ? backToChat() : setCollaborationOpen(false)} session={activeSession} onChanged={assistant.refreshSession} context={assistant.messages.slice(-8).map((message) => message.content).join('\n')} />
-      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={() => workbench ? backToChat() : setToolsOpen(false)} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={assistant.taskCode || assistant.shared ? () => {if(workbench)backToChat();else setToolsOpen(false);setMessageMode('查知识库')} : undefined} />
+      <KnowledgeLibrary inline={workbench} open={toolsOpen} onClose={closeKnowledge} sharedAvailable={assistant.capabilitiesLoading?undefined:assistant.capabilities?.shared_rag_available} onQueryShared={assistant.taskCode || assistant.shared ? () => {closeKnowledge();setMessageMode('查知识库')} : undefined} />
       <SkillLibraryDrawer
         open={skillsOpen}
         inline={workbench}

@@ -255,6 +255,9 @@ def disabled_rule_result(rule):
 
 def run_all(documents: list, *, rule_snapshot=None) -> list[RuleResult]:
     """按注册顺序执行所有规则，返回结果列表（SKIP 的也保留以便排查）。"""
+    if rule_snapshot is not None and rule_snapshot.get('rule_set_id','disbursement') != 'disbursement':
+        from .declarative import run_declarative
+        return run_declarative(documents,rule_snapshot)
     from ..parsing.current import current_parsing
     verification = _verification_latest(documents)
     pending: list[str] = []
@@ -323,6 +326,8 @@ def run_all(documents: list, *, rule_snapshot=None) -> list[RuleResult]:
             bundle.by_type["FACILITY_LETTER"][0] = {**fol, "_facility_context": facility_context}
 
     for rule in RULES:
+        if rule_snapshot is not None and rule.id not in rule_snapshot.get('rules',{}):
+            continue
         if rule.id in (rule_snapshot or {}).get('deleted_rules', {}):
             continue
         for tracker in trackers.values():
@@ -349,6 +354,9 @@ def run_all(documents: list, *, rule_snapshot=None) -> list[RuleResult]:
         result.sub_no = getattr(rule, "sub_no", 0)
         # 质量与核实状态随 C1 传递；不因字段未核实覆盖确定性规则结果。
         results.append(result)
+    if rule_snapshot is not None:
+        from .declarative import run_declarative
+        results.extend(run_declarative(documents,rule_snapshot))
     return results
 
 

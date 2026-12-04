@@ -1,11 +1,30 @@
 """Explicit module provisioning; never called by API import or request."""
-from sqlalchemy import text
+from sqlalchemy import text, inspect
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import engine
 from .models import TABLES
 from .service import initialize
+
+
+def extend_document_types(connection):
+    """Extend the actual existing document enum, respecting its own schema."""
+    from ..models import DocumentType
+    if connection.dialect.name!='postgresql':return
+    row=connection.execute(text("""SELECT tn.nspname AS schema_name,t.typname AS type_name
+        FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+        JOIN pg_namespace cn ON cn.oid=c.relnamespace
+        JOIN pg_type t ON t.oid=a.atttypid JOIN pg_namespace tn ON tn.oid=t.typnamespace
+        WHERE cn.nspname=current_schema() AND c.relname='documents'
+        AND a.attname='type_code' AND t.typtype='e'""")).mappings().first()
+    if row is None:return
+    quote=connection.dialect.identifier_preparer.quote_identifier
+    qualified=quote(row['schema_name'])+'.'+quote(row['type_name'])
+    for kind in DocumentType:
+        # Enum values originate from repository constants, not requests.
+        value=kind.name.replace("'","''")
+        connection.execute(text(f"ALTER TYPE {qualified} ADD VALUE IF NOT EXISTS '{value}'"))
 
 
 def migrate(bind=engine, *, isolated_test=False):
@@ -19,8 +38,13 @@ def migrate(bind=engine, *, isolated_test=False):
             if actual != settings.BUSINESS_DATABASE_SCHEMA or actual == "public":
                 raise RuntimeError("Rule migration target differs from the isolated business schema")
             connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('hbcn_rule_management_migration'))"))
+            extend_document_types(connection)
         for table in TABLES:
             table.create(connection, checkfirst=True)
+        columns = {column['name'] for column in inspect(connection).get_columns('rule_management_heads')}
+        if 'rule_set_id' not in columns:
+            connection.execute(text("ALTER TABLE rule_management_heads ADD COLUMN rule_set_id VARCHAR(64) NOT NULL DEFAULT 'disbursement'"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_rule_management_heads_rule_set_id ON rule_management_heads (rule_set_id)"))
         if bind.dialect.name == "postgresql":
             connection.execute(text("""
                 CREATE OR REPLACE FUNCTION rule_management_reject_revision_change()

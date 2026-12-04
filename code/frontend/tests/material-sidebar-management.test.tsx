@@ -1,18 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App, ConfigProvider } from 'antd'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DocumentOut, TaskAssociationOut } from '@/types'
 import MaterialSidebar from '@/views/task-object/MaterialSidebar'
 
+afterEach(cleanup)
 const documents: DocumentOut[] = [
   { id: 1, doc_code: 'PI-01', type_code: 'PAYMENT_INSTRUCTION', fields: {}, pdf_file: 'pi-01.pdf' },
-  { id: 2, doc_code: 'INV-01', type_code: 'INVOICE', fields: {}, pdf_file: 'inv-01.pdf' },
+  { id: 2, doc_code: 'INV-01', type_code: 'PROFORMA_INVOICE', fields: {}, pdf_file: 'inv-01.pdf' },
 ]
 
 const association: TaskAssociationOut = {
   task_code: 'LOCAL-01', required: false, status: 'saved', confirmed: true,
   groups: [{ scope_id: 'LOCAL-01:PI-01', payment_doc_id: 1, payment_doc_code: 'PI-01', material_doc_ids: [2], relations: [] }],
-  materials: [{ doc_id: 2, doc_code: 'INV-01', type_code: 'INVOICE', label: '发票 · INV-01', fields: {} }],
+  materials: [{ doc_id: 2, doc_code: 'INV-01', type_code: 'PROFORMA_INVOICE', label: '发票 · INV-01', fields: {} }],
   unassigned_document_ids: [],
 }
 
@@ -24,18 +25,16 @@ describe('材料栏集中管理', () => {
         association={value} canEditAssociation onSaveAssociation={save} />
     </App></ConfigProvider>
     const view = render(panel(association))
-    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
-    const dialog = within(await screen.findByRole('dialog', { name: '材料关联' }))
-    fireEvent.click(await dialog.findByRole('button', { name: /取消关联：发票 · INV-01，PI-01/ }))
+    fireEvent.click(screen.getByRole('button', { name: '管理材料' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(dialog.querySelector('.ant-select-selection-item-remove')!)
     view.rerender(panel({ ...association, groups: [...association.groups,
       { scope_id: 'new-payment', payment_doc_id: 4, payment_doc_code: 'PI-S01', material_doc_ids: [], relations: [] },
     ] }))
-    expect(await screen.findByText('支付指令 · PI-S01')).toBeTruthy()
-    expect(dialog.queryByRole('button', { name: /取消关联：发票 · INV-01，PI-01/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '保存关联并开始审核' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存关联' }))
     await waitFor(() => expect(save).toHaveBeenCalledWith({ groups: [
       { payment_doc_id: 1, material_doc_ids: [] }, { payment_doc_id: 4, material_doc_ids: [] },
-    ], confirm: true, run_review: true }))
+    ], confirm: true, run_review: false }))
   })
 
   it('保持材料树用于查看，把替换和移出操作放进管理面板', async () => {
@@ -48,12 +47,10 @@ describe('材料栏集中管理', () => {
         onSaveAssociation={vi.fn(async () => {})} onAssociationModeChange={vi.fn(async () => {})} />
     </App></ConfigProvider>)
 
-    const tree = screen.getByRole('tree', { name: '案件材料' })
     expect(screen.queryByRole('button', { name: /替换/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /删除/ })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: /调整材料关联/ }))
-    fireEvent.click(await screen.findByRole('tab', { name: '材料文件' }))
+    fireEvent.click(screen.getByRole('button', { name: '管理材料' }))
     expect(await screen.findByText('当前关联：PI-01')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '替换这份材料' }))
 

@@ -13,6 +13,7 @@ from .. import models
 from ..config import settings
 from ..rule_engine import run_all
 from ..execution.progress import report_progress
+from .review_configuration import scoped_task_review
 from .service import (
     create_review_run, eager_load_verifications, evaluate_review,
     input_fingerprint, latest_review_run, lock_task_inputs,
@@ -46,6 +47,7 @@ def prepare_review_snapshot(db, task):
     return detached, digest, previous
 
 
+@scoped_task_review
 def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolution=None, change_scope=None,
                       rule_snapshot=None, review_knowledge=None):
     """No ORM objects enter this phase; AI failures cannot undo saved inputs."""
@@ -71,6 +73,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
             change_scope = {'kind': 'rules', 'rule_ids': [], 'parse_document_ids': outdated}
         if run_models and (change_scope or {}).get('kind') == 'resume_failed':
             from .resume_failed import evaluate_failed
+            rule_snapshot = _subject_snapshot(task, rule_snapshot, run_models)
             results = run_all(task.documents, rule_snapshot=rule_snapshot)
             evaluation = evaluate_failed(task, previous, change_scope, rule_snapshot)
             evaluation[1]['change_scope'] = deepcopy(change_scope)
@@ -109,6 +112,7 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
                     change_scope['shared_facility_context_changed'] = True
         from .service import persist_working_values
         persist_working_values(task, actor_id)
+        rule_snapshot = _subject_snapshot(task, rule_snapshot, run_models)
         results = run_all(task.documents, rule_snapshot=rule_snapshot)
         if run_models:
             report_progress('review_preparing', '正在关联材料并准备本轮审核项')
@@ -124,6 +128,15 @@ def evaluate_snapshot(task, previous, actor_id, *, run_models=True, field_resolu
         raise HTTPException(502, detail={"code": "REVIEW_EXECUTION_FAILED", "inputs_saved": True,
             "task_code": task.task_code,
             "message": "材料已保存，审核执行未完成；请刷新审核状态并从原入口重试。"}) from exc
+
+
+def _subject_snapshot(task, rule_snapshot, run_models):
+    from .review_configuration import is_guarantee
+    if not is_guarantee(task):
+        return rule_snapshot
+    from .subject_groups import resolve_subjects
+    report_progress('subjects', '正在组织担保主体与材料关联')
+    return {**(rule_snapshot or {}), 'subjects': resolve_subjects(task, run_models=run_models)}
 
 
 def lock_review_snapshot(db, snapshot, digest, previous):
@@ -147,6 +160,9 @@ def lock_review_snapshot(db, snapshot, digest, previous):
             if key in (saved.fields or {}):
                 fields[key] = deepcopy(saved.fields[key])
         saved.fields, saved.field_sources = fields, deepcopy(doc.field_sources)
+    suggestion = (getattr(snapshot, 'association_data', None) or {}).get('_subject_suggestions')
+    if suggestion is not None and not isinstance((task.association_data or {}).get('_subjects'), dict):
+        task.association_data = {**(task.association_data or {}), '_subject_suggestions': deepcopy(suggestion)}
     return task, current
 
 
@@ -217,9 +233,12 @@ def run_and_persist(db: Session, task: "models.ReviewTask", actor_id: int | None
     snapshot, digest, previous = prepare_review_snapshot(db, task)
     from ..assistant_review_knowledge import freeze_review_knowledge
     review_knowledge = freeze_review_knowledge(db, actor_id)
+    from .review_configuration import snapshot_for_task
+    rule_snapshot = snapshot_for_task(db, task)
     automatic_resolution = field_resolution is None
     results, evaluation, field_resolution = evaluate_snapshot(snapshot, previous, actor_id,
         review_knowledge=review_knowledge,
-        run_models=run_models, field_resolution=field_resolution, change_scope=change_scope)
+        run_models=run_models, field_resolution=field_resolution, change_scope=change_scope,
+        rule_snapshot=rule_snapshot)
     return persist_snapshot_review(db, snapshot, digest, previous, results, evaluation, actor_id,
         field_resolution=field_resolution, automatic_resolution=automatic_resolution)

@@ -20,6 +20,7 @@ import { aiExecutionError, currentRuleConfiguration, findingNotApplicable, findi
 import GlossaryText from './glossary/GlossaryText'
 import type { GlossaryIndex } from './glossary/glossaryData'
 import RuleDataSources from './RuleDataSources'
+import SavedRuleBasis from '@/review-config/SavedRuleBasis'
 import ReviewEvidenceTable from './ReviewEvidenceTable'
 import { ReviewCollapse } from './ReviewDisclosure'
 
@@ -236,6 +237,7 @@ export default function BusinessReviewPanel({ code, findingIds, compact = false,
           {evidenceRows.length > 0 && renderEvidence(evidenceRows)}
           {!evidenceRows.length && <Typography.Text type="secondary">本项未提供可定位的字段依据。</Typography.Text>}
         </>}
+        {!isParsingDiagnostic(finding) && <SavedRuleBasis finding={finding} />}
         <RuleDataSources key={`${review.run_id}:${finding.finding_id}`} finding={finding} />
         {finding.completion_blocked_reason && <div className="review-blocking-note">{finding.completion_blocked_reason}</div>}
         {finding.resolution_blocked_reason && finding.resolution_blocked_reason !== finding.completion_blocked_reason

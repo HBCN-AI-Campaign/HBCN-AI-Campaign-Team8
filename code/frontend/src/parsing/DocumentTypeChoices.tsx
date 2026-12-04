@@ -9,8 +9,9 @@ export const typeSelectionsValid = (choices: TypeSelections) => [...choices.valu
 export const typeSelectionPayload = (files: File[], choices: TypeSelections) =>
   files.map(file => choices.get(file) ?? { type_code: null, reason: '' })
 
-export const DocumentTypeChoices = memo(function DocumentTypeChoices({ files, choices, onChange, disabled }: {
+export const DocumentTypeChoices = memo(function DocumentTypeChoices({ files, choices, onChange, disabled, types }: {
   files: File[]; choices: TypeSelections; onChange: (choices: TypeSelections) => void; disabled?: boolean
+  types?: Array<{ code: string; label: string }>
 }) {
   const update = (file: File, choice: DocumentTypeSelection) => {
     const next = new Map(choices)
@@ -27,7 +28,7 @@ export const DocumentTypeChoices = memo(function DocumentTypeChoices({ files, ch
           const label = `第${index + 1}份文件类别`
           return <Space direction="vertical" style={{ width: '100%' }}>
             <Select aria-label={label} disabled={disabled} style={{ minWidth: 240 }} value={choice?.type_code ?? ''}
-              options={[{ value: '', label: '自动识别文件类别' }, ...Object.entries(TYPE_LABEL).map(([value, text]) => ({ value, label: text }))]}
+              options={[{ value: '', label: '自动识别文件类别' }, ...(types ? types.map(item => ({ value: item.code, label: item.label })) : Object.entries(TYPE_LABEL).map(([value, text]) => ({ value, label: text })))]}
               onChange={value => update(file, { type_code: value || null, reason: '' })} />
             {choice?.type_code && <Input aria-label={`第${index + 1}份文件类别依据`} disabled={disabled} maxLength={500}
               placeholder="填写原件标题或其他分类依据" value={choice.reason}

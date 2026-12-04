@@ -14,6 +14,16 @@ vi.mock('axios', () => ({ default: { create: () => ({ ...transport, interceptors
 } }) } }))
 
 describe('解析上传类别元数据', () => {
+  it('submits selected rules and independent switch values with upload', async () => {
+    await api.submitTaskFiles([new File(['synthetic'], 'guarantee.pdf')], 'a'.repeat(32), {
+      customer_no: 'TEST', customer_name_zh: '测试', customer_name_en: 'Test', association_confirmation_required: false,
+      rule_set_id: 'guarantee_personal', assistant_fill_enabled: true, privacy_enabled: false,
+    })
+    const form = transport.post.mock.lastCall![1] as FormData
+    expect(form.get('rule_set_id')).toBe('guarantee_personal')
+    expect(form.get('assistant_fill_enabled')).toBe('true')
+    expect(form.get('privacy_enabled')).toBe('false')
+  })
   beforeEach(() => {
     bindMessage({ error: vi.fn() } as unknown as MessageInstance)
     transport.post.mockResolvedValue({ data: { run_id: 'a'.repeat(32) } })

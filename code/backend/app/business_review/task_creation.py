@@ -47,7 +47,7 @@ def _lock_submission(db, run_id):
 
 
 def create_upload_task(db: Session, run_id: str, user: User, *, customer_no=None, customer_name_zh=None,
-                       customer_name_en=None, association_confirmation_required=True) -> models.ReviewTask:
+                       customer_name_en=None, association_confirmation_required=True, review_config=None) -> models.ReviewTask:
     """Save a real task identity with accepted originals, before any parsing.
 
     Empty strings represent unknown text in the existing non-null columns;
@@ -75,6 +75,9 @@ def create_upload_task(db: Session, run_id: str, user: User, *, customer_no=None
         task.customer_name_en = customer_name_en
         task.borrower = customer_name_en or ''
         task.association_confirmation_required = bool(association_confirmation_required)
+        if review_config:
+            from .review_configuration import store_config
+            store_config(task, review_config)
         db.add(models.ParsingTaskSubmission(run_id=run_id, task=task))
         db.flush()
     return task
@@ -133,6 +136,10 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
     task.customer_name_zh = payload.customer_name_zh if has_case_identity else None
     task.customer_name_en = payload.customer_name_en if has_case_identity else None
     task.association_confirmation_required = bool(payload.association_confirmation_required)
+    from .review_configuration import freeze_config, store_config, is_guarantee
+    if not (task.association_data or {}).get('_review_config'):
+        if payload.rule_set_id != 'disbursement' or payload.assistant_fill_enabled or payload.privacy_enabled:
+            store_config(task, freeze_config(db, payload.rule_set_id, payload.assistant_fill_enabled, payload.privacy_enabled))
     task.borrower = payload.customer_name_en if has_case_identity else payload.borrower
     task.drawdown_currency = payload.drawdown_currency
     task.drawdown_amount = payload.drawdown_amount
@@ -156,7 +163,8 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
         )
     from ..parsing.facility import attach_facility_context, task_facility_request
     try:
-        attach_facility_context(task.documents,
+        if not is_guarantee(task):
+            attach_facility_context(task.documents,
             payload.facility_selection.model_dump() if payload.facility_selection else None,user.id,
             task_facility_request(task))
     except ValueError as exc:
@@ -191,7 +199,7 @@ def create_task(db: Session, payload: TaskCreate, user: User) -> models.ReviewTa
             "message": "当前数据库写入后金额精度发生变化，任务未保存；请配置支持精确金额的数据库及驱动后重试。",
         })
 
-    if settings.BUSINESS_EXECUTION_MODE == 'postgres' and task.association_confirmation_required:
+    if settings.BUSINESS_EXECUTION_MODE == 'postgres' and task.association_confirmation_required and not is_guarantee(task):
         from .execution import enqueue_association
         enqueue_association(db, task, user.id)
     elif settings.BUSINESS_EXECUTION_MODE == 'postgres':

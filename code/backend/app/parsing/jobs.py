@@ -98,9 +98,12 @@ def material_version(uploads):
     return hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
-def submit(uploads,owner_id,*,create_task=False,upload_id=None,task_input=None):
+def submit(uploads,owner_id,*,create_task=False,upload_id=None,task_input=None,review_config=None):
     """Return only after acceptance and queue insertion commit together."""
     manifest=upload_manifest(uploads)
+    if review_config:
+        for item in manifest:
+            item['review_config'] = deepcopy(review_config)
     batch_ids={Path(item['pdf_url']).parts[1] for item in manifest}
     if upload_id is not None:
         _validate_run_id(upload_id)
@@ -114,10 +117,12 @@ def submit(uploads,owner_id,*,create_task=False,upload_id=None,task_input=None):
                 from ..business_review.task_creation import create_upload_task
                 task=create_upload_task(db,run_id,db.get(User,owner_id),**(task_input or {}))
             request=_service().accept_execution(db,owner_id=owner_id,stage='parse',batch_id=batch,
-                input_version=material_version(manifest),execution_id=run_id,
+                input_version=(hashlib.sha256((material_version(manifest)+json.dumps(review_config,sort_keys=True)).encode()).hexdigest()
+                               if review_config else material_version(manifest)),execution_id=run_id,
                 task_id=task.id if task is not None else None,
                 payload={'uploads':manifest,'create_task':bool(create_task),
-                         'filenames':[item['filename'] for item in manifest]})
+                         'filenames':[item['filename'] for item in manifest],
+                         **({'review_config':deepcopy(review_config)} if review_config else {})})
             if bool(request.payload.get('create_task')) != bool(create_task):
                 raise ValueError('UPLOAD_PURPOSE_CHANGED')
             accepted_id=request.id
@@ -215,9 +220,11 @@ def _execute(execution):
             completed=event.get('completed_groups',0) if groups is not None else completed,
             active=active,last_completed=last_completed)
 
-    pipeline=ParsingPipeline(progress=progress)
+    pipeline=ParsingPipeline(progress=progress,review_definition=(payload.get('review_config') or {}).get('definition'))
     try:
         result=pipeline.parse(uploads,run_id=execution['id'])
+        if payload.get('review_config'):
+            result['review_config']=deepcopy(payload['review_config'])
         result['parse_run_id']=execution['id']
         report_progress('parsing_save','正在保存识别结果',total=total,completed=completed,active=[],last_completed=last_completed)
         return result
@@ -359,6 +366,8 @@ def verified_document(document,owner_id,*,db=None,receipt_cache=None):
             evidence_selection=evidence if selected_source is not None else None)
     fields["_parsing"]=dict(run_id=run["id"],source_sha256=original["source_sha256"],schema_version=original["schema_version"],
         fields=audit,unresolved_required=unresolved,unresolved_fields=pending,document_errors=original.get("issues",[]))
+    if original.get('review_definition'):
+        fields['_parsing']['review_definition']=deepcopy(original['review_definition'])
     from .original_text_context import original_text_context
     fields['_parsing']['source_context'] = original_text_context(
         original['source_sha256'], original.get('ocr_text_pages') or [], original.get('page_count'))

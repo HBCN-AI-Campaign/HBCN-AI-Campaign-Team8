@@ -1,4 +1,4 @@
-"""Literal OCR geometry carried by existing blocks, never estimated from text width."""
+"""Literal OCR/native-PDF geometry, never estimated from text width."""
 from copy import deepcopy
 import math
 import unicodedata
@@ -118,10 +118,11 @@ def locate_quote(sources, quote, page, selector=None):
     matches = {}
     for source in sources:
         if (source.get('page') != page or source.get('text_origin') == 'model_transcription'
-                or source.get('method') not in {'textin_sdk', 'textin_sdk_region'}):
+                or source.get('method') not in {'textin_sdk', 'textin_sdk_region', 'pdf_text'}):
             continue
         geometry = source.get('source_geometry') or {}
-        if geometry.get('version') != 'textin-geometry/1':
+        expected = 'native-pdf-geometry/1' if source.get('method') == 'pdf_text' else 'textin-geometry/1'
+        if geometry.get('version') != expected:
             continue
         identity = {key: source.get(key) for key in ('block_id',)}
         identity['element_id'] = geometry.get('element_id')

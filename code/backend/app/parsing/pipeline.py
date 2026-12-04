@@ -20,6 +20,7 @@ from .normalization import compact, equivalent, field_equivalent, identifier_sou
 from .preprocess import prepare
 from .providers import OpenAICompatibleVisionProvider, RoutedOcrProvider
 from .registry import FIELDS, SCHEMA_VERSION, TYPE_LABELS, guess_type
+from .review_registry import scoped_pipeline, scoped_result, definition_version
 from .regional import crop_page,remap_blocks,upscale_page
 from .visual_correction import correction_crop,validate_transcription
 from .structured import extract_structures
@@ -1025,6 +1026,9 @@ def field_resolution_definitions(type_code):
     catalog=rule_field_catalog(type_code)
     definitions={d['rule_field']:dict(d,key=d['rule_field']) for d in catalog}
     definitions.update({d['key']:deepcopy(d) for d in FIELDS.get(type_code,[])})
+    from .review_registry import SYSTEM_FIELDS
+    for key in SYSTEM_FIELDS:
+        definitions.pop(key, None)
     if type_code=='DRAWDOWN_INSTRUCTION':
         definitions['interest_rate']['semantic_revision']='selection-group-mark-meaning-and-literal-source-20261113-v8'
         definitions['facility']['semantic_revision']='facility-name-with-qualifiers-20261111'
@@ -1321,6 +1325,7 @@ def resolve_parse_fields(result, runner=None, *, progress=None, field_keys=None,
     return base
 
 
+@scoped_result
 def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
                                  force_field_keys=None, allow_visual=True):
     """Resolve pending fixed fields through the shared SDK adapter, without DB writes.
@@ -1394,6 +1399,7 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
             errors.append({'doc_code':document['doc_code'],'code':'FIELD_SOURCE_CONTEXT_UNAVAILABLE',
                            'exception_type':type(exc).__name__})
         request_document=deepcopy(document)
+        request_document.pop('review_definition',None)
         request_document=without_character_geometry(request_document)
         from .source_geometry import cell_source_catalog
         request_document['ocr_cell_sources']=cell_source_catalog(document)
@@ -1410,7 +1416,7 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
                 else f for f in request_document.get('fields') or []]
         bases={identity:_field_resolution_basis(document,field,definition)
                for identity,(field,definition) in pending.items()}
-        payload={**{k:output[k] for k in ('task_id','task_version') if k in output},
+        payload={**{k:output[k] for k in ('task_id','task_version','privacy_enabled','rule_set_id') if k in output},
                  'parse_run_id':output.get('parse_run_id'),
                  'source_scope':{'doc_code':document['doc_code'],'source_sha256':document.get('source_sha256')},
                  'field_source_context':source_context,
@@ -1525,6 +1531,7 @@ def _resolve_parse_fields_serial(result, runner=None, *, field_keys=None,
     return output
 
 
+@scoped_result
 def refresh_parse_result(result, *, resolve_with_ai=False, runner=None):
     """Return an offline decision-refresh DTO for an existing parse receipt.
 
@@ -1597,7 +1604,8 @@ def extract_pixel_candidates(semantic,views,tcode,specs,ocr_pages):
 
 
 class ParsingPipeline:
-    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None):
+    def __init__(self,cfg:ParserSettings|None=None,ocr=None,semantic=None,progress=None,business_runner=None,review_definition=None):
+        self.review_definition=deepcopy(review_definition)
         self.cfg=cfg or get_settings()
         self.ocr=ocr or RoutedOcrProvider(self.cfg)
         self.semantic=semantic or OpenAICompatibleVisionProvider(self.cfg)
@@ -1831,13 +1839,15 @@ class ParsingPipeline:
                 break
         return attempts
 
+    @scoped_pipeline
     def parse_document(self,path:Path,filename:str,pdf_url:str|None=None,*,type_code=None):
         start=time.monotonic()
         self._page_timings=[]
         pages=prepare(path,self.cfg)
         ocr_cache=ResultCache(root_dir=self.cfg.result_cache_dir or None)
         digest=file_digest(path)
-        cached=ocr_cache.load_ocr_pages(digest,len(pages))
+        cached=ocr_cache.load_source_pages(digest,pages,self.cfg.ocr_provider,
+            explicit_legacy=self._cached_ocr_only)
         if self._cached_ocr_only and cached is None:
             raise ParseError('OCR_CACHE_REQUIRED_MISSING_OR_INCOMPLETE')
         if cached:
@@ -1880,14 +1890,17 @@ class ParsingPipeline:
         if not cached and all(p.blocks and not p.errors for p in pages):
             try:
                 ocr_cache.store_ocr_pages(dict(schema='normalized-ocr-pages/1',source_sha256=digest,
+                    source_version='normalized-ocr-pages/1:'+self.cfg.ocr_provider+':source-v1',
                     page_map={str(p.number):p.number for p in pages},pages=[dict(number=p.number,
-                    width=p.width,height=p.height,blocks=[asdict(b) for b in p.blocks],errors=[],
+                    width=p.width,height=p.height,image_sha256=hashlib.sha256(p.image).hexdigest(),
+                    blocks=[asdict(b) for b in p.blocks],errors=[],
                     inline_objects=[asdict(b) for b in p.inline_objects],
                     inline_object_warnings=p.inline_object_warnings) for p in pages]),
                     provenance={'kind':'pipeline_ocr_or_native','ocr_provider':self.cfg.ocr_provider})
             except (OSError,ValueError):pass
         self._ocr_cache_audit=dict(reused=bool(cached),source_sha256=digest,page_count=len(pages),
-            **({'cache_sha256':cached['cache_sha256'],'provenance':cached['provenance']} if cached else {}))
+            **({'cache_sha256':cached['cache_sha256'],'provenance':cached['provenance'],
+                'compatibility':cached['compatibility']} if cached else {}))
         # Retain the original text before regional/model work. Later task chat
         # must also be able to read clauses that no extracted field referenced.
         ocr_text_pages=[dict(page=page.number,text='\n'.join(block.text for block in page.blocks),
@@ -2113,6 +2126,7 @@ class ParsingPipeline:
             schema_version=SCHEMA_VERSION,page_count=0,page_diagnostics=[],
             parse_error={'code':code,'exception_type':type(exc).__name__})
 
+    @scoped_pipeline
     def _parse_upload(self,item,run_id):
         cache=ResultCache(self.cfg.result_cache_enabled,self.cfg.result_cache_dir or None)
         digest=None
@@ -2121,7 +2135,7 @@ class ParsingPipeline:
             path=Path(item['path'])
             digest=file_digest(path)
             from .rule_fields import RULE_FIELD_SCHEMA_VERSION
-            cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
+            cache_version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION+definition_version(self.review_definition),
                 item.get('type_code') or guess_type(item['filename']))
             options=item.get('parsing_options') or {}
             self._cached_ocr_only=bool(options.get('require_cached_ocr'))
@@ -2175,7 +2189,7 @@ class ParsingPipeline:
                         for field in document.get('fields') or [])
             if updated:
                 from .rule_fields import RULE_FIELD_SCHEMA_VERSION
-                version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION,
+                version=context_version(self.cfg,SCHEMA_VERSION+':'+RULE_FIELD_SCHEMA_VERSION+definition_version(self.review_definition),
                     item.get('type_code') or guess_type(item['filename']))
                 cached=deepcopy(document)
                 origin=cached.pop('cache',{}).get('from_run_id')
@@ -2187,6 +2201,7 @@ class ParsingPipeline:
             document.setdefault('cleanup_diagnostics',[]).append(
                 dict(code='CACHED_VISUAL_REFRESH_FAILED',exception_type=type(exc).__name__))
 
+    @scoped_pipeline
     def parse(self,uploads:list[dict],run_id=None):
         for item in uploads:
             if (item.get('parsing_options') or {}).get('require_cached_ocr'):
@@ -2208,7 +2223,7 @@ class ParsingPipeline:
                 child=None
                 try:
                     child=ParsingPipeline(self.cfg.model_copy(deep=True),progress=emit,
-                                          business_runner=self.business_runner)
+                                          business_runner=self.business_runner,review_definition=self.review_definition)
                     identity=(item.get('source_sha256') or str(Path(item['path']).resolve()),
                               item.get('type_code') or guess_type(item['filename']))
                     with cache_locks[identity]:
@@ -2252,10 +2267,14 @@ class ParsingPipeline:
             type_seq[doc["type_code"]]+=1
             doc["doc_code"]=f"{doc['type_code']}-{type_seq[doc['type_code']]:02d}"
             from .classification import routing_metadata
+            if self.review_definition:
+                doc['review_definition'] = deepcopy(self.review_definition)
             doc['classification']=routing_metadata(item, doc)
             self._refresh_cached_upload_visual(item,doc)
         self.progress(stage='field_resolution',total_documents=len(uploads),completed_documents=len(documents))
-        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id},runner=self.business_runner,
+        review_config=(uploads[0].get('review_config') or {}) if uploads else {}
+        resolved=resolve_parse_fields({'documents':documents,'parse_run_id':run_id,
+                                      **{k:review_config[k] for k in ('privacy_enabled','rule_set_id') if k in review_config}},runner=self.business_runner,
                                       progress=self.progress)
         documents=resolved['documents']
         def find(tcode,key):

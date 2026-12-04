@@ -112,7 +112,7 @@ def _business_instructions(operation: str) -> str:
             "value_origin='ai', verification_status in verified/needs_review/missing/conflict/unreadable, "
             "confidence as a number or null, reason, reminder, evidence_refs. "
             "evidence_refs must be an array of objects, never string citation ids: "
-            "[{doc_code: the input item's document code, page: real page number or null, "
+            "[{doc_code: the actual authorized source document code, page: real page number or null, "
             "text: a verbatim source excerpt, bbox: actual coordinates or null}]. "
             "When documents[].ocr_cell_sources is supplied, use its actual page/block_id/element_id/cell_id "
             "in evidence_refs for the cell you actually cite, especially for repeated amounts or names. "
@@ -120,7 +120,10 @@ def _business_instructions(operation: str) -> str:
             "Quote that cell's literal OCR text; optional text_range is a zero-based [start,end) range in that raw cell text. "
             "Never invent source IDs or copy an OCR cell identity onto a different visual transcription. "
             "Keep real page/text/BBox without inventing them; missing BBox does not prevent a value. "
-            "Use only references belonging to this item's doc_code. Empty references are allowed when unavailable; "
+            "Ordinary field items may cite only their own doc_code. For an aggregate item that explicitly declares "
+            "allowed_document_codes, references may span those codes only where they also occur in payload.documents; "
+            "each reference must identify its actual source doc_code, never the aggregate item's placeholder. "
+            "Empty references are allowed when unavailable; "
             "explain the gap separately, without withholding an otherwise supported working value. "
             "Do not invent values or evidence. Keep decimal amounts as exact strings, dates as YYYY-MM-DD "
             "after interpreting the actual document context, and account/identifier values as strings preserving every digit. "
@@ -464,7 +467,13 @@ def _normalize(operation: str, payload: dict[str, Any], result: dict[str, Any], 
             candidate["id"] = item_id
             if operation == "field_resolution":
                 doc_code = original.get("doc_code") or item_id.rsplit(":", 1)[0]
-                if any(ref.get("doc_code", doc_code) != doc_code for ref in candidate["evidence_refs"]):
+                allowed = {doc_code}
+                if isinstance(original.get('allowed_document_codes'), list):
+                    authorized = {doc.get('doc_code') for doc in payload.get('documents', [])
+                                  if isinstance(doc, dict) and isinstance(doc.get('doc_code'), str)}
+                    allowed = {code for code in original['allowed_document_codes']
+                               if isinstance(code, str)} & authorized
+                if any(ref.get("doc_code", doc_code) not in allowed for ref in candidate["evidence_refs"]):
                     raise ValueError("wrong_document_reference")
                 candidate["value_origin"] = "ai"
                 # Never accept a float for a monetary field: precision is already lost.
@@ -523,6 +532,15 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
     trace: list[dict[str, Any]] = []
     request_id = uuid4().hex
     answer: str | None = None
+    from .privacy.projection import Projection, enabled as privacy_enabled
+    privacy = None
+    if privacy_enabled(payload):
+        from .privacy.projection import save_projection
+        task_info = payload.get('task') or {}
+        privacy = Projection(payload.get('task_id') or task_info.get('task_code') or 'review').collect(payload)
+        save_projection(request_id, privacy)
+        trace.append({'operation': operation, 'runtime_event': 'privacy_projection', **privacy.receipt})
+    transmitted_payload = privacy.project(payload) if privacy else payload
     try:
         knowledge = None
         if operation == 'rule_review' and payload.get('review_knowledge') is not None:
@@ -546,7 +564,8 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
                     "instructions": _business_instructions(operation),
                     "conversation": [],
                     "evidence": [],
-                    "business_payload": payload,
+                    "business_payload": transmitted_payload,
+                    **({'privacy': {'scope': privacy.scope, 'values': privacy.values}} if privacy else {}),
                     **({'knowledge': knowledge} if knowledge is not None else {}),
                 },
                 timeout=httpx.Timeout(None, connect=5.0, write=10.0, pool=10.0),
@@ -579,6 +598,8 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
                     event = json.loads(line[5:].strip())
                 except json.JSONDecodeError:
                     continue
+                if privacy:
+                    event = privacy.transform(event, restore=True)
                 warning_trace = _safe_runtime_warning(event)
                 if warning_trace:
                     trace.append(warning_trace)
@@ -587,11 +608,13 @@ async def run_business_analysis_async(operation: str, payload: dict[str, Any], *
                 if event.get("event") == "assistant_result":
                     structured = event.get("structured")
                     if isinstance(structured, dict):
+                        if privacy:
+                            structured = privacy.transform(structured, restore=True)
                         return _normalize(operation, payload, structured, trace, request_id=request_id)
                     answer = event.get("answer") if isinstance(event.get("answer"), str) else None
             if not answer:
                 return dict(_error_result("OpenCode runtime returned no structured result"), model_trace=trace)
-            return _normalize(operation, payload, _parse_json_answer(answer), trace, request_id=request_id)
+            return _normalize(operation, payload, _parse_json_answer(privacy.transform(answer, restore=True) if privacy else answer), trace, request_id=request_id)
     except json.JSONDecodeError as exc:
         if answer is not None:
             trace.append(_safe_json_failure(answer, exc))

@@ -72,6 +72,7 @@ export function KnowledgeSource({source,onClose}:{source:RagSource;onClose:()=>v
 
 export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQueryShared}:{open:boolean;inline?:boolean;onClose:()=>void;sharedAvailable?:boolean;onQueryShared?:()=>void}){
  const [library,setLibrary]=useState('personal')
+ const sharedReadOnly=import.meta.env.VITE_SHARED_KNOWLEDGE_READ_ONLY==='true'
  const role=useAuthStore(state=>state.role)
  const userId=useAuthStore(state=>state.userId)
  const {docs,loaded,loading,loadError,lastSynced,actionError,selected,setSelected,receiptDocument,uploadNotice,uploading,busy,pending,refresh,upload,mutate}=useKnowledgeDocuments(open&&library==='personal')
@@ -94,7 +95,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const [submitNotice,setSubmitNotice]=useState('')
  const workflowRequest=useRef(0)
  async function refreshWorkflow(){
-   if(!open)return
+   if(!open||sharedReadOnly)return
    const request=++workflowRequest.current
    setWorkflowLoading(true);setWorkflowError('')
    try{
@@ -119,11 +120,12 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const visible=docs.filter(doc=>(scope==='all'||doc.scope===scope)&&`${nameOf(doc)} ${doc.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())&&(status==='all'||status==='ready'&&searchableDocument(doc)||status==='processing'&&processing(doc)||status==='failed'&&doc.state==='failed'||status==='other'&&!processing(doc)&&!searchableDocument(doc)))
  const openSource=(doc:RagDocument)=>setSource({document_id:doc.id,document_name:nameOf(doc)})
  const filtered=Boolean(query.trim())||scope!=='all'||status!=='all'
- const canApply=role==='operator'||role==='reviewer'
+ const canApply=!sharedReadOnly&&(role==='operator'||role==='reviewer')
  const submissionFor=(doc:RagDocument)=>mySubmissions.find(item=>item.personal_document_id===doc.id)
  const applicationLabels:Record<string,string>={pending:'待审批',publishing:'发布中',published:'已加入公共库',rejected:'重新申请'}
  const applicationLabel=(doc:RagDocument)=>applicationLabels[submissionFor(doc)?.status||'']||'申请加入公共知识库'
  const applyPublic=async(doc:RagDocument)=>{
+   if(sharedReadOnly)return
    setWorkflowBusy(doc.id);setWorkflowError('');setSubmitNotice('')
    try{const result=await ragApi.submitPublic(doc.id);setMySubmissions(rows=>[result,...rows.filter(row=>row.personal_document_id!==doc.id)]);setSubmitNotice('资料已提交给 Checker 审批，批准并完成入库前不会进入公共知识库。')}
    catch(cause){setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}
@@ -133,7 +135,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
  const deletePersonalButton=(doc:RagDocument)=><Popconfirm key="delete" title="删除这份个人资料？" description={deletionDescription} okText="删除" cancelText="取消" onConfirm={()=>mutate(()=>ragApi.deleteDocument(doc))}>
    <Button danger size="small" disabled={busy||!doc.sha256}>删除</Button>
  </Popconfirm>
- const deleteSharedButton=(doc:PublicRagDocument)=>role==='reviewer'?<Popconfirm key="delete" title="删除这份公共资料？" description={deletionDescription} okText="删除" cancelText="取消" onConfirm={async()=>{
+ const deleteSharedButton=(doc:PublicRagDocument)=>!sharedReadOnly&&role==='reviewer'?<Popconfirm key="delete" title="删除这份公共资料？" description={deletionDescription} okText="删除" cancelText="取消" onConfirm={async()=>{
    setWorkflowBusy(doc.document_id);setWorkflowError('')
    try{await ragApi.deleteSharedDocument(doc);publicLibrary.remove(doc.document_id);setSubmitNotice('公共资料已删除；已有审核和引用保留，案件需显式重审。')}
    catch(cause){setWorkflowError(failure(cause));await publicLibrary.refresh()}
@@ -153,11 +155,11 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
    <Drawer inline={inline} className={showDetail?'hy-knowledge-detail':'hy-knowledge-drawer'} title={showDetail?<Space><Button type="text" aria-label="返回文件列表" icon={<ArrowLeftOutlined/>} onClick={()=>setSelected(null)}/>个人文件详情</Space>:'知识库'} width="min(520px, 100vw)" open={open} onClose={onClose}>
      {!showDetail&&<Tabs activeKey={library} onChange={value=>{setLibrary(value);setSelected(null);setUploadOpen(false)}} items={[
        {key:'personal',label:'个人知识库'},{key:'shared',label:'公共知识库'},
-       ...(role==='reviewer'?[{key:'approvals',label:<Badge count={submissions.filter(item=>item.status==='pending').length} offset={[8,-2]}>待审批</Badge>}]:[]),
+       ...(!sharedReadOnly&&role==='reviewer'?[{key:'approvals',label:<Badge count={submissions.filter(item=>item.status==='pending').length} offset={[8,-2]}>待审批</Badge>}]:[]),
      ]}/>}
      {workflowError&&<Alert type="error" showIcon message={workflowError} action={<Button size="small" onClick={()=>void refreshWorkflow()}>重试</Button>}/>}
      {submitNotice&&<Alert type="success" showIcon closable message={submitNotice} onClose={()=>setSubmitNotice('')}/>}
-     {library==='approvals'?<section className="kl-public-approvals">
+     {!sharedReadOnly&&library==='approvals'?<section className="kl-public-approvals">
        <div className="kl-search"><strong>公共资料申请</strong><Button aria-label="刷新待审批" icon={<ReloadOutlined/>} loading={workflowLoading} onClick={()=>void refreshWorkflow()}>刷新</Button></div>
        <p className="hy-muted">批准后，原件复制到公共知识库；公共入库完成前不会发布。</p>
        <List loading={workflowLoading} dataSource={submissions} locale={{emptyText:<Empty description="当前没有待审批申请"/>}} renderItem={item=><List.Item actions={[
@@ -167,6 +169,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        ]}><List.Item.Meta avatar={<FileTextOutlined className="kl-file-icon"/>} title={item.title} description={<><span>{ragScopeOptions.find(option=>option.value===item.scope)?.label||item.scope}</span><Tag color="gold">待审批</Tag><div>SHA-256：{item.content_sha256}</div><div>申请人编号：{item.applicant_id}</div></>}/></List.Item>}/>
      </section>:library==='shared'?<section className="kl-shared-library">
        <h3>团队公共资料</h3>
+       {sharedReadOnly&&<Alert type="info" showIcon message="本地验证连接为只读，可检索和查看原文"/>}
        {canApply&&<><Button onClick={()=>{setLibrary('personal');setSelected(null)}}>申请加入公共知识库</Button><p className="hy-muted">从个人知识库选择已入库文件提交，Checker 批准后发布。</p></>}
        <p>行内制度、业务规则等团队资料可通过助手检索。提出具体问题后，查看答复中的参考依据及原文。</p>
        <Badge status={sharedAvailable===true?'success':sharedAvailable===false?'warning':'default'} text={sharedAvailable===true?'公共知识库已连接':sharedAvailable===false?'公共知识库暂不可用':'公共知识库连接状态待确认'}/>
@@ -179,7 +182,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        {onQueryShared ? <Button type="primary" onClick={onQueryShared}>向助手查询公共资料</Button>
          : <p className="hy-muted">公共资料请在关联任务或协作会话中查询。</p>}
      </section>:<>
-     {!selected&&<p className="kl-library-description">管理你上传的个人资料。可在文件旁申请加入公共知识库，由 Checker 审批发布。</p>}
+     {!selected&&<p className="kl-library-description">管理你上传的个人资料。{!sharedReadOnly&&'可在文件旁申请加入公共知识库，由 Checker 审批发布。'}</p>}
      {loadError&&<Alert type="error" message={loadError} action={<Button size="small" loading={loading} onClick={()=>void refresh()}>重新加载</Button>}/>}
      {actionError&&<Alert type="error" message={actionError} description="操作结果以同步后的服务状态为准；未自动重复执行。"/>}
      {!uploadOpen&&uploadFeedback}
@@ -197,7 +200,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
        {detail.error&&<Alert type="error" message={detail.error}/>}
        {detail.state==='failed'&&!detail.error&&<Alert type="error" message="服务返回入库失败，但未提供具体原因。"/>}
        {needsQualityCheck(detail)&&<Alert type="warning" message={qualityReminder} description="检索内容可供参考，涉及原件图像或文字识别差异时请核对原文。"/>}
-       {(role==='operator'||role==='reviewer')&&<div className="kl-public-submit">
+       {canApply&&<div className="kl-public-submit">
          {currentSubmission?.status==='pending'&&<Alert type="info" message="已提交公共库审批，等待 Checker 处理。"/>}
          {currentSubmission?.status==='publishing'&&<Alert type="info" message="Checker 正在发布，公共资料入库完成后才会开放检索。"/>}
          {currentSubmission?.status==='published'&&<Alert type="success" message="已发布到公共知识库。"/>}
@@ -228,7 +231,7 @@ export function KnowledgeLibrary({open,inline=false,onClose,sharedAvailable,onQu
      <Upload.Dragger disabled={uploading} showUploadList={false} beforeUpload={file=>{void upload(file,uploadScope);return false}}><p><UploadOutlined/></p><p>{uploading?'正在上传，请稍候…':'点击选择文件，或拖入文件'}</p><p className="hy-muted">资料保存到个人知识库 · 单个文件不超过 50 MB</p></Upload.Dragger>
      <p className="kl-footnote">上传接收后由后台解析和建立索引，只有状态为「可检索」时才能参与问答。当前服务未提供取消入库接口。</p>
    </Modal>
-   <Modal open={Boolean(rejecting)} title="退回公共资料申请" okText="确认退回" cancelText="取消" okButtonProps={{disabled:!rejectReason.trim(),loading:Boolean(workflowBusy)}} onCancel={()=>setRejecting(null)} onOk={async()=>{if(!rejecting||!rejectReason.trim())return;setWorkflowBusy(rejecting.submission_id);setWorkflowError('');try{await ragApi.rejectPublic(rejecting.submission_id,rejectReason.trim());setRejecting(null);setSubmissions(rows=>rows.filter(row=>row.submission_id!==rejecting.submission_id));await refreshWorkflow()}catch(cause){await refreshWorkflow();setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}}}><Input.TextArea rows={4} maxLength={1000} value={rejectReason} onChange={event=>setRejectReason(event.target.value)} placeholder="说明退回原因"/></Modal>
+   <Modal open={!sharedReadOnly&&Boolean(rejecting)} title="退回公共资料申请" okText="确认退回" cancelText="取消" okButtonProps={{disabled:!rejectReason.trim(),loading:Boolean(workflowBusy)}} onCancel={()=>setRejecting(null)} onOk={async()=>{if(!rejecting||!rejectReason.trim())return;setWorkflowBusy(rejecting.submission_id);setWorkflowError('');try{await ragApi.rejectPublic(rejecting.submission_id,rejectReason.trim());setRejecting(null);setSubmissions(rows=>rows.filter(row=>row.submission_id!==rejecting.submission_id));await refreshWorkflow()}catch(cause){await refreshWorkflow();setWorkflowError(failure(cause))}finally{setWorkflowBusy('')}}}><Input.TextArea rows={4} maxLength={1000} value={rejectReason} onChange={event=>setRejectReason(event.target.value)} placeholder="说明退回原因"/></Modal>
    {source&&<KnowledgeSource source={source} onClose={()=>setSource(null)}/>}
  </>
 }

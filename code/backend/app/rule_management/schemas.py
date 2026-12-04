@@ -34,3 +34,32 @@ class RuleEdit(BaseModel):
     importance: Literal["high", "medium", "low"]
     enabled: StrictBool
     reason: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=2000)] = ""
+
+
+class RuleCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rule_id: Key
+    rule_set_id: Key = "disbursement"
+    title: Annotated[Text, Field(max_length=300)]
+    description: Text
+    ai_prompt: Text
+    dependencies: list[Dependency] = Field(default_factory=list, max_length=128)
+    importance: Literal["high", "medium", "low"] = "medium"
+    enabled: StrictBool = True
+    operator: Literal["ai_review", "present", "equal", "minimum", "date_order", "blank", "minimum_ratio"] = "ai_review"
+    inputs: list[Key] = Field(default_factory=list, max_length=128)
+    applicability: dict | None = None
+
+
+class RuleSetCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Key
+    name: Annotated[Text, Field(max_length=200)]
+    business_stage: Literal["pre_loan", "disbursement", "post_loan", "other"] = "other"
+    enabled: StrictBool = True
+    definition: dict = Field(default_factory=lambda: {"document_types": [], "rules": [], "sources": []})
+
+
+class Team9Import(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rule_set_id: Literal["guarantee_corporate", "guarantee_personal"] | None = None
