@@ -1,3 +1,4 @@
+import {reviewAssistIdentity} from './model.js';
 import {crossFileEvidence,extractedValueEvidence} from './cross-file-evidence.js';
 import type {ChecklistRow,CrossFileCheck} from '@hsbc/contracts/review-checklist';
 import {crossFileHash,crossFileSemanticItem,applyCrossFileSemantic,crossFileSuppliedValues} from '../review/cross-file-semantics.js';
@@ -41,10 +42,10 @@ export class ReviewAnalysisService {
   private active=new Set<AbortController>();private stopping=false;private client?:AssistChat;
   constructor(readonly pool:Pool,readonly documents:Pick<DocumentService,'reviewBundle'|'translation'>,readonly config?:ReviewAssistConfig,client?:AssistChat,readonly reviews?:Pick<ReviewService,'crossFileContext'>){this.client=client??(config?new QwenClient(config.service,config.model,pool):undefined);}
   stop(){this.stopping=true;for(const c of this.active)c.abort();}
-  private modelVersion(){return this.config?reviewHash([this.config.model,this.config.modelRevision,ASSIST_PROMPT_VERSION]):null;}
+  private modelVersion(){return this.config?reviewHash([this.config.model,reviewAssistIdentity(this.config),ASSIST_PROMPT_VERSION]):null;}
   /** Guided checks use their own prompt version; unguided saved results remain valid. */
-  private crossFileModelVersion(guided=false){return this.config?reviewHash([this.config.model,this.config.modelRevision,guided?CROSS_FILE_GUIDED_PROMPT_VERSION:CROSS_FILE_PROMPT_VERSION]):null;}
-  private crossFileVersionFor(check:Pick<CrossFileCheck,'guidance'|'valueBasis'>){return check.valueBasis==='extracted'?(this.config?reviewHash([this.config.model,this.config.modelRevision,EXTRACTED_VALUE_PROMPT_VERSION]):null):this.crossFileModelVersion(Boolean(check.guidance?.length));}
+  private crossFileModelVersion(guided=false){return this.config?reviewHash([this.config.model,reviewAssistIdentity(this.config),guided?CROSS_FILE_GUIDED_PROMPT_VERSION:CROSS_FILE_PROMPT_VERSION]):null;}
+  private crossFileVersionFor(check:Pick<CrossFileCheck,'guidance'|'valueBasis'>){return check.valueBasis==='extracted'?(this.config?reviewHash([this.config.model,reviewAssistIdentity(this.config),EXTRACTED_VALUE_PROMPT_VERSION]):null):this.crossFileModelVersion(Boolean(check.guidance?.length));}
   private async authorize(db:PoolClient,actor:Actor,caseId:string,write=false){
     const c=await authorizeCase(db,actor,caseId,'evidence:read',write);
     if(write){if(!await hasGrant(db,actor.personId,'review:analyze',caseId))throw new AppError(403,'permission_denied');
@@ -158,7 +159,7 @@ export class ReviewAnalysisService {
         await db.query('INSERT INTO business.review_analysis_snapshots(job_id,body,body_hash) VALUES($1,$2,$3)',[id,JSON.stringify(frozen),reviewHash(frozen)]);
         await db.query("INSERT INTO business.work_items(id,owner_type,owner_id,kind,queue,max_attempts) VALUES($1,'Workflow',$2,'review_analysis','workflow',3)",[workId,id]);
         await db.query("INSERT INTO business.outbox(id,work_item_id,event_type,owner_id) VALUES($1,$2,'review_analysis_requested',$3)",[randomUUID(),workId,id]);
-        await audit(db,{actorId:actor.accountId,targetId:caseId,action:'review.cross_file_analysis_requested',details:{jobId:id,checkId:source.check.id,...(input.rerunOf?{rerunOf:input.rerunOf}:{})}});
+        await audit(db,{actorId:actor.accountId,targetId:caseId,action:'review.cross_file_analysis_requested',details:{jobId:id,...(this.config?.hostedIdentity?{modelIdentityKind:this.config.hostedIdentity.kind,modelProfileFingerprint:this.config.hostedIdentity.fingerprint,modelWeightRevision:this.config.hostedIdentity.weightRevision}:{}),checkId:source.check.id,...(input.rerunOf?{rerunOf:input.rerunOf}:{})}});
         return {id,reused:false};
       });
     });
@@ -232,7 +233,7 @@ export class ReviewAnalysisService {
         await db.query('INSERT INTO business.review_analysis_snapshots(job_id,body,body_hash) VALUES($1,$2,$3)',[id,JSON.stringify(frozen),reviewHash(frozen)]);
         await db.query("INSERT INTO business.work_items(id,owner_type,owner_id,kind,queue,max_attempts) VALUES($1,'Workflow',$2,'review_analysis','workflow',3)",[workId,id]);
         await db.query("INSERT INTO business.outbox(id,work_item_id,event_type,owner_id) VALUES($1,$2,'review_analysis_requested',$3)",[randomUUID(),workId,id]);
-        await audit(db,{actorId:actor.accountId,targetId:caseId,action:'review.analysis_requested',details:{jobId:id,kind,runCount:ids.length}});return {id,reused:false};
+        await audit(db,{actorId:actor.accountId,targetId:caseId,action:'review.analysis_requested',details:{jobId:id,kind,runCount:ids.length,...(this.config?.hostedIdentity?{modelIdentityKind:this.config.hostedIdentity.kind,modelProfileFingerprint:this.config.hostedIdentity.fingerprint,modelWeightRevision:this.config.hostedIdentity.weightRevision}:{})}});return {id,reused:false};
       });
     });
   }
