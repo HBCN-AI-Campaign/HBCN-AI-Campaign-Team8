@@ -7,6 +7,21 @@ from .verifications import effective_statuses
 from .review_configuration import scoped_task_review
 
 
+def field_resolution_definitions_for_task(task, document):
+    """Resolve allowed field keys against this task's frozen business definition."""
+    from ..parsing.pipeline import field_resolution_definitions
+    from ..parsing.review_registry import use_definition
+    from .review_configuration import read_config
+
+    config = read_config(task)
+    definition = config.get('definition')
+    if not definition:
+        definition = ((getattr(document, 'fields', None) or {}).get('_parsing') or {}).get('review_definition')
+    type_code = getattr(document.type_code, 'value', document.type_code)
+    with use_definition(definition):
+        return field_resolution_definitions(type_code)
+
+
 def recover_run(run_id, owner_id):
     # Parser module owns this offline DTO function (22a6aa4 and its prerequisites).
     from ..parsing.jobs import recover_redecide_run

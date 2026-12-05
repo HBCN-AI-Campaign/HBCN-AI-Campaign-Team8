@@ -512,8 +512,8 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
         if document_id is None or not field_keys:
             raise HTTPException(400, detail='仅整理字段时必须指定单据和至少一个字段')
         target = next(doc for doc in task.documents if doc.id == document_id)
-        from ..parsing.pipeline import field_resolution_definitions
-        definitions = field_resolution_definitions(getattr(target.type_code, 'value', target.type_code))
+        from ..business_review.parsing_refresh import field_resolution_definitions_for_task
+        definitions = field_resolution_definitions_for_task(task, target)
         selected = sorted(set(key.strip() for key in field_keys if key.strip()))
         if not selected or set(selected) - set(definitions):
             raise HTTPException(400, detail='所选字段不属于当前单据')

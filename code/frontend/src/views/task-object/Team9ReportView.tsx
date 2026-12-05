@@ -124,6 +124,8 @@ export default function Team9ReportView({ code, canWriteOperations, review, docu
             return <div key={group.key} className="team9-report-operation-group">
               <span>{group.label} · {group.findingIds.length} 项</span>
               <span className="team9-report-note">{saved ? `已记录${saved.needs_follow_up === null ? '' : saved.needs_follow_up ? '，需跟进' : '，无需跟进'}` : '未记录'}</span>
+              {saved?.response_text && <p>运营回复：{saved.response_text}</p>}
+              {saved?.needs_follow_up != null && <p>独立跟进：{saved.needs_follow_up ? '需要跟进' : '无需跟进'}{saved.follow_up_text ? ` · ${saved.follow_up_text}` : ''}</p>}
               {canWriteOperations && group.canRecord && <Button type="link" size="small" disabled={operationsLoading || !!operationsError} onClick={() => openOperation(group)}>记录本组</Button>}
               {!group.canRecord && <span className="team9-report-note">目标未明确，仅供查看</span>}
             </div>

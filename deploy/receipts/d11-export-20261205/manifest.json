@@ -1,0 +1,63 @@
+{
+  "schema": "codex-exact-file-overlay/1",
+  "created": "2026-12-05",
+  "line": "deep-preview",
+  "baseline_release": {
+    "sha": "a806ced9564b8daa9a7be5232cf47ab706b574e6",
+    "baseline_source": "publisher-confirmed a806ced9; D10/D11 and known-material grouping release"
+  },
+  "apply_policy": "For existing files, replace only when current SHA256 equals base_sha256. Add the new test only if absent. Stop on mismatch. This is independent from the already delivered demo-login delta.",
+  "files": [
+    {
+      "path": "code/backend/app/business_review/parsing_refresh.py",
+      "base_sha256": "FADC08B8409F2E60FDD44E5F15FA20C825D7BB82E01077DD15A9973B90DE1B2B",
+      "sha256": "B99F0F757B5D372FFC58C9CBA62BD471BD2A85F32B5CBEA7F08A4C073DDDAE47",
+      "bytes": 39891
+    },
+    {
+      "path": "code/backend/app/routers/tasks.py",
+      "base_sha256": "BE2FF7D688DF9D41BB6AA0CB5574F62C8D967C1D9A64B70E4D0B9F8C1B8C5FD4",
+      "sha256": "7146E5DC38C407CABC9A23DD4FAC61AD5C9C9BF6AEB4B285E092119E53949B72",
+      "bytes": 77669
+    },
+    {
+      "path": "code/backend/app/routers/supporting_export.py",
+      "base_sha256": "B755E6AC7943CB6F5A4363000067660627D67F7745B3301944A0CDB9C0B2FE08",
+      "sha256": "2A9A1C26AEB1A8BAC97E8D823517ED0F5451BA8823DAD6CC0E9A47CDB61EB98C",
+      "bytes": 3716
+    },
+    {
+      "path": "code/frontend/src/views/task-object/Team9ReportView.tsx",
+      "base_sha256": "2394126E7969578EA49A980F0A9EB5447A63C06542F0054D8B4398AC0973654B",
+      "sha256": "AFB719EBFEBAB328A9D060BF2CDA3646E6D675493D154C91790C084D93649452",
+      "bytes": 17349
+    },
+    {
+      "path": "code/frontend/tests/team9-report-operation-groups.test.tsx",
+      "base_sha256": "DF50A22532F4F83FD8E5939A67B3FD987C6FEA4256C2249BE5A1234CBEC28CBE",
+      "sha256": "D84222C1D3B155217822AEA78D772BD79ED28110B52C5EF633FA73C657136B87",
+      "bytes": 3359
+    },
+    {
+      "path": "code/backend/tests/test_task_frozen_field_allowlist.py",
+      "base_sha256": null,
+      "sha256": "374FA72608D0B681D797FE34E0463D53B2919776BA53493CCAF4F4F05E303C56",
+      "bytes": 1454
+    },
+    {
+      "path": "code/backend/tests/test_guarantee_export.py",
+      "base_sha256": "095DD12A41CDF6EE1F2DF15E3FBAA7DC31F9F432C94236B96B480E339B91F691",
+      "sha256": "148DD118E21EF1266A172E01E71BAA667F073480191686365268213507910A73",
+      "bytes": 3072
+    }
+  ],
+  "validation": {
+    "frontend": "team9-report-operation-groups.test.tsx — 2 passed (includes group-scoped saved reply display)",
+    "backend_py_compile": "passed for modified modules and new test",
+    "isolated_smokes": "task-frozen field allowlist passed; route→workbook operation dict shape and response/follow-up columns passed",
+    "pytest": "not runnable in local Python env (3.12 lacks openpyxl; 3.13 lacks pytest); manual isolated smoke used Python 3.13/openpyxl",
+    "full_build": "publisher to run once when combining D14/login and this independent delta",
+    "live_qa_retry": "not run; current service a806 does not contain these fixes",
+    "deployment": "not performed"
+  }
+}
