@@ -4,7 +4,7 @@ import subprocess,json,datetime,os
 
 def main():
  old='/opt/hbcn/light/native-releases/l09-bac610c7'
- new='/opt/hbcn/light/native-releases/l10-1d133cc7'
+ new='/opt/hbcn/light/native-releases/l10-c71ade02'
  node='/opt/hbcn/light/tooling/node-v24.22.1-linux-x64/bin/node'
  config=Path('/etc/hbcn/light/native.env')
  probe="""import pg from 'pg';const p=new pg.Pool({connectionString:process.env.P1_WORKER_DATABASE_URL,connectionTimeoutMillis:5000});try{const r=await p.query("select count(*)::int n from business.work_items where state in ('pending','running')");console.log(r.rows[0].n?'active':'idle')}catch(e){console.log('db_unavailable');process.exitCode=1}finally{await p.end()}"""
