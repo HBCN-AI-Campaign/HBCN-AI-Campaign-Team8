@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from app.business_review.completion_gate import blocking_reason
 from app.business_review.parse_quality_projection import build_source_checks, project_findings
+from app.business_review.service import unresolved_findings
 
 
 RULE_ID = 'OCR_PARSE_QUALITY_REVIEW'
@@ -38,6 +39,28 @@ def event_with_proof(doc=None):
                                  document_ids=[73], field_keys=['cgt_field_5'])
     return SimpleNamespace(run_id=69, action='resolve_fields_ai',
         detail={'cached_only': True, 'current_source_checks': checks})
+
+
+class EventQuery:
+    def __init__(self, event):
+        self.event = event
+
+    def filter_by(self, **_kwargs):
+        return self
+
+    def order_by(self, *_args):
+        return self
+
+    def all(self):
+        return [self.event]
+
+
+class EventDB:
+    def __init__(self, event):
+        self.event = event
+
+    def query(self, _model):
+        return EventQuery(self.event)
 
 
 def test_exact_current_source_check_satisfies_only_matching_parse_diagnostic():
@@ -114,4 +137,23 @@ def test_current_source_marker_does_not_bypass_independent_hard_gates():
         '原确定性失败与AI改判存在差异，须核实改判依据并留下处置记录')
     assert blocking_reason({**finding, 'automation_blocked': True}) == (
         '依赖字段尚未核验，须核实后重新审核')
+
+
+def test_archive_unresolved_projection_accepts_findings_snapshot_with_run_identity():
+    doc = document()
+    unresolved_business = {
+        'finding_id': 'business-unresolved', 'rule_id': 'CGT_BANK_38', 'tier': 'business_c1',
+        'status': 'needs_review', 'requires_resolution': True,
+    }
+    disabled_by_current_configuration = {
+        'finding_id': 'rule-now-disabled', 'rule_id': 'CGT_BANK_39', 'tier': 'business_c1',
+        'status': 'needs_review', 'requires_resolution': True,
+        'current_rule_configuration': {'enabled': False, 'applied': True},
+    }
+    archive_snapshot = SimpleNamespace(
+        id=69, findings=[*old_run().findings, unresolved_business, disabled_by_current_configuration])
+    task = SimpleNamespace(id=12, documents=[doc])
+    unresolved = unresolved_findings(archive_snapshot, db=EventDB(event_with_proof(doc)), task=task)
+    assert [item['finding_id'] for item in unresolved] == ['business-unresolved']
+    assert archive_snapshot.findings[0]['requires_resolution'] is True
 

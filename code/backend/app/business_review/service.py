@@ -803,7 +803,7 @@ def archive_review_task(
         raise ValueError('规则配置已变更，请先在审核页重审受影响项，再关闭归档')
     if initial_review_incomplete(run):
         raise ValueError('本版本AI初审尚未完整执行或存在技术失败，不能归档；请重试后再复核')
-    unresolved = unresolved_findings(SimpleNamespace(findings=findings), db=db, task=task)
+    unresolved = unresolved_findings(SimpleNamespace(id=run.id, findings=findings), db=db, task=task)
     if unresolved:
         ids = "、".join(item["finding_id"] for item in unresolved[:8])
         raise ValueError(f"仍有未处置的审核项，不能归档：{ids}")
