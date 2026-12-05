@@ -225,3 +225,9 @@ L09 后续真实终态：07董事变更egress_denied/privacy_sensitive_pattern�
 资源救急与错误归因补充：req-62日志明确 p1_request_error/db_connect_timeout/status500，poolWaiting0、错误耗时13434ms；不支持凭此改DTO。按用户经架构师授权启用 /var/lib/hbcn/deploy-emergency-swap-20261205（2GiB、0600、不写fstab、不重启服务）；当时available131MiB。后续PG15432 accepting、hsbc_light5连接/无锁等待，QA同一processing恢复200并逐件回读全200。只记时序恢复，不断言swap证明500根因。回收须待可用内存足够吸收实际swap占用后再swapoff，紧张时不强回收。
 
 00:26:09Z原生新9job已经全35页落盘且35条真实source复用，sourceVersion/geometry一致；所有当前材料仍无field artifact/source reader成品。七个终态分别：07 privacy_sensitive_pattern、02 document_processing_failed、RM invalid_output、05 truncated、03 execution_unknown/gateway_timeout、10 ner_canceled、01FOL invalid_output。04/06尚有有效租约，未切服务。05明确classify:content:v1响应incomplete/max_output_tokens、4096 reasoning token、0正文；源码classificationOnly固定4096而非env容量，原依赖者正在最小修复。RM/FOL完整短文本未通过校验，旧raw未保存，L10固定子码用于下一合法尝试；03 unknown禁止自动重放。07/02/10的document_classification_inputs均无快照，不造离线命中推断。
+
+截至00:36Z最后两件的业务进度仍无法重新确认：00:28:49Z最后成功DB快照为04/06有效租约，之后QA轻GET超时、发布者SSH多次banner失败。只确认最后已见页数全齐，不把心跳/旧lease当新进展；未执行取消、服务切换或重投。新增候选c71ade02f1dfa82ebf99f5dfc8e6c2c14efd5050已完成3定向测试/136入口构建，制品SHA5ad52aedeb73677c9a4129a5ab39c56d9bc85f5dfb2a78d67f8dbcc994752f85；包含分类容量取现有cloud配置、固定响应子码、固定lease/work错误诊断及hosted profile标识。此候选尚未上传激活，原运行仍bac610c7。
+
+SSH连接专项界定：本机未发现本任务remote-safe/remote-session/light-remote/upload helper残留；已有22端口连接属于其他应用/共享只读RAG会话，未动。一次使用既有配置目标的纯socket探针TCP立即建立但12秒未收到SSH banner，说明失败在SSH握手前，非已证明凭据/host-key错误；不扫其他端口、不终止他会话。当前无本任务可复用ControlMaster，因此仍不能用公网健康替代最后两个job真实状态。
+
+现存SSH owner定位为01a23767-04f1-7160-8fd5-bb10b30178d5（已归档），消息工具拒绝投递，未恢复旧会话。该进程shared_readonly_rag.py只开放RAG端口HTTP代理，无通用exec入口，不抢socket/不注入进程。现有连接归属保持不动；最后两任务的新状态仍不可得，候选未激活。
