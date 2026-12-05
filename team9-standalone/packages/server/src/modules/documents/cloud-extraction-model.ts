@@ -75,6 +75,18 @@ export function documentCloudBody(projection:PrivateIntakeProjection,config:Docu
     max_output_tokens:config.maxOutputTokens,text:{format:{type:'json_schema',name:protocol.schema==='document-extraction.docx.v1'?'document_extraction_docx_v1':protocol.schema==='document-extraction.v1'?'document_extraction_v1':'document_extraction_v2',strict:true,
       schema:boundedFieldSchema(protocol,required,pageRefs,nativeRefs)}}});
 }
+export function parseDocumentResponseContent(output:unknown,outputSchema:z.ZodType) {
+  const outputs=z.array(z.object({type:z.enum(['message','reasoning']),content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()})).safeParse(output);
+  if(!outputs.success)throw new ModelExecutionError('invalid_output',false,'azure_stream_protocol');
+  const content=outputs.data.filter(item=>item.type==='message').flatMap(item=>item.content??[]);
+  if(content.some(part=>part.type==='refusal'))return {refused:true as const};
+  if(content.length!==1||content[0]!.type!=='output_text'||!content[0]!.text)throw new ModelExecutionError('invalid_output',false,'azure_stream_protocol');
+  let decodedOutput:unknown;try{decodedOutput=JSON.parse(content[0]!.text);}catch{throw new ModelExecutionError('invalid_output',false,'azure_output_not_json');}
+  const checked=outputSchema.safeParse(decodedOutput);
+  if(!checked.success)throw new ModelExecutionError('invalid_output',false,'azure_output_schema');
+  return {refused:false as const,structured:checked.data};
+}
+
 export class AzureDocumentExtractionAdapter implements ModelAdapter {
   readonly version:string;readonly simulated=false;
   constructor(private readonly config:DocumentCloudConfig['cloud'],private readonly projection:PrivateIntakeProjection,
@@ -124,12 +136,9 @@ export class AzureDocumentExtractionAdapter implements ModelAdapter {
     const common={actualModel:data.model,actualProvider:this.config.policy.provider,providerRequestId:data.id,usage};
     if(data.status==='incomplete')return{...common,finishReason:'length'};
     if(data.status!=='completed')throw new ModelExecutionError('execution_unknown',false,'azure_response_not_completed');
-    const outputs=z.array(z.object({type:z.enum(['message','reasoning']),content:z.array(z.object({type:z.string(),text:z.string().optional()})).optional()})).safeParse(data.output);
-    if(!outputs.success)throw new ModelExecutionError('invalid_output');
-    const content=outputs.data.filter(item=>item.type==='message').flatMap(item=>item.content??[]);
-    if(content.some(part=>part.type==='refusal'))return{...common,finishReason:'refusal'};
-    if(content.length!==1||content[0]!.type!=='output_text'||!content[0]!.text)throw new ModelExecutionError('invalid_output');
-    let structured:unknown;try{structured=this.protocol.outputSchema.parse(JSON.parse(content[0]!.text));}catch{throw new ModelExecutionError('invalid_output');}
+    const parsed=parseDocumentResponseContent(data.output,this.protocol.outputSchema);
+    if(parsed.refused)return {...common,finishReason:'refusal'};
+    const structured=parsed.structured;
     return{...common,finishReason:'stop',structured};
   }
 }
