@@ -231,3 +231,5 @@ L09 后续真实终态：07董事变更egress_denied/privacy_sensitive_pattern�
 SSH连接专项界定：本机未发现本任务remote-safe/remote-session/light-remote/upload helper残留；已有22端口连接属于其他应用/共享只读RAG会话，未动。一次使用既有配置目标的纯socket探针TCP立即建立但12秒未收到SSH banner，说明失败在SSH握手前，非已证明凭据/host-key错误；不扫其他端口、不终止他会话。当前无本任务可复用ControlMaster，因此仍不能用公网健康替代最后两个job真实状态。
 
 现存SSH owner定位为01a23767-04f1-7160-8fd5-bb10b30178d5（已归档），消息工具拒绝投递，未恢复旧会话。该进程shared_readonly_rag.py只开放RAG端口HTTP代理，无通用exec入口，不抢socket/不注入进程。现有连接归属保持不动；最后两任务的新状态仍不可得，候选未激活。
+
+用户进一步授权检查云控制台/现成应急入口后，发布者只读核本机：无aliyun CLI与ECS SDK、无~/.aliyun或~/.alibabacloud profile；Tailscale安装但NoState/无tailnet和peer，不能提供通道。指定04infra资源仅SSH与业务API配置，无云AccessKey；原ECS实例ID为i-2zebcrgxyyrerxges5ec，与既有公网IP匹配。未把百炼key当ECS凭据，未广扫秘密。架构师负责已授权独立云控制台登录，发布者保持唯一服务器写者。
