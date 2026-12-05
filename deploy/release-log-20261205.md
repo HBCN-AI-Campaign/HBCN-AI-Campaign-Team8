@@ -221,3 +221,7 @@ L10 候选源码1d133cc71ea1633b19f7f9ebe6063ffcd0ac1221加入固定输出错误
 L09 后续真实终态：07董事变更egress_denied/privacy_sensitive_pattern，未发cloud；03决议classify:content:v1 ledger unknown/gateway_timeout，不能按未调用重试；01FOL随后invalid_output。其余原job继续。cloud1/min为本地策略默认，非上游配额；UTC当日cloud/private预留仅78462/426127 CNY micros，远未耗尽日50元。原worker配置启动时读取，无热更新；close会abort活动controller，因此不能用重启冒充无损drain。用户已授权在真实无在途窗口调12/min，预算/429退避保持，未用改时间戳或清账本绕过。
 
 约00:22Z QA processing GET req-62出现500并停止轮询，发布者SSH也遇banner超时，暂未取得真实栈；无native/NER重启，不根据静态200或连接失败猜根因，按原连接退避。最后可靠数据库现场00:20:57Z仍有一个有效work lease与5pending，worker心跳正常；后续状态须以恢复后的真实只读回执为准。
+
+资源救急与错误归因补充：req-62日志明确 p1_request_error/db_connect_timeout/status500，poolWaiting0、错误耗时13434ms；不支持凭此改DTO。按用户经架构师授权启用 /var/lib/hbcn/deploy-emergency-swap-20261205（2GiB、0600、不写fstab、不重启服务）；当时available131MiB。后续PG15432 accepting、hsbc_light5连接/无锁等待，QA同一processing恢复200并逐件回读全200。只记时序恢复，不断言swap证明500根因。回收须待可用内存足够吸收实际swap占用后再swapoff，紧张时不强回收。
+
+00:26:09Z原生新9job已经全35页落盘且35条真实source复用，sourceVersion/geometry一致；所有当前材料仍无field artifact/source reader成品。七个终态分别：07 privacy_sensitive_pattern、02 document_processing_failed、RM invalid_output、05 truncated、03 execution_unknown/gateway_timeout、10 ner_canceled、01FOL invalid_output。04/06尚有有效租约，未切服务。05明确classify:content:v1响应incomplete/max_output_tokens、4096 reasoning token、0正文；源码classificationOnly固定4096而非env容量，原依赖者正在最小修复。RM/FOL完整短文本未通过校验，旧raw未保存，L10固定子码用于下一合法尝试；03 unknown禁止自动重放。07/02/10的document_classification_inputs均无快照，不造离线命中推断。
