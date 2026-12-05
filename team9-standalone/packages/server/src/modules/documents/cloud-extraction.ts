@@ -108,8 +108,9 @@ async function runDocumentCloudPhase(run:DocumentCloudRun) {
   // Word files are read with the same output capacity and reasoning setting as the current PDF protocol. Without it a long
   // instrument timed out and a clause-heavy one was cut off, and the whole file was left without any field.
   const nativeOutput=native&&!!config.v2Output;
+  const classificationOutputLimit=config.cloud.maxOutputTokens;
   config=documentCloudExecutionConfig(config,v2||nativeOutput);
-  if(classificationOnly)config={...config,cloud:{...config.cloud,maxOutputTokens:4096}};
+  if(classificationOnly)config={...config,cloud:{...config.cloud,maxOutputTokens:classificationOutputLimit}};
   const outputIdentity=v2||nativeOutput?{version:'document-output.v1',maxOutputTokens:config.cloud.maxOutputTokens,reasoningEffort:config.cloud.reasoningEffort??null}:undefined;
   const version=native?DOCUMENT_DOCX_VERSION:v2?DOCUMENT_CLOUD_V2_VERSION:DOCUMENT_CLOUD_VERSION,promptHash=native?DOCUMENT_DOCX_PROMPT_SHA256:v2?DOCUMENT_CLOUD_V2_PROMPT_SHA256:DOCUMENT_CLOUD_PROMPT_SHA256;
   if((native?[manifest.docxExtraction]:definitions.map(field=>field.recipe)).some(recipe=>!recipe||recipe.version!==version||recipe.promptSha256!==promptHash||recipe.model!==config.cloud.model))throw new ModelExecutionError('profile_version_mismatch');
