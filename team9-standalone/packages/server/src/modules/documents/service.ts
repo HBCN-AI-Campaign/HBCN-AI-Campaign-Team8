@@ -1,6 +1,8 @@
 import {SUPPLEMENTAL_MATERIAL_ID,supplementalTaxonomy} from '@hsbc/contracts/case-supplement';
 import type {DB} from '../../infrastructure/database/client.js';
 import {documentProcessingError} from './processing-failure.js';
+import {logEvent} from '../../runtime/logging.js';
+import {platformCode} from '../../runtime/request-log.js';
 import {configHash} from '../review/opa.js';
 import {fixedMaterialType,materialClassificationNote,MAJORITY_TYPE_RESOLUTION_VERSION,UPLOAD_CLASSIFICATION_VERSION,type MaterialTypeResolution} from './content-classification.js';
 import {fieldDisplayCorrections,correctedFieldDisplay} from '../review/field-verification.js';
@@ -935,7 +937,7 @@ export class DocumentService {
     const timer=setInterval(()=>{
       if(renewing)return;renewing=true;
       void this.pool.query("UPDATE business.work_items SET lease_until=now()+$3*interval '1 second' WHERE id=$1 AND epoch=$2 AND state='running' AND lease_until>now() RETURNING id",[work.id,work.epoch,this.config.leaseSeconds])
-        .then(async r=>{if(!r.rowCount)controller.abort(new AppError(409,'lease_lost'));else await transaction(this.pool,db=>this.fence(db,job,work));}).catch(error=>controller.abort(documentProcessingError(error))).finally(()=>{renewing=false;});
+        .then(async r=>{if(!r.rowCount)controller.abort(new AppError(409,'lease_lost'));else await transaction(this.pool,db=>this.fence(db,job,work));}).catch(error=>{logEvent('document_lease_renewal_failed',{workId:work.id,state:'aborted',platformCode:platformCode(error)});controller.abort(documentProcessingError(error));}).finally(()=>{renewing=false;});
     },10000);
     try{
       if(work.attempts>work.max_attempts)throw new ServiceError('work_attempts_exhausted');
@@ -1057,7 +1059,7 @@ export class DocumentService {
           ...(filteredFields?{fieldFilter:{version:cloud?cloud.receipt.version:'qwen-role-filter-v1',directoryRevision:finalDirectoryRevision,items:filteredFields}}:{}),
           ...(cloud?{cloudExtraction:cloud.receipt}:{})});
       });
-    }catch(error){if(!this.stopping)await this.fail(job,work,error);}finally{clearInterval(timer);controller.abort();this.active.delete(controller);}
+    }catch(error){if(!this.stopping){logEvent('document_work_failed',{workId:work.id,state:controller.signal.aborted?'aborted':'failed',platformCode:platformCode(error)});await this.fail(job,work,error);}}finally{clearInterval(timer);controller.abort();this.active.delete(controller);}
   }
   private async checkDocxArtifacts(jobId:string,additionalBytes:number){
     const row=(await this.pool.query(`SELECT coalesce((SELECT sum(stored_bytes) FROM business.document_pages WHERE job_id=$1),0)
