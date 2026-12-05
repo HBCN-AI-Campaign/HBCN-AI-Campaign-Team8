@@ -211,3 +211,13 @@ L09沿原规则定义新增精确`azure-grounded-fields-v2/qwen3.8-flash/原prom
 纠正此前静态页面口径：运行 portal abb57351 的 LIGHT_GUARANTEE_DIST_DIR 实际指 b05 基础包的 apps/web/dist，原生 API/worker 则为 L09 bac610c7。L07 Web制品已构建但尚未实际挂载，不声称浏览器端口修复已发布。按实际进程只修正 portal release.json 的混合版本（运维提交b4795c7c），不切服务/不影响在途。轻loan D13、portal abb57351、native L09、两业务静态页面及runtime b05分别记录。
 
 后续审核区分：P3_REVIEW_ENABLED 所启用的是原151规则 OPA 执行；review-delivery/analysis 是独立 AI 语义辅助，formal-review 也是独立云审核。现阶段不能把 OPA 判定当 AI 语义全流程完成。已准备有队列空闲保护的最小开关脚本78bee686，尚未执行。深 D11 来源恢复通过，但旧review69中的OCR_QUALITY历史诊断未重审清除；不得以当前来源修复追认旧run。
+
+### L07 静态 Web 激活与 L10 准备
+
+00:16:43Z 仅把门户既有 guarantee dist 路径挂到已冻结 L07 静态目录，旧目录完整保留为 dist-before-l07-20261205T001643Z，旧哈希 assets 仍可读；portal/native/NER/loan 均无重启，原 session 保留。公网 guarantee index SHA f85673a10fed4629099d473a32f87141b2a9e81ed1d8714ad235ebb0d1cf6087 与源制品一致，6项静态资源均200。操作提交f694bd14，非仅修改marker。
+
+L10 候选源码1d133cc71ea1633b19f7f9ebe6063ffcd0ac1221加入固定输出错误子码及 hosted review profile 身份，两包原作者冻结hash核对通过；3项定向测试通过，136 Node入口resolver构建通过。制品SHA 1e3075bcfa1cc288321b9de027a60c8c3a918c7f2e28e0a00fef76d18ab6bb4a，共1291文件，已staging到l10-1d133cc7，未激活。Linux同env离线完整loader核：cloud12/min、private12/min、OPA review/assist可加载，hosted profile权重版本明确not_provided；零模型调用。
+
+L09 后续真实终态：07董事变更egress_denied/privacy_sensitive_pattern，未发cloud；03决议classify:content:v1 ledger unknown/gateway_timeout，不能按未调用重试；01FOL随后invalid_output。其余原job继续。cloud1/min为本地策略默认，非上游配额；UTC当日cloud/private预留仅78462/426127 CNY micros，远未耗尽日50元。原worker配置启动时读取，无热更新；close会abort活动controller，因此不能用重启冒充无损drain。用户已授权在真实无在途窗口调12/min，预算/429退避保持，未用改时间戳或清账本绕过。
+
+约00:22Z QA processing GET req-62出现500并停止轮询，发布者SSH也遇banner超时，暂未取得真实栈；无native/NER重启，不根据静态200或连接失败猜根因，按原连接退避。最后可靠数据库现场00:20:57Z仍有一个有效work lease与5pending，worker心跳正常；后续状态须以恢复后的真实只读回执为准。
