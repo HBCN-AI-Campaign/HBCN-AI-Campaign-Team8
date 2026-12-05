@@ -594,11 +594,23 @@ def _lock_current_run(db: Session, task: models.ReviewTask, run: models.Business
     return locked
 
 
-def unresolved_findings(run: models.BusinessReviewRun) -> list[dict]:
+def _current_source_projected_findings(db, task, run):
+    from .parse_quality_projection import project_findings
+    current_diagnostic_ids = {item.get('finding_id') for item in _parse_quality_findings(task)}
+    events = (db.query(models.BusinessReviewEvent)
+        .filter_by(task_id=task.id, run_id=run.id, action='resolve_fields_ai')
+        .order_by(models.BusinessReviewEvent.id.asc()).all())
+    return project_findings(run.findings or [], task.documents, events, run_id=run.id,
+                            current_diagnostic_ids=current_diagnostic_ids)
+
+
+def unresolved_findings(run: models.BusinessReviewRun, *, db=None, task=None) -> list[dict]:
     from .completion_gate import blocking_reason
     from .rule_settings import applied_disabled
+    findings = (_current_source_projected_findings(db, task, run)
+                if db is not None and task is not None else run.findings or [])
     return [
-        item for item in (run.findings or [])
+        item for item in findings
         if not applied_disabled(item) and
         (blocking_reason(item) or (item.get("requires_resolution") and not item.get("resolution")))
     ]
@@ -623,6 +635,7 @@ def initial_review_incomplete(run) -> bool:
 def run_response(
     run: models.BusinessReviewRun | None, task: models.ReviewTask, *,
     current_input_digest: str | None = None,
+    db=None,
 ) -> dict:
     from .completion_gate import blocking_reason, resolution_blocking_reason
     from .read_projection import display_reference_provenance
@@ -640,10 +653,17 @@ def run_response(
             "decision_model": {"status": "not_configured", "threshold": 0.9},
             "advisories": {},
         }
+    findings = (_current_source_projected_findings(db, task, run)
+                if db is not None else deepcopy(run.findings or []))
+    source_check_applied = any(item.get('current_technical_condition') == 'current_source_check_satisfied'
+                               for item in findings)
     return {
         "run_id": run.id,
         "task_code": task.task_code,
-        "status": "needs_review" if unresolved_findings(run) or initial_review_incomplete(run) else "ready_for_approval",
+        "status": "needs_review" if (unresolved_findings(run, db=db, task=task)
+                                      or initial_review_incomplete(run)
+                                      or (source_check_applied and run.input_hash != current_input_digest))
+                  else "ready_for_approval",
         "is_current": run.input_hash == current_input_digest,
         "retryable": (run.input_hash == current_input_digest and task.status != models.TaskStatus.COMPLETED
                       and _execution_error(run)),
@@ -657,7 +677,7 @@ def run_response(
              'rule_version_status': 'recorded' if item.get('rule_revision') else 'not_recorded',
              "completion_blocked_reason": blocking_reason(item),
              "resolution_blocked_reason": resolution_blocking_reason(item)}
-            for item in (run.findings or [])],
+            for item in findings],
         "decision_model": run.decision_model or {"status": "not_configured", "threshold": 0.9},
         "advisories": run.advisories or {},
     }
@@ -783,7 +803,7 @@ def archive_review_task(
         raise ValueError('规则配置已变更，请先在审核页重审受影响项，再关闭归档')
     if initial_review_incomplete(run):
         raise ValueError('本版本AI初审尚未完整执行或存在技术失败，不能归档；请重试后再复核')
-    unresolved = unresolved_findings(SimpleNamespace(findings=findings))
+    unresolved = unresolved_findings(SimpleNamespace(findings=findings), db=db, task=task)
     if unresolved:
         ids = "、".join(item["finding_id"] for item in unresolved[:8])
         raise ValueError(f"仍有未处置的审核项，不能归档：{ids}")

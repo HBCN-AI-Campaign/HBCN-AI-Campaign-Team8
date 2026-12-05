@@ -41,7 +41,10 @@ def blocking_reason(finding):
     if finding.get("tier") == "parse_quality" and finding.get("status") != "pass":
         # A current field doubt is visible context, not a new hard approval gate.
         # A missing location or vision-source diagnostic never gets this marker.
-        if finding.get('field_verification_only') is not True:
+        source_check_satisfied = (
+            finding.get('rule_id') == 'OCR_PARSE_QUALITY_REVIEW'
+            and finding.get('current_technical_condition') == 'current_source_check_satisfied')
+        if finding.get('field_verification_only') is not True and not source_check_satisfied:
             return "原文定位或识别质量尚未满足，须核实后重新审核"
     if finding.get("tier") == "strong_rule" and finding.get("status") == "fail":
         return "确定性硬规则失败，须更正或补证后重新审核"

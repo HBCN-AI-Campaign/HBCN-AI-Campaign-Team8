@@ -282,7 +282,8 @@ def _execute_field_refresh(request):
         document_id=document_id, field_keys=field_keys)
     with SessionLocal() as db:
         task, _ = persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed,
-            execution_id=request['id'])
+                                        execution_id=request['id'],
+                                        cached_only=bool(request['payload'].get('cached_only')))
         result = {'task_id': task.id, 'task_code': task.task_code, 'fields_only': True,
             'changed_documents': refreshed['changed_documents'],
             'field_resolution': refreshed['field_resolution'], 'input_version': expected}

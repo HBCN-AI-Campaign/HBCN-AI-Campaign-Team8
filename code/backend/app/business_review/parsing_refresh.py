@@ -513,7 +513,8 @@ def prepare_field_refresh_snapshot(db, task):
     return detached, digest, previous
 
 
-def persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed, *, execution_id=None):
+def persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed, *, execution_id=None,
+                          cached_only=False):
     """Save only selected cached field decisions; keep the prior review untouched."""
     from .. import models
     from .service import input_fingerprint, latest_review_run, lock_task_inputs
@@ -539,15 +540,27 @@ def persist_field_refresh(db, snapshot, digest, previous, actor_id, refreshed, *
         saved.fields = fields
         saved.field_sources = deepcopy(document.field_sources or {})
     changed_documents = refreshed.get('changed_documents') or []
-    if changed_documents:
+    if changed_documents or cached_only:
         from .pending_changes import record_input_change
-        record_input_change(db, task, actor_id, {'kind': 'fields',
-            'doc_codes': changed_documents, 'field_keys': refreshed.get('scope', {}).get('field_keys') or [],
-            'parse_document_ids': []})
+        if changed_documents:
+            record_input_change(db, task, actor_id, {'kind': 'fields',
+                'doc_codes': changed_documents, 'field_keys': refreshed.get('scope', {}).get('field_keys') or [],
+                'parse_document_ids': []})
         if current is not None:
+            detail = deepcopy(refreshed.get('field_resolution') or {})
+            detail['cached_only'] = bool(cached_only)
+            if cached_only:
+                from .parse_quality_projection import build_source_checks
+                from .service import _parse_quality_findings
+                current_diagnostic_ids = {item.get('finding_id') for item in _parse_quality_findings(task)}
+                detail['current_source_checks'] = build_source_checks(
+                    current, task.documents, cached_only=True,
+                    current_diagnostic_ids=current_diagnostic_ids,
+                    document_ids=refreshed.get('scope', {}).get('document_ids'),
+                    field_keys=refreshed.get('scope', {}).get('field_keys'))
             db.add(models.BusinessReviewEvent(run_id=current.id, task_id=task.id, actor_id=actor_id,
                 action='resolve_fields_ai', reason='显式整理指定识别字段；未自动重审',
-                detail=deepcopy(refreshed.get('field_resolution') or {})))
+                detail=detail))
     return task, current
 
 

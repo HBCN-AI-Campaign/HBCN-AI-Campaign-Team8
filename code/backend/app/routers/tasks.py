@@ -535,7 +535,8 @@ def refresh_task_parsing(task_code: str, db: Session = Depends(get_db),
             refreshed = parsing_refresh.refresh_task_documents(snapshot, actor_id=user.id,
                 resolve_with_ai=not cached_only,
                 document_id=document_id, field_keys=selected)
-            parsing_refresh.persist_field_refresh(db, snapshot, digest, previous, user.id, refreshed)
+            parsing_refresh.persist_field_refresh(db, snapshot, digest, previous, user.id, refreshed,
+                                                  cached_only=cached_only)
         except (FileNotFoundError, ValueError) as exc:
             db.rollback()
             raise HTTPException(409, detail=str(exc) or '原解析回执不可用') from exc
@@ -1158,7 +1159,7 @@ def get_business_review(
     from ..business_review.review_summary import build_review_summary
     saved_run = review_for_display(db, task.id, include_audit=include_audit)
     result = run_response(saved_run, task,
-                          current_input_digest=input_digest_for_display(db, task))
+                          current_input_digest=input_digest_for_display(db, task), db=db)
     from ..rule_management.service import capture_snapshot, CatalogUnavailable
     from ..business_review.scoped_review import changed_rule_ids
     changed_rules = []
